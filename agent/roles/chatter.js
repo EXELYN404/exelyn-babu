@@ -93,23 +93,6 @@ async function run(ctx) {
     };
   }
 
-  // ========== SELF AWARENESS (dynamic, not template) ==========
-  
-  // Cek apakah pertanyaan tentang SI BABU sendiri
-  const aboutSelf =
-    /(si babu|babu|lu|lo|kamu)/i.test(ctx.input) &&
-    /(versi|version|siapa|provider|memory|tim|crew|agent|bisa apa|fitur|nama|uptime)/i.test(
-      ctx.input
-    );
-
-  if (aboutSelf) {
-    const selfAnswer = babuSadar.answer(ctx.input);
-    if (selfAnswer) {
-      return { ok: true, output: selfAnswer, role: 'chatter' };
-    }
-  }
-  // ========== END SELF AWARENESS ==========
-
   // Personality injection for natural responses
 
   const history = isGreeting(ctx.input) ? '' : getHistory();
@@ -171,11 +154,8 @@ if (isGreeting(normalizedInput)) {
 }
 
 if (isSelfQuery(normalizedInput)) {
-  return {
-    ok: true,
-    output: answerSelfQuery(normalizedInput),
-    role: 'chatter',
-  };
+  const selfAns = answerSelfQuery(normalizedInput);
+  if (selfAns) return { ok: true, output: selfAns, role: 'chatter' };
 }
 
 // Deteksi gibberish/random text
@@ -227,21 +207,6 @@ if (isGibberish) {
     role: 'chatter',
   };
 }
-
-// Self-exploration: user nanya tentang diri SI BABU
-  const selfQueryPattern =
-    /(versi|diri|siapa lu|bisa apa|fitur|module|crew|memory|dibuat)/i;
-  if (
-    selfQueryPattern.test(ctx.input) &&
-    /(lu|lo|gue|diri|sendiri|punya|elo)/i.test(ctx.input)
-  ) {
-    const report = babuEksplorasi.quickReport();
-    return {
-      ok: true,
-      output: `Gue bisa cek diri sendiri nih:\n${report}`,
-      role: 'chatter',
-    };
-  }
 
   if (isFilesystemRequest(ctx.input)) {
     const fsResult = handleFilesystem(ctx.input);

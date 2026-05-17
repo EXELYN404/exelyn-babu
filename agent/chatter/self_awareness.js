@@ -12,8 +12,7 @@ function isSelfQuery(input) {
 function answerSelfQuery(input) {
   const sadar = babuSadar.answer(input);
   if (sadar) return sadar;
-
-  return babuEksplorasi.quickReport();
+  return null;
 }
 
 module.exports = {
