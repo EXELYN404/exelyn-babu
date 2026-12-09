@@ -1,5 +1,4 @@
 'use strict';
-const babuVector = require('./babu_vector');
 
 const fs = require('fs');
 const path = require('path');
@@ -371,7 +370,8 @@ process.on('SIGTERM', () => {
   process.exit(0);
 });
 
-setInterval(maintenance, 30 * 60 * 1000);
+const maintenanceTimer = setInterval(maintenance, 30 * 60 * 1000);
+if (maintenanceTimer.unref) maintenanceTimer.unref();
 
 module.exports = {
   addBelief,

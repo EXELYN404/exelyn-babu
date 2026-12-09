@@ -1,6 +1,7 @@
 'use strict';
 
 const provider = require('../../provider/router');
+const { buildSystemPrompt } = require('../system_prompt');
 
 async function run(ctx) {
   const source = (ctx.prev?.output || ctx.input).slice(0, 800);
@@ -36,7 +37,11 @@ NOTES: [atau "none"]`;
 
   let output;
   try {
-    output = await provider.call(prompt, { role: 'planner', maxTokens: 1000 });
+    output = await provider.call(prompt, {
+      role: 'planner',
+      maxTokens: 1000,
+      systemPrompt: buildSystemPrompt({ role: 'planner', tone }),
+    });
   } catch (err) {
     return { ok: false, error: `Provider error: ${err.message}` };
   }

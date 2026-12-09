@@ -1,6 +1,7 @@
 'use strict';
 
 const provider = require('../provider/router');
+const { withIdentity } = require('./system_prompt');
 const queue = require('../utils/task_queue');
 const path = require('path');
 const fs = require('fs');
@@ -8,9 +9,12 @@ const fs = require('fs');
 const OUTPUT_DIR = path.resolve(__dirname, '../output');
 
 async function planTask(input) {
-  const systemPrompt = `Kamu adalah project manager yang breakdown task kompleks.
+  const systemPrompt = withIdentity(
+    `Kamu adalah project manager yang breakdown task kompleks.
 Analisis task dan buat sub-tasks yang spesifik dan actionable.
-Setiap sub-task harus bisa dikerjakan secara independen.`;
+Setiap sub-task harus bisa dikerjakan secara independen.`,
+    { role: 'planner' }
+  );
 
   const prompt = `Task: ${input}
 
@@ -29,11 +33,12 @@ Breakdown jadi sub-tasks yang spesifik. Jawab HANYA JSON:
       role: 'planner',
       maxTokens: 1000,
       temperature: 0.1,
+      systemPrompt,
     });
     const match = raw.match(/\{[\s\S]*\}/);
     if (!match) throw new Error('No JSON');
     return JSON.parse(match[0]);
-  } catch (err) {
+  } catch {
     // Fallback: single task
     return {
       projectName: 'project_' + Date.now(),
@@ -44,7 +49,6 @@ Breakdown jadi sub-tasks yang spesifik. Jawab HANYA JSON:
 }
 
 async function executeSubtask(subtask, projectDir, prevResults = '') {
-  const provider = require('../provider/router');
   const fileTool = require('../tools/file');
   const path = require('path');
 
@@ -52,14 +56,17 @@ async function executeSubtask(subtask, projectDir, prevResults = '') {
     ? `${subtask.prompt}\n\nKonteks dari subtask sebelumnya:\n${prevResults.slice(0, 500)}`
     : subtask.prompt;
 
-  const systemPrompt = `Kamu adalah Senior Software Engineer.
+  const systemPrompt = withIdentity(
+    `Kamu adalah Senior Software Engineer.
 Buat kode yang LENGKAP dan PROFESIONAL.
 PENTING: Semua file harus disimpan di folder: ${projectDir}
 
 FORMAT WAJIB:
 === FILE: ${projectDir}/nama_file.js ===
 [kode]
-=== END FILE ===`;
+=== END FILE ===`,
+    { role: 'builder' }
+  );
 
   let output;
   try {
@@ -69,7 +76,7 @@ FORMAT WAJIB:
       maxTokens: 3000,
     });
   } catch (err) {
-    throw new Error('Provider error: ' + err.message);
+    throw new Error('Provider error: ' + err.message, { cause: err });
   }
 
   // Kalau output terpotong

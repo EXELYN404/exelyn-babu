@@ -13,7 +13,7 @@ clear
 
 echo ""
 echo -e "${CYN}  ╭─────────────────────────────────╮${RST}"
-echo -e "${CYN}  │     SI BABU — AI Agent          │${RST}"
+echo -e "${CYN}  │   EXELYN BABU — AI Agent        │${RST}"
 echo -e "${CYN}  │     Installer v1.0              │${RST}"
 echo -e "${CYN}  ╰─────────────────────────────────╯${RST}"
 echo ""

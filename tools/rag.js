@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { similarity, saveShortTerm } = require('../utils/memory_engine');
+const { similarity } = require('../utils/memory_engine');
 
 const RAG_FILE = path.resolve(__dirname, '../memory/knowledge.json');
 const CHUNK_SIZE = 500; // karakter per chunk

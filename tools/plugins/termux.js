@@ -1,5 +1,7 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const api = require('../termux_api');
 
 const name        = 'termux';
@@ -33,8 +35,8 @@ async function run(input) {
 
   // Notifikasi
   if (/\b(kasih|kirim|tampil|buat)\s*(notif|notifikasi)\b/.test(cmd)) {
-    const text = input.replace(/.*?(kasih|kirim|tampil|buat)\s*(notif|notifikasi)\s*/i, '').trim() || 'Pesan dari SI BABU';
-    const ok   = api.notify('SI BABU', text, { sound: true });
+    const text = input.replace(/.*?(kasih|kirim|tampil|buat)\s*(notif|notifikasi)\s*/i, '').trim() || 'Pesan dari Exelyn Babu';
+    const ok   = api.notify('Exelyn Babu', text, { sound: true });
     return ok ? `✅ Notifikasi terkirim: "${text}"` : '❌ Gagal kirim notifikasi';
   }
 
@@ -63,7 +65,9 @@ async function run(input) {
   if (/\b(ambil|foto|kamera|potret)\b/.test(cmd)) {
     const depan   = /depan|front|selfie/.test(cmd);
     const camera  = depan ? 1 : 0;
-    const outPath = `/data/data/com.termux/files/home/sibabu/output/foto_${Date.now()}.jpg`;
+    const outputDir = path.resolve(__dirname, '../../output');
+    fs.mkdirSync(outputDir, { recursive: true });
+    const outPath = path.join(outputDir, `foto_${Date.now()}.jpg`);
     const ok      = api.takePicture(outPath, camera);
     return ok ? `📸 Foto tersimpan: ${outPath}` : '❌ Gagal ambil foto';
   }
@@ -84,7 +88,7 @@ async function run(input) {
 
   // Toast
   if (/\btoast\b/.test(cmd)) {
-    const text = input.replace(/.*?toast\s*/i, '').trim() || 'Halo dari SI BABU!';
+    const text = input.replace(/.*?toast\s*/i, '').trim() || 'Halo dari Exelyn Babu!';
     api.toast(text);
     return `✅ Toast: "${text}"`;
   }

@@ -32,20 +32,6 @@ function saveQueue(q) {
   fs.writeFileSync(QUEUE_FILE, JSON.stringify(q, null, 2));
 }
 
-function addTask(taskDesc) {
-  const q = loadQueue();
-  const task = {
-    id: Date.now().toString(),
-    desc: taskDesc,
-    status: 'pending',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
-  q.push(task);
-  saveQueue(q);
-  return task;
-}
-
 function updateTask(id, updates) {
   const q = loadQueue();
   const idx = q.findIndex((t) => t.id === id);

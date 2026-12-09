@@ -31,29 +31,36 @@ async function run(input, ctx = {}) {
   // ── STEP 2: Decider ────────────────────────────────────
   const recentHistory = memData.short
     .slice(-3)
-    .map((m) => `user: ${m.input}\nsi babu: ${m.output?.slice(0, 100)}`)
+    .map((m) => `user: ${m.input}\nexelyn: ${m.output?.slice(0, 100)}`)
     .join('\n');
 
   let finalIntent = classifierResult;
   let shouldBrowse = false;
+  const FORCED_INTENTS = ['chat', 'build', 'fix', 'research', 'automation'];
+  const forcedIntent = FORCED_INTENTS.includes(ctx.forceIntent) ? ctx.forceIntent : null;
 
-  try {
-    const decision = await decider.decide(
-      input,
-      recentHistory,
-      classifierResult
-    );
-    log(
-      `[decider] intent=${decision.intent} browse=${decision.should_browse} conf=${decision.confidence}`
-    );
+  if (forcedIntent) {
+    finalIntent = forcedIntent;
+    log(`[intent] forced=${forcedIntent}`);
+  } else {
+    try {
+      const decision = await decider.decide(
+        input,
+        recentHistory,
+        classifierResult
+      );
+      log(
+        `[decider] intent=${decision.intent} browse=${decision.should_browse} conf=${decision.confidence}`
+      );
 
-    if (decision.confidence >= DECIDER_CONFIDENCE_THRESHOLD) {
-      finalIntent = decision.intent;
-      shouldBrowse = decision.should_browse;
+      if (decision.confidence >= DECIDER_CONFIDENCE_THRESHOLD) {
+        finalIntent = decision.intent;
+        shouldBrowse = decision.should_browse;
+      }
+    } catch (err) {
+      log(`[decider] error: ${err.message}, fallback ke classifier`);
+      finalIntent = classifierResult;
     }
-  } catch (err) {
-    log(`[decider] error: ${err.message}, fallback ke classifier`);
-    finalIntent = classifierResult;
   }
 
   log(`[intent] final=${finalIntent} | browse=${shouldBrowse}`);
@@ -68,6 +75,9 @@ async function run(input, ctx = {}) {
         tone: profile.tone,
         memoryRelevant: relevant,
         shouldBrowse,
+        stream: ctx.stream,
+        onToken: ctx.onToken,
+        mode: ctx.mode || 'chat',
       });
     } catch {
       result = { ok: true, output: 'ada yang bisa gue bantu? 😄' };
@@ -131,6 +141,8 @@ async function run(input, ctx = {}) {
       stepCount++;
       log(`[${stepCount}] ${roleName} (attempt ${attempt})`);
 
+      if (ctx.onStep) ctx.onStep({ role: roleName, phase: 'start', attempt });
+
       try {
         roleResult = await require(`./agent/roles/${roleName}`).run(
           context,
@@ -141,6 +153,14 @@ async function run(input, ctx = {}) {
       }
 
       const valid = validator.validate(roleResult, roleName);
+      if (ctx.onStep)
+        ctx.onStep({
+          role: roleName,
+          phase: 'done',
+          attempt,
+          ok: valid.ok,
+          summary: valid.summary,
+        });
       stepLog.push({
         role: roleName,
         ok: valid.ok,

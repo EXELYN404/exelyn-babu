@@ -8,10 +8,10 @@ function getImpl() {
   try {
     execSync('sqlite3 --version', { timeout: 2000, stdio: 'ignore' });
     _impl = require('./babu_mind_sqlite');
-    console.log('[babu_mind] Using SQLite');
+    if (process.env.DEBUG) console.log('[babu_mind] Using SQLite');
   } catch {
     _impl = require('./babu_mind_json');
-    console.log('[babu_mind] Using JSON');
+    if (process.env.DEBUG) console.log('[babu_mind] Using JSON');
   }
   return _impl;
 }

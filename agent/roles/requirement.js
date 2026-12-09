@@ -1,6 +1,7 @@
 'use strict';
 
 const provider = require('../../provider/router');
+const { buildSystemPrompt } = require('../system_prompt');
 
 // Keyword yang menandakan intent sudah jelas — skip klarifikasi
 const CLEAR_INTENT_PATTERNS = [
@@ -57,7 +58,10 @@ OUT_OF_SCOPE:
 
   let output;
   try {
-    output = await provider.call(prompt, { maxTokens: 600 });
+    output = await provider.call(prompt, {
+      maxTokens: 600,
+      systemPrompt: buildSystemPrompt({ role: 'requirement', tone }),
+    });
   } catch (err) {
     return { ok: false, error: `Provider error: ${err.message}` };
   }

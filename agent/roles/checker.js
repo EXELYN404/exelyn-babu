@@ -1,6 +1,7 @@
 'use strict';
 
 const provider = require('../../provider/router');
+const { buildSystemPrompt } = require('../system_prompt');
 
 async function run(ctx) {
   const source = ctx.prev?.output || '';
@@ -40,7 +41,11 @@ SUMMARY: [1 kalimat]`;
 
   let output;
   try {
-    output = await provider.call(prompt, { role: 'checker', maxTokens: 300 });
+    output = await provider.call(prompt, {
+      role: 'checker',
+      maxTokens: 300,
+      systemPrompt: buildSystemPrompt({ role: 'checker' }),
+    });
   } catch {
     // Timeout → auto PASS
     return {

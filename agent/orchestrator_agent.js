@@ -1,6 +1,7 @@
 'use strict';
 
 const provider = require('../provider/router');
+const { buildSystemPrompt } = require('./system_prompt');
 
 // Sub-agent definitions
 const SUB_AGENTS = {
@@ -32,7 +33,9 @@ const SUB_AGENTS = {
 
 // Orchestrator memutuskan sub-agent mana yang dipanggil
 async function orchestrate(input) {
-  const systemPrompt = `Kamu adalah orchestrator AI yang mengelola tim sub-agent.
+  const systemPrompt = `${buildSystemPrompt({ role: 'orchestrator' })}
+
+Kamu adalah orchestrator AI yang mengelola tim sub-agent.
 Tim yang tersedia:
 ${Object.entries(SUB_AGENTS)
     .map(([k, v]) => `- ${k}: ${v.description}`)
@@ -90,7 +93,9 @@ Jawab HANYA JSON:
     try {
       const result = await provider.call(fullPrompt, {
         model: agent.model,
-        systemPrompt: agent.systemPrompt,
+        systemPrompt: `${buildSystemPrompt({ role: 'crew' })}
+
+${agent.systemPrompt}`,
         maxTokens: 1000,
       });
       results[agentName] = result;
@@ -120,6 +125,7 @@ Buat ringkasan final yang komprehensif:`;
     return await provider.call(combinePrompt, {
       role: 'chatter',
       maxTokens: 500,
+      systemPrompt: buildSystemPrompt({ role: 'chatter' }),
     });
   } catch {
     return Object.values(results).join('\n\n');

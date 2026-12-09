@@ -2,7 +2,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const VERSION_FILE = path.join(PROJECT_ROOT, '.version');
@@ -17,6 +16,7 @@ function getVersion() {
 }
 
 function getProvider() {
+  if (process.env.AI_PROVIDER) return process.env.AI_PROVIDER;
   try {
     const envPath = path.join(PROJECT_ROOT, '.env');
     const env = fs.readFileSync(envPath, 'utf8');
@@ -49,7 +49,7 @@ function getMemoryStats() {
 
 function getUptime() {
   try {
-    const logPath = path.join(PROJECT_ROOT, 'logs', 'sibabu.log');
+    const logPath = path.join(PROJECT_ROOT, 'logs', 'exelyn-babu.log');
     if (fs.existsSync(logPath)) {
       const stat = fs.statSync(logPath);
       const hours = (Date.now() - stat.mtime) / 3600000;
@@ -90,24 +90,30 @@ function answer(question) {
   // Hasilnya dinamis dari data real
 
   if (q.includes('versi') || q.includes('version')) {
-    return `SI BABU version ${info.version}`;
+    return `Exelyn Babu versi ${info.version}.`;
   }
 
-  if (q.includes('provider') || q.includes('ai') || q.includes('model')) {
-    return `Provider: ${info.provider}`;
+  if (
+    q.includes('siapa') ||
+    q.includes('nama') ||
+    q.includes('kamu ai') ||
+    q.includes('lu ai') ||
+    (q.includes('exelyn') && q.includes('babu'))
+  ) {
+    return 'Gue Exelyn Babu, AI agent multi-crew yang jalan di Termux dan desktop.';
+  }
+
+  if (/\b(provider|model|ai)\b/i.test(q)) {
+    return `Provider aktif: ${info.provider}.`;
   }
 
   if (q.includes('memory') || q.includes('ingatan')) {
-    return `Memory type: ${info.memoryType}, ${info.memoryStats.memories} memories, ${info.memoryStats.beliefs} beliefs stored.`;
+    return `Memory: ${info.memoryType} — ${info.memoryStats.memories} memori, ${info.memoryStats.beliefs} belief.`;
   }
 
   if (q.includes('tim') || q.includes('crew') || q.includes('agent')) {
-    if (info.crews.length === 0) return 'No crew agents detected.';
-    return `Crew agents: ${info.crews.join(', ')}`;
-  }
-
-  if (q.includes('siapa') || q.includes('nama')) {
-    return 'Saya SI BABU, AI agent multi-crew yang berjalan di Termux.';
+    if (info.crews.length === 0) return 'Belum ada crew agent yang terdeteksi.';
+    return `Crew: ${info.crews.join(', ')}.`;
   }
 
   if (
@@ -115,11 +121,11 @@ function answer(question) {
     q.includes('kemampuan') ||
     q.includes('fitur')
   ) {
-    return `Kemampuan: chat santai, web search, bikin script, debug kode, baca file, task management, memory jangka panjang (${info.memoryType}).`;
+    return `Yang bisa gue lakuin: chat santai, web search, bikin script, debug kode, baca file, task management, dan memory jangka panjang (${info.memoryType}).`;
   }
 
   if (q.includes('uptime') || q.includes('lama jalan')) {
-    return `Uptime: ${info.uptime}`;
+    return `Uptime: ${info.uptime}.`;
   }
 
   // Kalau gak ada yang match, return null biar LLM yang jawab
