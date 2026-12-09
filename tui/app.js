@@ -14,6 +14,7 @@ const { renderBanner } = require('./banner');
 const { c, glyphs } = require('./theme');
 const { truncateAnsi, formatRelative, wrapText } = require('./text');
 const { redactSecrets } = require('../utils/redact');
+const { contextInfo, compactMessages } = require('../utils/context');
 
 const ROOT = path.resolve(__dirname, '..');
 const HISTORY_FILE = path.join(ROOT, 'memory', 'tui_history.json');
@@ -22,6 +23,7 @@ const SHORTCUTS = [
   ['Ctrl+K', 'Buka command palette'],
   ['Ctrl+L', 'Bersihkan tampilan percakapan'],
   ['Ctrl+T', 'Ganti mode chat / crew'],
+  ['Ctrl+O', 'Buka/tutup output tool terakhir'],
   ['Ctrl+C', 'Dua kali untuk keluar'],
   ['PgUp / PgDn', 'Scroll transcript atau panel'],
   ['Tab', 'Autocomplete perintah slash'],
@@ -138,6 +140,14 @@ class App {
     this.toast = null;
     this.steps = [];
     this.assistantMessage = null;
+    this.autoApprove = process.env.EXELYN_AUTO_APPROVE === '1';
+    this.cancelRequested = false;
+    this.turnStartedAt = null;
+    this.turnEndedAt = null;
+    this.todos = [];
+    this.plan = [];
+    this.toolMessages = new Map();
+    this.approvalResolver = null;
     this.state = {
       screen: 'chat',
       mode: 'chat',
@@ -155,6 +165,10 @@ class App {
       overlay: null,
       activity: this.activity,
       steps: [],
+      todos: [],
+      plan: [],
+      elapsed: 0,
+      autoApprove: this.autoApprove,
     };
   }
 
@@ -215,9 +229,14 @@ class App {
 
   refreshStatus() {
     if (!this.session) return;
+    const context = contextInfo(this.session.messages);
     const status = features.getStatus({
       sessionTitle: this.session.title,
       sessionMessages: this.session.messages.length,
+      context,
+      workspace: process.env.EXELYN_WORKSPACE || process.cwd(),
+      todos: this.todos,
+      autoApprove: this.autoApprove,
     });
     this.state.status = status;
     this.state.sessions = sessions.listSessions();
@@ -233,6 +252,12 @@ class App {
     this.state.toast = this.toast;
     this.state.activity = this.activity;
     this.state.steps = this.steps;
+    this.state.todos = this.todos;
+    this.state.plan = this.plan;
+    this.state.autoApprove = this.autoApprove;
+    this.state.elapsed = this.turnStartedAt
+      ? Math.max(0, Math.floor(((this.turnEndedAt || Date.now()) - this.turnStartedAt) / 1000))
+      : 0;
     this.state.screen = this.overlay ? this.overlay.type : 'chat';
   }
 
@@ -264,6 +289,7 @@ class App {
   handleData(data) {
     if (this.overlay) {
       if (this.overlay.type === 'setup') this.handleSetupData(data);
+      else if (this.overlay.type === 'approval') this.handleApprovalData(data);
       else this.handleOverlayData(data);
       return;
     }
@@ -288,6 +314,9 @@ class App {
       case 'ctrl-t':
       case 'shift-tab':
         this.toggleMode();
+        break;
+      case 'ctrl-o':
+        this.toggleLastTool();
         break;
       case 'ctrl-c':
         this.handleCtrlC();
@@ -413,13 +442,19 @@ class App {
     if (providerTask && !this.providerAvailable()) {
       this.addMessage({
         role: 'error',
-        content: 'API key belum di-set. Buka /settings buat pilih provider, atau isi .env dulu ya.',
+        content: 'API key belum di-set. Buka /settings untuk memilih provider, atau isi .env.',
       });
       this.render();
       return;
     }
     this.busy = true;
+    this.cancelRequested = false;
+    this.turnStartedAt = Date.now();
+    this.turnEndedAt = null;
     this.steps = [];
+    this.todos = [];
+    this.plan = [];
+    this.toolMessages.clear();
     this.state.busyLabel = `menghubungi ${features.currentProvider()}`;
     this.assistantMessage = this.addMessage({
       role: 'assistant',
@@ -436,33 +471,29 @@ class App {
         stream: true,
         mode: this.mode,
         forceIntent: options.forceIntent,
+        planOnly: Boolean(options.planOnly),
+        history: this.session.messages.slice(0, -2).slice(-12),
+        autoApprove: this.autoApprove,
+        workspace: process.env.EXELYN_WORKSPACE || process.cwd(),
+        isCancelled: () => this.cancelRequested,
+        approve: (request) => this.requestApproval(request),
+        onEvent: (event) => this.handleAgentEvent(event),
         onToken: (token) => {
-          this.assistantMessage.content += token;
+          if (this.assistantMessage.streaming) this.assistantMessage.content += token;
           this.dirty = true;
         },
-        onStep: (event) => this.updateStep(event),
       });
 
       if (!result || result.success === false) {
         this.assistantMessage.role = 'error';
-        this.assistantMessage.content =
-          redactSecrets((result && (result.clarification || result.error)) || 'Task gagal dijalankan.');
+        this.assistantMessage.content = redactSecrets(
+          result?.cancelled ? 'Turn dibatalkan.' : result?.error || 'Task gagal dijalankan.'
+        );
       } else {
         const output = (result.output || this.assistantMessage.content || '').trim();
         this.assistantMessage.content = output || 'Selesai.';
-        if (result.savedFiles && result.savedFiles.length) {
-          this.addMessage({
-            role: 'tool',
-            name: 'builder',
-            content: `File tersimpan:\n${result.savedFiles.map((file) => `  ${file}`).join('\n')}`,
-          });
-        }
-        if (result.steps && result.steps.length) {
-          this.steps = result.steps.map((step) => ({
-            role: step.role,
-            status: step.ok ? 'done' : 'failed',
-          }));
-        }
+        if (Array.isArray(result.steps)) this.steps = result.steps;
+        if (Array.isArray(result.todos)) this.todos = result.todos;
       }
     } catch (err) {
       this.assistantMessage.role = 'error';
@@ -471,6 +502,7 @@ class App {
       const logs = this.capture.stop();
       this.mergeActivity(logs);
       this.assistantMessage.streaming = false;
+      this.turnEndedAt = Date.now();
       this.busy = false;
       this.state.busy = false;
       this.state.scroll = 0;
@@ -478,6 +510,91 @@ class App {
       this.saveSession();
       this.render();
     }
+  }
+
+  formatToolArgs(args) {
+    if (!args || typeof args !== 'object') return String(args || '');
+    const text = JSON.stringify(args);
+    return text.length > 360 ? `${text.slice(0, 359)}…` : text;
+  }
+
+  handleAgentEvent(event) {
+    if (!event || !event.type) return;
+    if (event.type === 'start') {
+      this.state.busyLabel = `merencanakan · max ${event.maxSteps} langkah`;
+    } else if (event.type === 'thought') {
+      const thought = String(event.text || '').replace(/\s+/g, ' ').trim();
+      if (thought) this.state.busyLabel = truncateAnsi(thought, 72);
+    } else if (event.type === 'plan') {
+      this.plan = Array.isArray(event.steps) ? event.steps : [];
+      this.addMessage({
+        role: 'plan',
+        content: this.plan.map((step, index) => `${index + 1}. ${step}`).join('\n'),
+      });
+    } else if (event.type === 'tool_start') {
+      const message = this.addMessage({
+        role: 'tool',
+        name: event.tool,
+        content: this.formatToolArgs(event.args),
+        toolId: event.id,
+        toolStatus: 'running',
+        startedAt: Date.now(),
+      });
+      this.toolMessages.set(event.id, message);
+      this.state.busyLabel = `menjalankan ${event.tool}`;
+    } else if (event.type === 'tool_result') {
+      const message = this.toolMessages.get(event.id);
+      if (message) {
+        message.toolStatus = event.ok ? 'done' : 'failed';
+        message.durationMs = event.durationMs || 0;
+        message.result = String(event.result || '');
+        message.content = this.formatToolArgs(event.args);
+      }
+      this.state.busyLabel = event.ok ? `selesai ${event.tool}` : `gagal ${event.tool}`;
+    } else if (event.type === 'todo') {
+      this.todos = Array.isArray(event.todos) ? event.todos : [];
+      this.refreshStatus();
+    }
+    this.dirty = true;
+  }
+
+  requestApproval(request) {
+    if (this.autoApprove) return Promise.resolve({ approved: true, always: true });
+    return new Promise((resolve) => {
+      this.approvalResolver = resolve;
+      const args = this.formatToolArgs(request.args);
+      this.openOverlay({
+        type: 'approval',
+        title: 'Butuh izin',
+        body: [
+          `${c.brandBold(request.tool)} ${c.muted(`· ${request.risk || 'write'}`)}`,
+          '',
+          c.faint(args),
+          '',
+          c.muted(request.description || 'Tool ini bisa mengubah file atau menjalankan perintah.'),
+        ],
+        footer: 'y izinkan · a selalu izinkan · n tolak · esc batal',
+        request,
+      });
+    });
+  }
+
+  handleApprovalData(data) {
+    const keys = overlayKeys(data);
+    const key = String(keys[0] || '').toLowerCase();
+    const finish = (approved, always = false) => {
+      const resolve = this.approvalResolver;
+      this.approvalResolver = null;
+      this.closeOverlay();
+      if (always) {
+        this.autoApprove = true;
+        this.refreshStatus();
+      }
+      if (resolve) resolve({ approved, always, reason: approved ? '' : 'Ditolak user.' });
+    };
+    if (key === 'char:y' || key === 'enter') finish(true);
+    else if (key === 'char:a') finish(true, true);
+    else if (key === 'char:n' || key === 'escape' || key === 'ctrl-c') finish(false);
   }
 
   async runCrew(task, options = {}) {
@@ -560,6 +677,15 @@ class App {
     }
   }
 
+  toggleLastTool() {
+    const tools = (this.session?.messages || []).filter((message) => message.role === 'tool');
+    const last = tools.at(-1);
+    if (!last) return this.showToast('Belum ada tool yang bisa dibuka.', 'info');
+    last.expanded = !last.expanded;
+    this.dirty = true;
+    this.saveSession();
+  }
+
   toggleMode() {
     this.mode = this.mode === 'chat' ? 'crew' : 'chat';
     this.state.mode = this.mode;
@@ -632,6 +758,11 @@ class App {
   }
 
   handleCtrlC() {
+    if (this.busy) {
+      this.cancelRequested = true;
+      this.showToast('Membatalkan turn…', 'warn', 2500);
+      return;
+    }
     const now = Date.now();
     if (this.editor.text) {
       this.editor.clear();
@@ -888,6 +1019,19 @@ class App {
       case 'automate':
         if (!args) return this.showToast('Pakai: /automate <task>', 'warn');
         return this.runAgent(args, { forceIntent: 'automation', recordUser: true });
+      case 'plan':
+        if (!args) return this.showToast('Pakai: /plan <task>', 'warn');
+        return this.runPlan(args);
+      case 'todos':
+        return this.openTodos();
+      case 'context':
+        return this.openContext();
+      case 'compact':
+        return this.compactContext();
+      case 'rollback':
+        return this.runRollback(args);
+      case 'approvals':
+        return this.runApprovals(args);
       case 'learn':
         return this.runLearn(args);
       case 'docs':
@@ -1228,6 +1372,82 @@ class App {
       value: path.join(result.path, item.name),
     }));
     this.openItems(`Direktori · ${result.path}`, items, '↑↓ pilih · ⏎ buka · esc tutup');
+  }
+
+  runPlan(task) {
+    return this.runAgent(task, { planOnly: true, recordUser: true });
+  }
+
+  openTodos() {
+    const lines = this.todos.length
+      ? this.todos.map((todo) => {
+          const mark = todo.status === 'done' ? c.success('[x]') : todo.status === 'in_progress' ? c.brand('[>]') : c.faint('[ ]');
+          return `${mark} ${c.muted(String(todo.id))}. ${c.text(todo.content)}`;
+        })
+      : [c.faint('Belum ada todo. Minta agent mengerjakan task multi-langkah.')];
+    this.openBody('Todo agent', lines);
+  }
+
+  openContext() {
+    const info = contextInfo(this.session?.messages || []);
+    const barWidth = Math.max(10, Math.min(40, (this.term?.size().cols || 80) - 24));
+    const filled = Math.round((info.percent / 100) * barWidth);
+    const bar = `${c.brand('█'.repeat(filled))}${c.faint('░'.repeat(Math.max(0, barWidth - filled)))}`;
+    this.openBody('Context window', [
+      `${c.faint('terpakai')} ${c.text(`${info.used.toLocaleString('id-ID')} token`)} ${c.faint('/')} ${c.text(`${info.limit.toLocaleString('id-ID')}`)} ${c.faint(`(${info.percent}%)`)}`,
+      bar,
+      '',
+      `${c.faint('pesan')} ${c.text(String(this.session?.messages?.length || 0))}`,
+      `${c.faint('estimasi')} ${c.text('4 karakter ≈ 1 token; nilai kasar untuk UI')}`,
+      '',
+      `${c.key('/compact')} ${c.muted('ringkas riwayat sesi')}`,
+    ]);
+  }
+
+  compactContext() {
+    if (!this.session) return;
+    const before = this.session.messages.length;
+    this.session.messages = compactMessages(this.session.messages, 12);
+    this.state.messages = this.session.messages;
+    this.refreshStatus();
+    this.saveSession();
+    this.addMessage({
+      role: 'system',
+      content: `Context diringkas: ${before} pesan → ${this.session.messages.length} pesan.`,
+    });
+    this.showToast('Context diringkas', 'success');
+  }
+
+  runRollback(args) {
+    const checkpoints = require('../agent/checkpoints');
+    const id = String(args || '').trim();
+    if (id) {
+      const result = checkpoints.restore(id);
+      if (result.ok) {
+        this.showToast(`Checkpoint dipulihkan: ${result.path}`, 'success', 6000);
+        this.addMessage({ role: 'system', content: `Checkpoint ${id} dipulihkan: ${result.path}` });
+      } else {
+        this.showToast(result.error, 'error');
+      }
+      return;
+    }
+    const items = checkpoints.list(30);
+    const lines = items.length
+      ? items.map((item) => `${c.key(item.id)} ${c.faint(new Date(item.ts).toLocaleString('id-ID'))} ${c.text(item.label)}`)
+      : [c.faint('Belum ada checkpoint. Checkpoint dibuat otomatis sebelum write/edit.')];
+    this.openBody('Checkpoints', [...lines, '', c.faint('Pakai /rollback <id> untuk memulihkan.')]);
+  }
+
+  runApprovals(args) {
+    const action = String(args || 'status').trim().toLowerCase();
+    if (action === 'on') this.autoApprove = true;
+    else if (action === 'off') this.autoApprove = false;
+    else if (action !== 'status') {
+      this.showToast('Pakai: /approvals [on|off|status]', 'warn');
+      return;
+    }
+    this.refreshStatus();
+    this.showToast(`Approval otomatis: ${this.autoApprove ? 'ON' : 'OFF'}`, this.autoApprove ? 'warn' : 'info');
   }
 
   async runLearn(target) {

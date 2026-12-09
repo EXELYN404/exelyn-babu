@@ -349,6 +349,12 @@ Ketik `/help` untuk daftar lengkap. Semua perintah juga muncul di command palett
 | `/build <task>` | Pipeline pembuatan kode |
 | `/fix <error>` | Pipeline perbaikan error |
 | `/automate <task>` | Pipeline automation |
+| `/plan <task>` | Minta rencana dulu, tanpa eksekusi tool |
+| `/todos` | Todo list agent |
+| `/context` | Pemakaian context window |
+| `/compact` | Ringkas riwayat sesi |
+| `/rollback [id]` | Lihat / pulihkan checkpoint file |
+| `/approvals [on\|off\|status]` | Izin otomatis tool tulis/eksekusi |
 
 ### Pengetahuan
 
@@ -387,6 +393,12 @@ Ketik `/help` untuk daftar lengkap. Semua perintah juga muncul di command palett
 ### Persona Exelyn Babu
 
 `agent/system_prompt.js` mendefinisikan identitas, gaya bahasa, batasan, dan instruksi per role. Persona dipakai oleh chatter, tool router, planner, builder, dan task planner. Semua provider (NVIDIA, Groq, OpenRouter, Gemini, OpenAI, Ollama) menerima system prompt.
+
+### Agent loop modern
+
+`orchestrator.js` menjalankan `agent/modern_loop.js`: model memilih tool, tool dieksekusi dengan approval, hasilnya diobservasi, lalu loop berulang sampai jawaban final. Tool tersedia di `agent/modern_tools.js` (baca/tulis/edit file, cari, shell, git, web, todo, subagent, memory, skill). Setiap write/edit membuat checkpoint yang bisa dipulihkan lewat `/rollback`. Context bisa dipantau lewat `/context` dan diringkas lewat `/compact`.
+
+Native tool calls provider NVIDIA bisa diaktifkan dengan `EXELYN_NATIVE_TOOLS=1`; default memakai protokol JSON yang kompatibel dengan semua provider.
 
 ### Chat & Pipeline
 

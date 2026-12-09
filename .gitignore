@@ -20,3 +20,6 @@ output/*
 
 # Agent workspace
 .openhands/
+
+# Agent checkpoints
+memory/checkpoints/

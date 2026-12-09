@@ -25,6 +25,12 @@ const COMMANDS = [
   { name: 'build', aliases: ['buat'], group: 'Agent', usage: '/build <task>', description: 'Paksa pipeline pembuatan kode' },
   { name: 'fix', aliases: ['debug'], group: 'Agent', usage: '/fix <error/kode>', description: 'Paksa pipeline perbaikan error' },
   { name: 'automate', aliases: ['automation'], group: 'Agent', usage: '/automate <task>', description: 'Paksa pipeline automation' },
+  { name: 'plan', aliases: ['rencana'], group: 'Agent', usage: '/plan <task>', description: 'Minta agent menyusun rencana sebelum eksekusi' },
+  { name: 'todos', aliases: ['todo'], group: 'Agent', usage: '/todos', description: 'Lihat todo list agent' },
+  { name: 'context', aliases: ['ctx'], group: 'Agent', usage: '/context', description: 'Lihat pemakaian context window' },
+  { name: 'compact', aliases: ['compress'], group: 'Agent', usage: '/compact', description: 'Ringkas riwayat sesi untuk menghemat context' },
+  { name: 'rollback', aliases: ['checkpoints'], group: 'Agent', usage: '/rollback [id]', description: 'Lihat atau pulihkan checkpoint file' },
+  { name: 'approvals', aliases: ['approve'], group: 'Agent', usage: '/approvals [on|off|status]', description: 'Atur izin otomatis untuk tool tulis/eksekusi' },
 
   // Knowledge
   { name: 'learn', aliases: ['pelajari'], group: 'Pengetahuan', usage: '/learn <file>', description: 'Baca PDF/TXT dan simpan ke knowledge base (RAG)' },
