@@ -7,6 +7,15 @@ const path = require('path');
 // single write path used by the renderer. Everything else in the TUI writes
 // through this class so console output from the agent can be captured without
 // corrupting the frame.
+function mouseTrackingDefault() {
+  if (process.env.EXELYN_MOUSE === '0') return false;
+  if (process.env.EXELYN_MOUSE === '1') return true;
+  if (process.env.TERMUX_VERSION) return false;
+  if (String(process.env.PREFIX || '').includes('com.termux')) return false;
+  if (process.platform === 'android') return false;
+  return true;
+}
+
 class Terminal {
   constructor(options = {}) {
     this.stdin = options.stdin || process.stdin;
@@ -16,6 +25,7 @@ class Terminal {
     this.isTTY = Boolean(this.stdout.isTTY && this.stdin.isTTY);
     this.active = false;
     this.suspended = false;
+    this.mouse = options.mouse !== undefined ? Boolean(options.mouse) : mouseTrackingDefault();
     this._dataHandler = null;
     this._resizeHandler = null;
     this._exitHandler = null;
@@ -54,8 +64,12 @@ class Terminal {
     this.write('\u001b[?1049h');
     this.write('\u001b[?25l');
     this.write('\u001b[?2004h');
-    this.write('\u001b[?1000h');
-    this.write('\u001b[?1006h');
+    this.write('\u001b[?1000l');
+    this.write('\u001b[?1006l');
+    if (this.mouse) {
+      this.write('\u001b[?1000h');
+      this.write('\u001b[?1006h');
+    }
     this.write('\u001b[?7l');
     this.write('\u001b[2J\u001b[H');
 
@@ -131,8 +145,12 @@ class Terminal {
     this.write('\u001b[?1049h');
     this.write('\u001b[?25l');
     this.write('\u001b[?2004h');
-    this.write('\u001b[?1000h');
-    this.write('\u001b[?1006h');
+    this.write('\u001b[?1000l');
+    this.write('\u001b[?1006l');
+    if (this.mouse) {
+      this.write('\u001b[?1000h');
+      this.write('\u001b[?1006h');
+    }
     this.write('\u001b[?7l');
     this.write('\u001b[2J\u001b[H');
     this.rawMode = false;
