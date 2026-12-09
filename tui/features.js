@@ -186,7 +186,11 @@ function setProvider(id) {
   if (!PROVIDER_IDS.includes(provider)) {
     return { ok: false, error: `Provider tidak dikenal. Pilih: ${PROVIDER_IDS.join(', ')}` };
   }
-  writeEnv({ AI_PROVIDER: provider });
+  const updates = { AI_PROVIDER: provider };
+  if (provider === 'nvidia' && !process.env.EXELYN_MODEL) {
+    updates.EXELYN_MODEL = 'exelyn-auto/free';
+  }
+  writeEnv(updates);
   const key = providerKeyName(provider);
   return {
     ok: true,
@@ -210,6 +214,21 @@ function listModels() {
   } catch {
     return {};
   }
+}
+
+function listModelChoices() {
+  try {
+    const router = require('../provider/router');
+    return router.MODEL_CHOICES[currentProvider()] || [];
+  } catch {
+    return [];
+  }
+}
+
+function setGlobalModel(model) {
+  if (!model) return { ok: false, error: 'Model tidak boleh kosong' };
+  writeEnv({ AI_PROVIDER: 'nvidia', EXELYN_MODEL: model });
+  return { ok: true, model };
 }
 
 async function ingestDocument(filePath) {
@@ -541,6 +560,8 @@ module.exports = {
   setProvider,
   setModel,
   listModels,
+  listModelChoices,
+  setGlobalModel,
   ingestDocument,
   listDocuments,
   resolvePath,

@@ -7,6 +7,7 @@ const path     = require('path');
 const https    = require('https');
 const http     = require('http');
 const { execSync } = require('child_process');
+const { redactSecrets } = require('./utils/redact');
 
 const ENV_FILE  = path.resolve(__dirname, '.env');
 const ROOT      = __dirname;
@@ -26,8 +27,8 @@ function clear()   { process.stdout.write('\x1bc'); }
 function nl()      { console.log(); }
 function log(msg)  { console.log(`  ${msg}`); }
 function ok(msg)   { console.log(`  ${c.green}✓${c.reset}  ${msg}`); }
-function bad(msg)  { console.log(`  ${c.red}✗${c.reset}  ${msg}`); }
-function warn(msg) { console.log(`  ${c.yellow}⚠${c.reset}  ${msg}`); }
+function bad(msg)  { console.log(`  ${c.red}✗${c.reset}  ${redactSecrets(msg)}`); }
+function warn(msg) { console.log(`  ${c.yellow}⚠${c.reset}  ${redactSecrets(msg)}`); }
 function dim(msg)  { console.log(`  ${c.dim}${msg}${c.reset}`); }
 function divider() { console.log(`  ${c.dim}${'─'.repeat(52)}${c.reset}`); }
 
@@ -109,7 +110,7 @@ async function testProvider(id, apiKey, model) {
 // ─── Provider list ────────────────────────────────────────────────
 const PROVIDERS = [
   { id: 'groq',       name: 'Groq',          free: true,  keyName: 'GROQ_API_KEY',       hint: 'console.groq.com → API Keys',           defaultModel: 'llama-3.3-70b-versatile',              models: ['llama-3.3-70b-versatile','llama-3.1-8b-instant','mixtral-8x7b-32768','deepseek-r1-distill-llama-70b'] },
-  { id: 'nvidia',     name: 'NVIDIA NIM',    free: true,  keyName: 'NVIDIA_API_KEY',     hint: 'build.nvidia.com → Get API Key',        defaultModel: 'meta/llama-3.3-70b-instruct',          models: ['meta/llama-3.3-70b-instruct','meta/llama-3.1-8b-instruct'] },
+  { id: 'nvidia',     name: 'NVIDIA NIM',    free: true,  keyName: 'NVIDIA_API_KEY',     hint: 'build.nvidia.com → Get API Key',        defaultModel: 'exelyn-auto/free',                     testModel: 'nvidia/nemotron-3.5-bolt-e4b', models: ['exelyn-auto/free','meta/llama-3.3-70b-instruct','nvidia/nemotron-3.5-lightning-30b-a3b','nvidia/nemotron-3.5-bolt-e4b','poolside/laguna-xs-2.1'] },
   { id: 'openrouter', name: 'OpenRouter',    free: true,  keyName: 'OPENROUTER_API_KEY', hint: 'openrouter.ai → Keys',                  defaultModel: 'meta-llama/llama-3.3-70b-instruct:free', models: ['meta-llama/llama-3.3-70b-instruct:free','deepseek/deepseek-r1:free','google/gemini-2.0-flash-exp:free'] },
   { id: 'gemini',     name: 'Google Gemini', free: true,  keyName: 'GEMINI_API_KEY',     hint: 'aistudio.google.com → Get API Key',     defaultModel: 'gemini-2.5-flash',                     models: ['gemini-2.5-flash','gemini-2.0-flash','gemini-1.5-pro'] },
   { id: 'openai',     name: 'OpenAI',        free: false, keyName: 'OPENAI_API_KEY',     hint: 'platform.openai.com → API Keys',        defaultModel: 'gpt-4o-mini',                          models: ['gpt-4o-mini','gpt-4o','gpt-4-turbo'] },
@@ -225,7 +226,7 @@ async function setupProvider(env) {
       if (!apiKey) { warn('API key kosong, coba lagi atau Ctrl+C untuk keluar'); continue; }
 
       process.stdout.write(`  Testing koneksi... `);
-      const result = await testProvider(primary.id, apiKey, primary.defaultModel);
+      const result = await testProvider(primary.id, apiKey, primary.testModel || primary.defaultModel);
       if (result.ok) {
         console.log(`${c.green}✓ Berhasil!${c.reset}`);
         env[primary.keyName] = apiKey;
@@ -250,6 +251,7 @@ async function setupProvider(env) {
   }
 
   env.AI_PROVIDER = primary.id;
+  if (primary.id === 'nvidia') env.EXELYN_MODEL = primary.defaultModel;
   ok(`Provider utama: ${c.cyan}${primary.name}${c.reset}`);
 
   // Provider fallback (opsional)
@@ -269,7 +271,7 @@ async function setupProvider(env) {
       const fbKey = await ask(`  ${fallback.keyName}= `);
       if (fbKey) {
         process.stdout.write(`  Testing ${fallback.name}... `);
-        const r = await testProvider(fallback.id, fbKey, fallback.defaultModel);
+        const r = await testProvider(fallback.id, fbKey, fallback.testModel || fallback.defaultModel);
         console.log(r.ok ? `${c.green}✓ OK${c.reset}` : `${c.yellow}⚠ Gagal, disimpan tapi mungkin tidak jalan${c.reset}`);
         env[fallback.keyName] = fbKey;
       }

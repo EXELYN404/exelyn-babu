@@ -53,7 +53,7 @@ const COMMANDS = [
   { name: 'provider', aliases: [], group: 'Operasional', usage: '/provider [id]', description: 'Lihat atau ganti AI provider' },
   { name: 'model', aliases: [], group: 'Operasional', usage: '/model [role] [model]', description: 'Lihat atau ganti model per role' },
   { name: 'gateway', aliases: [], group: 'Operasional', usage: '/gateway [telegram|whatsapp] [start|stop|status]', description: 'Kontrol gateway Telegram/WhatsApp' },
-  { name: 'setup', aliases: ['wizard'], group: 'Operasional', usage: '/setup', description: 'Jalankan setup wizard interaktif' },
+  { name: 'setup', aliases: ['wizard'], group: 'Operasional', usage: '/setup', description: 'Buka setup wizard di TUI' },
   { name: 'version', aliases: [], group: 'Operasional', usage: '/version', description: 'Versi Exelyn Babu' },
 ];
 
