@@ -51,6 +51,172 @@ npm test           # unit test TUI dan persona
 node main.js --check
 ```
 
+## Instalasi per Terminal
+
+Prasyarat umum:
+
+- **Node.js 18+** — Node 20 LTS atau lebih baru disarankan.
+- **npm** dan **Git**.
+- Terminal TTY dengan UTF-8 dan warna 256. Lebar minimal 20 kolom; 80+ kolom lebih nyaman.
+- API key salah satu provider, atau Ollama yang berjalan lokal.
+
+Cek versi sebelum mulai:
+
+```bash
+node -v
+npm -v
+git --version
+```
+
+### Android — Termux
+
+Gunakan **Termux dari F-Droid**, bukan versi lama dari Play Store.
+
+```bash
+pkg update && pkg upgrade -y
+pkg install -y nodejs git
+git clone https://github.com/EXELYN404/exelyn-babu.git
+cd exelyn-babu
+npm install
+cp .env.example .env
+npm start
+```
+
+Atau pakai installer Termux:
+
+```bash
+git clone https://github.com/EXELYN404/exelyn-babu.git
+cd exelyn-babu
+bash install.sh
+```
+
+`install.sh` khusus Termux. Script ini memasang `nodejs`, `git`, `sqlite`, dan `curl`, lalu membuat `.env`.
+
+Fitur Termux:API bersifat opsional:
+
+```bash
+pkg install -y termux-api
+```
+
+Setelah itu pasang aplikasi **Termux:API** dari F-Droid. Tanpa Termux:API, TUI tetap berjalan; tool HP saja yang tidak aktif.
+
+### Linux
+
+Debian/Ubuntu:
+
+```bash
+sudo apt update
+sudo apt install -y git curl
+# Jika nodejs dari repo distro masih < 18:
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt install -y nodejs
+```
+
+Fedora:
+
+```bash
+sudo dnf install -y nodejs npm git
+```
+
+Arch Linux:
+
+```bash
+sudo pacman -S --needed nodejs npm git
+```
+
+Setelah Node.js tersedia:
+
+```bash
+git clone https://github.com/EXELYN404/exelyn-babu.git
+cd exelyn-babu
+npm install
+cp .env.example .env
+npm start
+```
+
+Terminal Linux yang didukung: GNOME Terminal, Konsole, Xfce Terminal, Kitty, Alacritty, WezTerm, xterm, tmux/screen, dan terminal terintegrasi VS Code. Selama TTY mendukung UTF-8 dan warna 256, TUI akan menyesuaikan lebar layar.
+
+### macOS
+
+Dengan Homebrew:
+
+```bash
+brew install node git
+git clone https://github.com/EXELYN404/exelyn-babu.git
+cd exelyn-babu
+npm install
+cp .env.example .env
+npm start
+```
+
+Jika Homebrew belum ada, pasang dari [brew.sh](https://brew.sh) atau unduh Node.js LTS dari [nodejs.org](https://nodejs.org). Git juga bisa dipasang lewat `xcode-select --install`.
+
+Terminal macOS yang didukung: Terminal.app, iTerm2, Ghostty, Kitty, WezTerm, Warp, dan terminal terintegrasi VS Code.
+
+### Windows
+
+Native Windows memakai **Windows Terminal + PowerShell 7**:
+
+```powershell
+winget install --id OpenJS.NodeJS.LTS -e
+winget install --id Git.Git -e
+
+git clone https://github.com/EXELYN404/exelyn-babu.git
+cd exelyn-babu
+npm install
+Copy-Item .env.example .env
+npm start
+```
+
+Di Command Prompt, ganti `Copy-Item` dengan:
+
+```bat
+copy .env.example .env
+```
+
+WSL2 juga didukung dan merupakan pilihan yang paling dekat dengan Linux:
+
+```powershell
+wsl --install -d Ubuntu
+```
+
+Buka Ubuntu dari Windows Terminal, lalu ikuti langkah **Linux** di atas. Jangan menjalankan `install.sh` di Windows native; script itu hanya untuk Termux.
+
+### Terminal lain, SSH, dan remote
+
+Untuk terminal POSIX apa pun yang punya Node.js 18+:
+
+```bash
+git clone https://github.com/EXELYN404/exelyn-babu.git
+cd exelyn-babu
+npm install
+cp .env.example .env
+npm start
+```
+
+TUI bisa dijalankan lewat SSH, tmux, screen, VS Code Remote SSH, atau terminal container. Jika stdin/stdout bukan TTY (misalnya pipe atau CI), gunakan fallback:
+
+```bash
+npm run plain
+```
+
+### Ringkasan dukungan
+
+| Platform | Terminal yang didukung | Instalasi |
+|---|---|---|
+| Android | Termux, tmux di dalam Termux | `bash install.sh` atau `npm install` |
+| Linux | GNOME Terminal, Konsole, Xfce Terminal, Kitty, Alacritty, WezTerm, xterm, tmux/screen, VS Code | `npm install` |
+| macOS | Terminal.app, iTerm2, Ghostty, Kitty, WezTerm, Warp, VS Code | `npm install` |
+| Windows | Windows Terminal + PowerShell 7, VS Code | `npm install` |
+| Windows + WSL2 | Ubuntu di Windows Terminal | Ikuti langkah Linux |
+| Remote | SSH, tmux, screen, container, VS Code Remote | `npm install` |
+
+Setelah instalasi, isi API key lewat `.env` atau jalankan:
+
+```bash
+npm run setup
+```
+
 ## Setup Provider
 
 Isi minimal satu provider di `.env`:
