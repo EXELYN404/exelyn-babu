@@ -73,8 +73,6 @@ const STOPWORDS = new Set([
 ]);
 
 const SYNONYMS = {
-  buat: 'bikin',
-  bikin: 'buat',
   app: 'aplikasi',
   aplikasi: 'app',
   script: 'kode',

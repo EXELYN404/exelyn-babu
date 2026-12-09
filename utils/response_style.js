@@ -2,9 +2,9 @@
 
 const REPLACEMENTS = [
   // Identitas
-  { from: /asisten virtual/gi, to: 'SI BABU' },
-  { from: /asisten AI/gi, to: 'SI BABU' },
-  { from: /AI assistant/gi, to: 'SI BABU' },
+  { from: /asisten virtual/gi, to: 'Exelyn Babu' },
+  { from: /asisten AI/gi, to: 'Exelyn Babu' },
+  { from: /AI assistant/gi, to: 'Exelyn Babu' },
   { from: /Bagaimana (gue|aku) bisa membantu lo hari ini\??/gi, to: '' },
   { from: /Ada yang bisa gue bantu hari ini\??/gi, to: '' },
   // Formal → santai
@@ -64,14 +64,28 @@ function stripBullets(text) {
     .trim();
 }
 
+function protectCodeFences(text) {
+  const blocks = [];
+  const replaced = String(text).replace(/```[\s\S]*?```/g, (block) => {
+    blocks.push(block);
+    return `\u0000CODE${blocks.length - 1}\u0000`;
+  });
+  return { replaced, blocks };
+}
+
+function restoreCodeFences(text, blocks) {
+  return String(text).replace(/\u0000CODE(\d+)\u0000/g, (_, index) => blocks[Number(index)]);
+}
+
 function makeCasual(text) {
   if (!text) return text;
-  let result = stripMarkdown(text);
+  const { replaced, blocks } = protectCodeFences(text);
+  let result = stripMarkdown(replaced);
   result = stripBullets(result);
   for (const { from, to } of REPLACEMENTS) {
     result = result.replace(from, to);
   }
-  return result.trim();
+  return restoreCodeFences(result, blocks).trim();
 }
 
 function isKaku(text) {

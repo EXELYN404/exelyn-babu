@@ -2,9 +2,10 @@
 
 const fs = require('fs');
 const path = require('path');
+const { redactSecrets } = require('./redact');
 
 const LOG_DIR = path.resolve(__dirname, '../logs');
-const LOG_FILE = path.join(LOG_DIR, 'sibabu.log');
+const LOG_FILE = path.join(LOG_DIR, 'exelyn-babu.log');
 const MAX_SIZE = 1 * 1024 * 1024; // 1MB max per file
 
 function ensureDir() {
@@ -26,9 +27,11 @@ function rotate() {
 }
 
 function write(level, ...args) {
-  const msg = args
-    .map((a) => (typeof a === 'object' ? JSON.stringify(a) : String(a)))
-    .join(' ');
+  const msg = redactSecrets(
+    args
+      .map((a) => (typeof a === 'object' ? JSON.stringify(a) : String(a)))
+      .join(' ')
+  );
   const line = `[${timestamp()}] [${level.toUpperCase().padEnd(5)}] ${msg}\n`;
 
   // Console output

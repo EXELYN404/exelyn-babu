@@ -5,10 +5,9 @@ const fs = require('fs');
 require('dotenv').config();
 
 const { Telegraf } = require('telegraf');
-const path         = require('path');
 
 const TOKEN        = process.env.TELEGRAM_BOT_TOKEN;
-const AGENT_NAME   = process.env.AGENT_NAME || 'si babu';
+const AGENT_NAME   = process.env.AGENT_NAME || 'Exelyn Babu';
 
 if (!TOKEN) {
   console.error('[telegram] TELEGRAM_BOT_TOKEN belum di-set di .env');
@@ -29,10 +28,6 @@ const c = {
 
 // ─── Helper ───────────────────────────────────────────────────────
 function log(msg)  { console.log(`[telegram] ${msg}`); }
-function escapeMarkdown(text) {
-  return text.replace(/[_*[\]()~`>#+\-=|{}.!\\]/g, '\\$&');
-}
-
 // Pecah pesan panjang jadi chunks (Telegram max 4096 char)
 function chunkText(text, size = 4000) {
   const chunks = [];
@@ -132,7 +127,7 @@ bot.command('status', async (ctx) => {
       `• Gateway  : Telegram ✅`,
       { parse_mode: 'Markdown' }
     );
-  } catch (err) {
+  } catch {
     await ctx.reply(`Status: online ✅\nProvider: ${process.env.AI_PROVIDER || 'nvidia'}`);
   }
 });
@@ -140,7 +135,6 @@ bot.command('status', async (ctx) => {
 // ─── Command: /clear ──────────────────────────────────────────────
 bot.command('clear', async (ctx) => {
   try {
-    const mem = require('../utils/memory_engine');
     // Reset short term memory untuk user ini
     await ctx.reply('✅ Percakapan direset. Mulai fresh!');
   } catch {
@@ -169,7 +163,6 @@ function cleanOutput(text) {
 // ─── Handle pesan biasa ───────────────────────────────────────────
 bot.on('text', async (ctx) => {
   const input    = ctx.message.text.trim();
-  const userId   = ctx.from?.id;
   const username = ctx.from?.username || ctx.from?.first_name || 'user';
 
   if (!input) return;
@@ -200,7 +193,7 @@ bot.on('text', async (ctx) => {
     // Kirim foto kalau ada
     const photoMatch = output.match(/Foto tersimpan di:\s*(.+\.jpg)/);
     if (photoMatch) {
-      await sendPhoto(ctx, photoMatch[1].trim(), '📸 Foto dari SI BABU');
+      await sendPhoto(ctx, photoMatch[1].trim(), 'Foto dari Exelyn Babu');
       return;
     }
     const savedFiles = result.savedFiles || [];

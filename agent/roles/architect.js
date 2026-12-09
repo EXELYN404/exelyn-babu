@@ -4,6 +4,7 @@
 'use strict';
 
 const provider = require('../../provider/router');
+const { buildSystemPrompt } = require('../system_prompt');
 
 async function run(ctx) {
   // Potong context — ambil yang paling penting saja
@@ -42,7 +43,10 @@ RISKS:
 
   let output;
   try {
-    output = await provider.call(prompt, { maxTokens: 1500 });
+    output = await provider.call(prompt, {
+      maxTokens: 1500,
+      systemPrompt: buildSystemPrompt({ role: 'architect' }),
+    });
   } catch (err) {
     return { ok: false, error: `Provider error: ${err.message}` };
   }

@@ -44,7 +44,7 @@ function printHeader(taskDesc) {
   console.clear();
   console.log(`${CYAN}${BOLD}`);
   console.log('╔══════════════════════════════════════════════════════════╗');
-  console.log('║              SI BABU — CREW LIVE SESSION                 ║');
+  console.log('║           EXELYN BABU — CREW LIVE SESSION               ║');
   console.log('╠══════════════════════════════════════════════════════════╣');
   console.log(`║  Task : ${taskDesc.slice(0, 49).padEnd(49)}║`);
   console.log('╚══════════════════════════════════════════════════════════╝');
@@ -121,7 +121,7 @@ async function main() {
   console.clear();
   console.log(`${YELLOW}${BOLD}`);
   console.log('╔══════════════════════════════════════════════════════════╗');
-  console.log('║              SI BABU — CREW MODE                         ║');
+  console.log('║             EXELYN BABU — CREW MODE                     ║');
   console.log('╠══════════════════════════════════════════════════════════╣');
   console.log('║  Tim Agent:                                              ║');
   console.log('║  👑 Project Manager  — Koordinator & decision maker      ║');

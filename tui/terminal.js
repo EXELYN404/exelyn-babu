@@ -1,0 +1,159 @@
+'use strict';
+
+// Thin ANSI terminal layer. It owns the alternate screen, raw mode and the
+// single write path used by the renderer. Everything else in the TUI writes
+// through this class so console output from the agent can be captured without
+// corrupting the frame.
+class Terminal {
+  constructor(options = {}) {
+    this.stdin = options.stdin || process.stdin;
+    this.stdout = options.stdout || process.stdout;
+    this.stderr = options.stderr || process.stderr;
+    this.writeRaw = this.stdout.write.bind(this.stdout);
+    this.isTTY = Boolean(this.stdout.isTTY && this.stdin.isTTY);
+    this.active = false;
+    this.suspended = false;
+    this._dataHandler = null;
+    this._resizeHandler = null;
+    this._exitHandler = null;
+    this.cols = this.stdout.columns || 80;
+    this.rows = this.stdout.rows || 24;
+  }
+
+  size() {
+    this.cols = this.stdout.columns || this.cols || 80;
+    this.rows = this.stdout.rows || this.rows || 24;
+    return { cols: Math.max(20, this.cols), rows: Math.max(10, this.rows) };
+  }
+
+  write(data) {
+    if (!data) return;
+    this.writeRaw(data);
+  }
+
+  onData(handler) {
+    this._dataHandler = handler;
+  }
+
+  onResize(handler) {
+    this._resizeHandler = handler;
+  }
+
+  onExit(handler) {
+    this._exitHandler = handler;
+  }
+
+  enter() {
+    if (!this.isTTY) return false;
+    if (this.active) return true;
+    this.active = true;
+    this.suspended = false;
+    this.write('\u001b[?1049h');
+    this.write('\u001b[?25l');
+    this.write('\u001b[?2004h');
+    this.write('\u001b[?7l');
+    this.write('\u001b[2J\u001b[H');
+
+    try {
+      this.stdin.setRawMode(true);
+    } catch {}
+    this.stdin.setEncoding('utf8');
+    this.stdin.resume();
+
+    this._boundData = (chunk) => {
+      if (this._dataHandler) this._dataHandler(chunk);
+    };
+    this._boundResize = () => {
+      if (this._resizeHandler) this._resizeHandler(this.size());
+    };
+    this.stdin.on('data', this._boundData);
+    process.on('SIGWINCH', this._boundResize);
+    return true;
+  }
+
+  leave() {
+    if (!this.active) return;
+    this.active = false;
+    if (this._boundData) this.stdin.removeListener('data', this._boundData);
+    if (this._boundResize) process.removeListener('SIGWINCH', this._boundResize);
+    try {
+      this.stdin.setRawMode(false);
+    } catch {}
+    this.stdin.pause();
+    this.write('\u001b[?2004l');
+    this.write('\u001b[?7h');
+    this.write('\u001b[?25h');
+    this.write('\u001b[?1049l');
+    if (this._exitHandler) this._exitHandler();
+  }
+
+  suspend() {
+    if (!this.active || this.suspended) return;
+    this.suspended = true;
+    if (this._boundData) this.stdin.removeListener('data', this._boundData);
+    if (this._boundResize) process.removeListener('SIGWINCH', this._boundResize);
+    try {
+      this.stdin.setRawMode(false);
+    } catch {}
+    this.stdin.pause();
+    this.write('\u001b[?2004l');
+    this.write('\u001b[?7h');
+    this.write('\u001b[?25h');
+    this.write('\u001b[?1049l');
+  }
+
+  resume() {
+    if (!this.active || !this.suspended) return;
+    this.suspended = false;
+    this.write('\u001b[?1049h');
+    this.write('\u001b[?25l');
+    this.write('\u001b[?2004h');
+    this.write('\u001b[?7l');
+    this.write('\u001b[2J\u001b[H');
+    try {
+      this.stdin.setRawMode(true);
+    } catch {}
+    this.stdin.setEncoding('utf8');
+    this.stdin.resume();
+    this.stdin.on('data', this._boundData);
+    process.on('SIGWINCH', this._boundResize);
+  }
+
+  render(lines, cursor) {
+    if (!this.active || this.suspended) {
+      this.write(lines.join('\n') + '\n');
+      return;
+    }
+    const { cols, rows } = this.size();
+    const out = ['\u001b[?2026h'];
+    for (let row = 0; row < rows; row++) {
+      out.push(`\u001b[${row + 1};1H`);
+      out.push('\u001b[2K');
+      out.push(lines[row] || '');
+      out.push('\u001b[0m');
+    }
+    if (cursor && cursor.visible) {
+      const row = Math.max(1, Math.min(rows, (cursor.row || 0) + 1));
+      const col = Math.max(1, Math.min(cols, (cursor.col || 0) + 1));
+      out.push(`\u001b[${row};${col}H\u001b[?25h`);
+    } else {
+      out.push('\u001b[?25l');
+    }
+    out.push('\u001b[?2026l');
+    this.write(out.join(''));
+  }
+
+  bell() {
+    this.write('\u0007');
+  }
+
+  setTitle(title) {
+    this.write(`\u001b]0;${title}\u0007`);
+  }
+
+  clear() {
+    this.write('\u001b[2J\u001b[H');
+  }
+}
+
+module.exports = { Terminal };
