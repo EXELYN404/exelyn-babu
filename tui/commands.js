@@ -25,6 +25,12 @@ const COMMANDS = [
   { name: 'build', aliases: ['buat'], group: 'Agent', usage: '/build <task>', description: 'Paksa pipeline pembuatan kode' },
   { name: 'fix', aliases: ['debug'], group: 'Agent', usage: '/fix <error/kode>', description: 'Paksa pipeline perbaikan error' },
   { name: 'automate', aliases: ['automation'], group: 'Agent', usage: '/automate <task>', description: 'Paksa pipeline automation' },
+  { name: 'plan', aliases: ['rencana'], group: 'Agent', usage: '/plan <task>', description: 'Minta agent menyusun rencana sebelum eksekusi' },
+  { name: 'todos', aliases: ['todo'], group: 'Agent', usage: '/todos', description: 'Lihat todo list agent' },
+  { name: 'context', aliases: ['ctx'], group: 'Agent', usage: '/context', description: 'Lihat pemakaian context window' },
+  { name: 'compact', aliases: ['compress'], group: 'Agent', usage: '/compact', description: 'Ringkas riwayat sesi untuk menghemat context' },
+  { name: 'rollback', aliases: ['checkpoints'], group: 'Agent', usage: '/rollback [id]', description: 'Lihat atau pulihkan checkpoint file' },
+  { name: 'approvals', aliases: ['approve'], group: 'Agent', usage: '/approvals [on|off|status]', description: 'Atur izin otomatis untuk tool tulis/eksekusi' },
 
   // Knowledge
   { name: 'learn', aliases: ['pelajari'], group: 'Pengetahuan', usage: '/learn <file>', description: 'Baca PDF/TXT dan simpan ke knowledge base (RAG)' },
@@ -35,8 +41,17 @@ const COMMANDS = [
   { name: 'ls', aliases: ['list'], group: 'Pengetahuan', usage: '/ls [dir]', description: 'Lihat isi direktori' },
 
   // Tools
-  { name: 'tools', aliases: ['plugins'], group: 'Tools', usage: '/tools', description: 'Daftar plugin dan tool Termux:API' },
+  { name: 'tools', aliases: ['plugins'], group: 'Tools', usage: '/tools', description: 'Daftar built-in tool, toolsets, plugin, dan Termux:API' },
   { name: 'tool', aliases: ['run'], group: 'Tools', usage: '/tool <nama> <input>', description: 'Jalankan plugin atau tool Termux:API' },
+  { name: 'toolsets', aliases: ['toolset-list'], group: 'Tools', usage: '/toolsets', description: 'Lihat toolset dinamis dan status aktif' },
+  { name: 'toolset', aliases: [], group: 'Tools', usage: '/toolset <enable|disable> <nama>', description: 'Aktifkan atau matikan toolset' },
+  { name: 'projects', aliases: ['project-list'], group: 'Tools', usage: '/projects', description: 'Daftar project multi-folder' },
+  { name: 'project', aliases: ['workspace'], group: 'Tools', usage: '/project [new|use|add|remove|delete|info]', description: 'Kelola project multi-folder' },
+  { name: 'skills', aliases: ['skill-list'], group: 'Tools', usage: '/skills', description: 'Daftar skill procedural dan bundle' },
+  { name: 'skill', aliases: [], group: 'Tools', usage: '/skill <nama|install|delete>', description: 'Lihat, pasang, atau hapus skill' },
+  { name: 'hub', aliases: ['skills-hub'], group: 'Tools', usage: '/hub [search|install] <query>', description: 'Skills Hub: cari dan pasang skill' },
+  { name: 'cache', aliases: ['prompt-cache'], group: 'Tools', usage: '/cache [stats|clear]', description: 'Statistik dan pembersihan cache' },
+  { name: 'guardrails', aliases: ['guards'], group: 'Tools', usage: '/guardrails', description: 'Status guardrail dan statistik turn terakhir' },
 
   // Operations
   { name: 'stats', aliases: [], group: 'Operasional', usage: '/stats', description: 'Statistik request, build, research, dan uptime' },

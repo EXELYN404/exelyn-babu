@@ -1,0 +1,102 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const FILE = path.join(ROOT, 'memory', 'toolsets.json');
+
+const TOOLSETS = {
+  core: { label: 'Core', description: 'Tool inti: baca/tulis file, pencarian, shell, dan git.' },
+  file: { label: 'File', description: 'Operasi file lanjutan: append, copy, move, delete, hash, diff.' },
+  search: { label: 'Search', description: 'Cari file dan teks di project.' },
+  terminal: { label: 'Terminal', description: 'Perintah shell, script, environment, dan proses.' },
+  git: { label: 'Git', description: 'Status, diff, log, branch, commit, dan stash.' },
+  web: { label: 'Web', description: 'Pencarian web, fetch, link, download, dan HTTP.' },
+  memory: { label: 'Memory', description: 'Memory jangka panjang dan pencarian sesi.' },
+  skills: { label: 'Skills', description: 'Skills Hub, skill procedural, dan bundle.' },
+  todo: { label: 'Todo', description: 'Rencana dan todo list agent.' },
+  project: { label: 'Project', description: 'Project multi-folder dan workspace.' },
+  agent: { label: 'Agent', description: 'Delegasi, klarifikasi, dan utilitas agent.' },
+  media: { label: 'Media', description: 'TTS, kamera, clipboard, notifikasi, dan info device (Termux).' },
+  utility: { label: 'Utility', description: 'Hash, base64, JSON, regex, diff, dan token counter.' },
+  cache: { label: 'Cache', description: 'Statistik dan pembersihan cache.' },
+};
+
+const DEFAULT_ENABLED = Object.keys(TOOLSETS);
+
+function readSettings() {
+  try {
+    if (!fs.existsSync(FILE)) return { enabled: DEFAULT_ENABLED.slice() };
+    const data = JSON.parse(fs.readFileSync(FILE, 'utf8'));
+    const enabled = Array.isArray(data.enabled) ? data.enabled.filter((name) => TOOLSETS[name]) : DEFAULT_ENABLED.slice();
+    return { enabled: enabled.length ? enabled : DEFAULT_ENABLED.slice() };
+  } catch {
+    return { enabled: DEFAULT_ENABLED.slice() };
+  }
+}
+
+function writeSettings(settings) {
+  fs.mkdirSync(path.dirname(FILE), { recursive: true });
+  fs.writeFileSync(FILE, JSON.stringify({ enabled: settings.enabled }, null, 2));
+}
+
+function all() {
+  return Object.entries(TOOLSETS).map(([id, meta]) => ({ id, ...meta, enabled: readSettings().enabled.includes(id) }));
+}
+
+function enabled(ctx = {}) {
+  if (Array.isArray(ctx.toolsets)) {
+    return ctx.toolsets.filter((name) => TOOLSETS[name]);
+  }
+  if (ctx.toolsets === 'all') return DEFAULT_ENABLED.slice();
+  return readSettings().enabled;
+}
+
+function isEnabled(name, ctx = {}) {
+  return enabled(ctx).includes(String(name || ''));
+}
+
+function setEnabled(names) {
+  const next = Array.from(new Set((Array.isArray(names) ? names : []).filter((name) => TOOLSETS[name])));
+  if (!next.length) return { ok: false, error: 'Minimal satu toolset harus aktif.' };
+  writeSettings({ enabled: next });
+  return { ok: true, enabled: next };
+}
+
+function enable(name) {
+  const key = String(name || '').trim();
+  if (!TOOLSETS[key]) return { ok: false, error: `Toolset tidak dikenal: ${key}` };
+  const current = readSettings().enabled;
+  if (!current.includes(key)) current.push(key);
+  writeSettings({ enabled: current });
+  return { ok: true, enabled: current };
+}
+
+function disable(name) {
+  const key = String(name || '').trim();
+  if (!TOOLSETS[key]) return { ok: false, error: `Toolset tidak dikenal: ${key}` };
+  const current = readSettings().enabled.filter((item) => item !== key);
+  if (!current.length) return { ok: false, error: 'Minimal satu toolset harus aktif.' };
+  writeSettings({ enabled: current });
+  return { ok: true, enabled: current };
+}
+
+function summary() {
+  const current = readSettings().enabled;
+  return all().map((item) => ({ ...item, enabled: current.includes(item.id) }));
+}
+
+module.exports = {
+  ROOT,
+  FILE,
+  TOOLSETS,
+  DEFAULT_ENABLED,
+  all,
+  enabled,
+  isEnabled,
+  setEnabled,
+  enable,
+  disable,
+  summary,
+};

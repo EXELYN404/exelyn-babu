@@ -191,4 +191,20 @@ function hasAnyProvider() {
   return SUPPORTED.some((name) => name !== 'ollama' && hasKey(name)) || currentProvider() === 'ollama';
 }
 
-module.exports = { call, stream, getModel, resolveModel, currentProvider, hasKey, hasAnyProvider, ROLE_MODELS, MODEL_CHOICES, SUPPORTED };
+function supportsNativeTools() {
+  return currentProvider() === 'nvidia' && hasKey('nvidia');
+}
+
+async function chat(messages, options = {}) {
+  if (!supportsNativeTools()) {
+    const error = new Error('Provider ini belum mendukung native tool calls.');
+    error.code = 'NATIVE_UNSUPPORTED';
+    throw error;
+  }
+  return require('./nvidia').chat(messages, {
+    ...options,
+    model: options.model || getModel('default'),
+  });
+}
+
+module.exports = { call, stream, chat, supportsNativeTools, getModel, resolveModel, currentProvider, hasKey, hasAnyProvider, ROLE_MODELS, MODEL_CHOICES, SUPPORTED };

@@ -349,6 +349,12 @@ Ketik `/help` untuk daftar lengkap. Semua perintah juga muncul di command palett
 | `/build <task>` | Pipeline pembuatan kode |
 | `/fix <error>` | Pipeline perbaikan error |
 | `/automate <task>` | Pipeline automation |
+| `/plan <task>` | Minta rencana dulu, tanpa eksekusi tool |
+| `/todos` | Todo list agent |
+| `/context` | Pemakaian context window |
+| `/compact` | Ringkas riwayat sesi |
+| `/rollback [id]` | Lihat / pulihkan checkpoint file |
+| `/approvals [on\|off\|status]` | Izin otomatis tool tulis/eksekusi |
 
 ### Pengetahuan
 
@@ -365,8 +371,20 @@ Ketik `/help` untuk daftar lengkap. Semua perintah juga muncul di command palett
 
 | Perintah | Fungsi |
 |---|---|
-| `/tools` | Plugin dan tool Termux:API |
+| `/tools` | Built-in tools, toolsets, plugin, dan tool Termux:API |
 | `/tool <nama> <input>` | Jalankan tool |
+| `/toolsets` | Daftar toolset dinamis |
+| `/toolset enable\|disable <nama>` | Aktifkan atau matikan toolset |
+| `/projects` | Daftar project multi-folder |
+| `/project new\|use\|add\|remove\|delete\|info` | Kelola project multi-folder |
+| `/skills` | Daftar skill procedural dan bundle |
+| `/skill <nama>` | Baca isi skill |
+| `/skill install <id\|url>` | Pasang skill dari Skills Hub |
+| `/hub` | Katalog Skills Hub |
+| `/hub search <query>` | Cari skill |
+| `/hub install <id\|url>` | Pasang skill |
+| `/cache [clear]` | Statistik dan pembersihan cache |
+| `/guardrails` | Guardrail dan statistik turn terakhir |
 | `/stats` | Statistik agent |
 | `/tasks` | Task queue |
 | `/task-add <desc>` | Tambah task |
@@ -387,6 +405,24 @@ Ketik `/help` untuk daftar lengkap. Semua perintah juga muncul di command palett
 ### Persona Exelyn Babu
 
 `agent/system_prompt.js` mendefinisikan identitas, gaya bahasa, batasan, dan instruksi per role. Persona dipakai oleh chatter, tool router, planner, builder, dan task planner. Semua provider (NVIDIA, Groq, OpenRouter, Gemini, OpenAI, Ollama) menerima system prompt.
+
+### Agent loop modern
+
+`orchestrator.js` menjalankan `agent/modern_loop.js`: model memilih tool, tool dieksekusi dengan approval, hasilnya diobservasi, lalu loop berulang sampai jawaban final. `agent/modern_tools.js` menyediakan 98 built-in tool dalam 14 toolset: core, file, terminal, git, web, memory, skills, todo, project, agent, media, utility, cache, dan search. Setiap write/edit membuat checkpoint yang bisa dipulihkan lewat `/rollback`. Context bisa dipantau lewat `/context` dan diringkas lewat `/compact`.
+
+### Project multi-folder
+
+`utils/projects.js` menyimpan project di `memory/projects.json`. Setiap project punya beberapa folder bernama; path ditulis sebagai `@nama/path`, misalnya `read @api/src/index.js`. Folder pertama menjadi workspace utama untuk path relatif biasa. Project aktif dipakai oleh tool, prompt, dan sidebar TUI. CLI juga menerima `node main.js --project <id>`.
+
+### Skills Hub dan autonomous skill creation
+
+`agent/skills.js` menyimpan skill procedural di `skills/<slug>/SKILL.md` dengan frontmatter YAML. `skills/hub.json` adalah katalog, `skills/catalog/` berisi skill bawaan, dan `skills/bundles/` mengelompokkan skill. Agent memakai progressive disclosure: hanya index skill yang masuk prompt; isi lengkap dibaca lewat `skill_view`. Setelah task multi-tool yang berhasil, `autoCreate()` menyimpan prosedur baru sebagai skill `task-*` supaya task serupa berikutnya lebih cepat.
+
+### Guardrails dan cache
+
+`agent/guardrails.js` menghentikan pengulangan tool dengan argumen sama, membatasi kegagalan berulang, dan mendeteksi mode approval interaktif. `agent/cache.js` menyimpan hasil tool read dan prompt memo dengan TTL; write/exec otomatis menginvalidasi cache. `agent/toolsets.js` menyimpan toolset aktif di `memory/toolsets.json` dan bisa diubah dari TUI atau tool `toolset_enable`/`toolset_disable`.
+
+Native tool calls provider NVIDIA bisa diaktifkan dengan `EXELYN_NATIVE_TOOLS=1`; default memakai protokol JSON yang kompatibel dengan semua provider.
 
 ### Chat & Pipeline
 

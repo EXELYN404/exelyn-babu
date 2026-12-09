@@ -10,10 +10,15 @@ const { Capture } = require('./capture');
 const commands = require('./commands');
 const features = require('./features');
 const sessions = require('./sessions');
+const projects = require('../utils/projects');
+const skills = require('../agent/skills');
+const toolsets = require('../agent/toolsets');
+const cache = require('../agent/cache');
 const { renderBanner } = require('./banner');
 const { c, glyphs } = require('./theme');
 const { truncateAnsi, formatRelative, wrapText } = require('./text');
 const { redactSecrets } = require('../utils/redact');
+const { contextInfo, compactMessages } = require('../utils/context');
 
 const ROOT = path.resolve(__dirname, '..');
 const HISTORY_FILE = path.join(ROOT, 'memory', 'tui_history.json');
@@ -22,6 +27,7 @@ const SHORTCUTS = [
   ['Ctrl+K', 'Buka command palette'],
   ['Ctrl+L', 'Bersihkan tampilan percakapan'],
   ['Ctrl+T', 'Ganti mode chat / crew'],
+  ['Ctrl+O', 'Buka/tutup output tool terakhir'],
   ['Ctrl+C', 'Dua kali untuk keluar'],
   ['PgUp / PgDn', 'Scroll transcript atau panel'],
   ['Tab', 'Autocomplete perintah slash'],
@@ -138,6 +144,15 @@ class App {
     this.toast = null;
     this.steps = [];
     this.assistantMessage = null;
+    this.autoApprove = process.env.EXELYN_AUTO_APPROVE === '1';
+    this.cancelRequested = false;
+    this.turnStartedAt = null;
+    this.turnEndedAt = null;
+    this.todos = [];
+    this.plan = [];
+    this.toolMessages = new Map();
+    this.approvalResolver = null;
+    this.lastUsage = null;
     this.state = {
       screen: 'chat',
       mode: 'chat',
@@ -155,6 +170,10 @@ class App {
       overlay: null,
       activity: this.activity,
       steps: [],
+      todos: [],
+      plan: [],
+      elapsed: 0,
+      autoApprove: this.autoApprove,
     };
   }
 
@@ -215,9 +234,14 @@ class App {
 
   refreshStatus() {
     if (!this.session) return;
+    const context = contextInfo(this.session.messages);
     const status = features.getStatus({
       sessionTitle: this.session.title,
       sessionMessages: this.session.messages.length,
+      context,
+      workspace: process.env.EXELYN_WORKSPACE || process.cwd(),
+      todos: this.todos,
+      autoApprove: this.autoApprove,
     });
     this.state.status = status;
     this.state.sessions = sessions.listSessions();
@@ -233,6 +257,12 @@ class App {
     this.state.toast = this.toast;
     this.state.activity = this.activity;
     this.state.steps = this.steps;
+    this.state.todos = this.todos;
+    this.state.plan = this.plan;
+    this.state.autoApprove = this.autoApprove;
+    this.state.elapsed = this.turnStartedAt
+      ? Math.max(0, Math.floor(((this.turnEndedAt || Date.now()) - this.turnStartedAt) / 1000))
+      : 0;
     this.state.screen = this.overlay ? this.overlay.type : 'chat';
   }
 
@@ -264,6 +294,7 @@ class App {
   handleData(data) {
     if (this.overlay) {
       if (this.overlay.type === 'setup') this.handleSetupData(data);
+      else if (this.overlay.type === 'approval') this.handleApprovalData(data);
       else this.handleOverlayData(data);
       return;
     }
@@ -288,6 +319,9 @@ class App {
       case 'ctrl-t':
       case 'shift-tab':
         this.toggleMode();
+        break;
+      case 'ctrl-o':
+        this.toggleLastTool();
         break;
       case 'ctrl-c':
         this.handleCtrlC();
@@ -413,13 +447,19 @@ class App {
     if (providerTask && !this.providerAvailable()) {
       this.addMessage({
         role: 'error',
-        content: 'API key belum di-set. Buka /settings buat pilih provider, atau isi .env dulu ya.',
+        content: 'API key belum di-set. Buka /settings untuk memilih provider, atau isi .env.',
       });
       this.render();
       return;
     }
     this.busy = true;
+    this.cancelRequested = false;
+    this.turnStartedAt = Date.now();
+    this.turnEndedAt = null;
     this.steps = [];
+    this.todos = [];
+    this.plan = [];
+    this.toolMessages.clear();
     this.state.busyLabel = `menghubungi ${features.currentProvider()}`;
     this.assistantMessage = this.addMessage({
       role: 'assistant',
@@ -432,37 +472,38 @@ class App {
 
     try {
       const orchestrator = require('../orchestrator');
+      const project = (process.env.EXELYN_PROJECT && projects.get(process.env.EXELYN_PROJECT)) || projects.active();
       const result = await orchestrator.run(input, {
         stream: true,
         mode: this.mode,
         forceIntent: options.forceIntent,
+        planOnly: Boolean(options.planOnly),
+        history: this.session.messages.slice(0, -2).slice(-12),
+        autoApprove: this.autoApprove,
+        project,
+        workspace: projects.primary(project),
+        autoSkills: true,
+        isCancelled: () => this.cancelRequested,
+        approve: (request) => this.requestApproval(request),
+        onEvent: (event) => this.handleAgentEvent(event),
         onToken: (token) => {
-          this.assistantMessage.content += token;
+          if (this.assistantMessage.streaming) this.assistantMessage.content += token;
           this.dirty = true;
         },
-        onStep: (event) => this.updateStep(event),
       });
 
+      this.lastUsage = result?.usage || this.lastUsage;
+      if (result?.skill?.created) this.showToast(`Skill baru: ${result.skill.name}`, 'success', 4000);
       if (!result || result.success === false) {
         this.assistantMessage.role = 'error';
-        this.assistantMessage.content =
-          redactSecrets((result && (result.clarification || result.error)) || 'Task gagal dijalankan.');
+        this.assistantMessage.content = redactSecrets(
+          result?.cancelled ? 'Turn dibatalkan.' : result?.error || 'Task gagal dijalankan.'
+        );
       } else {
         const output = (result.output || this.assistantMessage.content || '').trim();
         this.assistantMessage.content = output || 'Selesai.';
-        if (result.savedFiles && result.savedFiles.length) {
-          this.addMessage({
-            role: 'tool',
-            name: 'builder',
-            content: `File tersimpan:\n${result.savedFiles.map((file) => `  ${file}`).join('\n')}`,
-          });
-        }
-        if (result.steps && result.steps.length) {
-          this.steps = result.steps.map((step) => ({
-            role: step.role,
-            status: step.ok ? 'done' : 'failed',
-          }));
-        }
+        if (Array.isArray(result.steps)) this.steps = result.steps;
+        if (Array.isArray(result.todos)) this.todos = result.todos;
       }
     } catch (err) {
       this.assistantMessage.role = 'error';
@@ -471,6 +512,7 @@ class App {
       const logs = this.capture.stop();
       this.mergeActivity(logs);
       this.assistantMessage.streaming = false;
+      this.turnEndedAt = Date.now();
       this.busy = false;
       this.state.busy = false;
       this.state.scroll = 0;
@@ -478,6 +520,99 @@ class App {
       this.saveSession();
       this.render();
     }
+  }
+
+  formatToolArgs(args) {
+    if (!args || typeof args !== 'object') return String(args || '');
+    const text = JSON.stringify(args);
+    return text.length > 360 ? `${text.slice(0, 359)}…` : text;
+  }
+
+  handleAgentEvent(event) {
+    if (!event || !event.type) return;
+    if (event.type === 'start') {
+      this.state.busyLabel = `merencanakan · max ${event.maxSteps} langkah`;
+    } else if (event.type === 'thought') {
+      const thought = String(event.text || '').replace(/\s+/g, ' ').trim();
+      if (thought) this.state.busyLabel = truncateAnsi(thought, 72);
+    } else if (event.type === 'plan') {
+      this.plan = Array.isArray(event.steps) ? event.steps : [];
+      this.addMessage({
+        role: 'plan',
+        content: this.plan.map((step, index) => `${index + 1}. ${step}`).join('\n'),
+      });
+    } else if (event.type === 'tool_start') {
+      const message = this.addMessage({
+        role: 'tool',
+        name: event.tool,
+        content: this.formatToolArgs(event.args),
+        toolId: event.id,
+        toolStatus: 'running',
+        startedAt: Date.now(),
+      });
+      this.toolMessages.set(event.id, message);
+      this.state.busyLabel = `menjalankan ${event.tool}`;
+    } else if (event.type === 'tool_result') {
+      const message = this.toolMessages.get(event.id);
+      if (message) {
+        message.toolStatus = event.ok ? 'done' : 'failed';
+        message.durationMs = event.durationMs || 0;
+        message.result = String(event.result || '');
+        message.content = this.formatToolArgs(event.args);
+      }
+      this.state.busyLabel = event.ok ? `selesai ${event.tool}` : `gagal ${event.tool}`;
+    } else if (event.type === 'todo') {
+      this.todos = Array.isArray(event.todos) ? event.todos : [];
+      this.refreshStatus();
+    } else if (event.type === 'skill_created') {
+      this.showToast(`Skill baru: ${event.name}`, 'success', 4000);
+    } else if (event.type === 'guardrail') {
+      this.addMessage({
+        role: 'system',
+        content: event.kind === 'hard_stop' ? `Guardrail hard stop: ${event.message}` : `Guardrail: ${event.message}`,
+      });
+      this.showToast(event.kind === 'hard_stop' ? 'Guardrail hard stop' : 'Guardrail steer', 'warn', 3000);
+    }
+    this.dirty = true;
+  }
+
+  requestApproval(request) {
+    if (this.autoApprove) return Promise.resolve({ approved: true, always: true });
+    return new Promise((resolve) => {
+      this.approvalResolver = resolve;
+      const args = this.formatToolArgs(request.args);
+      this.openOverlay({
+        type: 'approval',
+        title: 'Butuh izin',
+        body: [
+          `${c.brandBold(request.tool)} ${c.muted(`· ${request.risk || 'write'}`)}`,
+          '',
+          c.faint(args),
+          '',
+          c.muted(request.description || 'Tool ini bisa mengubah file atau menjalankan perintah.'),
+        ],
+        footer: 'y izinkan · a selalu izinkan · n tolak · esc batal',
+        request,
+      });
+    });
+  }
+
+  handleApprovalData(data) {
+    const keys = overlayKeys(data);
+    const key = String(keys[0] || '').toLowerCase();
+    const finish = (approved, always = false) => {
+      const resolve = this.approvalResolver;
+      this.approvalResolver = null;
+      this.closeOverlay();
+      if (always) {
+        this.autoApprove = true;
+        this.refreshStatus();
+      }
+      if (resolve) resolve({ approved, always, reason: approved ? '' : 'Ditolak user.' });
+    };
+    if (key === 'char:y' || key === 'enter') finish(true);
+    else if (key === 'char:a') finish(true, true);
+    else if (key === 'char:n' || key === 'escape' || key === 'ctrl-c') finish(false);
   }
 
   async runCrew(task, options = {}) {
@@ -560,6 +695,15 @@ class App {
     }
   }
 
+  toggleLastTool() {
+    const tools = (this.session?.messages || []).filter((message) => message.role === 'tool');
+    const last = tools.at(-1);
+    if (!last) return this.showToast('Belum ada tool yang bisa dibuka.', 'info');
+    last.expanded = !last.expanded;
+    this.dirty = true;
+    this.saveSession();
+  }
+
   toggleMode() {
     this.mode = this.mode === 'chat' ? 'crew' : 'chat';
     this.state.mode = this.mode;
@@ -632,6 +776,11 @@ class App {
   }
 
   handleCtrlC() {
+    if (this.busy) {
+      this.cancelRequested = true;
+      this.showToast('Membatalkan turn…', 'warn', 2500);
+      return;
+    }
     const now = Date.now();
     if (this.editor.text) {
       this.editor.clear();
@@ -888,6 +1037,19 @@ class App {
       case 'automate':
         if (!args) return this.showToast('Pakai: /automate <task>', 'warn');
         return this.runAgent(args, { forceIntent: 'automation', recordUser: true });
+      case 'plan':
+        if (!args) return this.showToast('Pakai: /plan <task>', 'warn');
+        return this.runPlan(args);
+      case 'todos':
+        return this.openTodos();
+      case 'context':
+        return this.openContext();
+      case 'compact':
+        return this.compactContext();
+      case 'rollback':
+        return this.runRollback(args);
+      case 'approvals':
+        return this.runApprovals(args);
       case 'learn':
         return this.runLearn(args);
       case 'docs':
@@ -904,6 +1066,24 @@ class App {
         return this.openBody('Tools', this.toolsBody());
       case 'tool':
         return this.runToolCommand(args);
+      case 'toolsets':
+        return this.openBody('Toolsets', this.toolsetsBody());
+      case 'toolset':
+        return this.runToolset(args);
+      case 'projects':
+        return this.openBody('Projects', this.projectsBody());
+      case 'project':
+        return this.runProject(args);
+      case 'skills':
+        return this.openBody('Skills', this.skillsBody());
+      case 'skill':
+        return this.runSkill(args);
+      case 'hub':
+        return this.runHub(args);
+      case 'cache':
+        return this.runCache(args);
+      case 'guardrails':
+        return this.openBody('Guardrails', this.guardrailsBody());
       case 'stats':
         return this.openBody('Statistik', this.statsBody());
       case 'tasks':
@@ -1008,6 +1188,218 @@ class App {
     ];
   }
 
+
+  projectsBody() {
+    const active = projects.active();
+    const lines = [c.brandBold('PROJECTS'), ''];
+    for (const project of projects.list()) {
+      const mark = project.id === active?.id ? c.success(glyphs.ok) : c.faint('·');
+      lines.push(`${mark} ${c.brand(project.id)} ${c.muted(project.name)} ${c.faint(`· ${project.folders.length} folder`)}`);
+      for (const folder of project.folders) {
+        lines.push(`   ${c.faint('@' + folder.name)} ${c.muted(folder.path)}`);
+      }
+    }
+    lines.push('', c.faint('Path multi-folder: @nama/path. Contoh: read @api/src/index.js'));
+    lines.push(c.faint('/project new <nama> [path] · /project use <id> · /project add <nama> <path>'));
+    return lines;
+  }
+
+  async runProject(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || '').toLowerCase();
+    if (!action || action === 'list') return this.openBody('Projects', this.projectsBody());
+    if (action === 'info') {
+      const project = parts[0] ? projects.get(parts[0]) : projects.active();
+      if (!project) return this.showToast('Project tidak ditemukan', 'warn');
+      return this.openBody(`Project ${project.id}`, [
+        `${c.faint('id')} ${c.text(project.id)}`,
+        `${c.faint('name')} ${c.text(project.name)}`,
+        `${c.faint('description')} ${c.text(project.description || '-')}`,
+        '',
+        ...project.folders.map((folder) => `${c.brand('@' + folder.name)} ${c.muted(folder.path)}`),
+      ]);
+    }
+    if (action === 'new') {
+      const name = parts.shift();
+      if (!name) return this.showToast('Pakai: /project new <nama> [path]', 'warn');
+      const result = projects.create({ name, path: parts.join(' ') || process.cwd(), activate: true });
+      if (!result.ok) return this.showToast(result.error, 'error');
+      this.refreshStatus();
+      this.showToast(`Project aktif: ${result.project.id}`, 'success');
+      return this.openBody('Projects', this.projectsBody());
+    }
+    if (action === 'use') {
+      const result = projects.use(parts[0]);
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.refreshStatus();
+      this.showToast(`Project aktif: ${result.project.id}`, 'success');
+      return this.openBody('Projects', this.projectsBody());
+    }
+    if (action === 'add') {
+      const [name, ...rest] = parts;
+      if (!name || !rest.length) return this.showToast('Pakai: /project add <nama> <path>', 'warn');
+      const result = projects.addFolder(null, name, rest.join(' '));
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.refreshStatus();
+      return this.openBody('Projects', this.projectsBody());
+    }
+    if (action === 'remove') {
+      const result = projects.removeFolder(null, parts[0]);
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.refreshStatus();
+      return this.openBody('Projects', this.projectsBody());
+    }
+    if (action === 'delete') {
+      const result = projects.remove(parts[0]);
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.refreshStatus();
+      return this.openBody('Projects', this.projectsBody());
+    }
+    return this.showToast('Aksi project: new, use, add, remove, delete, info, list', 'info');
+  }
+
+  skillsBody() {
+    const stats = skills.stats();
+    const lines = [
+      c.brandBold('SKILLS'),
+      `${c.faint('installed')} ${c.text(String(stats.installed))} ${c.faint('· legacy')} ${c.text(String(stats.legacy))} ${c.faint('· bundles')} ${c.text(String(stats.bundles))} ${c.faint('· hub')} ${c.text(String(stats.hub))}`,
+      '',
+    ];
+    const items = skills.list();
+    if (!items.length) lines.push(c.faint('Belum ada skill. Coba /hub install systematic-debugging.'));
+    for (const skill of items) {
+      lines.push(`${c.brand(skill.slug)} ${c.muted(skill.description || '')}`);
+    }
+    const bundles = skills.bundles();
+    if (bundles.length) {
+      lines.push('', c.brandBold('BUNDLES'));
+      for (const bundle of bundles) lines.push(`${c.brand(bundle.name)} ${c.faint(bundle.skills.join(', '))}`);
+    }
+    lines.push('', c.faint('/skill <nama> · /hub · /hub install <id|url> · /skill delete <nama>'));
+    return lines;
+  }
+
+  async runSkill(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || '').toLowerCase();
+    if (!action) return this.openBody('Skills', this.skillsBody());
+    if (action === 'install') {
+      const source = parts.join(' ');
+      if (!source) return this.showToast('Pakai: /skill install <id|url|path>', 'warn');
+      const result = await skills.install(source, { onEvent: (event) => this.handleAgentEvent(event) });
+      if (!result.ok) return this.showToast(result.error, 'error');
+      this.refreshStatus();
+      this.showToast(`Skill terpasang: ${result.skill.name}`, 'success');
+      return this.openBody('Skills', this.skillsBody());
+    }
+    if (action === 'delete') {
+      const result = skills.remove(parts[0]);
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.refreshStatus();
+      return this.openBody('Skills', this.skillsBody());
+    }
+    if (action === 'new') {
+      const name = parts.shift();
+      if (!name) return this.showToast('Pakai: /skill new <nama> [deskripsi]', 'warn');
+      const description = parts.join(' ') || `Prosedur ${name}`;
+      const result = skills.save({ name, description, content: `# ${name}\n\n${description}\n\n## Prosedur\n1. Tulis langkah yang bisa diverifikasi.\n\n## Verifikasi\n- Cek hasil sebelum menjawab.` });
+      if (!result.ok) return this.showToast(result.error, 'error');
+      this.refreshStatus();
+      return this.openBody('Skills', this.skillsBody());
+    }
+    const skill = skills.find(action);
+    if (!skill) return this.showToast(`Skill tidak ditemukan: ${action}`, 'warn');
+    return this.openBody(skill.name, [
+      `${c.faint('slug')} ${c.text(skill.slug)}`,
+      `${c.faint('description')} ${c.text(skill.description)}`,
+      `${c.faint('tags')} ${c.text((skill.tags || []).join(', ') || '-')}`,
+      '',
+      ...skill.body.split('\n').map((line) => c.text(line)),
+    ]);
+  }
+
+  hubBody() {
+    const entries = skills.hubList();
+    const lines = [c.brandBold('SKILLS HUB'), ''];
+    if (!entries.length) lines.push(c.faint('Katalog kosong. Isi skills/hub.json atau install langsung dari URL.'));
+    for (const entry of entries) {
+      lines.push(`${c.brand(entry.id)} ${c.muted(entry.name)} ${c.faint(`· ${(entry.tags || []).join(', ')}`)}`);
+      lines.push(`  ${c.faint(entry.description || '')}`);
+    }
+    lines.push('', c.faint('/hub install <id|url> · /hub search <query>'));
+    return lines;
+  }
+
+  async runHub(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || '').toLowerCase();
+    if (action === 'install') {
+      const source = parts.join(' ');
+      if (!source) return this.showToast('Pakai: /hub install <id|url>', 'warn');
+      const result = await skills.install(source, { onEvent: (event) => this.handleAgentEvent(event) });
+      if (!result.ok) return this.showToast(result.error, 'error');
+      this.refreshStatus();
+      this.showToast(`Skill terpasang: ${result.skill.name}`, 'success');
+      return this.openBody('Skills Hub', this.hubBody());
+    }
+    if (action === 'search') {
+      const items = skills.hubSearch(parts.join(' '));
+      return this.openBody('Skills Hub', items.length ? items.map((entry) => `${c.brand(entry.id)} ${c.muted(entry.description || '')}`) : [c.faint('Tidak ada hasil.')]);
+    }
+    return this.openBody('Skills Hub', this.hubBody());
+  }
+
+  toolsetsBody() {
+    const lines = [c.brandBold('TOOLSETS'), ''];
+    for (const item of toolsets.summary()) {
+      lines.push(`${item.enabled ? c.success('[x]') : c.faint('[ ]')} ${c.brand(item.id.padEnd(10))} ${c.muted(item.label)} ${c.faint(item.description)}`);
+    }
+    lines.push('', c.faint(`Total ${require('../agent/modern_tools').TOOLS.length} tool · /toolset enable|disable <nama>`));
+    return lines;
+  }
+
+  runToolset(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || '').toLowerCase();
+    if (!action || action === 'list') return this.openBody('Toolsets', this.toolsetsBody());
+    if (!['enable', 'disable'].includes(action)) return this.showToast('Pakai: /toolset enable|disable <nama>', 'warn');
+    const result = action === 'enable' ? toolsets.enable(parts[0]) : toolsets.disable(parts[0]);
+    if (!result.ok) return this.showToast(result.error, 'warn');
+    this.refreshStatus();
+    this.showToast(`Toolset ${action}: ${parts[0]}`, 'success');
+    return this.openBody('Toolsets', this.toolsetsBody());
+  }
+
+  runCache(args) {
+    const action = String(args || '').trim().toLowerCase();
+    if (action === 'clear') {
+      cache.clear();
+      this.showToast('Cache dibersihkan', 'success');
+    }
+    return this.openBody('Cache', [
+      c.brandBold('CACHE'),
+      JSON.stringify(cache.stats(), null, 2).split('\n').map((line) => c.text(line)),
+      '',
+      c.faint('/cache clear untuk membersihkan'),
+    ].flat());
+  }
+
+  guardrailsBody() {
+    const usage = this.lastUsage || {};
+    const guard = usage.guardrails || null;
+    const lines = [c.brandBold('GUARDRAILS'), ''];
+    if (guard) {
+      lines.push(`${c.faint('repeat steer after')} ${c.text(String(guard.repeatSteerAfter))}`);
+      lines.push(`${c.faint('failure hard stop')} ${c.text(String(guard.failureHardStop))} ${c.faint('after')} ${c.text(String(guard.failureHardStopAfter))}`);
+      lines.push(`${c.faint('calls')} ${c.text(String(guard.calls))} ${c.faint('· steers')} ${c.text(String(guard.steers))} ${c.faint('· stops')} ${c.text(String(guard.stops))}`);
+    } else {
+      lines.push(c.faint('Belum ada turn. Jalankan task untuk melihat statistik.'));
+    }
+    lines.push('', c.brandBold('CACHE'));
+    lines.push(JSON.stringify(cache.stats(), null, 2).split('\n').map((line) => c.text(line)).join('\n'));
+    return lines;
+  }
+
   statusBody() {
     const s = this.state.status || {};
     const gatewayLine = (gateway) => {
@@ -1019,8 +1411,10 @@ class App {
       `${c.faint('agent')} ${c.text(s.agentName || 'Exelyn Babu')} ${c.faint('·')} ${c.text(s.version || '')}`,
       `${c.faint('provider')} ${c.text(s.provider || 'n/a')} ${c.faint('·')} ${s.online ? c.success('online') : c.error('API key belum di-set')}`,
       `${c.faint('model')} ${c.text(s.model || 'default')}`,
+      `${c.faint('project')} ${c.text(s.project ? `${s.project.id} · ${s.project.name}` : '-')}`,
+      `${c.faint('folders')} ${c.text(String(s.project?.folders?.length || 0))}`,
       `${c.faint('memory')} ${c.text(`${s.memory?.short || 0} short · ${s.memory?.long || 0} long · ${s.memory?.skills || 0} skills`)}`,
-      `${c.faint('tools')} ${c.text(String(s.toolCount || 0))}`,
+      `${c.faint('tools')} ${c.text(String(s.toolCount || 0))} ${c.faint('· toolsets')} ${c.text(String(s.toolsetCount || 0))}`,
       `${c.faint('daemon')} ${s.daemon ? c.success('aktif') : c.faint('mati')}`,
       `${c.faint('crew daemon')} ${s.crewDaemon?.running ? c.success(`aktif (PID ${s.crewDaemon.pid})`) : c.faint('mati')}`,
       `${c.faint('telegram')} ${gatewayLine(s.gateways?.telegram || {})}`,
@@ -1119,7 +1513,14 @@ class App {
 
   toolsBody() {
     const info = features.toolInfo();
-    const lines = [c.brandBold('PLUGIN')];
+    const lines = [
+      c.brandBold('BUILT-IN TOOLS'),
+      `${c.faint('total')} ${c.text(String(info.modern.length))} ${c.faint('· toolsets')} ${c.text(String(info.toolsetCount || 0))}`,
+      ...info.modern.slice(0, 60).map((tool) => `  ${c.brand(String(tool.name).padEnd(18))} ${c.faint(`[${tool.toolset}]`)} ${c.muted(tool.description || '')}`),
+      info.modern.length > 60 ? c.faint(`  … ${info.modern.length - 60} tool lagi`) : '',
+      '',
+      c.brandBold('PLUGIN'),
+    ];
     if (info.plugins.length === 0) lines.push(`  ${c.faint('(tidak ada)')}`);
     for (const plugin of info.plugins) lines.push(`  ${c.brand(plugin.name.padEnd(14))} ${c.muted(plugin.description || '')}`);
     lines.push('', c.brandBold('TERMUX:API'));
@@ -1228,6 +1629,82 @@ class App {
       value: path.join(result.path, item.name),
     }));
     this.openItems(`Direktori · ${result.path}`, items, '↑↓ pilih · ⏎ buka · esc tutup');
+  }
+
+  runPlan(task) {
+    return this.runAgent(task, { planOnly: true, recordUser: true });
+  }
+
+  openTodos() {
+    const lines = this.todos.length
+      ? this.todos.map((todo) => {
+          const mark = todo.status === 'done' ? c.success('[x]') : todo.status === 'in_progress' ? c.brand('[>]') : c.faint('[ ]');
+          return `${mark} ${c.muted(String(todo.id))}. ${c.text(todo.content)}`;
+        })
+      : [c.faint('Belum ada todo. Minta agent mengerjakan task multi-langkah.')];
+    this.openBody('Todo agent', lines);
+  }
+
+  openContext() {
+    const info = contextInfo(this.session?.messages || []);
+    const barWidth = Math.max(10, Math.min(40, (this.term?.size().cols || 80) - 24));
+    const filled = Math.round((info.percent / 100) * barWidth);
+    const bar = `${c.brand('█'.repeat(filled))}${c.faint('░'.repeat(Math.max(0, barWidth - filled)))}`;
+    this.openBody('Context window', [
+      `${c.faint('terpakai')} ${c.text(`${info.used.toLocaleString('id-ID')} token`)} ${c.faint('/')} ${c.text(`${info.limit.toLocaleString('id-ID')}`)} ${c.faint(`(${info.percent}%)`)}`,
+      bar,
+      '',
+      `${c.faint('pesan')} ${c.text(String(this.session?.messages?.length || 0))}`,
+      `${c.faint('estimasi')} ${c.text('4 karakter ≈ 1 token; nilai kasar untuk UI')}`,
+      '',
+      `${c.key('/compact')} ${c.muted('ringkas riwayat sesi')}`,
+    ]);
+  }
+
+  compactContext() {
+    if (!this.session) return;
+    const before = this.session.messages.length;
+    this.session.messages = compactMessages(this.session.messages, 12);
+    this.state.messages = this.session.messages;
+    this.refreshStatus();
+    this.saveSession();
+    this.addMessage({
+      role: 'system',
+      content: `Context diringkas: ${before} pesan → ${this.session.messages.length} pesan.`,
+    });
+    this.showToast('Context diringkas', 'success');
+  }
+
+  runRollback(args) {
+    const checkpoints = require('../agent/checkpoints');
+    const id = String(args || '').trim();
+    if (id) {
+      const result = checkpoints.restore(id);
+      if (result.ok) {
+        this.showToast(`Checkpoint dipulihkan: ${result.path}`, 'success', 6000);
+        this.addMessage({ role: 'system', content: `Checkpoint ${id} dipulihkan: ${result.path}` });
+      } else {
+        this.showToast(result.error, 'error');
+      }
+      return;
+    }
+    const items = checkpoints.list(30);
+    const lines = items.length
+      ? items.map((item) => `${c.key(item.id)} ${c.faint(new Date(item.ts).toLocaleString('id-ID'))} ${c.text(item.label)}`)
+      : [c.faint('Belum ada checkpoint. Checkpoint dibuat otomatis sebelum write/edit.')];
+    this.openBody('Checkpoints', [...lines, '', c.faint('Pakai /rollback <id> untuk memulihkan.')]);
+  }
+
+  runApprovals(args) {
+    const action = String(args || 'status').trim().toLowerCase();
+    if (action === 'on') this.autoApprove = true;
+    else if (action === 'off') this.autoApprove = false;
+    else if (action !== 'status') {
+      this.showToast('Pakai: /approvals [on|off|status]', 'warn');
+      return;
+    }
+    this.refreshStatus();
+    this.showToast(`Approval otomatis: ${this.autoApprove ? 'ON' : 'OFF'}`, this.autoApprove ? 'warn' : 'info');
   }
 
   async runLearn(target) {
