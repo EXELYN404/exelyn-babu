@@ -1,6 +1,7 @@
 'use strict';
 
-const https = require('https');
+const nvidia = require('../../provider/nvidia');
+const { safeErrorMessage } = require('../../utils/redact');
 const { loadPlugins } = require('../../tools/plugin_loader');
 const { buildSystemPrompt } = require('../system_prompt');
 
@@ -76,8 +77,6 @@ function buildTools() {
 
 async function think(ctx) {
   const { input, observations = [] } = ctx;
-  const apiKey = process.env.NVIDIA_API_KEY;
-  if (!apiKey) throw new Error('NVIDIA_API_KEY tidak ada');
 
   const now = new Date().toLocaleDateString('id-ID', {
     year: 'numeric',
@@ -130,80 +129,51 @@ ATURAN:
     });
   }
 
-  const body = JSON.stringify({
-    model: 'meta/llama-3.3-70b-instruct',
-    messages,
-    tools: buildTools(),
-    tool_choice: 'auto',
-    max_tokens: 300,
-    temperature: 0.1,
-  });
-
-  return new Promise((resolve) => {
-    const req = https.request(
-      {
-        hostname: 'integrate.api.nvidia.com',
-        path: '/v1/chat/completions',
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Length': Buffer.byteLength(body),
-        },
-      },
-      (res) => {
-        let d = '';
-        res.on('data', (c) => {
-          d += c;
-        });
-        res.on('end', () => {
-          try {
-            const json = JSON.parse(d);
-            const message = json.choices?.[0]?.message;
-            const toolCall = message?.tool_calls?.[0];
-
-            if (!toolCall) {
-              // LLM jawab langsung tanpa tool
-              const text = message?.content;
-              if (text)
-                return resolve({
-                  ok: true,
-                  thought: 'Direct answer',
-                  action: 'finish',
-                  input: text,
-                });
-              return resolve({
-                ok: false,
-                error: 'Tidak ada tool call atau content',
-              });
-            }
-
-            const name = toolCall.function.name;
-            const args = JSON.parse(toolCall.function.arguments || '{}');
-            const input_val =
-              args.query || args.url || args.answer || args.input || '';
-
-            console.log(`[react] Thought: ${message.content || '(thinking)'}`);
-            resolve({
-              ok: true,
-              thought: message.content || '',
-              action: name,
-              input: input_val,
-            });
-          } catch (err) {
-            resolve({ ok: false, error: `Parse error: ${err.message}` });
-          }
-        });
-      }
-    );
-    req.on('error', (e) => resolve({ ok: false, error: e.message }));
-    req.setTimeout(60000, () => {
-      req.destroy();
-      resolve({ ok: false, error: 'Timeout' });
+  try {
+    const model =
+      process.env.MODEL_THINKER ||
+      process.env.EXELYN_MODEL ||
+      'exelyn-auto/free';
+    const result = await nvidia.chat(messages, {
+      model,
+      tools: buildTools(),
+      toolChoice: 'auto',
+      maxTokens: 300,
+      temperature: 0.1,
     });
-    req.write(body);
-    req.end();
-  });
+    const message = result.message || {};
+    const toolCall = (result.tool_calls || [])[0];
+
+    if (!toolCall) {
+      const text = result.content || message.content;
+      if (text) {
+        return {
+          ok: true,
+          thought: 'Direct answer',
+          action: 'finish',
+          input: text,
+        };
+      }
+      return {
+        ok: false,
+        error: 'Tidak ada tool call atau content',
+      };
+    }
+
+    const name = toolCall.function?.name;
+    const args = JSON.parse(toolCall.function?.arguments || '{}');
+    const inputVal = args.query || args.url || args.answer || args.input || '';
+
+    console.log(`[react] Thought: ${message.content || '(thinking)'}`);
+    return {
+      ok: true,
+      thought: message.content || '',
+      action: name,
+      input: inputVal,
+    };
+  } catch (err) {
+    return { ok: false, error: safeErrorMessage(err) };
+  }
 }
 
 module.exports = { think };
