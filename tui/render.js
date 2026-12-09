@@ -312,12 +312,36 @@ function renderMessage(message, width, state) {
   return lines;
 }
 
+const messageCache = new WeakMap();
+
+function messageCacheKey(message, width, state) {
+  return [
+    width,
+    state.busy ? 1 : 0,
+    state.spinner % 2,
+    message.role,
+    message.streaming ? 1 : 0,
+    message.expanded ? 1 : 0,
+    message.toolStatus || '',
+    message.content == null ? 0 : String(message.content).length,
+    message.result == null ? 0 : String(message.result).length,
+  ].join('|');
+}
+
 function renderMessages(messages, width, state) {
   const lines = [];
   for (let i = 0; i < messages.length; i++) {
     const message = messages[i];
     if (i > 0) lines.push('');
-    lines.push(...renderMessage(message, width, state));
+    const key = messageCacheKey(message, width, state);
+    const cached = messageCache.get(message);
+    if (cached && cached.key === key) {
+      lines.push(...cached.lines);
+      continue;
+    }
+    const rendered = renderMessage(message, width, state);
+    messageCache.set(message, { key, lines: rendered });
+    lines.push(...rendered);
   }
   return lines;
 }
