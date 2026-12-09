@@ -37,6 +37,15 @@ npm run setup   # provider + model, saved to .env
 npm start       # full-screen TUI
 ```
 
+## Install in one line
+
+```bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
+exelyn-babu
+```
+
+The installer downloads the portable Linux runtime, puts it in `~/.local/share/exelyn-babu`, and adds an `exelyn-babu` command to `~/.local/bin`. No `npm install`, no build step. Node.js 18+ is required. Works on Linux, ChromeOS Linux, and Termux.
+
 ## Quick start
 
 **Requirements:** Node.js 18+ (20 LTS recommended), Git, and a terminal with UTF-8 and 256 colors. Bring one provider key, or run Ollama locally.
