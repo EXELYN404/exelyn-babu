@@ -64,12 +64,27 @@ test('welcome frame is safe at mobile and desktop sizes', () => {
 
 test('header reflects online and offline state', () => {
   const online = renderFrame(baseState(), { cols: 100, rows: 24 });
-  assert.match(stripAnsi(online.lines[0]), /online/);
+  assert.match(stripAnsi(online.lines.join('\n')), /online/);
   const offline = renderFrame(
     baseState({ status: { ...baseState().status, online: false } }),
     { cols: 100, rows: 24 }
   );
-  assert.match(stripAnsi(offline.lines[0]), /offline/);
+  assert.match(stripAnsi(offline.lines.join('\n')), /offline/);
+});
+
+test('banner stays fixed above the conversation', () => {
+  const welcome = renderFrame(baseState(), { cols: 100, rows: 24 });
+  const chat = renderFrame(
+    baseState({
+      messages: [
+        { role: 'user', content: 'halo', ts: Date.now() },
+        { role: 'assistant', content: 'Hai, saya Exelyn Babu.', ts: Date.now() },
+      ],
+    }),
+    { cols: 100, rows: 24 }
+  );
+  assert.deepEqual(chat.lines.slice(0, 3), welcome.lines.slice(0, 3));
+  assert.match(stripAnsi(chat.lines.slice(0, 3).join('\n')), /░█▀▀/);
 });
 
 test('transcript renders user, assistant, and code blocks without overflow', () => {

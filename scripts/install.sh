@@ -44,6 +44,18 @@ download "$ASSET_URL" "$TMP_DIR/exelyn-babu.tar.gz"
 mkdir -p "$DEST" "$BIN_DIR"
 tar -xzf "$TMP_DIR/exelyn-babu.tar.gz" -C "$DEST"
 
+# Carry over an existing provider config without printing its contents.
+if [ ! -f "$DEST/.env" ]; then
+  for candidate in "$PWD/.env" "$HOME/exelyn-babu/.env" "$HOME/.exelyn-babu/.env" "$HOME/.config/exelyn-babu/.env"; do
+    if [ -f "$candidate" ]; then
+      cp "$candidate" "$DEST/.env"
+      chmod 600 "$DEST/.env"
+      say "Imported existing provider config."
+      break
+    fi
+  done
+fi
+
 cat > "$BIN_DIR/exelyn-babu" <<EOF
 #!/usr/bin/env bash
 exec "$NODE_BIN" "$DEST/main.js" "\$@"
@@ -65,4 +77,4 @@ say ""
 say "Installed. Start with:"
 say "  exelyn-babu"
 say ""
-say "Inside the TUI, run /setup to add your provider API key."
+say "Your existing provider config is reused when found. Run /setup only to change it."
