@@ -70,7 +70,7 @@ function analyzePattern(conversation) {
   const output = conversation.output || '';
   const lower = input.toLowerCase();
 
-  let taskType = null;
+  let taskType;
   if (/\b(buat|bikin|generate)\s+(script|kode|app|api)\b/i.test(lower))
     taskType = 'code_gen';
   else if (

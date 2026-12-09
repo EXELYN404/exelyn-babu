@@ -2,25 +2,12 @@
 
 const fs = require('fs');
 const path = require('path');
-const https = require('https');
 const crypto = require('crypto');
 
 const MEMORY_DIR = path.join(__dirname, '..', 'memory');
 const VECTOR_FILE = path.join(MEMORY_DIR, 'vectors.json');
 
 let cache = null;
-
-function getApiKey() {
-  try {
-    const envFile = path.join(__dirname, '..', '.env');
-    if (!fs.existsSync(envFile)) return null;
-    const env = fs.readFileSync(envFile, 'utf8');
-    const match = env.match(/NVIDIA_API_KEY=(\S+)/);
-    return match ? match[1].trim() : null;
-  } catch {
-    return null;
-  }
-}
 
 function loadVectors() {
   if (cache) return cache;

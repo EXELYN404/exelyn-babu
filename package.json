@@ -1,7 +1,7 @@
 {
-  "name": "ai-agent-sibabu",
-  "version": "1.0.0",
-  "description": "SI BABU — AI Agent CLI",
+  "name": "exelyn-babu",
+  "version": "1.1.0",
+  "description": "EXELYN BABU — terminal intelligence agent (TUI)",
   "main": "main.js",
   "scripts": {
     "start": "node main.js",
@@ -12,14 +12,18 @@
     "crew:status": "node crew_ctl.js status",
     "crew:add": "node crew_ctl.js add",
     "crew:log": "node crew_ctl.js log",
-    "setup": "node setup.js",
-    "postinstall": "node -e \"console.log('✅ SI BABU terinstall!\\nEdit .env buat isi API key.\\nnpm start buat mulai.\")\"",
+    "setup": "node main.js --setup",
+    "postinstall": "node -e \"console.log('Exelyn Babu installed. Run npm run setup (TUI), then npm start.')\"",
     "update": "node -e \"require('./core/babu_update').applyUpdate()\"",
     "build": "bash build.sh",
     "check-update": "node -e \"const u = require('./core/babu_update'); const c = u.checkForUpdates(); console.log(c.updateAvailable ? 'Update available!' : 'Up to date')\"",
     "telegram": "node gateway/telegram.js",
     "gateway": "node gateway/telegram.js",
-    "whatsapp": "node gateway/whatsapp.js"
+    "whatsapp": "node gateway/whatsapp.js",
+    "test": "node --test test/*.test.js",
+    "plain": "node main.js --plain",
+    "tui": "node main.js",
+    "setup:cli": "node setup.js"
   },
   "engines": {
     "node": ">=16"
@@ -38,6 +42,8 @@
     "uuid": "^9.0.1"
   },
   "bin": {
+    "exelyn-babu": "./main.js",
+    "exelyn": "./main.js",
     "sibabu": "./main.js"
   },
   "pkg": {
@@ -49,7 +55,7 @@
     "targets": [
       "node18-linux-arm64"
     ],
-    "output": "bin/sibabu"
+    "output": "bin/exelyn-babu"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

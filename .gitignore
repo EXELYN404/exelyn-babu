@@ -11,9 +11,12 @@ build/
 # Memory
 memory/*.db
 memory/*.json
+memory/sessions/
 
 # Demo
 *.mp4
 
 output/*
-output/*
+
+# Agent workspace
+.openhands/

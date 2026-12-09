@@ -1,12 +1,13 @@
 'use strict';
 
 const babuSadar = require('../../core/babu_sadar');
-const babuEksplorasi = require('../../core/babu_eksplorasi');
 
 function isSelfQuery(input) {
-  const q = input.toLowerCase();
-
-  return /(siapa kamu|siapa lu|kamu siapa|lu ai apa|ai apa|tentang lu|diri lu|fitur|bisa apa|memory|crew|agent|si babu|babu)/i.test(q);
+  const q = String(input || '').toLowerCase();
+  const explicit =
+    /(siapa kamu|siapa lu|kamu siapa|lu siapa|kamu ai apa|lu ai apa|ai apa|tentang (lu|kamu)|diri (lu|kamu)|fitur (lu|kamu)|fitur apa|apa fitur|bisa apa|apa kemampuan|kemampuan (lu|kamu)|kamu bisa apa|lu bisa apa|siapa (si )?babu|siapa exelyn)/i;
+  if (explicit.test(q)) return true;
+  return /\bexelyn\b/i.test(q) && /(siapa|apa itu|tentang|fitur|kemampuan|bisa apa)/i.test(q);
 }
 
 function answerSelfQuery(input) {

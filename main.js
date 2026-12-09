@@ -1,25 +1,28 @@
+#!/usr/bin/env node
 'use strict';
 
+process.env.DOTENV_CONFIG_QUIET = 'true';
 require('dotenv').config();
 
 const readline = require('readline');
+const { redactSecrets } = require('./utils/redact');
 const os = require('os');
 
 const c = {
-  reset: '\x1b[0m',
-  bold: '\x1b[1m',
-  dim: '\x1b[2m',
-  cyan: '\x1b[36m',
-  green: '\x1b[32m',
-  yellow: '\x1b[33m',
-  red: '\x1b[31m',
-  magenta: '\x1b[35m',
+  reset: '\u001b[0m',
+  bold: '\u001b[1m',
+  dim: '\u001b[2m',
+  cyan: '\u001b[36m',
+  green: '\u001b[32m',
+  yellow: '\u001b[33m',
+  red: '\u001b[31m',
+  magenta: '\u001b[35m',
 };
 
-const AGENT_NAME = process.env.AGENT_NAME || 'si babu';
+const AGENT_NAME = process.env.AGENT_NAME || 'Exelyn Babu';
 let USER_NAME = os.userInfo().username || 'user';
 try {
-  const mind    = require('./core/babu_mind');
+  const mind = require('./core/babu_mind');
   const profile = mind.getUserProfile ? mind.getUserProfile() : {};
   if (profile.name) USER_NAME = profile.name;
 } catch {}
@@ -28,34 +31,45 @@ function getGreeting() {
   const h = new Date().getHours();
   const time =
     h < 11
-      ? 'selamat pagi ☀️'
+      ? 'selamat pagi'
       : h < 15
-        ? 'selamat siang 🌤️'
+        ? 'selamat siang'
         : h < 18
-          ? 'selamat sore 🌇'
-          : 'selamat malam 🌙';
+          ? 'selamat sore'
+          : 'selamat malam';
   const list = [
     'halo, butuh bantuan apa?',
-    'selamat datang 😄 mau ngapain?',
+    'selamat datang. mau ngapain?',
     'halo, ada yang bisa gue bantu?',
     'yo, lagi butuh apa?',
     `${time}, ada yang bisa gue bantu?`,
-    'siap nerima perintah 😎 mau ngapain?',
+    'siap nerima perintah. mau ngapain?',
   ];
   return list[Math.floor(Math.random() * list.length)];
 }
 
 function printBanner() {
-  const provider = process.env.AI_PROVIDER || 'gemini';
+  const provider = process.env.AI_PROVIDER || 'nvidia';
+  let banner;
+  try {
+    banner = require('./tui/banner').renderBanner(process.stdout.columns || 80, {
+      version: require('./tui/features').readVersion(),
+      provider,
+    });
+  } catch {
+    banner = [`${c.cyan}${c.bold}EXELYN BABU${c.reset}`];
+  }
+  let online = false;
+  try {
+    online = require('./provider/router').hasAnyProvider();
+  } catch {}
+  console.log('');
+  for (const line of banner) console.log(line);
   console.log(`
-${c.cyan}${c.bold}========================================
-  AI AGENT — SI BABU
-========================================${c.reset}
-${c.bold}  Status   :${c.reset} ${c.green}ONLINE${c.reset}
-${c.bold}  Mode     :${c.reset} Multi-Agent System
+${c.bold}  Status   :${c.reset} ${online ? `${c.green}ONLINE${c.reset}` : `${c.yellow}OFFLINE${c.reset}`}
+${c.bold}  Mode     :${c.reset} Plain CLI (TUI tersedia di terminal interaktif)
 ${c.bold}  Provider :${c.reset} ${provider}
 ${c.bold}  Memory   :${c.reset} ${c.green}ACTIVE${c.reset}
-${c.bold}  Gateway  :${c.reset} CLI (Terminal)
 ${c.dim}----------------------------------------
   Tips:
   • Ketik apa saja untuk mulai
@@ -69,22 +83,18 @@ function agentSay(msg) {
   console.log(`\n${c.magenta}${c.bold}${AGENT_NAME}>${c.reset} ${msg}\n`);
 }
 
-// Filter output internal yang tidak perlu ditampilkan ke user
 function cleanOutput(text) {
   if (!text) return text;
-  // Filter output checker/verifier yang bocor
   if (
     /^(STATUS:|ISSUES:|SUMMARY:|Review Kode|STATUS: PASS|STATUS: FAIL)/m.test(
       text
     )
   ) {
-    // Ambil hanya bagian setelah EXPLANATION jika ada
-    const expMatch = text.match(/EXPLANATION[:s]+([sS]+)/i);
+    const expMatch = text.match(/EXPLANATION[:\s]+([\s\S]+)/i);
     if (expMatch) return expMatch[1].trim();
-    return null; // buang semua kalau pure checker output
+    return null;
   }
 
-  // Bersihkan sisa markdown kalau masih ada
   return text
     .replace(/^#{1,4}\s+.+$/gm, '')
     .replace(/\*\*(.+?)\*\*/g, '$1')
@@ -92,7 +102,6 @@ function cleanOutput(text) {
     .trim();
 }
 
-// Output chunker
 function printOutput(text) {
   const clean = cleanOutput(text);
   if (!clean) return;
@@ -123,16 +132,15 @@ function printOutput(text) {
   }
 }
 
-// Loader
 const frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
-let loaderInterval = null,
-  loaderIdx = 0;
+let loaderInterval = null;
+let loaderIdx = 0;
 
 function startLoader() {
   process.stdout.write('\n');
   loaderInterval = setInterval(() => {
     process.stdout.write(
-      `\r${c.dim}${frames[loaderIdx++ % frames.length]} si babu lagi mikir...${c.reset}`
+      `\r${c.dim}${frames[loaderIdx++ % frames.length]} ${AGENT_NAME} lagi mikir...${c.reset}`
     );
   }, 100);
 }
@@ -141,7 +149,7 @@ function stopLoader() {
   if (!loaderInterval) return;
   clearInterval(loaderInterval);
   loaderInterval = null;
-  process.stdout.write('\r' + ' '.repeat(40) + '\r');
+  process.stdout.write('\r' + ' '.repeat(48) + '\r');
 }
 
 function handleCommand(input) {
@@ -151,7 +159,15 @@ function handleCommand(input) {
   help      — tampilkan pesan ini
   status    — status task & memory
   clear     — bersihkan layar
-  exit/quit — keluar\n`);
+  exit/quit — keluar
+  update    — cek & pasang update
+  pelajari <file> — masukkan dokumen ke RAG
+  task      — lihat task queue
+  daemon start|stop|status — kontrol daemon
+  stats     — statistik agent
+
+${c.dim}Tip: jalankan tanpa --plain di terminal interaktif untuk membuka TUI penuh.${c.reset}
+`);
     return true;
   }
   if (cmd === 'clear') {
@@ -161,7 +177,6 @@ function handleCommand(input) {
     return true;
   }
 
-  // Command: pelajari [file] — RAG ingest
   if (cmd.startsWith('pelajari ') || cmd.startsWith('learn ')) {
     const filePath = input.replace(/^(pelajari|learn)\s+/i, '').trim();
     const rag = require('./tools/rag');
@@ -179,7 +194,6 @@ function handleCommand(input) {
       .catch((e) => agentSay(`error: ${e.message}`));
     return true;
   }
-  // Command: task status
   if (cmd === 'task' || cmd === 'tasks') {
     const queue = require('./utils/task_queue');
     const tasks = queue.load();
@@ -192,12 +206,11 @@ function handleCommand(input) {
             `[${t.status.toUpperCase()}] ${t.input.slice(0, 50)} — ${t.progress}%`
         )
         .join('\n');
-      agentSay('📋 Task Queue:\n' + list);
+      agentSay('Task Queue:\n' + list);
     }
     return true;
   }
 
-  // Command: daemon start/stop/status
   if (cmd === 'daemon start') {
     const { exec } = require('child_process');
     exec(
@@ -206,7 +219,7 @@ function handleCommand(input) {
         if (err) agentSay('Gagal start daemon: ' + err.message);
         else
           agentSay(
-            '✅ Daemon started! Si babu sekarang jalan di background.\nCek progress dengan ketik "task"'
+            'Daemon started! Exelyn Babu sekarang jalan di background.\nCek progress dengan ketik "task"'
           );
       }
     );
@@ -222,7 +235,7 @@ function handleCommand(input) {
       try {
         process.kill(parseInt(pid), 'SIGTERM');
         fs.unlinkSync(pidFile);
-        agentSay('✅ Daemon stopped.');
+        agentSay('Daemon stopped.');
       } catch {
         agentSay('Daemon tidak berjalan.');
       }
@@ -240,7 +253,7 @@ function handleCommand(input) {
       const pid = fs.readFileSync(pidFile, 'utf8').trim();
       try {
         process.kill(parseInt(pid), 0);
-        agentSay(`✅ Daemon aktif (PID: ${pid})`);
+        agentSay(`Daemon aktif (PID: ${pid})`);
       } catch {
         agentSay('Daemon tidak berjalan.');
       }
@@ -254,7 +267,7 @@ function handleCommand(input) {
     const logger = require('./utils/logger');
     const s = logger.getStats();
     agentSay(
-      `📊 Stats:\n  Uptime     : ${s.uptime}\n  Requests   : ${s.requests}\n  Chat       : ${s.chatCount || 0}\n  Build      : ${s.buildCount || 0}\n  Research   : ${s.reactCount || 0}\n  Errors     : ${s.errors}\n  Log file   : ${logger.LOG_FILE}`
+      `Stats:\n  Uptime     : ${s.uptime}\n  Requests   : ${s.requests}\n  Chat       : ${s.chatCount || 0}\n  Build      : ${s.buildCount || 0}\n  Research   : ${s.reactCount || 0}\n  Errors     : ${s.errors}\n  Log file   : ${logger.LOG_FILE}`
     );
     return true;
   }
@@ -275,65 +288,58 @@ Tone   : ${mem.profile?.tone || 'santai'}\n`);
   return false;
 }
 
-
-// ─── Auto check update saat startup ─────────────────────────────
 async function checkUpdateOnStartup() {
   try {
     const updater = require('./core/babu_update');
-    const result  = updater.checkForUpdates();
+    const result = updater.checkForUpdates();
     if (result.updateAvailable) {
       console.log(`${c.yellow}╔══════════════════════════════════════════════╗${c.reset}`);
-      console.log(`${c.yellow}║  🆕 UPDATE TERSEDIA!                         ║${c.reset}`);
+      console.log(`${c.yellow}║  UPDATE TERSEDIA                             ║${c.reset}`);
       console.log(`${c.yellow}║  Local : ${result.local.padEnd(36)}║${c.reset}`);
       console.log(`${c.yellow}║  Remote: ${result.remote.padEnd(36)}║${c.reset}`);
       console.log(`${c.yellow}╚══════════════════════════════════════════════╝${c.reset}`);
-      console.log(`${c.dim}  Ketik "update" untuk update otomatis${c.reset}
-`);
+      console.log(`${c.dim}  Ketik "update" untuk update otomatis${c.reset}\n`);
     }
   } catch {}
 }
 
-// Cek update di background — tidak block startup
-checkUpdateOnStartup();
-
-async function main() {
+async function plainMain() {
   printBanner();
+  await checkUpdateOnStartup();
 
-  const provider = process.env.AI_PROVIDER || 'gemini';
+  const provider = process.env.AI_PROVIDER || 'nvidia';
   const keyMap = {
     gemini: 'GEMINI_API_KEY',
     nvidia: 'NVIDIA_API_KEY',
-    grok: 'GROK_API_KEY',
+    groq: 'GROQ_API_KEY',
+    openrouter: 'OPENROUTER_API_KEY',
+    openai: 'OPENAI_API_KEY',
   };
   const requiredKey = keyMap[provider];
   if (requiredKey && !process.env[requiredKey]) {
-    console.warn(
-      `${c.yellow}⚠️  ${requiredKey} belum di-set di .env${c.reset}\n`
-    );
+    console.warn(`${c.yellow}${requiredKey} belum di-set di .env${c.reset}\n`);
   }
 
-  // ─── Gateway auto-start ─────────────────────────────────────────
-if (process.env.TELEGRAM_GATEWAY === 'true' && process.env.TELEGRAM_BOT_TOKEN) {
-  try {
-    require('./gateway/telegram');
-  } catch (err) {
-    console.warn('[gateway] Telegram gagal start: ' + err.message);
+  if (process.env.TELEGRAM_GATEWAY === 'true' && process.env.TELEGRAM_BOT_TOKEN) {
+    try {
+      require('./gateway/telegram');
+    } catch (err) {
+      console.warn('[gateway] Telegram gagal start: ' + redactSecrets(err.message));
+    }
   }
-}
-
-if (process.env.WA_GATEWAY === 'true') {
-  try {
-    require('./gateway/whatsapp');
-  } catch (err) {
-    console.warn('[gateway] WhatsApp gagal start: ' + err.message);
+  if (process.env.WA_GATEWAY === 'true') {
+    try {
+      require('./gateway/whatsapp');
+    } catch (err) {
+      console.warn('[gateway] WhatsApp gagal start: ' + redactSecrets(err.message));
+    }
   }
-}
 
-let orchestrator;
+  let orchestrator;
   try {
     orchestrator = require('./orchestrator');
   } catch (err) {
-    console.error(`${c.red}[FATAL] ${err.message}${c.reset}`);
+    console.error(`${c.red}[FATAL] ${redactSecrets(err.message)}${c.reset}`);
     process.exit(1);
   }
 
@@ -353,7 +359,7 @@ let orchestrator;
       }
 
       if (['exit', 'quit', 'bye'].includes(input.toLowerCase())) {
-        agentSay('oke, sampai jumpa! 👋');
+        agentSay('oke, sampai jumpa!');
         rl.close();
         process.exit(0);
       }
@@ -363,9 +369,8 @@ let orchestrator;
         return;
       }
 
-      // Handle tampilkan file — bypass orchestrator
       const showMatch = input.match(
-        /^(?:tampilkan|tampil|buka|lihat|baca|show)\s+([\w.\/\-]+\.\w{1,5})(?:\s+dan\s+([\w.\/\-]+\.\w{1,5}))?/i
+        /^(?:tampilkan|tampil|buka|lihat|baca|show)\s+([\w./-]+\.\w{1,5})(?:\s+dan\s+([\w./-]+\.\w{1,5}))?/i
       );
       if (showMatch) {
         const fileTool = require('./tools/file');
@@ -391,22 +396,20 @@ let orchestrator;
 
       let result;
       try {
-
-        // Command: update
         if (input.trim().toLowerCase() === 'update') {
-          console.log('\x1b[33m[UPDATE] Mengecek update...\x1b[0m');
+          console.log(`${c.yellow}[UPDATE] Mengecek update...${c.reset}`);
           const updater = require('./core/babu_update');
-          const check   = updater.checkForUpdates();
+          const check = updater.checkForUpdates();
           if (!check.updateAvailable) {
-            console.log('\x1b[32m✅ SI BABU sudah versi terbaru!\x1b[0m\n');
+            console.log(`${c.green}Exelyn Babu sudah versi terbaru!${c.reset}\n`);
           } else {
-            console.log('\x1b[33m[UPDATE] Update ditemukan, mengunduh...\x1b[0m');
-            const result = updater.applyUpdate();
-            if (result.success) {
-              console.log('\x1b[32m✅ Update berhasil ke ' + result.version + '!\x1b[0m');
-              console.log('\x1b[2mRestart SI BABU untuk pakai versi terbaru.\x1b[0m\n');
+            console.log(`${c.yellow}[UPDATE] Update ditemukan, mengunduh...${c.reset}`);
+            const updateResult = updater.applyUpdate();
+            if (updateResult.success) {
+              console.log(`${c.green}Update berhasil ke ${updateResult.version}!${c.reset}`);
+              console.log(`${c.dim}Restart Exelyn Babu untuk pakai versi terbaru.${c.reset}\n`);
             } else {
-              console.log('\x1b[31m❌ Update gagal: ' + result.error + '\x1b[0m\n');
+              console.log(`${c.red}Update gagal: ${updateResult.error}${c.reset}\n`);
             }
           }
           prompt();
@@ -417,8 +420,8 @@ let orchestrator;
         result = await orchestrator.run(input);
       } catch (err) {
         stopLoader();
-        agentSay(`eh bentar, gue lagi error dikit 😅 — ${err.message}`);
-        console.error('[main] EXCEPTION:', err.stack);
+        agentSay(`eh bentar, gue lagi error dikit — ${redactSecrets(err.message)}`);
+        console.error('[main] EXCEPTION:', redactSecrets(err.stack));
         prompt();
         return;
       }
@@ -436,12 +439,11 @@ let orchestrator;
       if (!result.success) {
         if (result.clarification) {
           agentSay(
-            `maksud lo yang mana ya? jelasin dikit dong 😄\n\n${result.clarification}`
+            `maksud lo yang mana ya? jelasin dikit dong\n\n${result.clarification}`
           );
         } else {
-          agentSay('eh bentar, gue lagi error dikit 😅 coba ulang lagi ya');
-          if (process.env.DEBUG)
-            console.log(`${c.dim}(${result.error})${c.reset}`);
+          agentSay('eh bentar, gue lagi error dikit. coba ulang lagi ya');
+          if (process.env.DEBUG) console.log(`${c.dim}(${result.error})${c.reset}`);
         }
       } else {
         if (process.env.DEBUG && result.steps?.length) {
@@ -460,7 +462,6 @@ let orchestrator;
             isBuild
           );
 
-        // Skip display kalau sudah di-stream
         if (result._streamed) {
           prompt();
           return;
@@ -469,23 +470,20 @@ let orchestrator;
         if (isBuild) {
           const fileList =
             savedFiles.length > 0
-              ? savedFiles.map((f) => '  📄 ' + f).join('\n')
+              ? savedFiles.map((f) => '  ' + f).join('\n')
               : '  (tidak ada file tersimpan)';
           agentSay(
-            '✅ Done! File tersimpan:\n' +
+            'Done! File tersimpan:\n' +
               fileList +
               '\n\nKetik "tampilkan [nama file]" untuk lihat isinya.'
           );
         } else {
           const cleaned = result.output;
           if (!cleaned || cleaned.trim() === '') {
-            agentSay('✅ Task selesai!');
+            agentSay('Task selesai!');
           } else {
             if (process.env.DEBUG)
-              console.log(
-                '[main] cleaned:',
-                JSON.stringify(cleaned?.slice(0, 100))
-              );
+              console.log('[main] cleaned:', JSON.stringify(cleaned?.slice(0, 100)));
             printOutput(cleaned);
           }
         }
@@ -498,31 +496,93 @@ let orchestrator;
   prompt();
 }
 
-process.on('uncaughtException', (err) => {
-  stopLoader();
-  console.error(`\n${c.red}[ERROR] ${err.message}${c.reset}`);
-});
-process.on('unhandledRejection', (reason) => {
-  stopLoader();
-  console.error(`\n${c.red}[ERROR] ${reason}${c.reset}`);
-});
-// Handle Ctrl+C gracefully (even in raw mode)
-process.stdin.on('keypress', (chunk, key) => {
-  if (key && key.ctrl && key.name === 'c') {
-    console.log('\n👋 Sampai jumpa!');
+function printHelp() {
+  console.log(`
+EXELYN BABU — terminal intelligence
+
+Usage:
+  node main.js              Buka TUI (default di terminal interaktif)
+  node main.js --plain      Mode CLI sederhana (legacy)
+  node main.js --setup      Buka setup di TUI (default)
+  node main.js --check      Cek semua modul bisa dimuat
+  node main.js --version    Tampilkan versi
+  node main.js --help       Tampilkan bantuan ini
+
+TUI:
+  Ctrl+K palette · Ctrl+L clear · Ctrl+T chat/crew · Ctrl+C exit
+  /help untuk semua perintah, /crew untuk tim multi-agent.
+`);
+}
+
+function printVersion() {
+  try {
+    console.log(require('./tui/features').readVersion());
+  } catch {
+    console.log('dev');
+  }
+}
+
+function runCheck() {
+  require('./orchestrator');
+  require('./tui');
+  require('./agent/system_prompt');
+  require('./provider/router');
+  console.log('ok');
+  process.exit(0);
+}
+
+async function bootstrap() {
+  const args = process.argv.slice(2);
+  if (args.includes('--help') || args.includes('-h')) {
+    printHelp();
     process.exit(0);
   }
-});
+  if (args.includes('--version') || args.includes('-v')) {
+    printVersion();
+    process.exit(0);
+  }
+  if (args.includes('--check')) {
+    runCheck();
+    return;
+  }
 
-process.on('SIGINT', () => {
-  stopLoader();
-  process.stdout.write(
-    `\n${c.dim}(Ctrl+C — ketik "exit" untuk keluar)${c.reset}\n`
-  );
-  process.stdout.write(`${c.cyan}${USER_NAME}>${c.reset} `);
-});
+  if (args.includes('--setup')) {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      const { spawnSync } = require('child_process');
+      const result = spawnSync(process.execPath, [require('path').join(__dirname, 'setup.js')], {
+        stdio: 'inherit',
+        cwd: __dirname,
+      });
+      process.exit(result.status == null ? 1 : result.status);
+    }
+    const app = await require('./tui').launch({ skipAutoSetup: true });
+    if (app) {
+      app.openSetup();
+      return;
+    }
+  }
 
-main().catch((err) => {
-  console.error(`${c.red}[FATAL] ${err.message}${c.reset}`);
+  const plain =
+    args.includes('--plain') ||
+    args.includes('--legacy') ||
+    !process.stdin.isTTY ||
+    !process.stdout.isTTY;
+
+  if (plain) {
+    await plainMain();
+    return;
+  }
+
+  try {
+    const app = await require('./tui').launch();
+    if (!app) await plainMain();
+  } catch (err) {
+    console.error(`${c.red}[TUI] gagal start: ${redactSecrets(err.message)}${c.reset}`);
+    await plainMain();
+  }
+}
+
+bootstrap().catch((err) => {
+  console.error(`${c.red}[FATAL] ${redactSecrets(err.message)}${c.reset}`);
   process.exit(1);
 });
