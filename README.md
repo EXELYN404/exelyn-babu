@@ -100,6 +100,40 @@ pkg install -y termux-api
 
 Setelah itu pasang aplikasi **Termux:API** dari F-Droid. Tanpa Termux:API, TUI tetap berjalan; tool HP saja yang tidak aktif.
 
+### ChromeOS — Linux (Penguin)
+
+ChromeOS menjalankan container Debian lewat **Linux development environment (Crostini)**. Buka aplikasi **Terminal** (hostname biasanya `penguin`), lalu:
+
+```bash
+sudo apt update
+sudo apt install -y nodejs npm git
+node -v
+npm -v
+```
+
+Jika `node -v` masih di bawah 18, pasang Node 20 dari NodeSource:
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt install -y nodejs
+```
+
+Lalu lanjutkan:
+
+```bash
+git clone https://github.com/EXELYN404/exelyn-babu.git
+cd exelyn-babu
+npm install
+cp .env.example .env
+npm start
+```
+
+Terminal ChromeOS mendukung TUI selama jendela Terminal cukup lebar. Jika `npm install` gagal karena permission, jangan pakai `sudo npm`; perbaiki ownership folder:
+
+```bash
+sudo chown -R "$USER:$USER" ~/exelyn-babu
+```
+
 ### Linux
 
 Debian/Ubuntu:
@@ -205,6 +239,7 @@ npm run plain
 | Platform | Terminal yang didukung | Instalasi |
 |---|---|---|
 | Android | Termux, tmux di dalam Termux | `bash install.sh` atau `npm install` |
+| ChromeOS | Linux (Penguin/Crostini), VS Code Remote | `sudo apt install nodejs npm git`, lalu `npm install` |
 | Linux | GNOME Terminal, Konsole, Xfce Terminal, Kitty, Alacritty, WezTerm, xterm, tmux/screen, VS Code | `npm install` |
 | macOS | Terminal.app, iTerm2, Ghostty, Kitty, WezTerm, Warp, VS Code | `npm install` |
 | Windows | Windows Terminal + PowerShell 7, VS Code | `npm install` |
