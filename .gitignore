@@ -12,6 +12,7 @@ build/
 memory/*.db
 memory/*.json
 memory/sessions/
+memory/autonomy/
 
 # Demo
 *.mp4

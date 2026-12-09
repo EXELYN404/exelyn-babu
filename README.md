@@ -226,6 +226,72 @@ Type `/help` for every command and shortcut. The command palette reads from the 
 | `/setup` · `/provider` · `/model` | Reconfigure without leaving the TUI |
 | `/doctor` · `/logs` | Environment checks and captured agent logs |
 | `/update` · `/check-update` | Update from Git |
+| `/autonomy` | Autonomous suite: watchdog, supervisor, routines, janitor, incidents, local model |
+| `/jobs` | Autonomy job history and last reports |
+
+## Autonomous mode
+
+Exelyn Babu can run deterministic maintenance jobs without an LLM token, then report every result to the TUI and to the connected Telegram bot.
+
+| Feature | What it does | Token-free |
+| --- | --- | --- |
+| Repo watchdog | Runs package scripts on changed repos, classifies failures, applies safe repairs, retries | Yes |
+| Service supervisor | Checks PID/port/health, restarts configured services with backoff | Yes |
+| Routine queue | Runs JSON-defined maintenance steps with timeout and retry | Yes |
+| Workspace janitor | Finds large files, secrets, stale branches, TODOs, and `npm audit` CVEs | Yes |
+| Incident miner | Clusters repeated failures and writes recovery skills | Yes |
+| Termux policy | Blocks heavy jobs on low battery, metered network, or quiet hours | Yes |
+| Local model | Optional SmolLM2/Qwen GGUF for summaries and action selection | No API token |
+
+```text
+/autonomy status
+/autonomy run watchdog
+/autonomy run janitor
+/autonomy jobs
+/autonomy report
+/autonomy telegram test
+/autonomy model path /path/to/model.gguf
+/autonomy model url http://127.0.0.1:8080/completion
+/autonomy termux
+/autonomy incidents mine
+```
+
+State lives in `memory/autonomy/` (`config.json`, `jobs.json`, `reports.json`, `incidents.json`, `routines.json`). Telegram reports use the existing bot token in `.env`; if no chat ID is configured, the sender discovers the latest chat from `getUpdates` when the gateway is not already polling.
+
+### Local model for 2 GB Android
+
+Use `llama.cpp` with a GGUF file, not Ollama. Start with **SmolLM2-360M-Instruct Q4_K_M** (~258 MB). If free RAM is under 600 MB, use **SmolLM2-135M-Instruct Q4_K_M** (~101 MB). **Qwen2.5-0.5B-Instruct Q4_K_M** (~469 MB) is optional for better Indonesian summaries, but only when the phone has enough free RAM.
+
+```bash
+export EXELYN_LOCAL_MODEL="$HOME/models/smollm2-360m-instruct-q4_k_m.gguf"
+export EXELYN_LLAMA_BIN="llama-cli"
+```
+
+The model is loaded on demand. The autonomy loop still works with rules and templates when the model is unavailable.
+
+Example `memory/autonomy/config.json` additions:
+
+```json
+{
+  "supervisor": {
+    "services": [
+      { "name": "api", "command": "node", "args": ["server.js"], "port": 3000, "pidFile": "logs/api.pid", "healthUrl": "http://127.0.0.1:3000/health" }
+    ]
+  },
+  "routines": {
+    "items": [
+      {
+        "id": "nightly",
+        "name": "nightly",
+        "intervalMs": 86400000,
+        "steps": [
+          { "name": "test", "command": "npm", "args": ["test"], "timeoutMs": 180000 }
+        ]
+      }
+    ]
+  }
+}
+```
 
 ## Providers
 
@@ -294,6 +360,7 @@ utils/projects.js        multi-folder project store
 tui/                     renderer, editor, palette, sessions, capture
 provider/                NVIDIA, Groq, OpenRouter, Gemini, OpenAI, Ollama
 tools/                   web, browser, RAG, files, plugins, Termux:API
+agent/autonomy/          scheduler, watchdog, supervisor, janitor, routines, incidents, local model
 gateway/                 Telegram and WhatsApp
 ```
 
