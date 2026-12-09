@@ -42,7 +42,7 @@ npm start       # full-screen TUI
 Works on Linux, ChromeOS Linux, and Termux. The installer detects Termux and downloads the Termux package; otherwise it uses the Linux package.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.4/install-v1.2.4.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.5/install-v1.2.5.sh | bash
 ```
 
 Then continue setup:
@@ -69,7 +69,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.4/install-v1.2.4.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.5/install-v1.2.5.sh | bash
 exelyn-babu --plain
 ```
 
@@ -120,7 +120,7 @@ npm run plain
 The same interface adapts from a phone to a wide desktop terminal. The sidebar appears when there is room; the transcript, input, and status bar stay usable at 20 columns.
 
 ```text
-◈  EXELYN BABU  v1.1.0 ● online   nvidia · exelyn-auto/free   13.20
+◈  EXELYN BABU  v1.2.5 ● online   nvidia · exelyn-auto/free   13.20
  Crew   Chat    auth refactor memory 12 / 40 / 6   msgs 3
 ────────────────────────────────────────────────────────────────────────────────────────────────────────
 SESI                       │ › You  13.19
@@ -139,7 +139,7 @@ STATUS                     │
 provider nvidia            │
 model exelyn-auto/free     │
 memory 12 / 40 / 6         │
-tools 98                   │
+tools 99                   │
 approval manual            │
 plugins 0 · termux 0       │
 daemon mati                │
@@ -161,8 +161,8 @@ On Termux/Android, mouse tracking stays off by default so the soft keyboard keep
 | **One frame, zero context switching** | Provider, model, session, project, memory, tool progress, and approval state live in the same screen. Agent logs are captured so they never break the frame. |
 | **Projects, not just a cwd** | A project can span several folders. Write `@web/src/auth.ts` and the agent knows which root you mean. The active project flows through tools, prompt, sidebar, and `/status`. |
 | **Skills that compound** | The Skills Hub ships with curated playbooks. After a successful multi-tool task, `autoCreate()` writes a reusable `task-*` skill. Only the skill index enters the prompt; full content loads on demand. |
-| **Guardrails, not hope** | Repeated tool calls get steered. Repeated failures hard-stop with a clear blocker. Every write/edit creates a checkpoint you can restore with `/rollback`. |
-| **Fast where it matters** | Read-tool results and prompt fragments are cached with TTLs. Write/exec invalidates the cache automatically. Native tool calls are available with `EXELYN_NATIVE_TOOLS=1`. |
+| **Guardrails, not hope** | A failed tool call becomes an observation, not a dead end. Repeated identical calls are steered, then stopped with a blocker report that lists what was tried. Repeated failures stay recoverable unless you opt into `EXELYN_FAILURE_HARD_STOP=1`. Every write/edit creates a checkpoint you can restore with `/rollback`. |
+| **Fast where it matters** | Read-tool results and prompt fragments are cached with TTLs. Write/exec invalidates the cache automatically. Native tool calls work with NVIDIA and Ollama through `EXELYN_NATIVE_TOOLS=1`; native schemas only advertise each tool's real arguments. |
 | **Any model, one interface** | NVIDIA NIM, Groq, OpenRouter, Gemini, OpenAI, or local Ollama. Switch provider or model from the TUI without restarting. `exelyn-auto/free` walks a fallback chain when a model rate-limits or times out. |
 | **Crew when you need it** | PM, Architect, Researcher, Builder, and QA can work in one session, or in the background through the crew daemon. |
 | **Actually portable** | Termux, Linux, macOS, native Windows, WSL2, SSH, tmux, containers, and VS Code terminals. Same TUI, same commands, same memory format. |
@@ -259,6 +259,21 @@ Exelyn Babu can run deterministic maintenance jobs without an LLM token, then re
 ```
 
 State lives in `memory/autonomy/` (`config.json`, `jobs.json`, `reports.json`, `incidents.json`, `routines.json`). Reports are appended to the normal TUI chat, not a separate full-screen panel. Telegram reports use the existing bot token in `.env`; private chats that message the gateway are remembered in `memory/autonomy/telegram-chats.json`, and the sender also checks `TELEGRAM_CHAT_ID`, `TELEGRAM_ALLOWED_CHAT_IDS`, or `getUpdates` when the gateway is not polling.
+
+### Ollama as the main provider
+
+Ollama can drive the full agent loop, including native tool calls. Pull a tool-capable model first.
+
+```bash
+ollama pull qwen2.5:7b
+export AI_PROVIDER=ollama
+export OLLAMA_MODEL=qwen2.5:7b
+export EXELYN_NATIVE_TOOLS=1
+export OLLAMA_TIMEOUT_MS=600000
+export OLLAMA_NUM_CTX=8192
+```
+
+CPU-only machines need the longer timeout and an explicit context. `EXELYN_MAX_CONTEXT_CHARS` caps the system prompt; lower it to `6000` on a small box. The same loop recovers from a failed command, sends the error back to the model, and only stops with a blocker report after the retry budget is spent.
 
 ### Local model for 2 GB Android
 

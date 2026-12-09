@@ -16,6 +16,7 @@ function resolveConfig(ctx = {}) {
         ? envRepeat !== '0'
         : false,
     repeatHardStopAfter: number(ctx.repeatHardStopAfter || process.env.EXELYN_REPEAT_HARD_STOP_AFTER, 3),
+    repeatRecoverAfter: number(ctx.repeatRecoverAfter || process.env.EXELYN_REPEAT_RECOVER_AFTER, 3),
     failureHardStopAfter: number(ctx.failureHardStopAfter || process.env.EXELYN_FAILURE_HARD_STOP_AFTER, 3),
     failureHardStop: ctx.failureHardStop != null
       ? Boolean(ctx.failureHardStop)
@@ -59,7 +60,7 @@ function checkRepeat(state, name, args) {
       repeated,
       message: hardStop
         ? `Hard stop: tool ${name} terus dipanggil dengan argumen yang sama (${count + repeated} kali). Hentikan pengulangan dan laporkan blocker.`
-        : `Tool ${name} sudah dipanggil ${count} kali dengan argumen yang sama. Jangan ulangi; gunakan hasil sebelumnya atau ubah pendekatan.`,
+        : `Tool ${name} sudah dipanggil ${count + repeated} kali dengan argumen yang sama. Jangan ulangi; gunakan hasil sebelumnya atau ubah pendekatan.`,
     };
   }
   state.calls.set(key, count + 1);
@@ -99,6 +100,7 @@ function stats(state) {
     repeatSteerAfter: state.config.repeatSteerAfter,
     repeatHardStop: state.config.repeatHardStop,
     repeatHardStopAfter: state.config.repeatHardStopAfter,
+    repeatRecoverAfter: state.config.repeatRecoverAfter,
     failureHardStopAfter: state.config.failureHardStopAfter,
     failureHardStop: state.config.failureHardStop,
     calls: state.calls.size,

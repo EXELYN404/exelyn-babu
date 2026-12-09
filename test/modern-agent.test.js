@@ -85,7 +85,7 @@ test('modern loop writes with approval and records a checkpoint', async () => {
   assert.match(latest.label, /hasil\.txt/);
 });
 
-test('modern loop does not execute the same tool call twice', async () => {
+test('modern loop executes a repeated tool once and still accepts a later final', async () => {
   const workspace = tempWorkspace();
   fs.writeFileSync(path.join(workspace, 'sama.txt'), 'satu\n');
   const events = [];
@@ -96,13 +96,52 @@ test('modern loop does not execute the same tool call twice', async () => {
     callModel: fakeModel([
       '{"action":"read_file","args":{"path":"sama.txt"}}',
       '{"action":"read_file","args":{"path":"sama.txt"}}',
-      '{"action":"read_file","args":{"path":"sama.txt"}}',
       '{"action":"final","answer":"Sudah dibaca."}',
     ]),
   });
   assert.equal(result.success, true);
   assert.equal(result.output, 'Sudah dibaca.');
   assert.equal(events.filter((type) => type === 'tool_start').length, 1);
+});
+
+test('modern loop stops repeated identical calls with a usable blocker report', async () => {
+  const workspace = tempWorkspace();
+  fs.writeFileSync(path.join(workspace, 'sama.txt'), 'satu\n');
+  const events = [];
+  const result = await loop.run('Baca sama.txt.', {
+    workspace,
+    maxSteps: 6,
+    onEvent: (event) => events.push(event),
+    callModel: fakeModel([
+      '{"action":"read_file","args":{"path":"sama.txt"}}',
+      '{"action":"read_file","args":{"path":"sama.txt"}}',
+      '{"action":"read_file","args":{"path":"sama.txt"}}',
+      '{"action":"read_file","args":{"path":"sama.txt"}}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.blocked, true);
+  assert.match(result.output, /menghentikan loop/);
+  assert.match(result.output, /read_file/);
+  assert.equal(events.filter((event) => event.type === 'tool_start').length, 1);
+  assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'hard_stop'));
+});
+
+test('modern loop reports different tool failures instead of returning an empty error', async () => {
+  const workspace = tempWorkspace();
+  const result = await loop.run('Baca tiga file yang tidak ada.', {
+    workspace,
+    maxSteps: 3,
+    callModel: fakeModel([
+      '{"action":"read_file","args":{"path":"tidak-ada-a.txt"}}',
+      '{"action":"read_file","args":{"path":"tidak-ada-b.txt"}}',
+      '{"action":"read_file","args":{"path":"tidak-ada-c.txt"}}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.blocked, true);
+  assert.match(result.output, /batas 3 langkah/);
+  assert.equal(result.steps.filter((step) => step.ok === false).length, 3);
 });
 
 test('modern loop supports plan-only mode', async () => {
@@ -132,4 +171,14 @@ test('contextInfo reports a bounded percentage', () => {
   const info = contextInfo([{ role: 'user', content: 'x'.repeat(4000) }]);
   assert.ok(info.used > 0);
   assert.ok(info.percent >= 0 && info.percent <= 100);
+});
+
+test('modern loop turns a model error into a blocker report instead of an empty failure', async () => {
+  const result = await loop.run('Lakukan task.', {
+    callModel: async () => { throw new Error('model down'); },
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.blocked, true);
+  assert.match(result.output, /Model error: model down/);
+  assert.match(result.output, /menghentikan loop/);
 });

@@ -188,7 +188,14 @@ function runCommand(args, ctx) {
       clearTimeout(timer);
       clearInterval(cancelTimer);
       const body = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n');
-      resolve(`exit=${code == null ? 'signal' : code}${signal ? ` signal=${signal}` : ''}${killed ? ' (timeout/cancel)' : ''}\n${cap(body || '(tidak ada output)', 10000)}`);
+      const summary = `exit=${code == null ? 'signal' : code}${signal ? ` signal=${signal}` : ''}${killed ? ' (timeout/cancel)' : ''}\n${cap(body || '(tidak ada output)', 10000)}`;
+      if (killed || code !== 0) {
+        const error = new Error(summary);
+        error.exitCode = code;
+        reject(error);
+        return;
+      }
+      resolve(summary);
     });
   });
 }
@@ -199,7 +206,10 @@ async function gitCommand(args, ctx, extra = []) {
     const { stdout, stderr } = await execFileAsync('git', [...extra], { cwd, timeout: 30000, maxBuffer: 1024 * 1024 });
     return cap([stdout.trim(), stderr.trim()].filter(Boolean).join('\n') || '(bersih)', 10000);
   } catch (err) {
-    return `git gagal: ${err.message}`;
+    const output = [err.stdout, err.stderr].filter(Boolean).join('\n').trim();
+    const error = new Error(`git gagal: ${output || err.message}`);
+    error.exitCode = err.code;
+    throw error;
   }
 }
 
@@ -512,7 +522,14 @@ async function runScript(args, ctx) {
     child.on('error', reject);
     child.on('close', (code) => {
       clearTimeout(timer);
-      resolve(`exit=${code}\n${cap(output || '(tidak ada output)', 12000)}`);
+      const summary = `exit=${code}\n${cap(output || '(tidak ada output)', 12000)}`;
+      if (code !== 0) {
+        const error = new Error(summary);
+        error.exitCode = code;
+        reject(error);
+        return;
+      }
+      resolve(summary);
     });
   });
 }
@@ -1226,7 +1243,7 @@ const EXTRA_TOOLS = [
   tool('memory_list', 'memory', 'Lihat memory jangka panjang.', '{"limit":30}', 'read', memoryList, { cache: false }),
   tool('memory_delete', 'memory', 'Hapus memory berdasarkan id. Butuh approval.', '{"id":"..."}', 'write', memoryDelete),
 
-  tool('skill_manage', 'skills', 'Buat/ubah/hapus skill: create, edit, patch, delete, write_file, remove_file. Butuh approval.', '{"action":"create","name":"...","content":"---\nname: ...\ndescription: ...\n---\n# ...","category":"...","file_path":"references/...","file_content":"...","old_string":"...","new_string":"..."}', 'write', skillManage),
+  tool('skill_manage', 'skills', 'Buat/ubah/hapus skill: create, edit, patch, delete, write_file, remove_file. Butuh approval.', '{"action":"create","name":"...","content":"---\\nname: ...\\ndescription: ...\\n---\\n# ...","category":"...","file_path":"references/...","file_content":"...","old_string":"...","new_string":"..."}', 'write', skillManage),
   tool('skill_delete', 'skills', 'Hapus skill. Butuh approval.', '{"name":"..."}', 'write', skillDelete),
   tool('skill_search', 'skills', 'Cari skill berdasarkan teks.', '{"query":"...","limit":20}', 'read', skillSearch, { cache: false }),
   tool('skill_install', 'skills', 'Pasang skill dari katalog/URL/path. Butuh approval.', '{"source":"systematic-debugging"}', 'write', skillInstall),
@@ -1378,6 +1395,17 @@ const NATIVE_PROPERTIES = {
   lines: { type: 'number', description: 'Jumlah baris.' },
 };
 
+function toolProperties(tool) {
+  try {
+    const parsed = JSON.parse(tool.args || '{}');
+    const keys = parsed && typeof parsed === 'object' ? Object.keys(parsed) : [];
+    if (!keys.length) return {};
+    return Object.fromEntries(keys.map((key) => [key, NATIVE_PROPERTIES[key] || { type: 'string' }]));
+  } catch {
+    return {};
+  }
+}
+
 function nativeSchemas(allowed, ctx = {}) {
   const names = Array.isArray(allowed) ? new Set(allowed) : null;
   return TOOLS.filter((tool) => isAllowed(tool, ctx) && (!names || names.has(tool.name))).map((tool) => ({
@@ -1387,7 +1415,7 @@ function nativeSchemas(allowed, ctx = {}) {
       description: `${tool.description} Argumen: ${tool.args}`,
       parameters: {
         type: 'object',
-        properties: NATIVE_PROPERTIES,
+        properties: toolProperties(tool),
         additionalProperties: true,
       },
     },
