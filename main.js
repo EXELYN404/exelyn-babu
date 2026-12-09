@@ -460,6 +460,7 @@ Usage:
   node main.js              Buka TUI (default di terminal interaktif)
   node main.js --plain      Mode CLI sederhana (legacy)
   node main.js --setup      Buka setup di TUI (default)
+  node main.js --project <id>  Pakai project multi-folder tertentu
   node main.js --check      Cek semua modul bisa dimuat
   node main.js --version    Tampilkan versi
   node main.js --help       Tampilkan bantuan ini
@@ -500,6 +501,16 @@ async function bootstrap() {
   if (args.includes('--check')) {
     runCheck();
     return;
+  }
+
+  const projectFlag = args.findIndex((arg) => arg === '--project' || arg.startsWith('--project='));
+  if (projectFlag >= 0) {
+    const value = args[projectFlag].includes('=') ? args[projectFlag].split('=')[1] : args[projectFlag + 1];
+    if (value) {
+      process.env.EXELYN_PROJECT = value;
+      const result = require('./utils/projects').use(value);
+      if (!result.ok) console.error(`${c.yellow}[project] ${result.error}${c.reset}`);
+    }
   }
 
   if (args.includes('--setup')) {

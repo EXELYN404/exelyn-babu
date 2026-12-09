@@ -110,6 +110,12 @@ function renderSidebar(state, width, height) {
   add(sectionTitle('Mode'));
   add(state.mode === 'crew' ? c.brandAlt(`${glyphs.crew} Crew · multi-agent`) : c.brand(`${glyphs.brand} Chat · single agent`));
   blank();
+  add(sectionTitle('Project'));
+  add(c.brand(truncateAnsi(status.project?.id || 'default', width - 2)));
+  for (const folder of (status.project?.folders || []).slice(0, 4)) {
+    add(`${c.faint('@' + folder.name)} ${c.muted(truncateAnsi(folder.path, Math.max(8, width - visibleWidth('@' + folder.name) - 2)))}`);
+  }
+  blank();
   add(sectionTitle('Status'));
   add(`${c.faint('provider')} ${c.muted(status.provider || 'n/a')}`);
   add(`${c.faint('model')} ${c.muted(ellipsizeMiddle(status.model || 'default', Math.max(8, width - 7)))}`);
@@ -342,6 +348,9 @@ function renderWelcome(state, width) {
   const workspace = status.workspace || process.cwd();
   const tools = status.toolCount || 0;
   lines.push(`  ${c.faint('workspace')} ${c.muted(ellipsizeMiddle(workspace, Math.max(16, width - 14)))}`);
+  if (width >= 48 && status.project) {
+    lines.push(`  ${c.faint('project')} ${c.text(status.project.id)} ${c.faint('·')} ${c.text(String(status.project.folders?.length || 0))} ${c.muted('folder')}`);
+  }
   lines.push(
     `  ${c.faint('agent')} ${c.success('siap')} ${c.faint('·')} ${c.text(String(tools))} ${c.muted('tools')} ${c.faint('·')} ${c.text(String(status.context?.percent ?? 0) + '%')} ${c.muted('context')} ${c.faint('·')} ${status.autoApprove ? c.warn('auto-approve') : c.muted('approval manual')}`
   );

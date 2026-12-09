@@ -23,3 +23,6 @@ output/*
 
 # Agent checkpoints
 memory/checkpoints/
+
+# Installed skills (catalog and bundles stay tracked)
+skills/*/SKILL.md
