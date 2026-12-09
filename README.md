@@ -39,12 +39,25 @@ npm start       # full-screen TUI
 
 ## Install in one line
 
+Works on Linux, ChromeOS Linux, and Termux. The installer detects Termux and downloads the Termux package; otherwise it uses the Linux package.
+
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.1.5/install-v1.1.5.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.1.6/install-v1.1.6.sh | bash
+```
+
+Then continue setup:
+
+```bash
+exelyn-babu --plain
+```
+
+Type `setup`, finish the wizard, then start the TUI:
+
+```bash
 exelyn-babu
 ```
 
-The installer downloads the portable Linux runtime, puts it in `~/.local/share/exelyn-babu`, and adds an `exelyn-babu` command to `~/.local/bin`. No `npm install`, no build step. Node.js 18+ is required. Works on Linux, ChromeOS Linux, and Termux.
+The installer puts the runtime in `~/.local/share/exelyn-babu` and adds an `exelyn-babu` command to `~/.local/bin` (or `$PREFIX/bin` on Termux). No `npm install`, no build step. Node.js 18+ is required.
 
 ## Quick start
 
@@ -55,23 +68,18 @@ The installer downloads the portable Linux runtime, puts it in `~/.local/share/e
 Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
-pkg update && pkg install -y nodejs git
-git clone https://github.com/EXELYN404/exelyn-babu.git
-cd exelyn-babu
-npm install
-npm run setup
-npm start
+pkg update && pkg install -y nodejs-lts curl
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.1.6/install-v1.1.6.sh | bash
+exelyn-babu --plain
 ```
 
-The Termux installer handles dependencies and creates `.env` for you:
+Type `setup`, finish the wizard, then start:
 
 ```bash
-git clone https://github.com/EXELYN404/exelyn-babu.git
-cd exelyn-babu
-bash install.sh
+exelyn-babu
 ```
 
-After it finishes, edit `.env` or run `npm run setup`, then start with `npm start`.
+The installer picks `exelyn-babu-termux.tar.gz` automatically, installs into `~/.local/share/exelyn-babu`, and writes the command to `$PREFIX/bin`. No `npm install` on the phone.
 
 Optional phone tools: install `termux-api` and the **Termux:API** app from F-Droid. Without it, the TUI still works; only the phone-specific tools stay inactive.
 
@@ -244,8 +252,8 @@ API keys are read from the environment. `.env` is gitignored. Errors and logs ar
 
 | Platform | Recommended path |
 | --- | --- |
-| Android | Termux from F-Droid, then `bash install.sh` or `npm install` |
-| ChromeOS | Linux (Penguin/Crostini): install Node 18+, then `npm install` |
+| Android | Termux from F-Droid, `pkg install nodejs-lts curl`, then the one-line installer |
+| ChromeOS | Linux (Penguin/Crostini): install Node 18+, then the one-line installer |
 | Linux | Any UTF-8 terminal with 256 colors; Node 18+ |
 | macOS | Homebrew `node` + `git`; Terminal.app, iTerm2, Ghostty, Kitty, WezTerm |
 | Windows | Windows Terminal + PowerShell 7, or WSL2 for the closest Linux path |
@@ -255,8 +263,8 @@ If the terminal is narrower than 60 columns, the layout drops the sidebar and ke
 
 ## Troubleshooting
 
-- **The TUI does not appear.** Make sure you are in an interactive TTY; pipes and CI fall back to `npm run plain`.
-- **`API key belum di-set`.** Run `npm run setup` or add a provider key to `.env`.
+- **The TUI does not appear.** Make sure you are in an interactive TTY; use `exelyn-babu --plain` when piping output or running in CI.
+- **`API key belum di-set`.** Run `exelyn-babu --plain`, type `setup`, then start `exelyn-babu` again.
 - **The screen looks broken after a crash.** Run `reset`; the TUI restores the cursor and alternate screen on a normal exit.
 - **A phone tool is missing.** Install `termux-api` and the Termux:API app from F-Droid.
 
