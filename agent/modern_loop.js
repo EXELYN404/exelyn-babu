@@ -7,6 +7,10 @@ const provider = require('../provider/router');
 const memory = require('../utils/memory_engine');
 const { buildSystemPrompt } = require('./system_prompt');
 const tools = require('./modern_tools');
+const guardrails = require('./guardrails');
+const cache = require('./cache');
+const skills = require('./skills');
+const projects = require('../utils/projects');
 const { redactSecrets } = require('../utils/redact');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -22,18 +26,30 @@ function cap(text, max) {
   return value.length > max ? `${value.slice(0, max)}\n… (${value.length - max} karakter dipotong)` : value;
 }
 
-function loadContextFiles() {
-  const candidates = ['AGENTS.md', 'SOUL.md', '.exelyn.md', '.cursorrules'];
-  const parts = [];
-  for (const name of candidates) {
-    const file = path.join(ROOT, name);
-    try {
-      if (!fs.existsSync(file)) continue;
-      const content = fs.readFileSync(file, 'utf8').trim();
-      if (content) parts.push(`--- ${name} ---\n${cap(content, 5000)}`);
-    } catch {}
+function resolveProject(ctx = {}) {
+  if (typeof ctx.project === 'string') return projects.get(ctx.project) || projects.active();
+  if (ctx.project) return ctx.project;
+  if (ctx.workspace) {
+    return { id: 'session', name: 'Session', folders: [{ name: 'root', path: path.resolve(ctx.workspace) }] };
   }
-  return parts.join('\n\n');
+  return projects.active();
+}
+
+function loadContextFiles(root = ROOT) {
+  const base = path.resolve(root || ROOT);
+  return cache.memo('context-files:' + base, 5000, () => {
+    const candidates = ['AGENTS.md', 'SOUL.md', '.exelyn.md', '.cursorrules'];
+    const parts = [];
+    for (const name of candidates) {
+      const file = path.join(base, name);
+      try {
+        if (!fs.existsSync(file)) continue;
+        const content = fs.readFileSync(file, 'utf8').trim();
+        if (content) parts.push(`--- ${name} ---\n${cap(content, 5000)}`);
+      } catch {}
+    }
+    return parts.join('\n\n');
+  });
 }
 
 function historyText(history) {
@@ -60,8 +76,10 @@ function todoText(todos) {
 
 function buildPrompt(state, ctx) {
   const relevant = Array.isArray(ctx.memoryRelevant) ? ctx.memoryRelevant : [];
-  const contextFiles = loadContextFiles();
+  const project = resolveProject(ctx);
+  const contextFiles = loadContextFiles(project ? projects.primary(project) : ROOT);
   const allowed = Array.isArray(ctx.tools) ? ctx.tools : null;
+  const skillIndex = skills.indexText(40);
   const prompt = `Kamu menjalankan satu turn agent otonom. Balas HANYA satu objek JSON valid, tanpa markdown dan tanpa teks di luar JSON.
 
 PROTOKOL
@@ -78,10 +96,13 @@ PROTOKOL
 - Jika butuh keputusan user yang mahal ditebak, tanya lewat jawaban final; jangan menebak.
 
 TOOLS YANG TERSEDIA
-${tools.describe(allowed)}
+${tools.describe(allowed, ctx)}
 
-WORKSPACE
-${path.resolve(ctx.workspace || process.env.EXELYN_WORKSPACE || process.cwd())}
+PROJECT
+${project ? `${project.id} · ${project.name}\n${(project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n')}` : '(default)'}
+
+SKILLS TERSEDIA (progressive disclosure; panggil skill_view untuk isi lengkap)
+${skillIndex}
 
 CONTEXT FILES
 ${contextFiles || '(tidak ada)'}
@@ -218,6 +239,21 @@ async function finalAnswer(state, ctx, answer) {
   const text = redactSecrets(String(answer == null ? '' : answer)).trim();
   if (!text) return null;
   memory.saveShortTerm(state.input, text);
+  let createdSkill = null;
+  if (ctx.autoSkills && !ctx.isSubagent) {
+    const created = skills.autoCreate({
+      input: state.input,
+      output: text,
+      observations: state.observations,
+      steps: state.steps,
+      project: resolveProject(ctx),
+      enabled: true,
+    });
+    if (created.created) {
+      createdSkill = created;
+      if (ctx.onEvent) ctx.onEvent({ type: 'skill_created', ...created });
+    }
+  }
   if (ctx.onEvent) ctx.onEvent({ type: 'final', text });
   if (typeof ctx.onToken === 'function') ctx.onToken(text);
   return {
@@ -227,11 +263,14 @@ async function finalAnswer(state, ctx, answer) {
     todos: state.todos,
     savedFiles: state.savedFiles || [],
     observations: state.observations,
+    skill: createdSkill,
     usage: {
       steps: state.steps.length,
       tools: state.observations.length,
       elapsedMs: Date.now() - state.startedAt,
       estimatedTokens: estimateTokens(text) + estimateTokens(JSON.stringify(state.observations)),
+      guardrails: state.guard ? guardrails.stats(state.guard) : null,
+      cache: cache.stats(),
     },
     error: null,
   };
@@ -248,6 +287,8 @@ async function runJson(input, ctx = {}) {
     savedFiles: [],
     calls: new Map(),
     callResults: new Map(),
+    guard: guardrails.create(ctx),
+    autoSkills: Boolean(ctx.autoSkills),
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
@@ -255,6 +296,7 @@ async function runJson(input, ctx = {}) {
   const maxSteps = ctx.planOnly
     ? 1
     : Math.max(1, Math.min(20, Number(ctx.maxSteps) || Number(process.env.EXELYN_MAX_STEPS) || DEFAULT_MAX_STEPS));
+  const project = resolveProject(ctx);
   const systemPrompt = buildSystemPrompt({
     role: 'agent',
     tone: ctx.tone || 'santai',
@@ -262,10 +304,12 @@ async function runJson(input, ctx = {}) {
     memoryRelevant: ctx.memoryRelevant || [],
     extra: [
       'Kamu sedang berada di loop agent. Gunakan tool hanya kalau perlu, dan jangan menampilkan protokol JSON ke user.',
+      'Patuhi guardrail: jangan mengulang tool dengan argumen yang sama; kalau tool gagal berulang, laporkan blocker.',
       ctx.forceIntent && ctx.forceIntent !== 'chat' ? `User memilih intent "${ctx.forceIntent}". Prioritaskan alur itu, tetapi tetap verifikasi dengan tool.` : '',
       ctx.isSubagent ? 'Kamu adalah subagent: fokus pada subtask, ringkas hasil, dan jangan mengubah tujuan utama.' : '',
     ].filter(Boolean).join('\n'),
   });
+  cache.warm({ ctx, systemPrompt, toolsDescription: tools.describe(ctx.tools, ctx), contextFiles: loadContextFiles(project ? projects.primary(project) : ROOT) });
 
   if (ctx.onEvent) ctx.onEvent({ type: 'start', input: state.input, maxSteps });
 
@@ -328,32 +372,30 @@ async function runJson(input, ctx = {}) {
       });
       continue;
     }
-    if (Array.isArray(ctx.tools) && !ctx.tools.includes(spec.name)) {
+    if (!tools.isAllowed(spec, ctx)) {
       state.observations.push({
         step,
         tool: spec.name,
         args: decision.args,
-        result: `Tool ${spec.name} tidak diizinkan pada sesi ini.`,
+        result: `Tool ${spec.name} tidak diizinkan pada sesi/toolset ini.`,
       });
       continue;
     }
 
     const args = decision.args && typeof decision.args === 'object' ? decision.args : {};
-    const signature = `${spec.name}:${JSON.stringify(args)}`;
-    const seen = state.calls.get(signature) || 0;
-    if (seen > 0) {
-      state.calls.set(signature, seen + 1);
-      const previous = state.callResults.get(signature) || '(hasil sebelumnya tidak tersedia)';
+    const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
+    if (repeat.steer) {
+      const previous = guardrails.previous(state.guard, spec.name, args) || '(hasil sebelumnya tidak tersedia)';
       state.observations.push({
         step,
         tool: spec.name,
         args,
-        result: `Tool ini sudah dipanggil dengan argumen yang sama. JANGAN ulangi. Pakai hasil sebelumnya:\n${cap(previous, 2500)}`,
+        result: `${repeat.message}\n${cap(previous, 2500)}`,
       });
-      if (seen >= 2) break;
+      if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'repeat', message: repeat.message, tool: spec.name, step });
       continue;
     }
-    state.calls.set(signature, 1);
+    const signature = guardrails.signature(spec.name, args);
     const toolId = `${Date.now().toString(36)}-${step}`;
     if (ctx.onEvent) ctx.onEvent({ type: 'tool_start', id: toolId, tool: spec.name, args, risk: spec.risk, step });
 
@@ -377,7 +419,10 @@ async function runJson(input, ctx = {}) {
     }
     const durationMs = Date.now() - toolStarted;
     state.callResults.set(signature, result);
-    if (ok && ['write_file', 'edit_file'].includes(spec.name) && args.path) state.savedFiles.push(String(args.path));
+    const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
+    if (ok && ['write_file', 'edit_file', 'append_file', 'write_json', 'replace_in_files'].includes(spec.name) && args.path) {
+      state.savedFiles.push(String(args.path));
+    }
     state.steps.push({
       role: spec.name,
       status: ok ? 'done' : 'failed',
@@ -388,6 +433,17 @@ async function runJson(input, ctx = {}) {
     state.observations.push({ step, tool: spec.name, args, result: cap(result, 5000) });
     if (ctx.onEvent) {
       ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok, result, args, durationMs, step });
+      if (failure.hardStop) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: failure.message, tool: spec.name, step });
+    }
+    if (failure.hardStop) {
+      return {
+        success: false,
+        error: failure.message,
+        steps: state.steps,
+        output: null,
+        observations: state.observations,
+        usage: { steps: state.steps.length, tools: state.observations.length, guardrails: guardrails.stats(state.guard) },
+      };
     }
   }
 
@@ -420,9 +476,12 @@ JAWABAN FINAL:`;
 
 function nativeSystemPrompt(ctx) {
   const relevant = Array.isArray(ctx.memoryRelevant) ? ctx.memoryRelevant : [];
+  const project = resolveProject(ctx);
   const context = [
-    `WORKSPACE: ${path.resolve(ctx.workspace || process.env.EXELYN_WORKSPACE || process.cwd())}`,
-    loadContextFiles() || '',
+    `PROJECT: ${project ? `${project.id} · ${project.name}` : '(default)'}`,
+    project ? (project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n') : '',
+    loadContextFiles(project ? projects.primary(project) : ROOT) || '',
+    `SKILLS TERSEDIA (progressive disclosure):\n${skills.indexText(40)}`,
     relevant.length ? `MEMORY RELEVAN:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
   ].filter(Boolean).join('\n\n');
   return buildSystemPrompt({
@@ -463,6 +522,8 @@ async function runNative(input, ctx = {}) {
     savedFiles: [],
     calls: new Map(),
     callResults: new Map(),
+    guard: guardrails.create(ctx),
+    autoSkills: Boolean(ctx.autoSkills),
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
@@ -470,6 +531,7 @@ async function runNative(input, ctx = {}) {
   const maxSteps = ctx.planOnly
     ? 1
     : Math.max(1, Math.min(20, Number(ctx.maxSteps) || Number(process.env.EXELYN_MAX_STEPS) || DEFAULT_MAX_STEPS));
+  const project = resolveProject(ctx);
   const systemPrompt = nativeSystemPrompt(ctx);
   const messages = [
     { role: 'system', content: systemPrompt },
@@ -479,7 +541,8 @@ async function runNative(input, ctx = {}) {
       .map((message) => ({ role: message.role, content: String(message.content) })),
     { role: 'user', content: state.input },
   ];
-  const nativeTools = tools.nativeSchemas(ctx.tools);
+  const nativeTools = tools.nativeSchemas(ctx.tools, ctx);
+  cache.warm({ ctx, systemPrompt, toolsDescription: tools.describe(ctx.tools, ctx), contextFiles: loadContextFiles(project ? projects.primary(project) : ROOT) });
 
   if (ctx.onEvent) ctx.onEvent({ type: 'start', input: state.input, maxSteps, native: true });
 
@@ -531,18 +594,17 @@ async function runNative(input, ctx = {}) {
         state.observations.push({ step, tool: call.function.name, args, result: 'Tool tidak ada.' });
         continue;
       }
-      if (Array.isArray(ctx.tools) && !ctx.tools.includes(spec.name)) {
-        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, content: `Tool ${spec.name} tidak diizinkan.` });
+      if (!tools.isAllowed(spec, ctx)) {
+        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, content: `Tool ${spec.name} tidak diizinkan pada sesi/toolset ini.` });
         continue;
       }
-      if (seen > 0) {
-        state.calls.set(signature, seen + 1);
-        const previous = state.callResults.get(signature) || '(tidak tersedia)';
-        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, content: `JANGAN ulangi tool ini. Hasil sebelumnya:\n${cap(previous, 2500)}` });
-        if (seen >= 2) break;
+      const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
+      if (repeat.steer) {
+        const previous = guardrails.previous(state.guard, spec.name, args) || '(tidak tersedia)';
+        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, content: `${repeat.message}\n${cap(previous, 2500)}` });
+        if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'repeat', message: repeat.message, tool: spec.name, step });
         continue;
       }
-      state.calls.set(signature, 1);
 
       if (ctx.onEvent) ctx.onEvent({ type: 'tool_start', id: toolId, tool: spec.name, args, risk: spec.risk, step });
       const permission = await approve(spec, args, ctx);
@@ -566,11 +628,25 @@ async function runNative(input, ctx = {}) {
       }
       const durationMs = Date.now() - toolStarted;
       state.callResults.set(signature, result);
-      if (ok && ['write_file', 'edit_file'].includes(spec.name) && args.path) state.savedFiles.push(String(args.path));
+      const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
+      if (ok && ['write_file', 'edit_file', 'append_file', 'write_json', 'replace_in_files'].includes(spec.name) && args.path) {
+        state.savedFiles.push(String(args.path));
+      }
       state.steps.push({ role: spec.name, status: ok ? 'done' : 'failed', ok, summary: cap(result, 160), durationMs });
       state.observations.push({ step, tool: spec.name, args, result: cap(result, 5000) });
       messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, content: cap(result, 10000) });
       if (ctx.onEvent) ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok, result, args, durationMs, step });
+      if (failure.hardStop) {
+        if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: failure.message, tool: spec.name, step });
+        return {
+        success: false,
+        error: failure.message,
+        steps: state.steps,
+        output: null,
+        observations: state.observations,
+        usage: { steps: state.steps.length, tools: state.observations.length, guardrails: guardrails.stats(state.guard) },
+      };
+      }
     }
 
     if (ctx.isCancelled && ctx.isCancelled()) {

@@ -10,6 +10,10 @@ const { Capture } = require('./capture');
 const commands = require('./commands');
 const features = require('./features');
 const sessions = require('./sessions');
+const projects = require('../utils/projects');
+const skills = require('../agent/skills');
+const toolsets = require('../agent/toolsets');
+const cache = require('../agent/cache');
 const { renderBanner } = require('./banner');
 const { c, glyphs } = require('./theme');
 const { truncateAnsi, formatRelative, wrapText } = require('./text');
@@ -148,6 +152,7 @@ class App {
     this.plan = [];
     this.toolMessages = new Map();
     this.approvalResolver = null;
+    this.lastUsage = null;
     this.state = {
       screen: 'chat',
       mode: 'chat',
@@ -467,6 +472,7 @@ class App {
 
     try {
       const orchestrator = require('../orchestrator');
+      const project = (process.env.EXELYN_PROJECT && projects.get(process.env.EXELYN_PROJECT)) || projects.active();
       const result = await orchestrator.run(input, {
         stream: true,
         mode: this.mode,
@@ -474,7 +480,9 @@ class App {
         planOnly: Boolean(options.planOnly),
         history: this.session.messages.slice(0, -2).slice(-12),
         autoApprove: this.autoApprove,
-        workspace: process.env.EXELYN_WORKSPACE || process.cwd(),
+        project,
+        workspace: projects.primary(project),
+        autoSkills: true,
         isCancelled: () => this.cancelRequested,
         approve: (request) => this.requestApproval(request),
         onEvent: (event) => this.handleAgentEvent(event),
@@ -484,6 +492,8 @@ class App {
         },
       });
 
+      this.lastUsage = result?.usage || this.lastUsage;
+      if (result?.skill?.created) this.showToast(`Skill baru: ${result.skill.name}`, 'success', 4000);
       if (!result || result.success === false) {
         this.assistantMessage.role = 'error';
         this.assistantMessage.content = redactSecrets(
@@ -554,6 +564,14 @@ class App {
     } else if (event.type === 'todo') {
       this.todos = Array.isArray(event.todos) ? event.todos : [];
       this.refreshStatus();
+    } else if (event.type === 'skill_created') {
+      this.showToast(`Skill baru: ${event.name}`, 'success', 4000);
+    } else if (event.type === 'guardrail') {
+      this.addMessage({
+        role: 'system',
+        content: event.kind === 'hard_stop' ? `Guardrail hard stop: ${event.message}` : `Guardrail: ${event.message}`,
+      });
+      this.showToast(event.kind === 'hard_stop' ? 'Guardrail hard stop' : 'Guardrail steer', 'warn', 3000);
     }
     this.dirty = true;
   }
@@ -1048,6 +1066,24 @@ class App {
         return this.openBody('Tools', this.toolsBody());
       case 'tool':
         return this.runToolCommand(args);
+      case 'toolsets':
+        return this.openBody('Toolsets', this.toolsetsBody());
+      case 'toolset':
+        return this.runToolset(args);
+      case 'projects':
+        return this.openBody('Projects', this.projectsBody());
+      case 'project':
+        return this.runProject(args);
+      case 'skills':
+        return this.openBody('Skills', this.skillsBody());
+      case 'skill':
+        return this.runSkill(args);
+      case 'hub':
+        return this.runHub(args);
+      case 'cache':
+        return this.runCache(args);
+      case 'guardrails':
+        return this.openBody('Guardrails', this.guardrailsBody());
       case 'stats':
         return this.openBody('Statistik', this.statsBody());
       case 'tasks':
@@ -1152,6 +1188,218 @@ class App {
     ];
   }
 
+
+  projectsBody() {
+    const active = projects.active();
+    const lines = [c.brandBold('PROJECTS'), ''];
+    for (const project of projects.list()) {
+      const mark = project.id === active?.id ? c.success(glyphs.ok) : c.faint('·');
+      lines.push(`${mark} ${c.brand(project.id)} ${c.muted(project.name)} ${c.faint(`· ${project.folders.length} folder`)}`);
+      for (const folder of project.folders) {
+        lines.push(`   ${c.faint('@' + folder.name)} ${c.muted(folder.path)}`);
+      }
+    }
+    lines.push('', c.faint('Path multi-folder: @nama/path. Contoh: read @api/src/index.js'));
+    lines.push(c.faint('/project new <nama> [path] · /project use <id> · /project add <nama> <path>'));
+    return lines;
+  }
+
+  async runProject(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || '').toLowerCase();
+    if (!action || action === 'list') return this.openBody('Projects', this.projectsBody());
+    if (action === 'info') {
+      const project = parts[0] ? projects.get(parts[0]) : projects.active();
+      if (!project) return this.showToast('Project tidak ditemukan', 'warn');
+      return this.openBody(`Project ${project.id}`, [
+        `${c.faint('id')} ${c.text(project.id)}`,
+        `${c.faint('name')} ${c.text(project.name)}`,
+        `${c.faint('description')} ${c.text(project.description || '-')}`,
+        '',
+        ...project.folders.map((folder) => `${c.brand('@' + folder.name)} ${c.muted(folder.path)}`),
+      ]);
+    }
+    if (action === 'new') {
+      const name = parts.shift();
+      if (!name) return this.showToast('Pakai: /project new <nama> [path]', 'warn');
+      const result = projects.create({ name, path: parts.join(' ') || process.cwd(), activate: true });
+      if (!result.ok) return this.showToast(result.error, 'error');
+      this.refreshStatus();
+      this.showToast(`Project aktif: ${result.project.id}`, 'success');
+      return this.openBody('Projects', this.projectsBody());
+    }
+    if (action === 'use') {
+      const result = projects.use(parts[0]);
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.refreshStatus();
+      this.showToast(`Project aktif: ${result.project.id}`, 'success');
+      return this.openBody('Projects', this.projectsBody());
+    }
+    if (action === 'add') {
+      const [name, ...rest] = parts;
+      if (!name || !rest.length) return this.showToast('Pakai: /project add <nama> <path>', 'warn');
+      const result = projects.addFolder(null, name, rest.join(' '));
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.refreshStatus();
+      return this.openBody('Projects', this.projectsBody());
+    }
+    if (action === 'remove') {
+      const result = projects.removeFolder(null, parts[0]);
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.refreshStatus();
+      return this.openBody('Projects', this.projectsBody());
+    }
+    if (action === 'delete') {
+      const result = projects.remove(parts[0]);
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.refreshStatus();
+      return this.openBody('Projects', this.projectsBody());
+    }
+    return this.showToast('Aksi project: new, use, add, remove, delete, info, list', 'info');
+  }
+
+  skillsBody() {
+    const stats = skills.stats();
+    const lines = [
+      c.brandBold('SKILLS'),
+      `${c.faint('installed')} ${c.text(String(stats.installed))} ${c.faint('· legacy')} ${c.text(String(stats.legacy))} ${c.faint('· bundles')} ${c.text(String(stats.bundles))} ${c.faint('· hub')} ${c.text(String(stats.hub))}`,
+      '',
+    ];
+    const items = skills.list();
+    if (!items.length) lines.push(c.faint('Belum ada skill. Coba /hub install systematic-debugging.'));
+    for (const skill of items) {
+      lines.push(`${c.brand(skill.slug)} ${c.muted(skill.description || '')}`);
+    }
+    const bundles = skills.bundles();
+    if (bundles.length) {
+      lines.push('', c.brandBold('BUNDLES'));
+      for (const bundle of bundles) lines.push(`${c.brand(bundle.name)} ${c.faint(bundle.skills.join(', '))}`);
+    }
+    lines.push('', c.faint('/skill <nama> · /hub · /hub install <id|url> · /skill delete <nama>'));
+    return lines;
+  }
+
+  async runSkill(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || '').toLowerCase();
+    if (!action) return this.openBody('Skills', this.skillsBody());
+    if (action === 'install') {
+      const source = parts.join(' ');
+      if (!source) return this.showToast('Pakai: /skill install <id|url|path>', 'warn');
+      const result = await skills.install(source, { onEvent: (event) => this.handleAgentEvent(event) });
+      if (!result.ok) return this.showToast(result.error, 'error');
+      this.refreshStatus();
+      this.showToast(`Skill terpasang: ${result.skill.name}`, 'success');
+      return this.openBody('Skills', this.skillsBody());
+    }
+    if (action === 'delete') {
+      const result = skills.remove(parts[0]);
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.refreshStatus();
+      return this.openBody('Skills', this.skillsBody());
+    }
+    if (action === 'new') {
+      const name = parts.shift();
+      if (!name) return this.showToast('Pakai: /skill new <nama> [deskripsi]', 'warn');
+      const description = parts.join(' ') || `Prosedur ${name}`;
+      const result = skills.save({ name, description, content: `# ${name}\n\n${description}\n\n## Prosedur\n1. Tulis langkah yang bisa diverifikasi.\n\n## Verifikasi\n- Cek hasil sebelum menjawab.` });
+      if (!result.ok) return this.showToast(result.error, 'error');
+      this.refreshStatus();
+      return this.openBody('Skills', this.skillsBody());
+    }
+    const skill = skills.find(action);
+    if (!skill) return this.showToast(`Skill tidak ditemukan: ${action}`, 'warn');
+    return this.openBody(skill.name, [
+      `${c.faint('slug')} ${c.text(skill.slug)}`,
+      `${c.faint('description')} ${c.text(skill.description)}`,
+      `${c.faint('tags')} ${c.text((skill.tags || []).join(', ') || '-')}`,
+      '',
+      ...skill.body.split('\n').map((line) => c.text(line)),
+    ]);
+  }
+
+  hubBody() {
+    const entries = skills.hubList();
+    const lines = [c.brandBold('SKILLS HUB'), ''];
+    if (!entries.length) lines.push(c.faint('Katalog kosong. Isi skills/hub.json atau install langsung dari URL.'));
+    for (const entry of entries) {
+      lines.push(`${c.brand(entry.id)} ${c.muted(entry.name)} ${c.faint(`· ${(entry.tags || []).join(', ')}`)}`);
+      lines.push(`  ${c.faint(entry.description || '')}`);
+    }
+    lines.push('', c.faint('/hub install <id|url> · /hub search <query>'));
+    return lines;
+  }
+
+  async runHub(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || '').toLowerCase();
+    if (action === 'install') {
+      const source = parts.join(' ');
+      if (!source) return this.showToast('Pakai: /hub install <id|url>', 'warn');
+      const result = await skills.install(source, { onEvent: (event) => this.handleAgentEvent(event) });
+      if (!result.ok) return this.showToast(result.error, 'error');
+      this.refreshStatus();
+      this.showToast(`Skill terpasang: ${result.skill.name}`, 'success');
+      return this.openBody('Skills Hub', this.hubBody());
+    }
+    if (action === 'search') {
+      const items = skills.hubSearch(parts.join(' '));
+      return this.openBody('Skills Hub', items.length ? items.map((entry) => `${c.brand(entry.id)} ${c.muted(entry.description || '')}`) : [c.faint('Tidak ada hasil.')]);
+    }
+    return this.openBody('Skills Hub', this.hubBody());
+  }
+
+  toolsetsBody() {
+    const lines = [c.brandBold('TOOLSETS'), ''];
+    for (const item of toolsets.summary()) {
+      lines.push(`${item.enabled ? c.success('[x]') : c.faint('[ ]')} ${c.brand(item.id.padEnd(10))} ${c.muted(item.label)} ${c.faint(item.description)}`);
+    }
+    lines.push('', c.faint(`Total ${require('../agent/modern_tools').TOOLS.length} tool · /toolset enable|disable <nama>`));
+    return lines;
+  }
+
+  runToolset(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || '').toLowerCase();
+    if (!action || action === 'list') return this.openBody('Toolsets', this.toolsetsBody());
+    if (!['enable', 'disable'].includes(action)) return this.showToast('Pakai: /toolset enable|disable <nama>', 'warn');
+    const result = action === 'enable' ? toolsets.enable(parts[0]) : toolsets.disable(parts[0]);
+    if (!result.ok) return this.showToast(result.error, 'warn');
+    this.refreshStatus();
+    this.showToast(`Toolset ${action}: ${parts[0]}`, 'success');
+    return this.openBody('Toolsets', this.toolsetsBody());
+  }
+
+  runCache(args) {
+    const action = String(args || '').trim().toLowerCase();
+    if (action === 'clear') {
+      cache.clear();
+      this.showToast('Cache dibersihkan', 'success');
+    }
+    return this.openBody('Cache', [
+      c.brandBold('CACHE'),
+      JSON.stringify(cache.stats(), null, 2).split('\n').map((line) => c.text(line)),
+      '',
+      c.faint('/cache clear untuk membersihkan'),
+    ].flat());
+  }
+
+  guardrailsBody() {
+    const usage = this.lastUsage || {};
+    const guard = usage.guardrails || null;
+    const lines = [c.brandBold('GUARDRAILS'), ''];
+    if (guard) {
+      lines.push(`${c.faint('repeat steer after')} ${c.text(String(guard.repeatSteerAfter))}`);
+      lines.push(`${c.faint('failure hard stop')} ${c.text(String(guard.failureHardStop))} ${c.faint('after')} ${c.text(String(guard.failureHardStopAfter))}`);
+      lines.push(`${c.faint('calls')} ${c.text(String(guard.calls))} ${c.faint('· steers')} ${c.text(String(guard.steers))} ${c.faint('· stops')} ${c.text(String(guard.stops))}`);
+    } else {
+      lines.push(c.faint('Belum ada turn. Jalankan task untuk melihat statistik.'));
+    }
+    lines.push('', c.brandBold('CACHE'));
+    lines.push(JSON.stringify(cache.stats(), null, 2).split('\n').map((line) => c.text(line)).join('\n'));
+    return lines;
+  }
+
   statusBody() {
     const s = this.state.status || {};
     const gatewayLine = (gateway) => {
@@ -1163,8 +1411,10 @@ class App {
       `${c.faint('agent')} ${c.text(s.agentName || 'Exelyn Babu')} ${c.faint('·')} ${c.text(s.version || '')}`,
       `${c.faint('provider')} ${c.text(s.provider || 'n/a')} ${c.faint('·')} ${s.online ? c.success('online') : c.error('API key belum di-set')}`,
       `${c.faint('model')} ${c.text(s.model || 'default')}`,
+      `${c.faint('project')} ${c.text(s.project ? `${s.project.id} · ${s.project.name}` : '-')}`,
+      `${c.faint('folders')} ${c.text(String(s.project?.folders?.length || 0))}`,
       `${c.faint('memory')} ${c.text(`${s.memory?.short || 0} short · ${s.memory?.long || 0} long · ${s.memory?.skills || 0} skills`)}`,
-      `${c.faint('tools')} ${c.text(String(s.toolCount || 0))}`,
+      `${c.faint('tools')} ${c.text(String(s.toolCount || 0))} ${c.faint('· toolsets')} ${c.text(String(s.toolsetCount || 0))}`,
       `${c.faint('daemon')} ${s.daemon ? c.success('aktif') : c.faint('mati')}`,
       `${c.faint('crew daemon')} ${s.crewDaemon?.running ? c.success(`aktif (PID ${s.crewDaemon.pid})`) : c.faint('mati')}`,
       `${c.faint('telegram')} ${gatewayLine(s.gateways?.telegram || {})}`,
@@ -1263,7 +1513,14 @@ class App {
 
   toolsBody() {
     const info = features.toolInfo();
-    const lines = [c.brandBold('PLUGIN')];
+    const lines = [
+      c.brandBold('BUILT-IN TOOLS'),
+      `${c.faint('total')} ${c.text(String(info.modern.length))} ${c.faint('· toolsets')} ${c.text(String(info.toolsetCount || 0))}`,
+      ...info.modern.slice(0, 60).map((tool) => `  ${c.brand(String(tool.name).padEnd(18))} ${c.faint(`[${tool.toolset}]`)} ${c.muted(tool.description || '')}`),
+      info.modern.length > 60 ? c.faint(`  … ${info.modern.length - 60} tool lagi`) : '',
+      '',
+      c.brandBold('PLUGIN'),
+    ];
     if (info.plugins.length === 0) lines.push(`  ${c.faint('(tidak ada)')}`);
     for (const plugin of info.plugins) lines.push(`  ${c.brand(plugin.name.padEnd(14))} ${c.muted(plugin.description || '')}`);
     lines.push('', c.brandBold('TERMUX:API'));

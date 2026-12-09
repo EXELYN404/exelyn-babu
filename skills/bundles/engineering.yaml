@@ -1,0 +1,6 @@
+name: engineering
+description: Skill inti untuk debugging, review, dan rilis.
+skills:
+  - systematic-debugging
+  - code-review
+  - release-notes

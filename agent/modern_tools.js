@@ -1,34 +1,45 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { promisify } = require('util');
 
 const checkpoints = require('./checkpoints');
 const memory = require('../utils/memory_engine');
+const projects = require('../utils/projects');
+const skills = require('./skills');
+const toolsets = require('./toolsets');
+const cache = require('./cache');
 const { redactSecrets } = require('../utils/redact');
 
 const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(__dirname, '..');
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.cache', 'dist', 'build', 'coverage']);
 
+function projectFor(ctx = {}) {
+  if (typeof ctx.project === 'string') return projects.get(ctx.project) || projects.active();
+  if (ctx.project) return ctx.project;
+  if (ctx.workspace) {
+    return { id: 'session', name: 'Session', folders: [{ name: 'root', path: path.resolve(ctx.workspace) }] };
+  }
+  return projects.active();
+}
+
 function workspace(ctx = {}) {
-  return path.resolve(ctx.workspace || process.env.EXELYN_WORKSPACE || process.cwd());
+  return projects.primary(projectFor(ctx));
 }
 
 function safePath(input, ctx = {}) {
-  const root = workspace(ctx);
-  const raw = String(input || '.').replace(/^~(?=$|\/)/, process.env.HOME || root);
-  const absolute = path.resolve(root, raw);
-  if (absolute !== root && !absolute.startsWith(root + path.sep)) {
-    throw new Error(`Path di luar workspace: ${input}`);
-  }
-  return absolute;
+  return projects.resolvePath(input, projectFor(ctx));
 }
 
 function rel(file, ctx = {}) {
-  return path.relative(workspace(ctx), file) || '.';
+  const project = projectFor(ctx);
+  if (project.folders.length === 1) return path.relative(projects.primary(project), file) || '.';
+  return projects.displayPath(file, project);
 }
 
 function cap(text, max = 8000) {
@@ -276,7 +287,7 @@ function todoRead(args, ctx) {
   return todos.map((todo) => `[${todo.status === 'done' ? 'x' : todo.status === 'in_progress' ? '>' : ' '}] ${todo.id}. ${todo.content}`).join('\n');
 }
 
-function skills() {
+function legacySkillsJson() {
   try {
     return JSON.parse(fs.readFileSync(path.join(ROOT, 'memory', 'skills.json'), 'utf8'));
   } catch {
@@ -285,34 +296,28 @@ function skills() {
 }
 
 function skillList() {
-  const items = skills();
+  const items = skills.list();
   if (!items.length) return 'Belum ada skill tersimpan.';
-  return items.map((skill) => `- ${skill.pattern || skill.id}: ${String(skill.summary || '').slice(0, 160)}`).join('\n');
+  return items.map((skill) => `- ${skill.slug}: ${String(skill.description || skill.name).slice(0, 180)}`).join('\n');
 }
 
 function skillView(args) {
-  const key = String(args.name || args.id || '').toLowerCase();
-  const skill = skills().find((item) => String(item.id).toLowerCase() === key || String(item.pattern || '').toLowerCase().includes(key));
-  if (!skill) return `Skill tidak ditemukan: ${key}`;
-  return `# ${skill.pattern}\n${skill.summary}\n\ntaskType=${skill.taskType || 'general'} · id=${skill.id}`;
+  const skill = skills.find(args.name || args.id || args.slug);
+  if (!skill) return `Skill tidak ditemukan: ${args.name || args.id || args.slug}`;
+  return cap(`# ${skill.name}\n${skill.description}\n\n${skill.body}`, 12000);
 }
 
 function skillSave(args) {
-  const name = String(args.name || args.pattern || '').trim();
-  const content = String(args.content || args.summary || '').trim();
-  if (!name || !content) throw new Error('name dan content wajib diisi.');
-  const file = path.join(ROOT, 'memory', 'skills.json');
-  const items = skills();
-  const existing = items.find((item) => String(item.pattern || '').toLowerCase() === name.toLowerCase());
-  if (existing) {
-    existing.summary = content;
-    existing.ts = Date.now();
-  } else {
-    items.push({ id: Date.now().toString(), taskType: 'manual', pattern: name, roles: [], summary: content, ts: Date.now() });
-  }
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(items.slice(-100), null, 2));
-  return `Skill disimpan: ${name}`;
+  const result = skills.save({
+    name: args.name,
+    description: args.description,
+    tags: args.tags,
+    content: args.content || args.body,
+    version: args.version,
+    author: args.author,
+  });
+  if (!result.ok) throw new Error(result.error);
+  return `Skill disimpan: ${result.skill.name} (${result.skill.slug})`;
 }
 
 async function delegateTask(args, ctx) {
@@ -343,7 +348,643 @@ function currentTime() {
   return new Date().toLocaleString('id-ID', { dateStyle: 'full', timeStyle: 'long' });
 }
 
-const TOOLS = [
+function appendFile(args, ctx) {
+  const file = safePath(args.path, ctx);
+  const content = String(args.content == null ? '' : args.content);
+  const saved = checkpoints.create(file, `append ${rel(file, ctx)}`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, content, 'utf8');
+  return `File ditambahkan: ${rel(file, ctx)} (+${content.length} karakter) · checkpoint ${saved.id}`;
+}
+
+function prependFile(args, ctx) {
+  const file = safePath(args.path, ctx);
+  const content = String(args.content == null ? '' : args.content);
+  const saved = checkpoints.create(file, `prepend ${rel(file, ctx)}`);
+  const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content + before, 'utf8');
+  return `File ditambahkan di awal: ${rel(file, ctx)} (+${content.length} karakter) · checkpoint ${saved.id}`;
+}
+
+function deleteFile(args, ctx) {
+  const file = safePath(args.path, ctx);
+  if (!fs.existsSync(file)) throw new Error(`File tidak ada: ${args.path}`);
+  if (fs.statSync(file).isDirectory()) throw new Error('Gunakan remove_dir untuk folder.');
+  const saved = checkpoints.create(file, `delete ${rel(file, ctx)}`);
+  fs.unlinkSync(file);
+  return `File dihapus: ${rel(file, ctx)} · checkpoint ${saved.id}`;
+}
+
+function moveFile(args, ctx) {
+  const from = safePath(args.from || args.source || args.path, ctx);
+  const to = safePath(args.to || args.destination, ctx);
+  if (!fs.existsSync(from)) throw new Error(`Sumber tidak ada: ${args.from || args.source || args.path}`);
+  checkpoints.create(from, `move ${rel(from, ctx)}`);
+  if (fs.existsSync(to)) checkpoints.create(to, `move overwrite ${rel(to, ctx)}`);
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.renameSync(from, to);
+  return `Dipindah: ${rel(from, ctx)} → ${rel(to, ctx)}`;
+}
+
+function copyFile(args, ctx) {
+  const from = safePath(args.from || args.source || args.path, ctx);
+  const to = safePath(args.to || args.destination, ctx);
+  if (!fs.existsSync(from)) throw new Error(`Sumber tidak ada: ${args.from || args.source || args.path}`);
+  if (fs.existsSync(to)) checkpoints.create(to, `copy overwrite ${rel(to, ctx)}`);
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(from, to);
+  return `Disalin: ${rel(from, ctx)} → ${rel(to, ctx)}`;
+}
+
+function makeDir(args, ctx) {
+  const dir = safePath(args.path, ctx);
+  fs.mkdirSync(dir, { recursive: true });
+  return `Folder dibuat: ${rel(dir, ctx)}`;
+}
+
+function fileInfo(args, ctx) {
+  const file = safePath(args.path, ctx);
+  const stat = fs.statSync(file);
+  const lines = stat.isFile() ? fs.readFileSync(file, 'utf8').split('\n').length : 0;
+  const hash = stat.isFile() ? crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null;
+  return [
+    `path: ${rel(file, ctx)}`,
+    `tipe: ${stat.isDirectory() ? 'folder' : 'file'}`,
+    `ukuran: ${stat.size} byte`,
+    `baris: ${lines}`,
+    `mode: ${(stat.mode & 0o777).toString(8)}`,
+    `diubah: ${stat.mtime.toISOString()}`,
+    hash ? `sha256: ${hash}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+function readJson(args, ctx) {
+  const file = safePath(args.path, ctx);
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return cap(JSON.stringify(data, null, 2), 12000);
+}
+
+function writeJson(args, ctx) {
+  const file = safePath(args.path, ctx);
+  const data = args.data == null ? args.content : args.data;
+  const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+  JSON.parse(text);
+  return writeFile({ path: args.path, content: `${text}\n` }, ctx);
+}
+
+function headFile(args, ctx) {
+  const file = safePath(args.path, ctx);
+  const count = Math.max(1, Math.min(500, Number(args.lines) || 20));
+  return cap(fs.readFileSync(file, 'utf8').split('\n').slice(0, count).join('\n'), 12000);
+}
+
+function tailFile(args, ctx) {
+  const file = safePath(args.path, ctx);
+  const count = Math.max(1, Math.min(500, Number(args.lines) || 20));
+  return cap(fs.readFileSync(file, 'utf8').split('\n').slice(-count).join('\n'), 12000);
+}
+
+function hashFile(args, ctx) {
+  const file = safePath(args.path, ctx);
+  const algorithm = String(args.algorithm || 'sha256');
+  return crypto.createHash(algorithm).update(fs.readFileSync(file)).digest('hex');
+}
+
+function replaceInFiles(args, ctx) {
+  const query = String(args.query || '');
+  const replacement = String(args.replacement == null ? '' : args.replacement);
+  if (!query) throw new Error('query wajib diisi.');
+  const dir = safePath(args.path || '.', ctx);
+  const changed = [];
+  walk(dir, 8, (full, entry) => {
+    if (!entry.isFile()) return;
+    if (!/\.(js|ts|tsx|jsx|json|md|txt|css|html|yml|yaml|sh|py)$/i.test(full)) return;
+    let content;
+    try {
+      content = fs.readFileSync(full, 'utf8');
+    } catch {
+      return;
+    }
+    if (!content.includes(query)) return;
+    checkpoints.create(full, `replace ${rel(full, ctx)}`);
+    fs.writeFileSync(full, content.split(query).join(replacement), 'utf8');
+    changed.push(rel(full, ctx));
+  }, ctx);
+  return changed.length ? `Diubah (${changed.length}):\n${changed.join('\n')}` : 'Tidak ada file yang cocok.';
+}
+
+
+async function runScript(args, ctx) {
+  const file = safePath(args.path, ctx);
+  if (!fs.existsSync(file)) throw new Error(`Script tidak ada: ${args.path}`);
+  const ext = path.extname(file).toLowerCase();
+  const commands = {
+    '.js': [process.execPath, [file]],
+    '.mjs': [process.execPath, [file]],
+    '.sh': [process.env.SHELL || '/bin/bash', [file]],
+    '.py': ['python3', [file]],
+  };
+  const command = commands[ext];
+  if (!command) throw new Error(`Ekstensi script tidak didukung: ${ext}`);
+  return new Promise((resolve, reject) => {
+    const child = spawn(command[0], command[1], {
+      cwd: path.dirname(file),
+      env: { ...process.env, EXELYN_AGENT: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+    child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+    const timer = setTimeout(() => child.kill('SIGTERM'), Math.max(1000, Number(args.timeout) || 60000));
+    child.on('error', reject);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve(`exit=${code}\n${cap(output || '(tidak ada output)', 12000)}`);
+    });
+  });
+}
+
+async function which(args) {
+  const name = String(args.name || args.command || '').trim();
+  if (!name) throw new Error('name wajib diisi.');
+  try {
+    const { stdout } = await execFileAsync('which', [name], { timeout: 5000 });
+    return stdout.trim() || `${name} tidak ditemukan`;
+  } catch {
+    return `${name} tidak ditemukan`;
+  }
+}
+
+function envGet(args) {
+  const names = Array.isArray(args.names) ? args.names : [args.name].filter(Boolean);
+  if (!names.length) throw new Error('name/names wajib diisi.');
+  return names.map((name) => {
+    const key = String(name);
+    const value = process.env[key];
+    if (value == null) return `${key}=<tidak ada>`;
+    if (/key|token|secret|password|passwd/i.test(key)) return `${key}=<redacted>`;
+    return `${key}=${value}`;
+  }).join('\n');
+}
+
+function systemInfo() {
+  return [
+    `platform: ${process.platform} ${process.arch}`,
+    `node: ${process.version}`,
+    `os: ${os.type()} ${os.release()}`,
+    `cpu: ${os.cpus().length} core`,
+    `memory: ${Math.round(os.totalmem() / 1024 / 1024)} MB`,
+    `uptime: ${Math.round(os.uptime() / 60)} menit`,
+    `cwd: ${process.cwd()}`,
+  ].join('\n');
+}
+
+async function diskUsage() {
+  try {
+    const { stdout } = await execFileAsync('df', ['-h'], { timeout: 5000 });
+    return cap(stdout, 12000);
+  } catch (err) {
+    return `df gagal: ${err.message}`;
+  }
+}
+
+async function processList(args) {
+  const limit = Math.max(5, Math.min(100, Number(args.limit) || 30));
+  try {
+    const { stdout } = await execFileAsync('ps', ['-eo', 'pid,comm,args', '--sort=-%cpu'], { timeout: 5000 });
+    return cap(stdout.split('\n').slice(0, limit + 1).join('\n'), 12000);
+  } catch (err) {
+    return `ps gagal: ${err.message}`;
+  }
+}
+
+function killProcess(args) {
+  const pid = Number(args.pid);
+  if (!Number.isInteger(pid) || pid <= 0) throw new Error('pid tidak valid.');
+  process.kill(pid, args.signal || 'SIGTERM');
+  return `Sinyal ${args.signal || 'SIGTERM'} dikirim ke PID ${pid}.`;
+}
+
+async function portCheck(args) {
+  const port = Number(args.port);
+  if (!port) throw new Error('port wajib diisi.');
+  try {
+    const { stdout } = await execFileAsync('ss', ['-ltn'], { timeout: 5000 });
+    const lines = stdout.split('\n').filter((line) => line.includes(`:${port}`));
+    return lines.length ? lines.join('\n') : `Tidak ada listener di port ${port}.`;
+  } catch (err) {
+    return `port check gagal: ${err.message}`;
+  }
+}
+
+function gitLog(args, ctx) {
+  return gitCommand(args, ctx, ['log', '--oneline', '-n', String(Math.min(100, Number(args.limit) || 15))]);
+}
+
+function gitShow(args, ctx) {
+  return gitCommand(args, ctx, ['show', '--stat', String(args.ref || 'HEAD')]);
+}
+
+function gitBranch(args, ctx) {
+  return gitCommand(args, ctx, ['branch', '-a', '--no-color']);
+}
+
+function gitRemote(args, ctx) {
+  return gitCommand(args, ctx, ['remote', '-v']);
+}
+
+function gitAdd(args, ctx) {
+  const paths = Array.isArray(args.paths) ? args.paths : [args.path || '.'];
+  return gitCommand(args, ctx, ['add', '--', ...paths.map(String)]);
+}
+
+function gitCommit(args, ctx) {
+  const message = String(args.message || '').trim();
+  if (!message) throw new Error('message wajib diisi.');
+  return gitCommand(args, ctx, ['commit', '-m', message]);
+}
+
+function gitCheckout(args, ctx) {
+  const ref = String(args.ref || args.branch || '').trim();
+  if (!ref) throw new Error('ref/branch wajib diisi.');
+  return gitCommand(args, ctx, ['checkout', ref]);
+}
+
+function gitStash(args, ctx) {
+  const action = String(args.action || 'list');
+  const allowed = ['list', 'push', 'pop', 'apply', 'drop'];
+  if (!allowed.includes(action)) throw new Error(`action harus: ${allowed.join(', ')}`);
+  return gitCommand(args, ctx, action === 'list' ? ['stash', 'list'] : ['stash', action]);
+}
+
+async function extractLinks(args) {
+  const url = String(args.url || '').trim();
+  if (!/^https?:\/\//i.test(url)) throw new Error('URL harus http/https.');
+  const html = await require('../tools/browser_service').fetchRaw(url);
+  const links = [];
+  const regex = /href=["']([^"'#]+)["']/gi;
+  let match;
+  while ((match = regex.exec(html)) && links.length < 80) {
+    try {
+      links.push(new URL(match[1], url).href);
+    } catch {}
+  }
+  return links.length ? Array.from(new Set(links)).join('\n') : 'Tidak ada link.';
+}
+
+async function downloadFile(args, ctx) {
+  const url = String(args.url || '').trim();
+  if (!/^https?:\/\//i.test(url)) throw new Error('URL harus http/https.');
+  const file = safePath(args.path, ctx);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.length > 20 * 1024 * 1024) throw new Error('File terlalu besar (>20 MB).');
+  checkpoints.create(file, `download ${rel(file, ctx)}`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, buffer);
+  return `Diunduh: ${rel(file, ctx)} (${buffer.length} byte)`;
+}
+
+async function httpRequest(args) {
+  const url = String(args.url || '').trim();
+  if (!/^https?:\/\//i.test(url)) throw new Error('URL harus http/https.');
+  const method = String(args.method || 'GET').toUpperCase();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(1000, Number(args.timeout) || 15000));
+  try {
+    const response = await fetch(url, {
+      method,
+      headers: args.headers && typeof args.headers === 'object' ? args.headers : undefined,
+      body: method === 'GET' || method === 'HEAD' ? undefined : String(args.body || ''),
+      signal: controller.signal,
+    });
+    const text = await response.text();
+    return `status=${response.status}\n${cap(text, 12000)}`;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+
+function memoryList(args) {
+  const items = memory.loadMemory().long;
+  if (!items.length) return 'Memory jangka panjang kosong.';
+  return items.slice(-Math.min(100, Number(args.limit) || 30)).map((item) =>
+    `${item.id || '-'} · ${item.type || 'fact'} · ${String(item.content || '').slice(0, 300)}`
+  ).join('\n');
+}
+
+function memoryDelete(args) {
+  const id = String(args.id || '').trim();
+  if (!id) throw new Error('id wajib diisi.');
+  const file = path.join(ROOT, 'memory', 'long_term.json');
+  const items = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const next = items.filter((item) => String(item.id) !== id);
+  if (next.length === items.length) throw new Error(`Memory tidak ditemukan: ${id}`);
+  fs.writeFileSync(file, JSON.stringify(next, null, 2));
+  return `Memory dihapus: ${id}`;
+}
+
+function todoUpdate(args, ctx) {
+  const todos = ctx.state?.todos || [];
+  const id = String(args.id);
+  const target = todos.find((todo) => String(todo.id) === id);
+  if (!target) throw new Error(`Todo tidak ditemukan: ${id}`);
+  if (args.status) target.status = args.status;
+  if (args.content) target.content = String(args.content);
+  if (ctx.state) ctx.state.todos = todos;
+  if (ctx.onEvent) ctx.onEvent({ type: 'todo', todos });
+  return `Todo ${id} diperbarui: [${target.status}] ${target.content}`;
+}
+
+function todoClear(args, ctx) {
+  if (ctx.state) ctx.state.todos = [];
+  if (ctx.onEvent) ctx.onEvent({ type: 'todo', todos: [] });
+  return 'Todo list dibersihkan.';
+}
+
+function skillDelete(args) {
+  const result = skills.remove(args.name || args.id || args.slug);
+  if (!result.ok) throw new Error(result.error);
+  return `Skill dihapus: ${result.removed}`;
+}
+
+function skillSearch(args) {
+  const items = skills.search(args.query, Math.min(50, Number(args.limit) || 20));
+  if (!items.length) return 'Tidak ada skill yang cocok.';
+  return items.map((skill) => `- ${skill.slug}: ${skill.description}`).join('\n');
+}
+
+async function skillInstall(args, ctx) {
+  const result = await skills.install(args.source || args.id || args.url, ctx);
+  if (!result.ok) throw new Error(result.error);
+  return `Skill terpasang: ${result.skill.name} (${result.skill.slug}) dari ${result.origin}`;
+}
+
+function skillExport(args) {
+  const result = skills.exportSkill(args.name || args.id || args.slug);
+  if (!result.ok) throw new Error(result.error);
+  return result.content;
+}
+
+function skillBundleList() {
+  const items = skills.bundles();
+  if (!items.length) return 'Belum ada bundle skill.';
+  return items.map((bundle) => `- ${bundle.name}: ${bundle.description || '(tanpa deskripsi)'} · ${bundle.skills.join(', ')}`).join('\n');
+}
+
+function skillBundleView(args) {
+  const result = skills.bundleSkills(args.name);
+  if (!result.ok) throw new Error(result.error);
+  if (!result.skills.length) return `Bundle ${result.bundle.name} tidak punya skill yang terpasang.`;
+  return result.skills.map((skill) => `# ${skill.name}\n${skill.body}`).join('\n\n---\n\n');
+}
+
+function projectList() {
+  const active = projects.active();
+  return projects.list().map((project) =>
+    `${project.id === active?.id ? '*' : ' '} ${project.id} · ${project.name} · ${project.folders.map((folder) => `@${folder.name}`).join(', ')}`
+  ).join('\n');
+}
+
+function projectInfo(args) {
+  const project = args.id ? projects.get(args.id) : projects.active();
+  if (!project) return `Project tidak ditemukan: ${args.id || '(aktif)'}`;
+  return [
+    `id: ${project.id}`,
+    `name: ${project.name}`,
+    `description: ${project.description || '-'}`,
+    'folders:',
+    ...project.folders.map((folder) => `  @${folder.name} → ${folder.path}`),
+  ].join('\n');
+}
+
+function projectCreate(args) {
+  const result = projects.create({
+    name: args.name,
+    description: args.description,
+    path: args.path,
+    folders: args.folders,
+    activate: args.activate !== false,
+  });
+  if (!result.ok) throw new Error(result.error);
+  return `Project dibuat: ${result.project.id} (${result.project.name})`;
+}
+
+function projectUse(args) {
+  const result = projects.use(args.id || args.name);
+  if (!result.ok) throw new Error(result.error);
+  return `Project aktif: ${result.project.id} (${result.project.name})`;
+}
+
+function projectAddFolder(args) {
+  const folderPath = path.resolve(String(args.path || '.'));
+  fs.mkdirSync(folderPath, { recursive: true });
+  const result = projects.addFolder(args.project || null, args.name, folderPath);
+  if (!result.ok) throw new Error(result.error);
+  return `Folder @${result.folder.name} ditambahkan ke ${result.project.id}: ${result.folder.path}`;
+}
+
+function projectRemoveFolder(args) {
+  const result = projects.removeFolder(args.project || null, args.name);
+  if (!result.ok) throw new Error(result.error);
+  return `Folder @${args.name} dihapus dari ${result.project.id}.`;
+}
+
+function projectDelete(args) {
+  const result = projects.remove(args.id || args.name);
+  if (!result.ok) throw new Error(result.error);
+  return `Project dihapus: ${result.project.id}. Aktif: ${result.active}`;
+}
+
+function clarify(args, ctx) {
+  const question = String(args.question || args.text || '').trim();
+  if (!question) throw new Error('question wajib diisi.');
+  if (ctx.state) ctx.state.clarification = question;
+  return `PERTANYAAN UNTUK USER: ${question}`;
+}
+
+
+function uuid() {
+  return crypto.randomUUID();
+}
+
+function randomValue(args) {
+  const min = Number(args.min) || 0;
+  const max = Number(args.max) || 100;
+  if (max <= min) throw new Error('max harus lebih besar dari min.');
+  if (args.integer !== false) return String(Math.floor(Math.random() * (max - min + 1)) + min);
+  return String(Math.random() * (max - min) + min);
+}
+
+function hashText(args) {
+  const text = String(args.text || args.content || '');
+  const algorithm = String(args.algorithm || 'sha256');
+  return crypto.createHash(algorithm).update(text).digest('hex');
+}
+
+function base64Tool(args) {
+  const text = String(args.text || args.content || '');
+  if (args.decode) return Buffer.from(text, 'base64').toString('utf8');
+  return Buffer.from(text, 'utf8').toString('base64');
+}
+
+function jsonFormat(args) {
+  const raw = String(args.text || args.json || '');
+  const parsed = JSON.parse(raw);
+  const mode = String(args.mode || 'pretty');
+  if (mode === 'minify') return JSON.stringify(parsed);
+  if (mode === 'keys') return Object.keys(parsed).join('\n');
+  return JSON.stringify(parsed, null, Number(args.indent) || 2);
+}
+
+function regexTest(args) {
+  const pattern = String(args.pattern || '');
+  if (!pattern) throw new Error('pattern wajib diisi.');
+  const flags = String(args.flags || 'g').replace(/[^gimsuy]/g, '');
+  const regex = new RegExp(pattern, flags);
+  const text = String(args.text || '');
+  const matches = [];
+  let match;
+  while ((match = regex.exec(text)) && matches.length < 100) {
+    matches.push({ match: match[0], index: match.index, groups: match.slice(1) });
+    if (!regex.global) break;
+  }
+  return matches.length ? JSON.stringify(matches, null, 2) : 'Tidak ada match.';
+}
+
+function diffText(args) {
+  const before = String(args.before || args.a || '').split('\n');
+  const after = String(args.after || args.b || '').split('\n');
+  const max = Math.max(before.length, after.length);
+  const lines = [];
+  for (let index = 0; index < max; index++) {
+    if (before[index] === after[index]) lines.push(`  ${before[index] || ''}`);
+    else {
+      if (before[index] != null) lines.push(`- ${before[index]}`);
+      if (after[index] != null) lines.push(`+ ${after[index]}`);
+    }
+  }
+  return cap(lines.join('\n'), 12000);
+}
+
+function sortLines(args) {
+  const lines = String(args.text || '').split('\n');
+  lines.sort((a, b) => a.localeCompare(b));
+  if (args.reverse) lines.reverse();
+  return lines.join('\n');
+}
+
+function countTokens(args) {
+  const text = String(args.text || args.content || '');
+  return String(Math.ceil(text.length / 4));
+}
+
+function toolList(args, ctx) {
+  return TOOLS.filter((tool) => isAllowed(tool, ctx))
+    .map((tool) => `- [${tool.toolset}] ${tool.name}: ${tool.description}`)
+    .join('\n');
+}
+
+function toolsetList() {
+  return toolsets.summary().map((item) =>
+    `${item.enabled ? '[x]' : '[ ]'} ${item.id.padEnd(10)} ${item.label} — ${item.description}`
+  ).join('\n');
+}
+
+function toolsetEnable(args) {
+  const result = toolsets.enable(args.name || args.id);
+  if (!result.ok) throw new Error(result.error);
+  return `Toolset aktif: ${result.enabled.join(', ')}`;
+}
+
+function toolsetDisable(args) {
+  const result = toolsets.disable(args.name || args.id);
+  if (!result.ok) throw new Error(result.error);
+  return `Toolset aktif: ${result.enabled.join(', ')}`;
+}
+
+function cacheStats() {
+  return JSON.stringify(cache.stats(), null, 2);
+}
+
+function cacheClear() {
+  cache.clear();
+  return 'Cache dibersihkan.';
+}
+
+function guardrailStats(args, ctx) {
+  if (!ctx.state?.guard) return 'Guardrail belum aktif.';
+  const guardrails = require('./guardrails');
+  return JSON.stringify(guardrails.stats(ctx.state.guard), null, 2);
+}
+
+function termux() {
+  return require('../tools/termux_api');
+}
+
+function ttsTool(args) {
+  const text = String(args.text || args.content || '').trim();
+  if (!text) throw new Error('text wajib diisi.');
+  const ok = termux().speak(text, { lang: args.lang || 'id', rate: args.rate || '1.0', pitch: args.pitch || '1.0' });
+  return ok ? `TTS: "${text}"` : 'TTS gagal. Pastikan Termux:API terpasang.';
+}
+
+function batteryStatus() {
+  const battery = termux().getBattery();
+  return battery ? JSON.stringify(battery, null, 2) : 'Battery tidak tersedia.';
+}
+
+function deviceInfo() {
+  return JSON.stringify(termux().getDeviceInfo(), null, 2);
+}
+
+function clipboardGet() {
+  return termux().getClipboard() || '(clipboard kosong)';
+}
+
+function clipboardSet(args) {
+  const text = String(args.text || args.content || '');
+  return termux().setClipboard(text) ? 'Clipboard diperbarui.' : 'Gagal set clipboard.';
+}
+
+function notify(args) {
+  const title = String(args.title || 'Exelyn Babu');
+  const content = String(args.content || args.text || '');
+  return termux().notify(title, content, { sound: Boolean(args.sound) }) ? 'Notifikasi terkirim.' : 'Gagal kirim notifikasi.';
+}
+
+function vibrate(args) {
+  return termux().vibrate(Number(args.duration) || 500) ? 'Getar dikirim.' : 'Getar gagal.';
+}
+
+async function deviceLocation() {
+  const loc = await termux().getLocation();
+  return loc ? JSON.stringify(loc, null, 2) : 'Lokasi tidak tersedia.';
+}
+
+function smsList(args) {
+  const items = termux().getSMS({ limit: Math.min(50, Number(args.limit) || 10), type: args.type || 'inbox' });
+  return items.length ? JSON.stringify(items, null, 2) : 'Tidak ada SMS.';
+}
+
+function smsSend(args) {
+  const number = String(args.number || '').trim();
+  const message = String(args.message || '').trim();
+  if (!number || !message) throw new Error('number dan message wajib diisi.');
+  return termux().sendSMS(number, message) ? `SMS dikirim ke ${number}.` : 'Gagal kirim SMS.';
+}
+
+async function takePhoto(args, ctx) {
+  const output = safePath(args.path || `output/foto_${Date.now()}.jpg`, ctx);
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  return termux().takePicture(output, Number(args.camera) || 0) ? `Foto tersimpan: ${rel(output, ctx)}` : 'Gagal ambil foto.';
+}
+
+
+const BASE_TOOLS = [
   {
     name: 'read_file',
     description: 'Baca file di workspace. Bisa pakai start/end untuk rentang baris.',
@@ -496,32 +1137,170 @@ const TOOLS = [
   },
 ];
 
-const MAP = new Map(TOOLS.map((tool) => [tool.name, tool]));
+const BASE_META = {
+  read_file: { toolset: 'core' },
+  list_files: { toolset: 'core' },
+  search_files: { toolset: 'search' },
+  write_file: { toolset: 'core' },
+  edit_file: { toolset: 'core' },
+  run_command: { toolset: 'core' },
+  git_status: { toolset: 'core' },
+  git_diff: { toolset: 'core' },
+  web_search: { toolset: 'web' },
+  fetch_url: { toolset: 'web' },
+  memory_save: { toolset: 'memory', cache: false },
+  memory_search: { toolset: 'memory', cache: false },
+  session_search: { toolset: 'memory', cache: false },
+  todo_write: { toolset: 'todo', cache: false },
+  todo_read: { toolset: 'todo', cache: false },
+  skill_list: { toolset: 'skills', cache: false },
+  skill_view: { toolset: 'skills' },
+  skill_save: { toolset: 'skills', risk: 'write', approval: true },
+  delegate_task: { toolset: 'agent' },
+  calculator: { toolset: 'agent' },
+  time: { toolset: 'agent', cache: false },
+};
+
+function tool(name, toolset, description, args, risk, run, options = {}) {
+  return {
+    name,
+    toolset,
+    description,
+    args,
+    risk,
+    approval: risk === 'write' || risk === 'exec',
+    run,
+    ...options,
+  };
+}
+
+const EXTRA_TOOLS = [
+  tool('append_file', 'file', 'Tambahkan teks ke akhir file. Butuh approval.', '{"path":"...","content":"..."}', 'write', appendFile),
+  tool('prepend_file', 'file', 'Tambahkan teks ke awal file. Butuh approval.', '{"path":"...","content":"..."}', 'write', prependFile),
+  tool('delete_file', 'file', 'Hapus file dengan checkpoint. Butuh approval.', '{"path":"..."}', 'write', deleteFile),
+  tool('move_file', 'file', 'Pindahkan/rename file. Butuh approval.', '{"from":"...","to":"..."}', 'write', moveFile),
+  tool('copy_file', 'file', 'Salin file. Butuh approval.', '{"from":"...","to":"..."}', 'write', copyFile),
+  tool('make_dir', 'file', 'Buat folder rekursif. Butuh approval.', '{"path":"..."}', 'write', makeDir),
+  tool('file_info', 'file', 'Info ukuran, baris, mode, dan hash file.', '{"path":"..."}', 'read', fileInfo),
+  tool('read_json', 'file', 'Baca dan format file JSON.', '{"path":"..."}', 'read', readJson),
+  tool('write_json', 'file', 'Tulis file JSON yang valid. Butuh approval.', '{"path":"...","data":{}}', 'write', writeJson),
+  tool('head_file', 'file', 'Baca N baris pertama.', '{"path":"...","lines":20}', 'read', headFile),
+  tool('tail_file', 'file', 'Baca N baris terakhir.', '{"path":"...","lines":20}', 'read', tailFile),
+  tool('hash_file', 'file', 'Hash file (sha256 default).', '{"path":"...","algorithm":"sha256"}', 'read', hashFile),
+  tool('replace_in_files', 'file', 'Ganti teks di banyak file. Butuh approval.', '{"query":"...","replacement":"...","path":"."}', 'write', replaceInFiles),
+
+  tool('run_script', 'terminal', 'Jalankan script .js/.sh/.py. Butuh approval.', '{"path":"script.js","timeout":60000}', 'exec', runScript),
+  tool('which', 'terminal', 'Cek lokasi executable.', '{"name":"node"}', 'read', which),
+  tool('env_get', 'terminal', 'Baca environment variable (secret diredaksi).', '{"name":"HOME"}', 'read', envGet),
+  tool('system_info', 'terminal', 'Info OS, CPU, memory, Node, dan cwd.', '{}', 'read', systemInfo),
+  tool('disk_usage', 'terminal', 'Disk usage host.', '{}', 'read', diskUsage),
+  tool('process_list', 'terminal', 'Daftar proses berjalan.', '{"limit":30}', 'read', processList),
+  tool('kill_process', 'terminal', 'Kirim sinyal ke proses. Butuh approval.', '{"pid":1234,"signal":"SIGTERM"}', 'exec', killProcess),
+  tool('port_check', 'terminal', 'Cek listener pada port.', '{"port":3000}', 'read', portCheck),
+
+  tool('git_log', 'git', 'Log commit terakhir.', '{"limit":15}', 'read', gitLog),
+  tool('git_show', 'git', 'Tampilkan commit/tag.', '{"ref":"HEAD"}', 'read', gitShow),
+  tool('git_branch', 'git', 'Daftar branch.', '{}', 'read', gitBranch),
+  tool('git_remote', 'git', 'Daftar remote.', '{}', 'read', gitRemote),
+  tool('git_add', 'git', 'Stage file. Butuh approval.', '{"paths":["."]}', 'write', gitAdd),
+  tool('git_commit', 'git', 'Commit staged changes. Butuh approval.', '{"message":"..."}', 'write', gitCommit),
+  tool('git_checkout', 'git', 'Checkout branch/ref. Butuh approval.', '{"ref":"main"}', 'write', gitCheckout),
+  tool('git_stash', 'git', 'Operasi git stash. Butuh approval.', '{"action":"list"}', 'write', gitStash),
+
+  tool('extract_links', 'web', 'Ambil link dari halaman web.', '{"url":"https://..."}', 'read', extractLinks),
+  tool('download_file', 'web', 'Unduh file dari URL ke project. Butuh approval.', '{"url":"https://...","path":"..."}', 'write', downloadFile),
+  tool('http_request', 'web', 'HTTP request GET/POST dan lihat status/body.', '{"url":"https://...","method":"GET"}', 'read', httpRequest),
+
+  tool('memory_list', 'memory', 'Lihat memory jangka panjang.', '{"limit":30}', 'read', memoryList, { cache: false }),
+  tool('memory_delete', 'memory', 'Hapus memory berdasarkan id. Butuh approval.', '{"id":"..."}', 'write', memoryDelete),
+
+  tool('skill_delete', 'skills', 'Hapus skill. Butuh approval.', '{"name":"..."}', 'write', skillDelete),
+  tool('skill_search', 'skills', 'Cari skill berdasarkan teks.', '{"query":"...","limit":20}', 'read', skillSearch, { cache: false }),
+  tool('skill_install', 'skills', 'Pasang skill dari katalog/URL/path. Butuh approval.', '{"source":"systematic-debugging"}', 'write', skillInstall),
+  tool('skill_export', 'skills', 'Ekspor skill sebagai markdown.', '{"name":"..."}', 'read', skillExport, { cache: false }),
+  tool('skill_bundle_list', 'skills', 'Daftar bundle skill.', '{}', 'read', skillBundleList, { cache: false }),
+  tool('skill_bundle_view', 'skills', 'Baca semua skill dalam bundle.', '{"name":"engineering"}', 'read', skillBundleView, { cache: false }),
+
+  tool('todo_update', 'todo', 'Perbarui status/isi todo.', '{"id":1,"status":"done"}', 'read', todoUpdate, { cache: false }),
+  tool('todo_clear', 'todo', 'Bersihkan todo list.', '{}', 'read', todoClear, { cache: false }),
+
+  tool('project_list', 'project', 'Daftar project multi-folder.', '{}', 'read', projectList, { cache: false }),
+  tool('project_info', 'project', 'Info project aktif atau berdasarkan id.', '{"id":"..."}', 'read', projectInfo, { cache: false }),
+  tool('project_create', 'project', 'Buat project multi-folder. Butuh approval.', '{"name":"...","folders":[{"name":"root","path":"..."}]}', 'write', projectCreate),
+  tool('project_use', 'project', 'Aktifkan project.', '{"id":"..."}', 'read', projectUse, { cache: false }),
+  tool('project_add_folder', 'project', 'Tambah folder ke project. Butuh approval.', '{"name":"api","path":"/path"}', 'write', projectAddFolder),
+  tool('project_remove_folder', 'project', 'Hapus folder dari project. Butuh approval.', '{"name":"api"}', 'write', projectRemoveFolder),
+  tool('project_delete', 'project', 'Hapus project. Butuh approval.', '{"id":"..."}', 'write', projectDelete),
+
+  tool('clarify', 'agent', 'Ajukan pertanyaan klarifikasi ke user.', '{"question":"..."}', 'read', clarify, { cache: false }),
+  tool('uuid', 'utility', 'Buat UUID v4.', '{}', 'read', uuid, { cache: false }),
+  tool('random', 'utility', 'Buat angka acak.', '{"min":1,"max":100,"integer":true}', 'read', randomValue, { cache: false }),
+  tool('hash_text', 'utility', 'Hash teks (sha256 default).', '{"text":"...","algorithm":"sha256"}', 'read', hashText),
+  tool('base64', 'utility', 'Encode/decode base64.', '{"text":"...","decode":false}', 'read', base64Tool),
+  tool('json_format', 'utility', 'Format, minify, atau ambil keys JSON.', '{"text":"{}","mode":"pretty"}', 'read', jsonFormat),
+  tool('regex_test', 'utility', 'Uji regex dan lihat match.', '{"pattern":"...","flags":"g","text":"..."}', 'read', regexTest),
+  tool('diff_text', 'utility', 'Diff dua teks baris demi baris.', '{"before":"...","after":"..."}', 'read', diffText),
+  tool('sort_lines', 'utility', 'Urutkan baris teks.', '{"text":"...","reverse":false}', 'read', sortLines),
+  tool('count_tokens', 'utility', 'Estimasi token teks.', '{"text":"..."}', 'read', countTokens),
+  tool('tool_list', 'utility', 'Daftar tool yang aktif di sesi ini.', '{}', 'read', toolList, { cache: false }),
+
+  tool('toolset_list', 'utility', 'Daftar toolset dinamis dan status aktif.', '{}', 'read', toolsetList, { cache: false }),
+  tool('toolset_enable', 'utility', 'Aktifkan toolset.', '{"name":"media"}', 'write', toolsetEnable),
+  tool('toolset_disable', 'utility', 'Matikan toolset.', '{"name":"media"}', 'write', toolsetDisable),
+  tool('cache_stats', 'cache', 'Statistik cache tool dan prompt.', '{}', 'read', cacheStats, { cache: false }),
+  tool('cache_clear', 'cache', 'Bersihkan cache.', '{}', 'read', cacheClear, { cache: false }),
+  tool('guardrail_stats', 'cache', 'Statistik guardrail turn ini.', '{}', 'read', guardrailStats, { cache: false }),
+
+  tool('tts', 'media', 'Text-to-speech lewat Termux:API.', '{"text":"...","lang":"id"}', 'read', ttsTool),
+  tool('battery_status', 'media', 'Baterai device lewat Termux:API.', '{}', 'read', batteryStatus, { cache: false }),
+  tool('device_info', 'media', 'Info WiFi dan baterai device.', '{}', 'read', deviceInfo, { cache: false }),
+  tool('clipboard_get', 'media', 'Baca clipboard device.', '{}', 'read', clipboardGet, { cache: false }),
+  tool('clipboard_set', 'media', 'Tulis clipboard device. Butuh approval.', '{"text":"..."}', 'write', clipboardSet),
+  tool('notify', 'media', 'Kirim notifikasi device. Butuh approval.', '{"title":"...","content":"..."}', 'write', notify),
+  tool('vibrate', 'media', 'Getarkan device. Butuh approval.', '{"duration":500}', 'write', vibrate),
+  tool('location', 'media', 'Ambil lokasi device.', '{}', 'read', deviceLocation, { cache: false }),
+  tool('sms_list', 'media', 'Baca SMS masuk.', '{"limit":10,"type":"inbox"}', 'read', smsList, { cache: false }),
+  tool('sms_send', 'media', 'Kirim SMS. Butuh approval.', '{"number":"...","message":"..."}', 'write', smsSend),
+  tool('take_photo', 'media', 'Ambil foto lewat kamera. Butuh approval.', '{"path":"output/foto.jpg","camera":0}', 'write', takePhoto),
+];
+
+const BASE = BASE_TOOLS.map((item) => ({ ...item, ...(BASE_META[item.name] || { toolset: 'core' }) }));
+const TOOLS = [...BASE, ...EXTRA_TOOLS];
+
+const MAP = new Map(TOOLS.map((item) => [item.name, item]));
 
 function get(name) {
   return MAP.get(String(name || '')) || null;
 }
 
-function describe(allowed) {
+function isAllowed(tool, ctx = {}) {
+  if (!tool) return false;
+  if (Array.isArray(ctx.tools) && !ctx.tools.includes(tool.name)) return false;
+  return toolsets.isEnabled(tool.toolset, ctx);
+}
+
+function describe(allowed, ctx = {}) {
   const names = Array.isArray(allowed) ? new Set(allowed) : null;
-  return TOOLS.filter((tool) => !names || names.has(tool.name))
-    .map((tool) => `- ${tool.name} ${tool.args} — ${tool.description}`)
+  return TOOLS.filter((tool) => isAllowed(tool, ctx) && (!names || names.has(tool.name)))
+    .map((tool) => `- ${tool.name} [${tool.toolset}] ${tool.args} — ${tool.description}`)
     .join('\n');
 }
 
 const NATIVE_PROPERTIES = {
-  path: { type: 'string', description: 'Path relatif di dalam workspace.' },
-  content: { type: 'string', description: 'Isi file atau isi memory/skill.' },
+  path: { type: 'string', description: 'Path relatif di dalam project.' },
+  content: { type: 'string', description: 'Isi file atau teks.' },
   query: { type: 'string', description: 'Query pencarian.' },
   command: { type: 'string', description: 'Perintah shell.' },
   cwd: { type: 'string', description: 'Direktori kerja relatif.' },
   url: { type: 'string', description: 'URL http/https.' },
   old: { type: 'string', description: 'Teks lama yang diganti.' },
   new: { type: 'string', description: 'Teks pengganti.' },
-  name: { type: 'string', description: 'Nama tool/skill.' },
+  name: { type: 'string', description: 'Nama tool/skill/project.' },
+  id: { type: 'string', description: 'ID resource.' },
   task: { type: 'string', description: 'Subtask untuk subagent.' },
+  question: { type: 'string', description: 'Pertanyaan klarifikasi.' },
   expression: { type: 'string', description: 'Ekspresi matematika.' },
-  type: { type: 'string', description: 'Jenis memory.' },
+  type: { type: 'string', description: 'Jenis memory/SMS.' },
   start: { type: 'number', description: 'Baris awal.' },
   end: { type: 'number', description: 'Baris akhir.' },
   depth: { type: 'number', description: 'Kedalaman folder.' },
@@ -531,7 +1310,7 @@ const NATIVE_PROPERTIES = {
   replace_all: { type: 'boolean', description: 'Ganti semua kecocokan.' },
   case_sensitive: { type: 'boolean', description: 'Pencarian peka huruf besar/kecil.' },
   staged: { type: 'boolean', description: 'Diff staged git.' },
-  tags: { type: 'array', items: { type: 'string' }, description: 'Tag memory.' },
+  tags: { type: 'array', items: { type: 'string' }, description: 'Tag.' },
   tools: { type: 'array', items: { type: 'string' }, description: 'Tool yang diizinkan untuk subagent.' },
   todos: {
     type: 'array',
@@ -544,11 +1323,45 @@ const NATIVE_PROPERTIES = {
     },
     description: 'Todo list.',
   },
+  from: { type: 'string', description: 'Path sumber.' },
+  to: { type: 'string', description: 'Path tujuan.' },
+  source: { type: 'string', description: 'Sumber skill.' },
+  destination: { type: 'string', description: 'Path tujuan.' },
+  paths: { type: 'array', items: { type: 'string' }, description: 'Daftar path.' },
+  folders: { type: 'array', items: { type: 'object' }, description: 'Daftar folder project.' },
+  project: { type: 'string', description: 'ID project.' },
+  ref: { type: 'string', description: 'Git ref/branch.' },
+  message: { type: 'string', description: 'Pesan commit/SMS.' },
+  action: { type: 'string', description: 'Aksi tool.' },
+  signal: { type: 'string', description: 'Sinyal proses.' },
+  pid: { type: 'number', description: 'PID proses.' },
+  port: { type: 'number', description: 'Port jaringan.' },
+  number: { type: 'string', description: 'Nomor telepon atau angka.' },
+  title: { type: 'string', description: 'Judul.' },
+  text: { type: 'string', description: 'Teks input.' },
+  data: { type: 'object', description: 'Data JSON.' },
+  replacement: { type: 'string', description: 'Teks pengganti.' },
+  min: { type: 'number', description: 'Nilai minimum.' },
+  max: { type: 'number', description: 'Nilai maksimum.' },
+  integer: { type: 'boolean', description: 'Hasil bilangan bulat.' },
+  duration: { type: 'number', description: 'Durasi milidetik.' },
+  sound: { type: 'boolean', description: 'Aktifkan suara.' },
+  camera: { type: 'number', description: 'Indeks kamera.' },
+  algorithm: { type: 'string', description: 'Algoritma hash.' },
+  decode: { type: 'boolean', description: 'Decode base64.' },
+  indent: { type: 'number', description: 'Indentasi JSON.' },
+  mode: { type: 'string', description: 'Mode operasi.' },
+  flags: { type: 'string', description: 'Flag regex.' },
+  before: { type: 'string', description: 'Teks sebelum.' },
+  after: { type: 'string', description: 'Teks sesudah.' },
+  reverse: { type: 'boolean', description: 'Urutan terbalik.' },
+  names: { type: 'array', items: { type: 'string' }, description: 'Daftar nama.' },
+  lines: { type: 'number', description: 'Jumlah baris.' },
 };
 
-function nativeSchemas(allowed) {
+function nativeSchemas(allowed, ctx = {}) {
   const names = Array.isArray(allowed) ? new Set(allowed) : null;
-  return TOOLS.filter((tool) => !names || names.has(tool.name)).map((tool) => ({
+  return TOOLS.filter((tool) => isAllowed(tool, ctx) && (!names || names.has(tool.name))).map((tool) => ({
     type: 'function',
     function: {
       name: tool.name,
@@ -565,10 +1378,32 @@ function nativeSchemas(allowed) {
 async function execute(name, args, ctx = {}) {
   const tool = get(name);
   if (!tool) throw new Error(`Tool tidak dikenal: ${name}`);
-  if (Array.isArray(ctx.tools) && !ctx.tools.includes(name)) throw new Error(`Tool ${name} tidak diizinkan untuk subagent ini.`);
+  if (!isAllowed(tool, ctx)) throw new Error(`Tool ${name} tidak diizinkan pada sesi/toolset ini.`);
   const parsed = typeof args === 'string' ? (args.trim().startsWith('{') ? JSON.parse(args) : { input: args }) : (args || {});
-  const result = await tool.run(parsed, ctx);
-  return cap(redactSecrets(result == null ? '' : String(result)), 12000);
+  const cacheable = tool.cache !== false && tool.risk === 'read';
+  if (cacheable) {
+    const hit = cache.getTool(name, parsed, ctx);
+    if (hit != null) return hit;
+  }
+  const raw = await tool.run(parsed, ctx);
+  const result = cap(redactSecrets(raw == null ? '' : String(raw)), 12000);
+  if (cacheable) cache.setTool(name, parsed, ctx, result);
+  if (tool.risk !== 'read') {
+    if (tool.name.startsWith('skill_') || tool.name.startsWith('project_')) cache.clear();
+    else cache.invalidateTools();
+  }
+  return result;
 }
 
-module.exports = { TOOLS, get, describe, nativeSchemas, execute, normalizeTodos };
+module.exports = {
+  TOOLS,
+  get,
+  isAllowed,
+  describe,
+  nativeSchemas,
+  execute,
+  normalizeTodos,
+  workspace,
+  safePath,
+  rel,
+};
