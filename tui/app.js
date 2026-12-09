@@ -292,6 +292,7 @@ class App {
     this.syncState();
     const { lines, cursor } = renderFrame(this.state, this.term.size());
     this.term.render(lines, cursor);
+    this.term.log('render', `rows=${lines.length} dirty=0 text=${this.editor.text.length}`);
     this.dirty = false;
   }
 
@@ -300,6 +301,7 @@ class App {
   }
 
   handleData(data) {
+    this.term.log('key', `len=${String(data).length} overlay=${this.overlay?.type || '-'} busy=${this.busy ? 1 : 0}`);
     if (this.overlay) {
       if (this.overlay.type === 'setup') this.handleSetupData(data);
       else if (this.overlay.type === 'approval') this.handleApprovalData(data);
@@ -308,6 +310,7 @@ class App {
     }
 
     const action = this.editor.handle(data, { commands: this.commandList });
+    this.term.log('action', `${action.type} handled=${action.handled ? 1 : 0} text=${this.editor.text.length}`);
     switch (action.type) {
       case 'submit':
         this.submit(action.value);
@@ -355,6 +358,7 @@ class App {
         break;
     }
     if (action.handled) this.dirty = true;
+    if (this.dirty) this.render();
   }
 
   submit(value) {

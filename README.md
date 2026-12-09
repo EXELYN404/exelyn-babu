@@ -40,7 +40,7 @@ npm start       # full-screen TUI
 ## Install in one line
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.1.4/install-v1.1.4.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.1.5/install-v1.1.5.sh | bash
 exelyn-babu
 ```
 
