@@ -23,7 +23,7 @@ test('TUI hides a leaked prompt in an assistant transcript', () => {
     input: { text: '', cursor: 0 },
     status: { agentName: 'Exelyn Agent', version: 'v1.2.5', provider: 'nvidia', model: 'test', online: true, memory: { short: 0, long: 0, skills: 0 }, gateways: {} },
   };
-  const frame = renderFrame(state, 100, 30);
+  const frame = renderFrame(state, { cols: 100, rows: 30 });
   const plain = frame.lines.join('\n');
   assert.doesNotMatch(plain, /Tool-use enforcement/);
   assert.match(plain, /system prompt disembunyikan/);

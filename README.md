@@ -12,7 +12,7 @@
 
 A full-screen AI agent for Termux, Linux, macOS, Windows, and any box you can SSH into.
 
-**98 tools · multi-folder projects · skills that compound · guardrails on by default**
+**99 tools · block-based TUI · multi-folder projects · skills that compound · guardrails on by default**
 
 [![GitHub stars](https://img.shields.io/github/stars/EXELYN404/exelyn-babu?style=for-the-badge&logo=github&label=STARS&color=111111)](https://github.com/EXELYN404/exelyn-babu/stargazers)
 [![Node](https://img.shields.io/badge/node-18%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
@@ -117,38 +117,28 @@ npm run plain
 
 ## The TUI
 
-The same interface adapts from a phone to a wide desktop terminal. The sidebar appears when there is room; the transcript, input, and status bar stay usable at 20 columns.
+The same interface adapts from a phone to a wide desktop terminal. Blocks use a dark surface and a single left accent instead of full chat boxes; the header, sticky input, and shortcut hint stay fixed. The sidebar appears when there is room, and every block still fits at 20 columns.
 
 ```text
-◈  EXELYN BABU  v1.2.5 ● online   nvidia · exelyn-auto/free   13.20
- Crew   Chat    auth refactor memory 12 / 40 / 6   msgs 3
-────────────────────────────────────────────────────────────────────────────────────────────────────────
-SESI                       │ › You  13.19
-auth refactor              │   refactor auth, keep tests green
-3 pesan ● baru saja        │
-                           │ ◆ Exelyn Babu  13.20
-MODE                       │   Mapped the project, wrote a plan, and created three checkpoints.
-◈ Chat · single agent      │   Running the suite now.
-                           │
-PROJECT                    │ › You  13.20
-exelyn                     │   ship after tests pass
-@root ~/exelyn-babu        │
-@web ~/exelyn-web          │
-                           │
-STATUS                     │
-provider nvidia            │
-model exelyn-auto/free     │
-memory 12 / 40 / 6         │
-tools 99                   │
-approval manual            │
-plugins 0 · termux 0       │
-daemon mati                │
-                           │
-╭─ message ────────────────────────────────────────────────────────────────────────────────────────────╮
-│ › Tulis pesan…                                                                                       │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────╯
-^K palette   ^L bersihkan   ^T mode   ^O tool   ^C keluar   /help perintah mem 12 · skills 6
+◈ EXELYN AGENT · ~/exelyn-babu ● online groq · llama-3.3-70b · 13.20
+┃  YOU 13.19
+┃  refactor auth, keep tests green
+
+┃  ◆ EXELYN AGENT
+┃  Mapped the project, wrote a plan, and created three checkpoints.
+┃  Running the suite now.
+┃  groq · llama-3.3-70b · 13.20
+
+┃  ✓ run_command npm test • 2.4s [Ctrl+O untuk lihat output]
+
+┃  ● GUARDRAIL 13.20
+┃  Tool yang sama dipanggil berulang. Agent diarahkan ke pendekatan lain.
+
+┃  › Tulis pesan…
+┃  Enter kirim • Ctrl+O buka detail tool • Ctrl+K menu • /help
 ```
+
+Tool output stays collapsed by default. `Ctrl+O` expands or collapses the last tool card, so `list_files`, `make_dir`, and long command output do not push the conversation off screen. Guardrail messages use a separate amber notice block.
 
 Core keys: `Ctrl+K` command palette, `Ctrl+T` Chat/Crew, `Ctrl+L` clear view, `Alt+Enter` newline, `PgUp`/`PgDn`, mouse wheel, or `Up`/`Down` while the input is empty to scroll the transcript; `Alt+Up`/`Alt+Down` for line scrolling, `Esc` close panel.
 
@@ -357,7 +347,7 @@ If the terminal is narrower than 60 columns, the layout drops the sidebar and ke
 flowchart LR
   TUI[TUI<br/>render · input · sessions] --> O[Orchestrator]
   O --> L[Modern agent loop]
-  L --> T[98 tools / 14 toolsets]
+  L --> T[99 tools / 14 toolsets]
   L --> M[Memory · RAG · profile]
   L --> S[Skills Hub]
   T --> G[Guardrails]
@@ -374,7 +364,8 @@ agent/skills.js          Skills Hub, progressive disclosure, autoCreate
 agent/guardrails.js      repeat steering and failure hard-stop
 agent/cache.js           tool/prompt cache with invalidation
 utils/projects.js        multi-folder project store
-tui/                     renderer, editor, palette, sessions, capture
+tui/                     frame layout, editor, palette, sessions, capture
+ui/TuiRenderer.js         block primitives, header, tool cards, input footer
 provider/                NVIDIA, Groq, OpenRouter, Gemini, OpenAI, Ollama
 tools/                   web, browser, RAG, files, plugins, Termux:API
 agent/autonomy/          scheduler, watchdog, supervisor, janitor, routines, incidents, local model

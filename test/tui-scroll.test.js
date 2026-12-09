@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { mouseScrollDelta } = require('../tui/app');
+const { App, mouseScrollDelta } = require('../tui/app');
 const { Editor } = require('../tui/input');
 
 test('mouse wheel maps to transcript scroll direction', () => {
@@ -51,4 +51,17 @@ test('Termux disables mouse tracking while desktop can enable it', () => {
   assert.ok(!disabled.includes('\u001b[?1000h'));
   const enabled = run(true);
   assert.ok(enabled.includes('\u001b[?1000h'));
+});
+
+test('Ctrl+O toggles the last tool card output', () => {
+  const app = new App({ terminal: {} });
+  const tool = { role: 'tool', name: 'list_files', expanded: false };
+  app.session = { messages: [tool] };
+  app.state.messages = [tool];
+  app.saveSession = () => {};
+  app.showToast = () => {};
+  app.toggleLastTool();
+  assert.equal(tool.expanded, true);
+  app.toggleLastTool();
+  assert.equal(tool.expanded, false);
 });
