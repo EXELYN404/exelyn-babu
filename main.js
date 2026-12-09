@@ -140,6 +140,7 @@ function handleCommand(input) {
   if (cmd === 'help') {
     console.log(`\n${c.bold}Commands:${c.reset}
   help      — tampilkan pesan ini
+  setup     — buka wizard provider/API key
   status    — status task & memory
   clear     — bersihkan layar
   exit/quit — keluar
@@ -153,6 +154,16 @@ ${c.dim}Tip: jalankan tanpa --plain di terminal interaktif untuk membuka TUI pen
 `);
     return true;
   }
+  if (cmd === 'setup' || cmd === '/setup') {
+    const { spawnSync } = require('child_process');
+    const result = spawnSync(process.execPath, [require('path').join(__dirname, 'setup.js')], {
+      stdio: 'inherit',
+      cwd: __dirname,
+    });
+    console.log(`${c.green}Setup selesai. Jalankan exelyn-babu lagi.${c.reset}`);
+    process.exit(result.status == null ? 0 : result.status);
+  }
+
   if (cmd === 'clear') {
     console.clear();
     printBanner();
