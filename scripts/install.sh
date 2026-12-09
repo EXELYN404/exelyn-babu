@@ -2,9 +2,22 @@
 set -euo pipefail
 
 REPO="EXELYN404/exelyn-babu"
-VERSION="${EXELYN_VERSION:-v1.1.5}"
-ASSET_URL="https://github.com/${REPO}/releases/download/${VERSION}/exelyn-babu-linux.tar.gz"
+VERSION="${EXELYN_VERSION:-v1.1.6}"
 DEST="${EXELYN_HOME:-$HOME/.local/share/exelyn-babu}"
+
+IS_TERMUX=0
+if [ -n "${TERMUX_VERSION:-}" ] || case "${PREFIX:-}" in *com.termux*) true ;; *) false ;; esac; then
+  IS_TERMUX=1
+fi
+
+if [ "$IS_TERMUX" -eq 1 ]; then
+  ASSET_NAME="exelyn-babu-termux.tar.gz"
+  PACKAGE_LABEL="Termux"
+else
+  ASSET_NAME="exelyn-babu-linux.tar.gz"
+  PACKAGE_LABEL="Linux"
+fi
+ASSET_URL="https://github.com/${REPO}/releases/download/${VERSION}/${ASSET_NAME}"
 
 if [ -n "${PREFIX:-}" ] && [ -d "${PREFIX}/bin" ]; then
   BIN_DIR="${EXELYN_BIN:-${PREFIX}/bin}"
@@ -15,10 +28,20 @@ fi
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
-command -v node >/dev/null 2>&1 || die "Node.js 18+ is required. Install it first: https://nodejs.org"
+if ! command -v node >/dev/null 2>&1; then
+  if [ "$IS_TERMUX" -eq 1 ]; then
+    die "Node.js 18+ is required. Run: pkg update && pkg install nodejs-lts"
+  fi
+  die "Node.js 18+ is required. Install it first: https://nodejs.org"
+fi
 NODE_BIN="$(command -v node)"
 NODE_MAJOR="$("$NODE_BIN" -p "process.versions.node.split('.')[0]")"
-[ "$NODE_MAJOR" -ge 18 ] || die "Node.js 18+ is required (found $("$NODE_BIN" -v))."
+if [ "$NODE_MAJOR" -lt 18 ]; then
+  if [ "$IS_TERMUX" -eq 1 ]; then
+    die "Node.js 18+ is required (found $("$NODE_BIN" -v)). Run: pkg install nodejs-lts"
+  fi
+  die "Node.js 18+ is required (found $("$NODE_BIN" -v))."
+fi
 
 case "$(uname -s)" in
   Linux|Android) ;;
@@ -37,7 +60,7 @@ fi
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-say "Installing Exelyn Babu..."
+say "Installing Exelyn Babu ($PACKAGE_LABEL)..."
 say "  source: $ASSET_URL"
 say "  target: $DEST"
 download "$ASSET_URL" "$TMP_DIR/exelyn-babu.tar.gz"
@@ -75,7 +98,16 @@ if ! printf ':%s:' "$PATH" | grep -Fq ":$BIN_DIR:"; then
 fi
 
 say ""
-say "Installed. Start with:"
-say "  exelyn-babu"
+say "Installed."
 say ""
-say "Your existing provider config is reused when found. Run /setup only to change it."
+say "Continue setup:"
+say "  1. exelyn-babu --plain"
+say "  2. ketik: setup"
+say "  3. setelah selesai: exelyn-babu"
+say ""
+if [ "$IS_TERMUX" -eq 1 ]; then
+  say "Termux optional phone tools: pkg install termux-api"
+  say "Install the Termux:API app from F-Droid to activate camera, notification, TTS, and clipboard tools."
+  say ""
+fi
+say "Your existing provider config is reused when found."

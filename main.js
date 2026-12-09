@@ -28,6 +28,13 @@ try {
 } catch {}
 
 function getGreeting() {
+  let online = false;
+  try {
+    online = require('./provider/router').hasAnyProvider();
+  } catch {}
+  if (!online) {
+    return 'Belum ada provider key. Ketik setup untuk wizard, lalu jalankan exelyn-babu lagi.';
+  }
   return 'Exelyn Babu siap. Ketik task, atau /help untuk perintah.';
 }
 
@@ -52,6 +59,7 @@ function printBanner() {
 ${c.bold}  Status   :${c.reset} ${online ? `${c.green}ONLINE${c.reset}` : `${c.yellow}OFFLINE${c.reset}`}
 ${c.bold}  Mode     :${c.reset} Plain CLI (TUI tersedia di terminal interaktif)
 ${c.bold}  Provider :${c.reset} ${provider}
+${c.bold}  Setup    :${c.reset} ${online ? `${c.green}READY${c.reset}` : `${c.yellow}exelyn-babu --plain${c.reset} lalu ketik ${c.cyan}setup${c.reset}`}
 ${c.bold}  Memory   :${c.reset} ${c.green}ACTIVE${c.reset}
 ${c.dim}----------------------------------------
   Tips:
