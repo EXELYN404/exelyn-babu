@@ -1416,6 +1416,7 @@ class App {
     const lines = [c.brandBold('GUARDRAILS'), ''];
     if (guard) {
       lines.push(`${c.faint('repeat steer after')} ${c.text(String(guard.repeatSteerAfter))}`);
+      lines.push(`${c.faint('repeat hard stop')} ${c.text(String(guard.repeatHardStop ?? false))} ${c.faint('after')} ${c.text(String(guard.repeatHardStopAfter ?? '-'))}`);
       lines.push(`${c.faint('failure hard stop')} ${c.text(String(guard.failureHardStop))} ${c.faint('after')} ${c.text(String(guard.failureHardStopAfter))}`);
       lines.push(`${c.faint('calls')} ${c.text(String(guard.calls))} ${c.faint('· steers')} ${c.text(String(guard.steers))} ${c.faint('· stops')} ${c.text(String(guard.stops))}`);
     } else {

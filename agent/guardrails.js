@@ -6,16 +6,22 @@ function number(value, fallback) {
 }
 
 function resolveConfig(ctx = {}) {
-  const envEnabled = process.env.EXELYN_FAILURE_HARD_STOP;
+  const envFailure = process.env.EXELYN_FAILURE_HARD_STOP;
+  const envRepeat = process.env.EXELYN_REPEAT_HARD_STOP;
   return {
     repeatSteerAfter: number(ctx.repeatSteerAfter || process.env.EXELYN_REPEAT_STEER_AFTER, 1),
+    repeatHardStop: ctx.repeatHardStop != null
+      ? Boolean(ctx.repeatHardStop)
+      : envRepeat != null
+        ? envRepeat !== '0'
+        : false,
     repeatHardStopAfter: number(ctx.repeatHardStopAfter || process.env.EXELYN_REPEAT_HARD_STOP_AFTER, 3),
     failureHardStopAfter: number(ctx.failureHardStopAfter || process.env.EXELYN_FAILURE_HARD_STOP_AFTER, 3),
     failureHardStop: ctx.failureHardStop != null
       ? Boolean(ctx.failureHardStop)
-      : envEnabled != null
-        ? envEnabled !== '0'
-        : true,
+      : envFailure != null
+        ? envFailure !== '0'
+        : false,
     hardStop: ctx.hardStop !== false,
   };
 }
@@ -44,7 +50,7 @@ function checkRepeat(state, name, args) {
     state.steers += 1;
     const repeated = (state.repeatSteers.get(key) || 0) + 1;
     state.repeatSteers.set(key, repeated);
-    const hardStop = state.config.hardStop && repeated >= state.config.repeatHardStopAfter;
+    const hardStop = state.config.repeatHardStop && state.config.hardStop && repeated >= state.config.repeatHardStopAfter;
     if (hardStop) state.stops += 1;
     return {
       steer: true,
@@ -91,6 +97,7 @@ function previous(state, name, args) {
 function stats(state) {
   return {
     repeatSteerAfter: state.config.repeatSteerAfter,
+    repeatHardStop: state.config.repeatHardStop,
     repeatHardStopAfter: state.config.repeatHardStopAfter,
     failureHardStopAfter: state.config.failureHardStopAfter,
     failureHardStop: state.config.failureHardStop,
