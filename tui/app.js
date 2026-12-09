@@ -12,6 +12,7 @@ const features = require('./features');
 const sessions = require('./sessions');
 const projects = require('../utils/projects');
 const skills = require('../agent/skills');
+const autonomy = require('../agent/autonomy');
 const toolsets = require('../agent/toolsets');
 const cache = require('../agent/cache');
 const { renderBanner } = require('./banner');
@@ -192,6 +193,14 @@ class App {
     this.installSignals();
     const started = features.autoStartGateways();
     if (started.length) this.showToast(`Gateway aktif: ${started.join(', ')}`, 'success', 5000);
+    this.autonomyOff = autonomy.onReport((report) => this.handleAutonomyReport(report));
+    let auto = { ok: false };
+    try {
+      auto = autonomy.start();
+    } catch (err) {
+      this.showToast(`Autonomy gagal start: ${redactSecrets(err.message)}`, 'warn', 5000);
+    }
+    if (auto.ok && auto.features?.length) this.showToast(`Autonomy aktif: ${auto.features.join(', ')}`, 'success', 5000);
     this.render();
     this.timer = setInterval(() => this.tick(), 80);
     return true;
@@ -833,6 +842,8 @@ class App {
       this.capture.stop();
     } catch {}
     if (this.timer) clearInterval(this.timer);
+    try { autonomy.stop(); } catch {}
+    try { this.autonomyOff?.(); } catch {}
     try {
       this.saveSession();
       saveHistory(this.editor.history);
@@ -1147,6 +1158,24 @@ class App {
         return this.runModel(args);
       case 'gateway':
         return this.runGateway(args);
+      case 'autonomy':
+        return this.runAutonomy(args);
+      case 'jobs':
+        return this.runAutonomy('jobs');
+      case 'watchdog':
+        return this.runAutonomy('run watchdog');
+      case 'supervisor':
+        return this.runAutonomy('run supervisor');
+      case 'janitor':
+        return this.runAutonomy('run janitor');
+      case 'incidents':
+        return this.runAutonomy(args === 'mine' ? 'incidents mine' : 'incidents');
+      case 'routine':
+        return this.runAutonomy(args ? `routine ${args}` : 'routine');
+      case 'localmodel':
+        return this.runAutonomy(args ? `model ${args}` : 'model');
+      case 'termux':
+        return this.runAutonomy('termux');
       case 'setup':
         return this.runSetup();
       case 'version':
@@ -1446,6 +1475,7 @@ class App {
       `${c.faint('tools')} ${c.text(String(s.toolCount || 0))} ${c.faint('· toolsets')} ${c.text(String(s.toolsetCount || 0))}`,
       `${c.faint('daemon')} ${s.daemon ? c.success('aktif') : c.faint('mati')}`,
       `${c.faint('crew daemon')} ${s.crewDaemon?.running ? c.success(`aktif (PID ${s.crewDaemon.pid})`) : c.faint('mati')}`,
+      `${c.faint('autonomy')} ${autonomy.enabled() ? c.success('aktif') : c.faint('off')} ${c.faint('·')} ${c.text(String(autonomy.store.listJobs(1).length))} job terakhir`,
       `${c.faint('telegram')} ${gatewayLine(s.gateways?.telegram || {})}`,
       `${c.faint('whatsapp')} ${gatewayLine(s.gateways?.whatsapp || {})}`,
       '',
@@ -1927,6 +1957,24 @@ class App {
     const result = features.setModel(parts[0], parts.slice(1).join(' '));
     this.refreshStatus();
     this.showToast(result.ok ? `Model ${result.role}: ${result.model}` : result.error, result.ok ? 'success' : 'error');
+  }
+
+  async runAutonomy(args) {
+    const result = await autonomy.command(args);
+    if (result && result.title && result.body) this.openBody(result.title, result.body, 'esc tutup');
+    if (result && result.ok === false) this.showToast(result.body || 'Autonomy gagal', 'warn', 5000);
+    else this.showToast('Autonomy selesai', 'success', 3000);
+    this.refreshStatus();
+    return result;
+  }
+
+  handleAutonomyReport(report) {
+    if (!report) return;
+    const text = autonomy.reports.render(report, { max: 1600 });
+    this.mergeActivity(text.split('\n'));
+    this.addMessage({ role: 'system', content: text, autonomyReport: true });
+    this.showToast(`Autonomy ${report.feature}: ${report.status}`, report.status === 'failed' ? 'error' : 'success', 4000);
+    this.refreshStatus();
   }
 
   runGateway(args) {

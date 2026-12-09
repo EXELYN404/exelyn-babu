@@ -338,6 +338,15 @@ async function plainMain() {
     }
   }
 
+  try {
+    const auto = require('./agent/autonomy').start();
+    if (auto.ok && auto.features?.length) {
+      console.log(`${c.green}[autonomy] aktif: ${auto.features.join(', ')}${c.reset}`);
+    }
+  } catch (err) {
+    console.warn('[autonomy] gagal start: ' + redactSecrets(err.message));
+  }
+
   let orchestrator;
   try {
     orchestrator = require('./orchestrator');
@@ -503,6 +512,7 @@ function runCheck() {
   require('./orchestrator');
   require('./tui');
   require('./agent/system_prompt');
+  require('./agent/autonomy');
   require('./provider/router');
   console.log('ok');
   process.exit(0);
