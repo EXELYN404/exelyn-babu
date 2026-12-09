@@ -66,10 +66,11 @@ function renderHeader(state, width, compact) {
 
   if (compact) {
     const left = `${c.brandBold(`${glyphs.brand} EXELYN BABU`)} ${c.faint(version)}`;
+    const ctx = status.context ? ` ${c.faint('·')} ${c.faint('ctx')} ${c.text(`${status.context.percent}%`)}` : '';
     const right =
       width < 80
-        ? `${dot} ${c.muted(provider)} ${c.faint('·')} ${c.muted(clock)}`
-        : `${dot} ${online ? c.success('online') : c.error('offline')} ${c.muted(provider)} ${c.faint('·')} ${c.muted(clock)}`;
+        ? `${dot} ${c.muted(provider)} ${c.faint('·')} ${c.muted(clock)}${ctx}`
+        : `${dot} ${online ? c.success('online') : c.error('offline')} ${c.muted(provider)} ${c.faint('·')} ${c.muted(clock)}${ctx}`;
     const right2 =
       width < 72
         ? `${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))}`
@@ -84,7 +85,8 @@ function renderHeader(state, width, compact) {
   }
 
   const left = `${c.brandBold(`${glyphs.brand}  EXELYN BABU`)}  ${c.faint(version)}`;
-  const right = `${dot} ${online ? c.success('online') : c.error('offline')}   ${c.muted(provider)} ${c.faint('·')} ${c.muted(model)}   ${c.faint(clock)}`;
+  const ctx = status.context ? `   ${c.faint('ctx')} ${c.text(`${status.context.percent}%`)}` : '';
+  const right = `${dot} ${online ? c.success('online') : c.error('offline')}   ${c.muted(provider)} ${c.faint('·')} ${c.muted(model)}${ctx}   ${c.faint(clock)}`;
   const tabs =
     (state.mode === 'crew' ? c.chipActive('Crew') : c.chip('Crew')) +
     ' ' +
@@ -111,8 +113,14 @@ function renderSidebar(state, width, height) {
   add(sectionTitle('Status'));
   add(`${c.faint('provider')} ${c.muted(status.provider || 'n/a')}`);
   add(`${c.faint('model')} ${c.muted(ellipsizeMiddle(status.model || 'default', Math.max(8, width - 7)))}`);
+  if (status.context) add(`${c.faint('context')} ${c.text(`${status.context.percent}%`)} ${c.faint(status.context.label || '')}`);
+  if ((status.todos || []).length) {
+    const done = status.todos.filter((todo) => todo.status === 'done').length;
+    add(`${c.faint('todo')} ${c.text(`${done}/${status.todos.length}`)}`);
+  }
   add(`${c.faint('memory')} ${c.text(`${status.memory?.short ?? 0} / ${status.memory?.long ?? 0} / ${status.memory?.skills ?? 0}`)}`);
   add(`${c.faint('tools')} ${c.text(String(status.toolCount ?? 0))}`);
+  add(`${c.faint('approval')} ${status.autoApprove ? c.warn('auto') : c.text('manual')}`);
   add(`${c.faint('plugins')} ${c.text(String(status.pluginCount ?? 0))} ${c.faint('· termux')} ${c.text(String(status.termuxCount ?? 0))}`);
   add(`${c.faint('daemon')} ${status.daemon ? c.success('aktif') : c.faint('mati')}`);
   blank();
@@ -230,8 +238,16 @@ function messageLabel(message, state) {
       const color = CREW_COLORS[name] || palette.crew;
       return `${c.fg(color)}${glyphs.crew} ${name}${c.reset}  ${time}`;
     }
-    case 'tool':
-      return `${c.faint(`${glyphs.tool} ${message.name || 'tool'}`)}  ${time}`;
+    case 'tool': {
+      const status = message.toolStatus;
+      const mark = status === 'done' ? c.success(glyphs.ok) : status === 'failed' ? c.error(glyphs.fail) : c.brand(glyphs.spinner[0]);
+      const duration = message.durationMs ? c.faint(` · ${(message.durationMs / 1000).toFixed(1)}s`) : '';
+      return `${mark} ${c.faint(message.name || 'tool')}${duration}  ${time}`;
+    }
+    case 'plan':
+      return `${c.brand(`${glyphs.brand} rencana`)}  ${time}`;
+    case 'thinking':
+      return `${c.faint(`${glyphs.dot} berpikir`)}  ${time}`;
     case 'error':
       return `${c.error(`${glyphs.fail} error`)}  ${time}`;
     case 'system':
@@ -251,8 +267,31 @@ function renderMessage(message, width, state) {
     bodyLines = wrapText(message.content || '', innerWidth).map((line) => c.strong(line));
   } else if (message.role === 'error') {
     bodyLines = wrapText(message.content || '', innerWidth).map((line) => c.error(line));
-  } else if (message.role === 'tool' || message.role === 'crew') {
+  } else if (message.role === 'tool') {
+    const args = message.content ? wrapText(message.content, Math.max(1, innerWidth - 2)) : [];
+    bodyLines = args.map((line, index) => `${index === 0 ? c.faint('$ ') : '  '}${c.muted(line)}`);
+    const result = String(message.result || '').trim();
+    if (message.toolStatus === 'running' && !result) {
+      bodyLines.push(`${c.faint('  ')}${c.brand('menunggu hasil…')}`);
+    } else if (result) {
+      const maxChars = message.expanded ? 8000 : 700;
+      const maxLines = message.expanded ? 60 : 6;
+      const clipped = result.length > maxChars ? `${result.slice(0, maxChars)}\n… output dipotong` : result;
+      const allLines = clipped.split('\n');
+      const lines = allLines.slice(0, maxLines);
+      const color = message.toolStatus === 'failed' ? c.error : c.muted;
+      for (const line of lines) {
+        const wrapped = wrapText(line, Math.max(1, innerWidth - 2));
+        for (const chunk of wrapped) bodyLines.push(`${c.border(glyphs.bar)} ${color(chunk)}`);
+      }
+      if (allLines.length > lines.length) {
+        bodyLines.push(`${c.border(glyphs.bar)} ${c.faint(`… ${allLines.length - lines.length} baris lagi · ctrl+o buka`)}`);
+      }
+    }
+  } else if (message.role === 'crew') {
     bodyLines = wrapText(message.content || '', innerWidth).map((line) => c.muted(line));
+  } else if (message.role === 'thinking') {
+    bodyLines = wrapText(message.content || '', innerWidth).map((line) => c.faint(line));
   } else {
     bodyLines = renderMarkdown(message.content || '', innerWidth);
   }
@@ -300,18 +339,19 @@ function renderWelcome(state, width) {
     ? banner.map((line) => ' '.repeat(Math.max(0, Math.floor((width - visibleWidth(line)) / 2))) + line)
     : banner;
   const lines = [...centered, ''];
-  const introText = 'Halo, gue Exelyn Babu. Ketik pesan buat mulai, atau pilih salah satu:';
-  const introLines = wrapText(introText, Math.max(12, width - 2));
-  for (const line of introLines) {
-    lines.push(`  ${line.replace('Exelyn Babu', c.strong('Exelyn Babu'))}`);
-  }
+  const workspace = status.workspace || process.cwd();
+  const tools = status.toolCount || 0;
+  lines.push(`  ${c.faint('workspace')} ${c.muted(ellipsizeMiddle(workspace, Math.max(16, width - 14)))}`);
+  lines.push(
+    `  ${c.faint('agent')} ${c.success('siap')} ${c.faint('·')} ${c.text(String(tools))} ${c.muted('tools')} ${c.faint('·')} ${c.text(String(status.context?.percent ?? 0) + '%')} ${c.muted('context')} ${c.faint('·')} ${status.autoApprove ? c.warn('auto-approve') : c.muted('approval manual')}`
+  );
   lines.push('');
   lines.push(
     chipLine(
       [
+        { name: '/plan', label: 'rencana dulu' },
+        { name: '/todos', label: 'todo agent' },
         { name: '/help', label: 'semua perintah' },
-        { name: '/crew', label: 'multi-agent' },
-        { name: '/learn', label: 'baca dokumen' },
         { name: '/settings', label: 'provider & model' },
       ],
       width
@@ -320,7 +360,7 @@ function renderWelcome(state, width) {
   lines.push('');
   if (width >= 64) {
     lines.push(
-      `  ${c.faint('Ctrl+K')} ${c.muted('palette')}   ${c.faint('Ctrl+T')} ${c.muted('chat / crew')}   ${c.faint('PgUp/PgDn')} ${c.muted('scroll')}   ${c.faint('/exit')} ${c.muted('keluar')}`
+      `  ${c.faint('Ctrl+K')} ${c.muted('palette')}   ${c.faint('Ctrl+T')} ${c.muted('chat / crew')}   ${c.faint('Ctrl+O')} ${c.muted('tool output')}   ${c.faint('/exit')} ${c.muted('keluar')}`
     );
   } else {
     lines.push(`  ${c.faint('Ctrl+K')} ${c.muted('palette')}   ${c.faint('/help')} ${c.muted('perintah')}`);
@@ -434,16 +474,21 @@ function renderStatus(state, width) {
     } else if (width < 52) {
       left = `${c.key('^K')} ${c.muted('palette')}  ${c.key('/help')}`;
     } else if (width < 92) {
-      left = `${c.key('^K')} ${c.muted('palette')}  ${c.key('^T')} ${c.muted('mode')}  ${c.key('/help')} ${c.muted('perintah')}`;
+      left = `${c.key('^K')} ${c.muted('palette')}  ${c.key('^T')} ${c.muted('mode')}  ${c.key('^O')} ${c.muted('tool')}  ${c.key('/help')} ${c.muted('perintah')}`;
     } else {
-      left = `${c.key('^K')} ${c.muted('palette')}   ${c.key('^L')} ${c.muted('bersihkan')}   ${c.key('^T')} ${c.muted('mode')}   ${c.key('^C')} ${c.muted('keluar')}   ${c.key('/help')} ${c.muted('perintah')}`;
+      left = `${c.key('^K')} ${c.muted('palette')}   ${c.key('^L')} ${c.muted('bersihkan')}   ${c.key('^T')} ${c.muted('mode')}   ${c.key('^O')} ${c.muted('tool')}   ${c.key('^C')} ${c.muted('keluar')}   ${c.key('/help')} ${c.muted('perintah')}`;
     }
   }
 
   const scroll = state.scroll > 0 ? `${c.faint('↑')} ${c.text(String(state.scroll))} ` : '';
+  const elapsed = state.elapsed ? `${c.faint('⏱')} ${c.text(`${state.elapsed}s`)} ` : '';
+  const ctx = status.context ? `${c.faint('ctx')} ${c.text(`${status.context.percent}%`)}` : '';
+  const todo = (status.todos || []).length
+    ? `${c.faint('todo')} ${c.text(`${status.todos.filter((item) => item.status === 'done').length}/${status.todos.length}`)}`
+    : '';
   const right = width < 60
-    ? `${scroll}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))}`
-    : `${scroll}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('·')} ${c.faint('skills')} ${c.text(String(status.memory?.skills ?? 0))}`;
+    ? `${scroll}${elapsed}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))}`
+    : `${scroll}${elapsed}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('·')} ${c.faint('skills')} ${c.text(String(status.memory?.skills ?? 0))}${ctx ? ` ${c.faint('·')} ${ctx}` : ''}${todo ? ` ${c.faint('·')} ${todo}` : ''}`;
   return lineWithBg(compose(left, right, width), width, palette.surface);
 }
 

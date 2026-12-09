@@ -88,7 +88,11 @@ function termuxTools() {
 function toolInfo() {
   const plugins = loadPluginsSilent();
   const termux = termuxTools();
-  return { plugins, termux, count: plugins.length + termux.length };
+  let modern = [];
+  try {
+    modern = require('../agent/modern_tools').TOOLS || [];
+  } catch {}
+  return { plugins, termux, modern, count: plugins.length + termux.length + modern.length };
 }
 
 function pidRunning(pidFile) {
