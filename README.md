@@ -42,7 +42,7 @@ npm start       # full-screen TUI
 Works on Linux, ChromeOS Linux, and Termux. The installer detects Termux and downloads the Termux package; otherwise it uses the Linux package.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.3/install-v1.2.3.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.4/install-v1.2.4.sh | bash
 ```
 
 Then continue setup:
@@ -69,7 +69,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.3/install-v1.2.3.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.4/install-v1.2.4.sh | bash
 exelyn-babu --plain
 ```
 
@@ -150,9 +150,9 @@ daemon mati                │
 ^K palette   ^L bersihkan   ^T mode   ^O tool   ^C keluar   /help perintah mem 12 · skills 6
 ```
 
-Core keys: `Ctrl+K` command palette, `Ctrl+T` Chat/Crew, `Ctrl+L` clear view, `Alt+Enter` newline, `PgUp`/`PgDn` or mouse wheel to scroll the transcript, `Alt+Up`/`Alt+Down` for line scrolling, `Esc` close panel.
+Core keys: `Ctrl+K` command palette, `Ctrl+T` Chat/Crew, `Ctrl+L` clear view, `Alt+Enter` newline, `PgUp`/`PgDn`, mouse wheel, or `Up`/`Down` while the input is empty to scroll the transcript; `Alt+Up`/`Alt+Down` for line scrolling, `Esc` close panel.
 
-On Termux/Android, mouse tracking stays off by default so the soft keyboard keeps focus; use `PgUp`/`PgDn` for scrolling. Set `EXELYN_MOUSE=1` to force mouse-wheel tracking, or `EXELYN_MOUSE=0` to disable it everywhere.
+On Termux/Android, mouse tracking stays off by default so the soft keyboard keeps focus; use `Up`/`Down` while the input is empty, or `PgUp`/`PgDn`, for scrolling. Set `EXELYN_MOUSE=1` to force mouse-wheel tracking, or `EXELYN_MOUSE=0` to disable it everywhere.
 
 ## Why Exelyn
 
