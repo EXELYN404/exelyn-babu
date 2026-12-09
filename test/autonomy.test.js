@@ -136,6 +136,14 @@ test('telegram detection degrades cleanly without a token', async () => {
   assert.match(info.reason, /token/i);
 });
 
+test('telegram chat IDs survive from gateway private chats', () => {
+  const file = store.file('telegram-chats.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(['12345']));
+  assert.deepEqual(telegram.chatIds({}), ['12345']);
+  fs.rmSync(file, { force: true });
+});
+
 test('autonomy status and command surface expose all features', async () => {
   const value = await autonomy.status();
   assert.deepEqual(value.features, []);

@@ -42,7 +42,7 @@ npm start       # full-screen TUI
 Works on Linux, ChromeOS Linux, and Termux. The installer detects Termux and downloads the Termux package; otherwise it uses the Linux package.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.0/install-v1.2.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.1/install-v1.2.1.sh | bash
 ```
 
 Then continue setup:
@@ -69,7 +69,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.0/install-v1.2.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.1/install-v1.2.1.sh | bash
 exelyn-babu --plain
 ```
 
@@ -256,7 +256,7 @@ Exelyn Babu can run deterministic maintenance jobs without an LLM token, then re
 /autonomy incidents mine
 ```
 
-State lives in `memory/autonomy/` (`config.json`, `jobs.json`, `reports.json`, `incidents.json`, `routines.json`). Telegram reports use the existing bot token in `.env`; if no chat ID is configured, the sender discovers the latest chat from `getUpdates` when the gateway is not already polling.
+State lives in `memory/autonomy/` (`config.json`, `jobs.json`, `reports.json`, `incidents.json`, `routines.json`). Reports are appended to the normal TUI chat, not a separate full-screen panel. Telegram reports use the existing bot token in `.env`; private chats that message the gateway are remembered in `memory/autonomy/telegram-chats.json`, and the sender also checks `TELEGRAM_CHAT_ID`, `TELEGRAM_ALLOWED_CHAT_IDS`, or `getUpdates` when the gateway is not polling.
 
 ### Local model for 2 GB Android
 
