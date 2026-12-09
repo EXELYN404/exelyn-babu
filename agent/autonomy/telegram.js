@@ -28,8 +28,13 @@ function token() {
 }
 
 function chatIds(config = {}) {
+  let remembered = [];
+  try {
+    remembered = store.readJson('telegram-chats.json', []);
+  } catch {}
   const values = [
     ...(Array.isArray(config.chatIds) ? config.chatIds : []),
+    ...(Array.isArray(remembered) ? remembered : []),
     env('TELEGRAM_CHAT_ID'),
     env('TELEGRAM_OWNER_CHAT_ID'),
     ...String(env('TELEGRAM_ALLOWED_CHAT_IDS') || '').split(','),

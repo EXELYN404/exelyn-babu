@@ -58,7 +58,7 @@ const DEFAULT_CONFIG = {
     quietHours: null,
   },
   model: {
-    enabled: false,
+    enabled: true,
     binary: '',
     modelPath: '',
     url: '',

@@ -156,6 +156,20 @@ function start() {
     timers.set(name, timer);
   }
   store.setState({ schedulerStartedAt: startedAt });
+  const boot = reports.make({
+    feature: 'autonomy',
+    status: 'success',
+    summary: 'Autonomy aktif: watchdog, supervisor, janitor, routines, incidents.',
+    detail: 'Report job otomatis tampil di chat TUI dan dikirim ke Telegram jika bot sudah terhubung. Termux policy selalu aktif; model lokal dipakai otomatis jika GGUF/endpoint tersedia.',
+    actions: [
+      ...Array.from(timers.keys()).map((name) => `jadwal ${name}`),
+      'termux policy',
+      'model lokal otomatis',
+      'telegram otomatis',
+    ],
+    risk: 'low',
+  });
+  setTimeout(() => { publish(boot).catch(() => {}); }, 0);
   return { ok: true, startedAt, features: Array.from(timers.keys()) };
 }
 
@@ -298,6 +312,7 @@ async function command(args = '') {
     if (parts[0] === 'run') {
       const name = parts.slice(1).join(' ');
       const report = await routines.runRoutine(name);
+      await publish(report);
       return { ok: report.status !== 'failed', title: `Routine ${name}`, body: reports.render(report), value: report };
     }
     const items = routines.list();

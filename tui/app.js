@@ -133,6 +133,7 @@ class App {
     this.capture = new Capture();
     this.commandList = commands.list();
     this.activity = [];
+    this.autonomyManual = false;
     this.busy = false;
     this.dirty = true;
     this.spinner = 0;
@@ -1960,8 +1961,17 @@ class App {
   }
 
   async runAutonomy(args) {
-    const result = await autonomy.command(args);
-    if (result && result.title && result.body) this.openBody(result.title, result.body, 'esc tutup');
+    this.autonomyManual = true;
+    let result;
+    try {
+      result = await autonomy.command(args);
+      if (result && result.body) {
+        this.addMessage({ role: 'assistant', name: 'Exelyn Autonomy', content: result.body, autonomyReport: true });
+        this.state.scroll = 0;
+      }
+    } finally {
+      this.autonomyManual = false;
+    }
     if (result && result.ok === false) this.showToast(result.body || 'Autonomy gagal', 'warn', 5000);
     else this.showToast('Autonomy selesai', 'success', 3000);
     this.refreshStatus();
@@ -1969,11 +1979,14 @@ class App {
   }
 
   handleAutonomyReport(report) {
-    if (!report) return;
+    if (!report || this.autonomyManual) return;
     const text = autonomy.reports.render(report, { max: 1600 });
     this.mergeActivity(text.split('\n'));
-    this.addMessage({ role: 'system', content: text, autonomyReport: true });
-    this.showToast(`Autonomy ${report.feature}: ${report.status}`, report.status === 'failed' ? 'error' : 'success', 4000);
+    this.addMessage({ role: 'assistant', name: 'Exelyn Autonomy', content: text, autonomyReport: true });
+    this.state.scroll = 0;
+    if (report.feature !== 'autonomy') {
+      this.showToast(`Autonomy ${report.feature}: ${report.status}`, report.status === 'failed' ? 'error' : 'success', 4000);
+    }
     this.refreshStatus();
   }
 

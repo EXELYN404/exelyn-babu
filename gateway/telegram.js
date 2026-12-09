@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const path = require('path');
 
 require('dotenv').config();
 
@@ -66,10 +67,27 @@ async function sendPhoto(ctx, photoPath, caption = '') {
   }
 }
 
+function rememberPrivateChat(ctx) {
+  try {
+    if (!ctx.chat || ctx.chat.type !== 'private') return;
+    const file = path.join(__dirname, '..', 'memory', 'autonomy', 'telegram-chats.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    let ids = [];
+    try { ids = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+    if (!Array.isArray(ids)) ids = [];
+    const id = String(ctx.chat.id);
+    if (!ids.includes(id)) {
+      ids.push(id);
+      fs.writeFileSync(file, JSON.stringify(ids.slice(-10), null, 2));
+    }
+  } catch {}
+}
+
 // ─── Middleware: log semua pesan ──────────────────────────────────
 bot.use(async (ctx, next) => {
   const user = ctx.from;
   const text = ctx.message?.text || ctx.message?.caption || '';
+  rememberPrivateChat(ctx);
   if (text) log(`[${user?.username || user?.first_name}] ${text.slice(0, 60)}`);
   return next();
 });
