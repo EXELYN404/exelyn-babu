@@ -1,0 +1,689 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const provider = require('../provider/router');
+const memory = require('../utils/memory_engine');
+const { buildSystemPrompt } = require('./system_prompt');
+const tools = require('./modern_tools');
+const guardrails = require('./guardrails');
+const cache = require('./cache');
+const skills = require('./skills');
+const projects = require('../utils/projects');
+const { redactSecrets } = require('../utils/redact');
+
+const ROOT = path.resolve(__dirname, '..');
+const DEFAULT_MAX_STEPS = 8;
+const MAX_CONTEXT_CHARS = 22000;
+
+function estimateTokens(text) {
+  return Math.ceil(String(text || '').length / 4);
+}
+
+function cap(text, max) {
+  const value = String(text == null ? '' : text);
+  return value.length > max ? `${value.slice(0, max)}\n… (${value.length - max} karakter dipotong)` : value;
+}
+
+function resolveProject(ctx = {}) {
+  if (typeof ctx.project === 'string') return projects.get(ctx.project) || projects.active();
+  if (ctx.project) return ctx.project;
+  if (ctx.workspace) {
+    return { id: 'session', name: 'Session', folders: [{ name: 'root', path: path.resolve(ctx.workspace) }] };
+  }
+  return projects.active();
+}
+
+function loadContextFiles(root = ROOT) {
+  const base = path.resolve(root || ROOT);
+  return cache.memo('context-files:' + base, 5000, () => {
+    const candidates = ['AGENTS.md', 'SOUL.md', '.exelyn.md', '.cursorrules'];
+    const parts = [];
+    for (const name of candidates) {
+      const file = path.join(base, name);
+      try {
+        if (!fs.existsSync(file)) continue;
+        const content = fs.readFileSync(file, 'utf8').trim();
+        if (content) parts.push(`--- ${name} ---\n${cap(content, 5000)}`);
+      } catch {}
+    }
+    return parts.join('\n\n');
+  });
+}
+
+function historyText(history) {
+  if (!Array.isArray(history) || !history.length) return '(kosong)';
+  return history
+    .filter((message) => message && ['user', 'assistant', 'system'].includes(message.role))
+    .slice(-10)
+    .map((message) => `${message.role}: ${cap(message.content || '', 900)}`)
+    .join('\n');
+}
+
+function observationText(observations) {
+  if (!observations.length) return '(belum ada)';
+  return observations
+    .slice(-8)
+    .map((item) => `[${item.step}] ${item.tool}(${JSON.stringify(item.args)})\n${cap(item.result, 3500)}`)
+    .join('\n\n');
+}
+
+function todoText(todos) {
+  if (!todos.length) return '(belum ada)';
+  return todos.map((todo) => `[${todo.status}] ${todo.id}. ${todo.content}`).join('\n');
+}
+
+function buildPrompt(state, ctx) {
+  const relevant = Array.isArray(ctx.memoryRelevant) ? ctx.memoryRelevant : [];
+  const project = resolveProject(ctx);
+  const contextFiles = loadContextFiles(project ? projects.primary(project) : ROOT);
+  const allowed = Array.isArray(ctx.tools) ? ctx.tools : null;
+  const skillIndex = skills.indexText(40);
+  const prompt = `Kamu menjalankan satu turn agent otonom. Balas HANYA satu objek JSON valid, tanpa markdown dan tanpa teks di luar JSON.
+
+PROTOKOL
+- Untuk memakai tool:
+  {"thought":"alasan singkat","action":"nama_tool","args":{...}}
+- Untuk menjawab user:
+  {"thought":"alasan singkat","action":"final","answer":"jawaban lengkap"}
+- Jangan mengarang hasil tool. Tunggu observasi.
+- Jangan memanggil tool yang sama dengan argumen yang sama dua kali. Kalau hasilnya sudah ada, pakai hasil itu.
+- Kalau task butuh lebih dari satu langkah, tulis todo dulu dengan todo_write, lalu kerjakan satu tool per turn.
+- Kalau sudah cukup, jawab final. Jangan memanggil tool yang tidak perlu.
+- Pertahankan markdown pada jawaban final. Jangan mengubah istilah teknis, kode, angka, atau nama file.
+- Jika user hanya ngobrol, jawab final langsung. Jangan memaksakan tool.
+- Jika butuh keputusan user yang mahal ditebak, tanya lewat jawaban final; jangan menebak.
+
+TOOLS YANG TERSEDIA
+${tools.describe(allowed, ctx)}
+
+PROJECT
+${project ? `${project.id} · ${project.name}\n${(project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n')}` : '(default)'}
+
+SKILLS TERSEDIA (progressive disclosure; panggil skill_view untuk isi lengkap)
+${skillIndex}
+
+CONTEXT FILES
+${contextFiles || '(tidak ada)'}
+
+MEMORY RELEVAN
+${relevant.length ? relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n') : '(tidak ada)'}
+
+RIWAYAT PERCAKAPAN
+${historyText(state.history)}
+
+TODO
+${todoText(state.todos)}
+
+OBSERVASI TOOL
+${observationText(state.observations)}
+
+TASK USER
+${state.input}
+
+${ctx.planOnly ? 'MODE PLAN ONLY: jangan memanggil tool. Balas final berisi rencana langkah yang konkret, urut, dan bisa diverifikasi.' : ''}
+
+Sekarang balas JSON untuk langkah berikutnya.`;
+
+  return cap(prompt, MAX_CONTEXT_CHARS);
+}
+
+function extractJson(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const source = fenced ? fenced[1].trim() : text;
+  try {
+    const parsed = JSON.parse(source);
+    if (parsed && typeof parsed === 'object') return parsed;
+  } catch {}
+  const start = source.indexOf('{');
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < source.length; index++) {
+    const char = source[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      continue;
+    }
+    if (char === '{') depth += 1;
+    if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          const parsed = JSON.parse(source.slice(start, index + 1));
+          if (parsed && typeof parsed === 'object') return parsed;
+        } catch {}
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+function finalText(raw) {
+  const text = String(raw == null ? '' : raw).trim();
+  const parsed = extractJson(text);
+  if (parsed) {
+    const answer = parsed.answer != null ? parsed.answer : parsed.final;
+    if (answer != null) return String(answer);
+    if (parsed.action === 'final') return '';
+  }
+  return text;
+}
+
+function normalizeDecision(raw) {
+  const parsed = extractJson(raw);
+  if (!parsed) {
+    const text = String(raw || '').trim();
+    if (!text) return { action: 'invalid', error: 'Model tidak mengembalikan apa pun.' };
+    if (!text.includes('{')) return { action: 'final', answer: text, thought: '' };
+    return { action: 'invalid', error: 'JSON tidak valid.' };
+  }
+  const action = String(parsed.action || parsed.tool || parsed.type || '').trim();
+  const thought = String(parsed.thought || parsed.reasoning || '').trim();
+  const answer = parsed.answer != null ? parsed.answer : parsed.final;
+  if (['final', 'finish', 'done', 'answer'].includes(action.toLowerCase()) || (answer != null && !action)) {
+    return { action: 'final', answer: String(answer == null ? '' : answer), thought };
+  }
+  if (parsed.plan && !action) {
+    return { action: 'plan', plan: parsed.plan, thought };
+  }
+  return {
+    action: action || 'invalid',
+    args: parsed.args || parsed.arguments || parsed.params || {},
+    answer: answer == null ? null : String(answer),
+    thought,
+  };
+}
+
+async function callModel(prompt, systemPrompt, ctx, maxTokens = 1400) {
+  if (typeof ctx.callModel === 'function') {
+    return ctx.callModel({ prompt, systemPrompt, maxTokens, temperature: 0.2 });
+  }
+  return provider.call(prompt, {
+    maxTokens,
+    temperature: 0.2,
+    systemPrompt,
+    model: ctx.model,
+  });
+}
+
+async function approve(spec, args, ctx) {
+  if (!spec.approval) return { approved: true };
+  if (ctx.autoApprove || process.env.EXELYN_AUTO_APPROVE === '1') return { approved: true, always: true };
+  if (typeof ctx.approve !== 'function') {
+    return {
+      approved: false,
+      reason: 'Tool ini butuh approval, tetapi sesi ini tidak punya UI approval. Set EXELYN_AUTO_APPROVE=1 atau jalankan dari TUI.',
+    };
+  }
+  try {
+    const result = await ctx.approve({ tool: spec.name, args, risk: spec.risk, description: spec.description });
+    return result || { approved: false, reason: 'Approval tidak diberikan.' };
+  } catch (err) {
+    return { approved: false, reason: `Approval error: ${err.message}` };
+  }
+}
+
+async function finalAnswer(state, ctx, answer) {
+  const text = redactSecrets(String(answer == null ? '' : answer)).trim();
+  if (!text) return null;
+  memory.saveShortTerm(state.input, text);
+  let createdSkill = null;
+  if (ctx.autoSkills && !ctx.isSubagent) {
+    const created = skills.autoCreate({
+      input: state.input,
+      output: text,
+      observations: state.observations,
+      steps: state.steps,
+      project: resolveProject(ctx),
+      enabled: true,
+    });
+    if (created.created) {
+      createdSkill = created;
+      if (ctx.onEvent) ctx.onEvent({ type: 'skill_created', ...created });
+    }
+  }
+  if (ctx.onEvent) ctx.onEvent({ type: 'final', text });
+  if (typeof ctx.onToken === 'function') ctx.onToken(text);
+  return {
+    success: true,
+    output: text,
+    steps: state.steps,
+    todos: state.todos,
+    savedFiles: state.savedFiles || [],
+    observations: state.observations,
+    skill: createdSkill,
+    usage: {
+      steps: state.steps.length,
+      tools: state.observations.length,
+      elapsedMs: Date.now() - state.startedAt,
+      estimatedTokens: estimateTokens(text) + estimateTokens(JSON.stringify(state.observations)),
+      guardrails: state.guard ? guardrails.stats(state.guard) : null,
+      cache: cache.stats(),
+    },
+    error: null,
+  };
+}
+
+async function runJson(input, ctx = {}) {
+  const startedAt = Date.now();
+  const state = {
+    input: String(input || '').trim(),
+    history: Array.isArray(ctx.history) ? ctx.history : [],
+    observations: [],
+    todos: Array.isArray(ctx.todos) ? ctx.todos : [],
+    steps: [],
+    savedFiles: [],
+    calls: new Map(),
+    callResults: new Map(),
+    guard: guardrails.create(ctx),
+    autoSkills: Boolean(ctx.autoSkills),
+    startedAt,
+  };
+  if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
+
+  const maxSteps = ctx.planOnly
+    ? 1
+    : Math.max(1, Math.min(20, Number(ctx.maxSteps) || Number(process.env.EXELYN_MAX_STEPS) || DEFAULT_MAX_STEPS));
+  const project = resolveProject(ctx);
+  const systemPrompt = buildSystemPrompt({
+    role: 'agent',
+    tone: ctx.tone || 'santai',
+    mode: ctx.forceIntent || ctx.mode || 'chat',
+    memoryRelevant: ctx.memoryRelevant || [],
+    extra: [
+      'Kamu sedang berada di loop agent. Gunakan tool hanya kalau perlu, dan jangan menampilkan protokol JSON ke user.',
+      'Patuhi guardrail: jangan mengulang tool dengan argumen yang sama; kalau tool gagal berulang, laporkan blocker.',
+      ctx.forceIntent && ctx.forceIntent !== 'chat' ? `User memilih intent "${ctx.forceIntent}". Prioritaskan alur itu, tetapi tetap verifikasi dengan tool.` : '',
+      ctx.isSubagent ? 'Kamu adalah subagent: fokus pada subtask, ringkas hasil, dan jangan mengubah tujuan utama.' : '',
+    ].filter(Boolean).join('\n'),
+  });
+  cache.warm({ ctx, systemPrompt, toolsDescription: tools.describe(ctx.tools, ctx), contextFiles: loadContextFiles(project ? projects.primary(project) : ROOT) });
+
+  if (ctx.onEvent) ctx.onEvent({ type: 'start', input: state.input, maxSteps });
+
+  for (let step = 1; step <= maxSteps; step++) {
+    if (ctx.isCancelled && ctx.isCancelled()) {
+      return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
+    }
+
+    let raw;
+    try {
+      raw = await callModel(buildPrompt(state, ctx), systemPrompt, ctx);
+    } catch (err) {
+      return { success: false, error: `Model error: ${redactSecrets(err.message)}`, steps: state.steps, output: null };
+    }
+
+    const decision = normalizeDecision(raw);
+    if (decision.thought && ctx.onEvent) ctx.onEvent({ type: 'thought', text: decision.thought, step });
+
+    if (decision.action === 'final') {
+      const result = await finalAnswer(state, ctx, decision.answer);
+      if (result) return result;
+      state.observations.push({ step, tool: 'protocol', args: {}, result: 'Jawaban final kosong. Tulis jawaban final yang berisi hasil untuk user.' });
+      continue;
+    }
+
+    if (decision.action === 'plan') {
+      const plan = Array.isArray(decision.plan) ? decision.plan.map(String) : [String(decision.plan)];
+      state.plan = plan;
+      if (ctx.onEvent) ctx.onEvent({ type: 'plan', steps: plan });
+      state.observations.push({ step, tool: 'plan', args: {}, result: `Rencana dicatat:\n${plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}` });
+      continue;
+    }
+
+    if (decision.action === 'invalid') {
+      state.observations.push({
+        step,
+        tool: 'protocol',
+        args: {},
+        result: `${decision.error || 'Respons tidak valid.'} Balas HANYA JSON dengan action tool atau final.`,
+      });
+      continue;
+    }
+    if (ctx.planOnly) {
+      state.observations.push({
+        step,
+        tool: 'protocol',
+        args: {},
+        result: 'Mode plan only: jangan memanggil tool. Balas final berisi rencana.',
+      });
+      continue;
+    }
+
+    const spec = tools.get(decision.action);
+    if (!spec) {
+      state.observations.push({
+        step,
+        tool: 'protocol',
+        args: {},
+        result: `Tool "${decision.action}" tidak ada. Pilih dari daftar tool atau jawab final.`,
+      });
+      continue;
+    }
+    if (!tools.isAllowed(spec, ctx)) {
+      state.observations.push({
+        step,
+        tool: spec.name,
+        args: decision.args,
+        result: `Tool ${spec.name} tidak diizinkan pada sesi/toolset ini.`,
+      });
+      continue;
+    }
+
+    const args = decision.args && typeof decision.args === 'object' ? decision.args : {};
+    const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
+    if (repeat.steer) {
+      const previous = guardrails.previous(state.guard, spec.name, args) || '(hasil sebelumnya tidak tersedia)';
+      state.observations.push({
+        step,
+        tool: spec.name,
+        args,
+        result: `${repeat.message}\n${cap(previous, 2500)}`,
+      });
+      if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'repeat', message: repeat.message, tool: spec.name, step });
+      continue;
+    }
+    const signature = guardrails.signature(spec.name, args);
+    const toolId = `${Date.now().toString(36)}-${step}`;
+    if (ctx.onEvent) ctx.onEvent({ type: 'tool_start', id: toolId, tool: spec.name, args, risk: spec.risk, step });
+
+    const permission = await approve(spec, args, ctx);
+    if (!permission.approved) {
+      const reason = permission.reason || 'Ditolak user.';
+      state.steps.push({ role: spec.name, status: 'failed', ok: false, summary: reason });
+      state.observations.push({ step, tool: spec.name, args, result: `DITOLAK: ${reason}` });
+      if (ctx.onEvent) ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok: false, result: reason, args, step });
+      continue;
+    }
+
+    const toolStarted = Date.now();
+    let result;
+    let ok = true;
+    try {
+      result = await tools.execute(spec.name, args, { ...ctx, state });
+    } catch (err) {
+      ok = false;
+      result = `ERROR: ${redactSecrets(err.message)}`;
+    }
+    const durationMs = Date.now() - toolStarted;
+    state.callResults.set(signature, result);
+    const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
+    if (ok && ['write_file', 'edit_file', 'append_file', 'write_json', 'replace_in_files'].includes(spec.name) && args.path) {
+      state.savedFiles.push(String(args.path));
+    }
+    state.steps.push({
+      role: spec.name,
+      status: ok ? 'done' : 'failed',
+      ok,
+      summary: cap(result, 160),
+      durationMs,
+    });
+    state.observations.push({ step, tool: spec.name, args, result: cap(result, 5000) });
+    if (ctx.onEvent) {
+      ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok, result, args, durationMs, step });
+      if (failure.hardStop) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: failure.message, tool: spec.name, step });
+    }
+    if (failure.hardStop) {
+      return {
+        success: false,
+        error: failure.message,
+        steps: state.steps,
+        output: null,
+        observations: state.observations,
+        usage: { steps: state.steps.length, tools: state.observations.length, guardrails: guardrails.stats(state.guard) },
+      };
+    }
+  }
+
+  if (ctx.isCancelled && ctx.isCancelled()) {
+    return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
+  }
+
+  const finalPrompt = `Task user: ${state.input}
+
+Kamu sudah mencapai batas langkah. Buat jawaban final untuk user berdasarkan observasi berikut. Jangan memanggil tool lagi. Jangan mengarang hasil yang tidak ada. Pertahankan markdown dan detail teknis.
+
+OBSERVASI:
+${observationText(state.observations)}
+
+TODO:
+${todoText(state.todos)}
+
+JAWABAN FINAL:`;
+
+  try {
+    const answer = await callModel(finalPrompt, systemPrompt, ctx, 1800);
+    const result = await finalAnswer(state, ctx, finalText(answer));
+    if (result) return result;
+  } catch (err) {
+    return { success: false, error: `Model error saat final: ${redactSecrets(err.message)}`, steps: state.steps, output: null };
+  }
+
+  return { success: false, error: 'Agent tidak menghasilkan jawaban final.', steps: state.steps, output: null };
+}
+
+function nativeSystemPrompt(ctx) {
+  const relevant = Array.isArray(ctx.memoryRelevant) ? ctx.memoryRelevant : [];
+  const project = resolveProject(ctx);
+  const context = [
+    `PROJECT: ${project ? `${project.id} · ${project.name}` : '(default)'}`,
+    project ? (project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n') : '',
+    loadContextFiles(project ? projects.primary(project) : ROOT) || '',
+    `SKILLS TERSEDIA (progressive disclosure):\n${skills.indexText(40)}`,
+    relevant.length ? `MEMORY RELEVAN:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
+  ].filter(Boolean).join('\n\n');
+  return buildSystemPrompt({
+    role: 'agent',
+    tone: ctx.tone || 'santai',
+    mode: ctx.forceIntent || ctx.mode || 'chat',
+    memoryRelevant: relevant,
+    extra: [
+      'Gunakan native tool calls. Jangan menampilkan JSON action ke user.',
+      'Kalau user menyebut file, folder, perintah, repo, atau data yang harus dicek, WAJIB panggil tool yang relevan dulu. Jangan menjawab seolah sudah membaca atau menjalankan sesuatu.',
+      'Jangan mengulang tool dengan argumen yang sama; pakai hasil sebelumnya.',
+      'Kalau task panjang, buat todo dulu dan perbarui statusnya.',
+      ctx.planOnly ? 'MODE PLAN ONLY: jangan memanggil tool. Jawab dengan rencana langkah yang konkret.' : '',
+      context,
+    ].filter(Boolean).join('\n\n'),
+  });
+}
+
+function parseToolArguments(raw) {
+  if (raw == null) return {};
+  if (typeof raw === 'object') return raw;
+  try {
+    const parsed = JSON.parse(String(raw));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function runNative(input, ctx = {}) {
+  const startedAt = Date.now();
+  const state = {
+    input: String(input || '').trim(),
+    history: Array.isArray(ctx.history) ? ctx.history : [],
+    observations: [],
+    todos: Array.isArray(ctx.todos) ? ctx.todos : [],
+    steps: [],
+    savedFiles: [],
+    calls: new Map(),
+    callResults: new Map(),
+    guard: guardrails.create(ctx),
+    autoSkills: Boolean(ctx.autoSkills),
+    startedAt,
+  };
+  if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
+
+  const maxSteps = ctx.planOnly
+    ? 1
+    : Math.max(1, Math.min(20, Number(ctx.maxSteps) || Number(process.env.EXELYN_MAX_STEPS) || DEFAULT_MAX_STEPS));
+  const project = resolveProject(ctx);
+  const systemPrompt = nativeSystemPrompt(ctx);
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    ...state.history
+      .filter((message) => message && ['user', 'assistant'].includes(message.role) && String(message.content || '').trim())
+      .slice(-12)
+      .map((message) => ({ role: message.role, content: String(message.content) })),
+    { role: 'user', content: state.input },
+  ];
+  const nativeTools = tools.nativeSchemas(ctx.tools, ctx);
+  cache.warm({ ctx, systemPrompt, toolsDescription: tools.describe(ctx.tools, ctx), contextFiles: loadContextFiles(project ? projects.primary(project) : ROOT) });
+
+  if (ctx.onEvent) ctx.onEvent({ type: 'start', input: state.input, maxSteps, native: true });
+
+  for (let step = 1; step <= maxSteps; step++) {
+    if (ctx.isCancelled && ctx.isCancelled()) {
+      return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
+    }
+
+    let response;
+    try {
+      response = await provider.chat(messages, {
+        tools: nativeTools,
+        toolChoice: ctx.planOnly ? 'none' : 'auto',
+        maxTokens: 1800,
+        temperature: 0.2,
+        model: ctx.model,
+      });
+    } catch (err) {
+      if (err.code === 'NATIVE_UNSUPPORTED') throw err;
+      return { success: false, error: `Model error: ${redactSecrets(err.message)}`, steps: state.steps, output: null };
+    }
+
+    const calls = Array.isArray(response.tool_calls) ? response.tool_calls.filter((call) => call?.function?.name) : [];
+    const content = String(response.content || '').trim();
+    if (!calls.length) {
+      if (content) return finalAnswer(state, ctx, content);
+      return { success: false, error: 'Model tidak menghasilkan jawaban atau tool call.', steps: state.steps, output: null };
+    }
+
+    messages.push({
+      role: 'assistant',
+      content: content || null,
+      tool_calls: calls.map((call) => ({
+        id: call.id || `call-${step}-${Math.random().toString(36).slice(2, 7)}`,
+        type: 'function',
+        function: { name: call.function.name, arguments: typeof call.function.arguments === 'string' ? call.function.arguments : JSON.stringify(call.function.arguments || {}) },
+      })),
+    });
+
+    for (const call of messages.at(-1).tool_calls) {
+      const spec = tools.get(call.function.name);
+      const args = parseToolArguments(call.function.arguments);
+      const toolId = call.id;
+      const signature = `${call.function.name}:${JSON.stringify(args)}`;
+      const seen = state.calls.get(signature) || 0;
+
+      if (!spec) {
+        messages.push({ role: 'tool', tool_call_id: toolId, name: call.function.name, content: `Tool "${call.function.name}" tidak ada.` });
+        state.observations.push({ step, tool: call.function.name, args, result: 'Tool tidak ada.' });
+        continue;
+      }
+      if (!tools.isAllowed(spec, ctx)) {
+        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, content: `Tool ${spec.name} tidak diizinkan pada sesi/toolset ini.` });
+        continue;
+      }
+      const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
+      if (repeat.steer) {
+        const previous = guardrails.previous(state.guard, spec.name, args) || '(tidak tersedia)';
+        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, content: `${repeat.message}\n${cap(previous, 2500)}` });
+        if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'repeat', message: repeat.message, tool: spec.name, step });
+        continue;
+      }
+
+      if (ctx.onEvent) ctx.onEvent({ type: 'tool_start', id: toolId, tool: spec.name, args, risk: spec.risk, step });
+      const permission = await approve(spec, args, ctx);
+      if (!permission.approved) {
+        const reason = permission.reason || 'Ditolak user.';
+        state.steps.push({ role: spec.name, status: 'failed', ok: false, summary: reason });
+        state.observations.push({ step, tool: spec.name, args, result: `DITOLAK: ${reason}` });
+        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, content: `DITOLAK: ${reason}` });
+        if (ctx.onEvent) ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok: false, result: reason, args, step });
+        continue;
+      }
+
+      const toolStarted = Date.now();
+      let result;
+      let ok = true;
+      try {
+        result = await tools.execute(spec.name, args, { ...ctx, state });
+      } catch (err) {
+        ok = false;
+        result = `ERROR: ${redactSecrets(err.message)}`;
+      }
+      const durationMs = Date.now() - toolStarted;
+      state.callResults.set(signature, result);
+      const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
+      if (ok && ['write_file', 'edit_file', 'append_file', 'write_json', 'replace_in_files'].includes(spec.name) && args.path) {
+        state.savedFiles.push(String(args.path));
+      }
+      state.steps.push({ role: spec.name, status: ok ? 'done' : 'failed', ok, summary: cap(result, 160), durationMs });
+      state.observations.push({ step, tool: spec.name, args, result: cap(result, 5000) });
+      messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, content: cap(result, 10000) });
+      if (ctx.onEvent) ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok, result, args, durationMs, step });
+      if (failure.hardStop) {
+        if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: failure.message, tool: spec.name, step });
+        return {
+        success: false,
+        error: failure.message,
+        steps: state.steps,
+        output: null,
+        observations: state.observations,
+        usage: { steps: state.steps.length, tools: state.observations.length, guardrails: guardrails.stats(state.guard) },
+      };
+      }
+    }
+
+    if (ctx.isCancelled && ctx.isCancelled()) {
+      return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
+    }
+  }
+
+  try {
+    const final = await provider.chat(
+      [
+        ...messages,
+        { role: 'user', content: 'Buat jawaban final untuk user berdasarkan hasil di atas. Jangan memanggil tool lagi.' },
+      ],
+      { maxTokens: 1800, temperature: 0.2, model: ctx.model }
+    );
+    return finalAnswer(state, ctx, final.content || '');
+  } catch (err) {
+    return { success: false, error: `Model error saat final: ${redactSecrets(err.message)}`, steps: state.steps, output: null };
+  }
+}
+
+async function run(input, ctx = {}) {
+  const nativeEnabled = ctx.nativeTools === true || process.env.EXELYN_NATIVE_TOOLS === '1';
+  if (
+    nativeEnabled &&
+    typeof ctx.callModel !== 'function' &&
+    typeof provider.chat === 'function' &&
+    typeof provider.supportsNativeTools === 'function' &&
+    provider.supportsNativeTools()
+  ) {
+    try {
+      return await runNative(input, ctx);
+    } catch (err) {
+      if (err.code !== 'NATIVE_UNSUPPORTED') throw err;
+    }
+  }
+  return runJson(input, ctx);
+}
+
+module.exports = { run, runJson, runNative, buildPrompt, normalizeDecision, estimateTokens };

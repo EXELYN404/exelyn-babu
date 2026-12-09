@@ -274,6 +274,7 @@ class Editor {
       '\u0004': 'ctrl-d',
       '\u0005': 'end',
       '\u0006': 'right',
+      '\u000f': 'ctrl-o',
       '\u000b': 'ctrl-k',
       '\u000c': 'ctrl-l',
       '\u000e': 'history-next',
@@ -376,6 +377,8 @@ class Editor {
         return { type: 'ctrl-l', handled: true };
       case 'ctrl-t':
         return { type: 'ctrl-t', handled: true };
+      case 'ctrl-o':
+        return { type: 'ctrl-o', handled: true };
       case 'shift-tab':
         return { type: 'shift-tab', handled: true };
       case 'paste-start':

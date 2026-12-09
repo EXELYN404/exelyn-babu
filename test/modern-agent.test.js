@@ -1,0 +1,135 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const loop = require('../agent/modern_loop');
+const checkpoints = require('../agent/checkpoints');
+const { compactMessages, contextInfo } = require('../utils/context');
+
+function tempWorkspace() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-agent-'));
+}
+
+function fakeModel(responses) {
+  let index = 0;
+  return async () => {
+    const value = responses[Math.min(index, responses.length - 1)];
+    index += 1;
+    return typeof value === 'function' ? value() : value;
+  };
+}
+
+test('modern loop answers a chat turn without tools', async () => {
+  const result = await loop.run('halo', {
+    callModel: fakeModel(['{"thought":"sapaan","action":"final","answer":"Halo, gue Exelyn."}']),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.output, 'Halo, gue Exelyn.');
+  assert.equal(result.steps.length, 0);
+});
+
+test('modern loop executes a read_file tool and uses the observation', async () => {
+  const workspace = tempWorkspace();
+  fs.writeFileSync(path.join(workspace, 'catatan.txt'), 'isi rahasia 42\n');
+  const result = await loop.run('Baca catatan.txt dan sebutkan angkanya.', {
+    workspace,
+    maxSteps: 3,
+    callModel: fakeModel([
+      '{"action":"read_file","args":{"path":"catatan.txt"}}',
+      '{"action":"final","answer":"Angkanya 42."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.output, 'Angkanya 42.');
+  assert.equal(result.steps[0].role, 'read_file');
+  assert.equal(result.steps[0].ok, true);
+});
+
+test('modern loop blocks a write without approval and leaves the file untouched', async () => {
+  const workspace = tempWorkspace();
+  const result = await loop.run('Buat file jangan.txt.', {
+    workspace,
+    maxSteps: 2,
+    approve: async () => ({ approved: false, reason: 'ditolak test' }),
+    callModel: fakeModel([
+      '{"action":"write_file","args":{"path":"jangan.txt","content":"x"}}',
+      '{"action":"final","answer":"Tidak jadi menulis."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(fs.existsSync(path.join(workspace, 'jangan.txt')), false);
+  assert.equal(result.steps[0].ok, false);
+});
+
+test('modern loop writes with approval and records a checkpoint', async () => {
+  const workspace = tempWorkspace();
+  const result = await loop.run('Buat file hasil.txt.', {
+    workspace,
+    maxSteps: 2,
+    autoApprove: true,
+    callModel: fakeModel([
+      '{"action":"write_file","args":{"path":"hasil.txt","content":"selesai\\n"}}',
+      '{"action":"final","answer":"File dibuat."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(fs.readFileSync(path.join(workspace, 'hasil.txt'), 'utf8'), 'selesai\n');
+  assert.equal(result.steps[0].ok, true);
+  assert.deepEqual(result.savedFiles, ['hasil.txt']);
+  const latest = checkpoints.latest();
+  assert.ok(latest);
+  assert.match(latest.label, /hasil\.txt/);
+});
+
+test('modern loop does not execute the same tool call twice', async () => {
+  const workspace = tempWorkspace();
+  fs.writeFileSync(path.join(workspace, 'sama.txt'), 'satu\n');
+  const events = [];
+  const result = await loop.run('Baca sama.txt.', {
+    workspace,
+    maxSteps: 4,
+    onEvent: (event) => events.push(event.type),
+    callModel: fakeModel([
+      '{"action":"read_file","args":{"path":"sama.txt"}}',
+      '{"action":"read_file","args":{"path":"sama.txt"}}',
+      '{"action":"read_file","args":{"path":"sama.txt"}}',
+      '{"action":"final","answer":"Sudah dibaca."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.output, 'Sudah dibaca.');
+  assert.equal(events.filter((type) => type === 'tool_start').length, 1);
+});
+
+test('modern loop supports plan-only mode', async () => {
+  const result = await loop.run('Rencanakan perbaikan login.', {
+    planOnly: true,
+    callModel: fakeModel(['{"action":"final","answer":"1. Reproduksi\\n2. Perbaiki\\n3. Uji"}']),
+  });
+  assert.equal(result.success, true);
+  assert.match(result.output, /1\. Reproduksi/);
+  assert.equal(result.steps.length, 0);
+});
+
+test('compactMessages keeps recent turns and a summary', () => {
+  const messages = Array.from({ length: 20 }, (_, index) => ({
+    id: index,
+    role: index % 2 ? 'assistant' : 'user',
+    content: `pesan ${index}`,
+    ts: index,
+  }));
+  const compacted = compactMessages(messages, 4);
+  assert.equal(compacted.length, 5);
+  assert.equal(compacted[0].summary, true);
+  assert.equal(compacted.at(-1).content, 'pesan 19');
+});
+
+test('contextInfo reports a bounded percentage', () => {
+  const info = contextInfo([{ role: 'user', content: 'x'.repeat(4000) }]);
+  assert.ok(info.used > 0);
+  assert.ok(info.percent >= 0 && info.percent <= 100);
+});

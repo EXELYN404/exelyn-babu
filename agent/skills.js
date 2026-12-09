@@ -1,0 +1,394 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const DIR = path.join(ROOT, 'skills');
+const HUB_FILE = path.join(DIR, 'hub.json');
+const BUNDLE_DIR = path.join(DIR, 'bundles');
+const LEGACY_FILE = path.join(ROOT, 'memory', 'skills.json');
+const CATALOG_DIR = path.join(DIR, 'catalog');
+
+function now() {
+  return new Date().toISOString();
+}
+
+function slugify(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64) || `skill-${Date.now().toString(36)}`;
+}
+
+function ensureDirs() {
+  fs.mkdirSync(DIR, { recursive: true });
+  fs.mkdirSync(BUNDLE_DIR, { recursive: true });
+}
+
+function parseValue(raw) {
+  const value = String(raw || '').trim();
+  if (value.startsWith('[') && value.endsWith(']')) {
+    return value
+      .slice(1, -1)
+      .split(',')
+      .map((item) => item.trim().replace(/^["']|["']$/g, ''))
+      .filter(Boolean);
+  }
+  return value.replace(/^["']|["']$/g, '');
+}
+
+function parseFrontmatter(text) {
+  const source = String(text || '');
+  if (!source.startsWith('---')) return { meta: {}, body: source.trim() };
+  const end = source.indexOf('\n---', 3);
+  if (end === -1) return { meta: {}, body: source.trim() };
+  const header = source.slice(3, end).trim();
+  const body = source.slice(end + 4).replace(/^\n+/, '').trim();
+  const meta = {};
+  for (const line of header.split('\n')) {
+    const match = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+    if (!match) continue;
+    meta[match[1]] = parseValue(match[2]);
+  }
+  return { meta, body };
+}
+
+function formatFrontmatter(meta) {
+  const lines = ['---'];
+  for (const [key, value] of Object.entries(meta)) {
+    if (value == null || value === '') continue;
+    lines.push(`${key}: ${Array.isArray(value) ? `[${value.join(', ')}]` : value}`);
+  }
+  lines.push('---', '');
+  return lines.join('\n');
+}
+
+function readSkillFile(file) {
+  try {
+    const content = fs.readFileSync(file, 'utf8');
+    const { meta, body } = parseFrontmatter(content);
+    const fallback = path.basename(path.dirname(file)) === 'skills'
+      ? path.basename(file, '.md')
+      : path.basename(path.dirname(file));
+    const name = String(meta.name || fallback || 'skill');
+    return {
+      name,
+      slug: slugify(meta.slug || name),
+      description: String(meta.description || body.split('\n').find(Boolean) || '').slice(0, 300),
+      tags: Array.isArray(meta.tags) ? meta.tags : String(meta.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean),
+      version: meta.version || '1.0.0',
+      author: meta.author || '',
+      created: meta.created || '',
+      updated: meta.updated || '',
+      body,
+      content,
+      file,
+      legacy: false,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function installedFiles() {
+  ensureDirs();
+  const files = [];
+  for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue;
+    if (entry.isDirectory() && !['catalog', 'bundles'].includes(entry.name)) {
+      const file = path.join(DIR, entry.name, 'SKILL.md');
+      if (fs.existsSync(file)) files.push(file);
+    }
+    if (entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'README.md') {
+      files.push(path.join(DIR, entry.name));
+    }
+  }
+  return files;
+}
+
+function legacySkills() {
+  try {
+    const items = JSON.parse(fs.readFileSync(LEGACY_FILE, 'utf8'));
+    if (!Array.isArray(items)) return [];
+    return items.map((item) => {
+      const name = String(item.pattern || item.id || 'skill');
+      return {
+        name,
+        slug: slugify(name),
+        description: String(item.summary || '').slice(0, 300),
+        tags: [],
+        version: 'legacy',
+        author: '',
+        created: item.ts ? new Date(item.ts).toISOString() : '',
+        updated: item.ts ? new Date(item.ts).toISOString() : '',
+        body: String(item.summary || ''),
+        content: String(item.summary || ''),
+        file: null,
+        legacy: true,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+function list() {
+  const items = installedFiles().map(readSkillFile).filter(Boolean);
+  const seen = new Set(items.map((item) => item.slug));
+  for (const legacy of legacySkills()) {
+    if (!seen.has(legacy.slug)) {
+      items.push(legacy);
+      seen.add(legacy.slug);
+    }
+  }
+  return items.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function find(key) {
+  const needle = String(key || '').trim().toLowerCase();
+  if (!needle) return null;
+  return list().find((item) =>
+    item.slug === needle ||
+    item.name.toLowerCase() === needle ||
+    item.slug.includes(needle) ||
+    item.name.toLowerCase().includes(needle)
+  ) || null;
+}
+
+function save(args = {}) {
+  ensureDirs();
+  const name = String(args.name || args.title || '').trim();
+  const body = String(args.content || args.body || '').trim();
+  if (!name) return { ok: false, error: 'name wajib diisi.' };
+  if (!body) return { ok: false, error: 'content wajib diisi.' };
+  const slug = slugify(args.slug || name);
+  const folder = path.join(DIR, slug);
+  const file = path.join(folder, 'SKILL.md');
+  const existing = fs.existsSync(file) ? readSkillFile(file) : null;
+  const meta = {
+    name,
+    description: String(args.description || body.split('\n').find(Boolean) || '').slice(0, 300),
+    tags: Array.isArray(args.tags) ? args.tags : String(args.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean),
+    version: args.version || existing?.version || '1.0.0',
+    author: args.author || existing?.author || 'Exelyn Babu',
+    created: existing?.created || now(),
+    updated: now(),
+  };
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(file, formatFrontmatter(meta) + body + '\n', 'utf8');
+  return { ok: true, skill: readSkillFile(file) };
+}
+
+function remove(key) {
+  const skill = find(key);
+  if (!skill) return { ok: false, error: `Skill tidak ditemukan: ${key}` };
+  if (skill.legacy) {
+    try {
+      const items = JSON.parse(fs.readFileSync(LEGACY_FILE, 'utf8'));
+      fs.writeFileSync(LEGACY_FILE, JSON.stringify(items.filter((item) => slugify(item.pattern || item.id) !== skill.slug), null, 2));
+    } catch {}
+    return { ok: true, removed: skill.name, legacy: true };
+  }
+  try {
+    fs.rmSync(path.dirname(skill.file), { recursive: true, force: true });
+    return { ok: true, removed: skill.name };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
+function search(query, limit = 20) {
+  const needle = String(query || '').toLowerCase().trim();
+  if (!needle) return list().slice(0, limit);
+  return list().filter((skill) =>
+    `${skill.name} ${skill.description} ${skill.tags.join(' ')} ${skill.body}`.toLowerCase().includes(needle)
+  ).slice(0, limit);
+}
+
+function indexText(limit = 30) {
+  const items = list();
+  if (!items.length) return '(belum ada skill)';
+  return items.slice(0, limit).map((skill) => `- ${skill.slug}: ${skill.description || skill.name}`).join('\n');
+}
+
+function parseBundleFile(file) {
+  const text = fs.readFileSync(file, 'utf8');
+  if (file.endsWith('.json')) {
+    const parsed = JSON.parse(text);
+    return {
+      name: parsed.name || path.basename(file, '.json'),
+      description: parsed.description || '',
+      skills: Array.isArray(parsed.skills) ? parsed.skills : [],
+      file,
+    };
+  }
+  const meta = { name: path.basename(file, path.extname(file)), description: '', skills: [] };
+  let inSkills = false;
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const key = trimmed.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+    if (key && !trimmed.startsWith('-')) {
+      inSkills = key[1] === 'skills';
+      if (key[1] === 'name') meta.name = parseValue(key[2]);
+      if (key[1] === 'description') meta.description = parseValue(key[2]);
+      continue;
+    }
+    if (inSkills && trimmed.startsWith('-')) meta.skills.push(trimmed.slice(1).trim().replace(/^["']|["']$/g, ''));
+  }
+  return { ...meta, file };
+}
+
+function bundles() {
+  ensureDirs();
+  const result = [];
+  for (const file of fs.readdirSync(BUNDLE_DIR)) {
+    if (!/\.(ya?ml|json)$/i.test(file)) continue;
+    try {
+      result.push(parseBundleFile(path.join(BUNDLE_DIR, file)));
+    } catch {}
+  }
+  return result;
+}
+
+function bundle(name) {
+  const key = String(name || '').toLowerCase();
+  return bundles().find((item) => item.name.toLowerCase() === key || path.basename(item.file, path.extname(item.file)).toLowerCase() === key) || null;
+}
+
+function bundleSkills(name) {
+  const item = bundle(name);
+  if (!item) return { ok: false, error: `Bundle tidak ditemukan: ${name}` };
+  const loaded = item.skills.map((skillName) => find(skillName)).filter(Boolean);
+  return { ok: true, bundle: item, skills: loaded };
+}
+
+function readJson(file, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+function hubCatalog() {
+  const data = readJson(HUB_FILE, null);
+  if (Array.isArray(data)) return data;
+  return Array.isArray(data?.entries) ? data.entries : [];
+}
+
+function hubList() {
+  return hubCatalog();
+}
+
+function hubSearch(query) {
+  const needle = String(query || '').toLowerCase().trim();
+  return hubCatalog().filter((entry) => !needle || `${entry.name} ${entry.description} ${(entry.tags || []).join(' ')}`.toLowerCase().includes(needle));
+}
+
+async function install(input, ctx = {}) {
+  const source = String(input || '').trim();
+  if (!source) return { ok: false, error: 'Sumber skill wajib diisi (id katalog, URL, atau path).' };
+  const catalog = hubCatalog().find((entry) => entry.id === source || entry.name === source);
+  const target = catalog?.url || catalog?.source || source;
+  let content = '';
+  let origin = target;
+  if (/^https?:\/\//i.test(target)) {
+    const page = await require('../tools/fetch_url').fetch(target);
+    if (!page || !page.content) return { ok: false, error: `Gagal mengambil skill dari ${target}` };
+    content = page.content;
+  } else {
+    const file = path.isAbsolute(target) ? target : path.resolve(ROOT, target);
+    if (!fs.existsSync(file)) return { ok: false, error: `File skill tidak ditemukan: ${target}` };
+    content = fs.readFileSync(file, 'utf8');
+    origin = file;
+  }
+  const parsed = parseFrontmatter(content);
+  const name = String(parsed.meta.name || catalog?.name || path.basename(origin, path.extname(origin))).trim();
+  const body = parsed.body || content;
+  const result = save({
+    name,
+    description: parsed.meta.description || catalog?.description || '',
+    tags: parsed.meta.tags || catalog?.tags || [],
+    version: parsed.meta.version || '1.0.0',
+    author: parsed.meta.author || catalog?.author || 'Skills Hub',
+    content: body,
+  });
+  if (!result.ok) return result;
+  if (ctx.onEvent) ctx.onEvent({ type: 'skill_installed', name, origin });
+  return { ...result, origin };
+}
+
+function exportSkill(key) {
+  const skill = find(key);
+  if (!skill) return { ok: false, error: `Skill tidak ditemukan: ${key}` };
+  return { ok: true, name: skill.name, content: skill.content };
+}
+
+function autoCreate({ input, output, observations, steps, project, enabled = true } = {}) {
+  if (!enabled) return { created: false, reason: 'disabled' };
+  if (!Array.isArray(observations) || observations.length < 2) return { created: false, reason: 'butuh minimal 2 tool call' };
+  if (!output || String(output).trim().length < 40) return { created: false, reason: 'output terlalu pendek' };
+  if (Array.isArray(steps) && steps.some((step) => step.status === 'failed')) {
+    return { created: false, reason: 'ada langkah gagal' };
+  }
+  const title = String(input || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (title.length < 8) return { created: false, reason: 'task terlalu pendek' };
+  const name = `task-${slugify(title).slice(0, 48)}`;
+  const existing = find(name);
+  if (existing) {
+    return { created: false, existing: true, name: existing.name };
+  }
+  const procedure = observations.map((item, index) => {
+    const args = JSON.stringify(item.args || {});
+    return `${index + 1}. Panggil \`${item.tool}\` dengan argumen \`${args.slice(0, 300)}\`.\n   Hasil: ${String(item.result || '').replace(/\s+/g, ' ').slice(0, 300)}`;
+  }).join('\n');
+  const body = `# ${title}\n\nGunakan skill ini saat task mirip: ${title}.\n\n## Prosedur\n${procedure}\n\n## Verifikasi\n- Cek hasil tool sebelum menjawab.\n- Jangan mengarang hasil yang tidak ada di observasi.\n\n## Catatan\nDibuat otomatis oleh Exelyn Babu dari task yang berhasil${project?.name ? ` di project ${project.name}` : ''}.\n`;
+  const result = save({
+    name,
+    description: `Prosedur untuk: ${title}`,
+    tags: ['auto', project?.id || 'default'],
+    content: body,
+    author: 'Exelyn Babu',
+  });
+  return result.ok ? { created: true, name: result.skill.name, slug: result.skill.slug, file: result.skill.file } : { created: false, error: result.error };
+}
+
+function stats() {
+  const items = list();
+  return {
+    installed: items.filter((item) => !item.legacy).length,
+    legacy: items.filter((item) => item.legacy).length,
+    bundles: bundles().length,
+    hub: hubCatalog().length,
+  };
+}
+
+module.exports = {
+  ROOT,
+  DIR,
+  HUB_FILE,
+  BUNDLE_DIR,
+  CATALOG_DIR,
+  slugify,
+  parseFrontmatter,
+  formatFrontmatter,
+  list,
+  find,
+  save,
+  remove,
+  search,
+  indexText,
+  bundles,
+  bundle,
+  bundleSkills,
+  hubCatalog,
+  hubList,
+  hubSearch,
+  install,
+  exportSkill,
+  autoCreate,
+  stats,
+};
