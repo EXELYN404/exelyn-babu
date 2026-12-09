@@ -16,7 +16,7 @@ const { stripSystemPromptLeak } = require('../utils/prompt_leak');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_MAX_STEPS = 8;
-const MAX_CONTEXT_CHARS = 22000;
+const MAX_CONTEXT_CHARS = Math.max(4000, Number(process.env.EXELYN_MAX_CONTEXT_CHARS) || 22000);
 
 function estimateTokens(text) {
   return Math.ceil(String(text || '').length / 4);
@@ -175,17 +175,6 @@ function extractJson(raw) {
   return null;
 }
 
-function finalText(raw) {
-  const text = String(raw == null ? '' : raw).trim();
-  const parsed = extractJson(text);
-  if (parsed) {
-    const answer = parsed.answer != null ? parsed.answer : parsed.final;
-    if (answer != null) return String(answer);
-    if (parsed.action === 'final') return '';
-  }
-  return text;
-}
-
 function normalizeDecision(raw) {
   const parsed = extractJson(raw);
   if (!parsed) {
@@ -289,6 +278,50 @@ async function finalAnswer(state, ctx, answer) {
   };
 }
 
+function recentObservations(state, limit = 5) {
+  return (state.observations || [])
+    .slice(-limit)
+    .map((item) => `- ${item.tool}(${JSON.stringify(item.args || {})})\n  ${cap(item.result || '(kosong)', 700).replace(/\n/g, '\n  ')}`)
+    .join('\n');
+}
+
+function blockerReport(state, reason) {
+  const recent = recentObservations(state);
+  return [
+    `Saya menghentikan loop karena ${reason}`,
+    '',
+    recent ? `Yang sudah dikerjakan:\n${recent}` : 'Belum ada tool yang berhasil dijalankan.',
+    '',
+    'Blocker ini perlu diselesaikan sebelum task bisa lanjut. Saya tidak akan mengulang tool yang sama tanpa perubahan strategi.',
+  ].join('\n');
+}
+
+async function finishBlocked(state, ctx, reason) {
+  const result = await finalAnswer(state, ctx, blockerReport(state, reason));
+  if (result) {
+    result.blocked = true;
+    result.error = reason;
+  }
+  return result;
+}
+
+function toolTimeoutMs(ctx = {}) {
+  const configured = Number(ctx.toolTimeoutMs || process.env.EXELYN_TOOL_TIMEOUT_MS);
+  return Number.isFinite(configured) && configured > 0 ? Math.max(1000, configured) : 120000;
+}
+
+async function executeWithTimeout(name, args, ctx) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Tool ${name} timeout setelah ${toolTimeoutMs(ctx)} ms.`)), toolTimeoutMs(ctx));
+  });
+  try {
+    return await Promise.race([tools.execute(name, args, ctx), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function runJson(input, ctx = {}) {
   const startedAt = Date.now();
   const state = {
@@ -336,7 +369,9 @@ async function runJson(input, ctx = {}) {
     try {
       raw = await callModel(buildPrompt(state, ctx), systemPrompt, ctx);
     } catch (err) {
-      return { success: false, error: `Model error: ${redactSecrets(err.message)}`, steps: state.steps, output: null };
+      const reason = `Model error: ${redactSecrets(err.message)}`;
+      if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: reason, step });
+      return finishBlocked(state, ctx, reason);
     }
 
     const decision = normalizeDecision(raw);
@@ -406,16 +441,10 @@ async function runJson(input, ctx = {}) {
         args,
         result: `${repeat.message}\n${cap(previous, 2500)}`,
       });
-      if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
-      if (repeat.hardStop) {
-        return {
-          success: false,
-          error: repeat.message,
-          steps: state.steps,
-          output: null,
-          observations: state.observations,
-          usage: { steps: state.steps.length, tools: state.observations.length, guardrails: guardrails.stats(state.guard) },
-        };
+      if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop || repeat.repeated >= (state.guard.config.repeatRecoverAfter || 3) ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
+      state.steps.push({ role: spec.name, status: 'blocked', ok: false, summary: cap(repeat.message, 160) });
+      if (repeat.hardStop || repeat.repeated >= (state.guard.config.repeatRecoverAfter || 3)) {
+        return finishBlocked(state, ctx, repeat.message);
       }
       continue;
     }
@@ -436,7 +465,7 @@ async function runJson(input, ctx = {}) {
     let result;
     let ok = true;
     try {
-      result = await tools.execute(spec.name, args, { ...ctx, state });
+      result = await executeWithTimeout(spec.name, args, { ...ctx, state });
     } catch (err) {
       ok = false;
       result = `ERROR: ${redactSecrets(err.message)}`;
@@ -460,14 +489,7 @@ async function runJson(input, ctx = {}) {
       if (failure.hardStop) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: failure.message, tool: spec.name, step });
     }
     if (failure.hardStop) {
-      return {
-        success: false,
-        error: failure.message,
-        steps: state.steps,
-        output: null,
-        observations: state.observations,
-        usage: { steps: state.steps.length, tools: state.observations.length, guardrails: guardrails.stats(state.guard) },
-      };
+      return finishBlocked(state, ctx, failure.message);
     }
   }
 
@@ -489,13 +511,16 @@ JAWABAN FINAL:`;
 
   try {
     const answer = await callModel(finalPrompt, systemPrompt, ctx, 1800);
-    const result = await finalAnswer(state, ctx, finalText(answer));
-    if (result) return result;
+    const decision = normalizeDecision(answer);
+    if (decision.action === 'final' && decision.answer) {
+      const result = await finalAnswer(state, ctx, decision.answer);
+      if (result) return result;
+    }
   } catch (err) {
-    return { success: false, error: `Model error saat final: ${redactSecrets(err.message)}`, steps: state.steps, output: null };
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: `Model final error: ${redactSecrets(err.message)}`, step: maxSteps });
   }
 
-  return { success: false, error: 'Agent tidak menghasilkan jawaban final.', steps: state.steps, output: null };
+  return finishBlocked(state, ctx, `batas ${maxSteps} langkah tercapai tanpa jawaban final yang valid.`);
 }
 
 function nativeSystemPrompt(ctx) {
@@ -509,7 +534,7 @@ function nativeSystemPrompt(ctx) {
     `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${skills.recommendText(ctx.input || '', 8)}`,
     relevant.length ? `MEMORY RELEVAN:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
   ].filter(Boolean).join('\n\n');
-  return buildSystemPrompt({
+  return cap(buildSystemPrompt({
     role: 'agent',
     tone: ctx.tone || 'santai',
     mode: ctx.forceIntent || ctx.mode || 'chat',
@@ -522,7 +547,7 @@ function nativeSystemPrompt(ctx) {
       ctx.planOnly ? 'MODE PLAN ONLY: jangan memanggil tool. Jawab dengan rencana langkah yang konkret.' : '',
       context,
     ].filter(Boolean).join('\n\n'),
-  });
+  }), MAX_CONTEXT_CHARS);
 }
 
 function parseToolArguments(raw) {
@@ -578,17 +603,28 @@ async function runNative(input, ctx = {}) {
     }
 
     let response;
-    try {
-      response = await provider.chat(messages, {
-        tools: nativeTools,
-        toolChoice: ctx.planOnly ? 'none' : 'auto',
-        maxTokens: 1800,
-        temperature: 0.2,
-        model: ctx.model,
-      });
-    } catch (err) {
-      if (err.code === 'NATIVE_UNSUPPORTED') throw err;
-      return { success: false, error: `Model error: ${redactSecrets(err.message)}`, steps: state.steps, output: null };
+    let modelError = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        response = await provider.chat(messages, {
+          tools: nativeTools,
+          toolChoice: ctx.planOnly ? 'none' : 'auto',
+          maxTokens: 1800,
+          temperature: 0.2,
+          model: ctx.model,
+        });
+        modelError = null;
+        break;
+      } catch (err) {
+        if (err.code === 'NATIVE_UNSUPPORTED') throw err;
+        modelError = err;
+        if (attempt === 1) await new Promise((resolve) => setTimeout(resolve, 800));
+      }
+    }
+    if (!response) {
+      const reason = `Model error: ${redactSecrets(modelError?.message || 'tidak ada respons')}`;
+      if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: reason, step });
+      return finishBlocked(state, ctx, reason);
     }
 
     const calls = Array.isArray(response.tool_calls) ? response.tool_calls.filter((call) => call?.function?.name) : [];
@@ -598,13 +634,19 @@ async function runNative(input, ctx = {}) {
       return { success: false, error: 'Model tidak menghasilkan jawaban atau tool call.', steps: state.steps, output: null };
     }
 
+    const ollamaNative = provider.currentProvider() === 'ollama';
     messages.push({
       role: 'assistant',
       content: content || null,
       tool_calls: calls.map((call) => ({
         id: call.id || `call-${step}-${Math.random().toString(36).slice(2, 7)}`,
         type: 'function',
-        function: { name: call.function.name, arguments: typeof call.function.arguments === 'string' ? call.function.arguments : JSON.stringify(call.function.arguments || {}) },
+        function: {
+          name: call.function.name,
+          arguments: ollamaNative
+            ? parseToolArguments(call.function.arguments)
+            : JSON.stringify(parseToolArguments(call.function.arguments)),
+        },
       })),
     });
 
@@ -615,28 +657,22 @@ async function runNative(input, ctx = {}) {
       const signature = `${call.function.name}:${JSON.stringify(args)}`;
 
       if (!spec) {
-        messages.push({ role: 'tool', tool_call_id: toolId, name: call.function.name, content: `Tool "${call.function.name}" tidak ada.` });
+        messages.push({ role: 'tool', tool_call_id: toolId, name: call.function.name, tool_name: call.function.name, content: `Tool "${call.function.name}" tidak ada.` });
         state.observations.push({ step, tool: call.function.name, args, result: 'Tool tidak ada.' });
         continue;
       }
       if (!tools.isAllowed(spec, ctx)) {
-        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, content: `Tool ${spec.name} tidak diizinkan pada sesi/toolset ini.` });
+        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: `Tool ${spec.name} tidak diizinkan pada sesi/toolset ini.` });
         continue;
       }
       const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
       if (repeat.steer) {
         const previous = guardrails.previous(state.guard, spec.name, args) || '(tidak tersedia)';
-        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, content: `${repeat.message}\n${cap(previous, 2500)}` });
-        if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
-        if (repeat.hardStop) {
-          return {
-            success: false,
-            error: repeat.message,
-            steps: state.steps,
-            output: null,
-            observations: state.observations,
-            usage: { steps: state.steps.length, tools: state.observations.length, guardrails: guardrails.stats(state.guard) },
-          };
+        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: `${repeat.message}\n${cap(previous, 2500)}` });
+        if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop || repeat.repeated >= (state.guard.config.repeatRecoverAfter || 3) ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
+        state.steps.push({ role: spec.name, status: 'blocked', ok: false, summary: cap(repeat.message, 160) });
+        if (repeat.hardStop || repeat.repeated >= (state.guard.config.repeatRecoverAfter || 3)) {
+          return finishBlocked(state, ctx, repeat.message);
         }
         continue;
       }
@@ -647,7 +683,7 @@ async function runNative(input, ctx = {}) {
         const reason = permission.reason || 'Ditolak user.';
         state.steps.push({ role: spec.name, status: 'failed', ok: false, summary: reason });
         state.observations.push({ step, tool: spec.name, args, result: `DITOLAK: ${reason}` });
-        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, content: `DITOLAK: ${reason}` });
+        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: `DITOLAK: ${reason}` });
         if (ctx.onEvent) ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok: false, result: reason, args, step });
         continue;
       }
@@ -656,7 +692,7 @@ async function runNative(input, ctx = {}) {
       let result;
       let ok = true;
       try {
-        result = await tools.execute(spec.name, args, { ...ctx, state });
+        result = await executeWithTimeout(spec.name, args, { ...ctx, state });
       } catch (err) {
         ok = false;
         result = `ERROR: ${redactSecrets(err.message)}`;
@@ -669,18 +705,11 @@ async function runNative(input, ctx = {}) {
       }
       state.steps.push({ role: spec.name, status: ok ? 'done' : 'failed', ok, summary: cap(result, 160), durationMs });
       state.observations.push({ step, tool: spec.name, args, result: cap(result, 5000) });
-      messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, content: cap(result, 10000) });
+      messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: cap(result, 10000) });
       if (ctx.onEvent) ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok, result, args, durationMs, step });
       if (failure.hardStop) {
         if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: failure.message, tool: spec.name, step });
-        return {
-        success: false,
-        error: failure.message,
-        steps: state.steps,
-        output: null,
-        observations: state.observations,
-        usage: { steps: state.steps.length, tools: state.observations.length, guardrails: guardrails.stats(state.guard) },
-      };
+        return finishBlocked(state, ctx, failure.message);
       }
     }
 
@@ -697,10 +726,16 @@ async function runNative(input, ctx = {}) {
       ],
       { maxTokens: 1800, temperature: 0.2, model: ctx.model }
     );
-    return finalAnswer(state, ctx, final.content || '');
+    const answer = String(final.content || '').trim();
+    if (answer) {
+      const result = await finalAnswer(state, ctx, answer);
+      if (result) return result;
+    }
   } catch (err) {
-    return { success: false, error: `Model error saat final: ${redactSecrets(err.message)}`, steps: state.steps, output: null };
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: `Model final error: ${redactSecrets(err.message)}`, step: maxSteps });
   }
+
+  return finishBlocked(state, ctx, `batas ${maxSteps} langkah tercapai tanpa jawaban final yang valid.`);
 }
 
 async function run(input, ctx = {}) {

@@ -192,10 +192,17 @@ function hasAnyProvider() {
 }
 
 function supportsNativeTools() {
-  return currentProvider() === 'nvidia' && hasKey('nvidia');
+  return (currentProvider() === 'nvidia' && hasKey('nvidia')) || currentProvider() === 'ollama';
 }
 
 async function chat(messages, options = {}) {
+  const provider = currentProvider();
+  if (provider === 'ollama') {
+    return require('./ollama').chat(messages, {
+      ...options,
+      model: options.model || getModel('default'),
+    });
+  }
   if (!supportsNativeTools()) {
     const error = new Error('Provider ini belum mendukung native tool calls.');
     error.code = 'NATIVE_UNSUPPORTED';

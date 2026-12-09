@@ -1,0 +1,58 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const tools = require('../agent/modern_tools');
+
+function workspace() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-tools-'));
+}
+
+test('run_command reports success with exit=0', async () => {
+  const result = await tools.execute('run_command', { command: 'printf ok' }, { workspace: workspace() });
+  assert.match(result, /exit=0/);
+  assert.match(result, /ok/);
+});
+
+test('run_command rejects a non-zero exit so the agent can recover', async () => {
+  await assert.rejects(
+    tools.execute('run_command', { command: 'printf boom; exit 3' }, { workspace: workspace() }),
+    (err) => {
+      assert.match(err.message, /exit=3/);
+      assert.match(err.message, /boom/);
+      assert.equal(err.exitCode, 3);
+      return true;
+    }
+  );
+});
+
+test('run_script rejects a non-zero exit', async () => {
+  const dir = workspace();
+  fs.writeFileSync(path.join(dir, 'fail.sh'), '#!/bin/sh\necho script-failed\nexit 7\n');
+  await assert.rejects(
+    tools.execute('run_script', { path: 'fail.sh' }, { workspace: dir }),
+    /exit=7/
+  );
+});
+
+test('every native schema only advertises its own arguments', () => {
+  const schemas = tools.nativeSchemas(null, { toolsets: 'all' });
+  assert.equal(schemas.length, tools.TOOLS.length);
+  for (const schema of schemas) {
+    const tool = tools.get(schema.function.name);
+    const expected = Object.keys(JSON.parse(tool.args || '{}')).sort();
+    const actual = Object.keys(schema.function.parameters.properties).sort();
+    assert.deepEqual(actual, expected, `${tool.name} schema properties`);
+  }
+});
+
+test('git_commit rejects when git itself fails', async () => {
+  await assert.rejects(
+    tools.execute('git_commit', { message: 'smoke' }, { workspace: workspace() }),
+    /git gagal/
+  );
+});

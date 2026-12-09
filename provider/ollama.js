@@ -5,7 +5,8 @@ const http = require('http');
 const HOST       = process.env.OLLAMA_HOST || 'localhost';
 const PORT       = parseInt(process.env.OLLAMA_PORT || '11434');
 const MODEL      = process.env.OLLAMA_MODEL || 'llama3.2';
-const MAX_RETRY  = 2;
+const MAX_RETRY  = Math.max(1, Number(process.env.OLLAMA_MAX_RETRY) || 2);
+const TIMEOUT_MS = Math.max(30000, Number(process.env.OLLAMA_TIMEOUT_MS) || 300000);
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
@@ -21,6 +22,7 @@ async function callOnce(prompt, options = {}) {
     options : {
       temperature : options.temperature ?? 0.7,
       num_predict : options.maxTokens || 2048,
+      num_ctx     : Math.max(2048, Number(process.env.OLLAMA_NUM_CTX) || 8192),
     },
   });
 
@@ -50,7 +52,7 @@ async function callOnce(prompt, options = {}) {
       });
     });
     req.on('error', (err) => reject(new Error(`Ollama tidak bisa diakses (${HOST}:${PORT}): ${err.message}`)));
-    req.setTimeout(120000, () => req.destroy(new Error('Ollama: timeout (120s)')));
+    req.setTimeout(TIMEOUT_MS, () => req.destroy(new Error(`Ollama: timeout (${Math.round(TIMEOUT_MS / 1000)}s)`)));
     req.write(body);
     req.end();
   });
@@ -80,7 +82,7 @@ async function stream(prompt, options = {}, onToken) {
     model   : options.model || MODEL,
     messages,
     stream  : true,
-    options : { temperature: options.temperature ?? 0.7, num_predict: options.maxTokens || 1024 },
+    options : { temperature: options.temperature ?? 0.7, num_predict: options.maxTokens || 1024, num_ctx: Math.max(2048, Number(process.env.OLLAMA_NUM_CTX) || 8192) },
   });
 
   return new Promise((resolve, reject) => {
@@ -107,10 +109,56 @@ async function stream(prompt, options = {}, onToken) {
       res.on('error', reject);
     });
     req.on('error', reject);
-    req.setTimeout(180000, () => req.destroy(new Error('Ollama stream timeout')));
+    req.setTimeout(TIMEOUT_MS, () => req.destroy(new Error(`Ollama stream timeout (${Math.round(TIMEOUT_MS / 1000)}s)`)));
     req.write(body);
     req.end();
   });
 }
 
-module.exports = { call, stream };
+
+async function chat(messages, options = {}) {
+  const body = JSON.stringify({
+    model: options.model || MODEL,
+    messages,
+    stream: false,
+    ...(Array.isArray(options.tools) && options.tools.length ? { tools: options.tools } : {}),
+    options: {
+      temperature: options.temperature ?? 0.2,
+      num_predict: options.maxTokens || 1800,
+      num_ctx: Math.max(2048, Number(process.env.OLLAMA_NUM_CTX) || 8192),
+    },
+  });
+
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      hostname: HOST,
+      port: PORT,
+      path: '/api/chat',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+    }, (res) => {
+      let data = '';
+      res.on('data', (chunk) => { data += chunk; });
+      res.on('end', () => {
+        try {
+          const json = JSON.parse(data);
+          if (json.error) return reject(new Error(`Ollama error: ${json.error}`));
+          const message = json.message || {};
+          resolve({
+            content: String(message.content || ''),
+            tool_calls: Array.isArray(message.tool_calls) ? message.tool_calls : [],
+            raw: json,
+          });
+        } catch {
+          reject(new Error(`Parse error: ${data.slice(0, 200)}`));
+        }
+      });
+    });
+    req.on('error', (err) => reject(new Error(`Ollama tidak bisa diakses (${HOST}:${PORT}): ${err.message}`)));
+    req.setTimeout(TIMEOUT_MS, () => req.destroy(new Error(`Ollama: timeout (${Math.round(TIMEOUT_MS / 1000)}s)`)));
+    req.write(body);
+    req.end();
+  });
+}
+
+module.exports = { call, stream, chat };
