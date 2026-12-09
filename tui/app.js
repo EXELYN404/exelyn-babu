@@ -587,6 +587,8 @@ class App {
       this.refreshStatus();
     } else if (event.type === 'skill_created') {
       this.showToast(`Skill baru: ${event.name}`, 'success', 4000);
+    } else if (event.type === 'skill_updated') {
+      this.showToast(`Skill diperbarui: ${event.name}`, 'success', 4000);
     } else if (event.type === 'guardrail') {
       const base = event.kind === 'hard_stop' ? `Guardrail hard stop: ${event.message}` : `Guardrail: ${event.message}`;
       const last = this.state.messages[this.state.messages.length - 1];

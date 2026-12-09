@@ -1,3 +1,4 @@
+/* global fetch, URL, AbortController */
 'use strict';
 
 const fs = require('fs');
@@ -287,24 +288,36 @@ function todoRead(args, ctx) {
   return todos.map((todo) => `[${todo.status === 'done' ? 'x' : todo.status === 'in_progress' ? '>' : ' '}] ${todo.id}. ${todo.content}`).join('\n');
 }
 
-function legacySkillsJson() {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(ROOT, 'memory', 'skills.json'), 'utf8'));
-  } catch {
-    return [];
-  }
+function skillList(args = {}) {
+  const category = String(args.category || '').toLowerCase();
+  const items = skills.list().filter((skill) => !category || String(skill.category || '').toLowerCase() === category);
+  if (!items.length) return category ? `Belum ada skill di kategori ${category}.` : 'Belum ada skill tersimpan.';
+  return items.map((skill) => `- ${skill.slug}${skill.category ? ` [${skill.category}]` : ''}: ${String(skill.description || skill.name).slice(0, 180)}`).join('\n');
 }
 
-function skillList() {
-  const items = skills.list();
-  if (!items.length) return 'Belum ada skill tersimpan.';
-  return items.map((skill) => `- ${skill.slug}: ${String(skill.description || skill.name).slice(0, 180)}`).join('\n');
-}
-
-function skillView(args) {
+function skillView(args, ctx = {}) {
   const skill = skills.find(args.name || args.id || args.slug);
   if (!skill) return `Skill tidak ditemukan: ${args.name || args.id || args.slug}`;
+  if (ctx.state?.loadedSkills) ctx.state.loadedSkills.add(skill.slug);
+  skills.recordOutcome(skill.slug, 'view');
+  if (args.file_path) {
+    const relative = String(args.file_path).replace(/\\/g, '/').replace(/^\/+/, '');
+    const parts = relative.split('/').filter(Boolean);
+    if (!parts.length || parts.some((part) => part === '.' || part === '..') || !['references', 'templates', 'scripts', 'assets'].includes(parts[0])) {
+      return 'file_path harus di dalam references/, templates/, scripts/, atau assets/.';
+    }
+    const file = path.join(path.dirname(skill.file), ...parts);
+    if (!fs.existsSync(file)) return `File skill tidak ditemukan: ${args.file_path}`;
+    return cap(fs.readFileSync(file, 'utf8'), 12000);
+  }
   return cap(`# ${skill.name}\n${skill.description}\n\n${skill.body}`, 12000);
+}
+
+function skillManage(args) {
+  const result = skills.manage(args);
+  if (!result.ok) throw new Error(result.error || 'Skill manage gagal.');
+  const lines = result.results.map((item) => `${item.action} ${item.name || item.slug || ''}${item.file ? ` -> ${item.file}` : ''}`);
+  return lines.join('\n');
 }
 
 function skillSave(args) {
@@ -426,7 +439,6 @@ function readJson(args, ctx) {
 }
 
 function writeJson(args, ctx) {
-  const file = safePath(args.path, ctx);
   const data = args.data == null ? args.content : args.data;
   const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
   JSON.parse(text);
@@ -1154,7 +1166,7 @@ const BASE_META = {
   todo_write: { toolset: 'todo', cache: false },
   todo_read: { toolset: 'todo', cache: false },
   skill_list: { toolset: 'skills', cache: false },
-  skill_view: { toolset: 'skills' },
+  skill_view: { toolset: 'skills', cache: false },
   skill_save: { toolset: 'skills', risk: 'write', approval: true },
   delegate_task: { toolset: 'agent' },
   calculator: { toolset: 'agent' },
@@ -1214,6 +1226,7 @@ const EXTRA_TOOLS = [
   tool('memory_list', 'memory', 'Lihat memory jangka panjang.', '{"limit":30}', 'read', memoryList, { cache: false }),
   tool('memory_delete', 'memory', 'Hapus memory berdasarkan id. Butuh approval.', '{"id":"..."}', 'write', memoryDelete),
 
+  tool('skill_manage', 'skills', 'Buat/ubah/hapus skill: create, edit, patch, delete, write_file, remove_file. Butuh approval.', '{"action":"create","name":"...","content":"---\nname: ...\ndescription: ...\n---\n# ...","category":"...","file_path":"references/...","file_content":"...","old_string":"...","new_string":"..."}', 'write', skillManage),
   tool('skill_delete', 'skills', 'Hapus skill. Butuh approval.', '{"name":"..."}', 'write', skillDelete),
   tool('skill_search', 'skills', 'Cari skill berdasarkan teks.', '{"query":"...","limit":20}', 'read', skillSearch, { cache: false }),
   tool('skill_install', 'skills', 'Pasang skill dari katalog/URL/path. Butuh approval.', '{"source":"systematic-debugging"}', 'write', skillInstall),
@@ -1326,6 +1339,12 @@ const NATIVE_PROPERTIES = {
   from: { type: 'string', description: 'Path sumber.' },
   to: { type: 'string', description: 'Path tujuan.' },
   source: { type: 'string', description: 'Sumber skill.' },
+  category: { type: 'string', description: 'Kategori skill.' },
+  file_path: { type: 'string', description: 'Path file pendukung skill.' },
+  file_content: { type: 'string', description: 'Isi file pendukung skill.' },
+  old_string: { type: 'string', description: 'Teks lama untuk patch.' },
+  new_string: { type: 'string', description: 'Teks pengganti untuk patch.' },
+  operations: { type: 'array', items: { type: 'object' }, description: 'Batch operasi skill_manage.' },
   destination: { type: 'string', description: 'Path tujuan.' },
   paths: { type: 'array', items: { type: 'string' }, description: 'Daftar path.' },
   folders: { type: 'array', items: { type: 'object' }, description: 'Daftar folder project.' },

@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { redactSecrets } = require('../utils/redact');
 
 const ROOT = path.resolve(__dirname, '..');
 const DIR = path.join(ROOT, 'skills');
@@ -9,6 +10,8 @@ const HUB_FILE = path.join(DIR, 'hub.json');
 const BUNDLE_DIR = path.join(DIR, 'bundles');
 const LEGACY_FILE = path.join(ROOT, 'memory', 'skills.json');
 const CATALOG_DIR = path.join(DIR, 'catalog');
+const ALLOWED_SUBDIRS = new Set(['references', 'templates', 'scripts', 'assets']);
+const MAX_SKILL_CONTENT = 100000;
 
 function now() {
   return new Date().toISOString();
@@ -73,15 +76,25 @@ function readSkillFile(file) {
       ? path.basename(file, '.md')
       : path.basename(path.dirname(file));
     const name = String(meta.name || fallback || 'skill');
+    const relativeDir = path.relative(DIR, path.dirname(file));
+    const parts = relativeDir === '.' ? [] : relativeDir.split(path.sep);
     return {
       name,
       slug: slugify(meta.slug || name),
-      description: String(meta.description || body.split('\n').find(Boolean) || '').slice(0, 300),
+      category: parts.length > 1 ? parts.slice(0, -1).join('/') : '',
+      description: String(meta.description || body.split('\n').find(Boolean) || '').slice(0, 500),
       tags: Array.isArray(meta.tags) ? meta.tags : String(meta.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean),
       version: meta.version || '1.0.0',
       author: meta.author || '',
       created: meta.created || '',
       updated: meta.updated || '',
+      trigger: meta.trigger || '',
+      uses: Number(meta.uses) || 0,
+      successes: Number(meta.successes) || 0,
+      failures: Number(meta.failures) || 0,
+      quality: meta.quality == null || meta.quality === '' ? null : Number(meta.quality),
+      lastUsed: meta.last_used || '',
+      auto: String(meta.auto || '').toLowerCase() === 'true',
       body,
       content,
       file,
@@ -95,16 +108,28 @@ function readSkillFile(file) {
 function installedFiles() {
   ensureDirs();
   const files = [];
-  for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
-    if (entry.name.startsWith('.')) continue;
-    if (entry.isDirectory() && !['catalog', 'bundles'].includes(entry.name)) {
-      const file = path.join(DIR, entry.name, 'SKILL.md');
-      if (fs.existsSync(file)) files.push(file);
+  const skip = new Set(['catalog', 'bundles', '.archive', '.locks']);
+  function walk(dir, depth, root) {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
     }
-    if (entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'README.md') {
-      files.push(path.join(DIR, entry.name));
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (skip.has(entry.name) || depth <= 0) continue;
+        const skillFile = path.join(full, 'SKILL.md');
+        if (fs.existsSync(skillFile)) files.push(skillFile);
+        walk(full, depth - 1, false);
+      } else if (root && entry.name.endsWith('.md') && entry.name !== 'README.md') {
+        files.push(full);
+      }
     }
   }
+  walk(DIR, 3, true);
   return files;
 }
 
@@ -157,30 +182,59 @@ function find(key) {
   ) || null;
 }
 
+function exact(key) {
+  const needle = String(key || '').trim().toLowerCase();
+  if (!needle) return null;
+  return list().find((item) => item.slug === needle || item.name.toLowerCase() === needle) || null;
+}
+
+function cleanCategory(value) {
+  return String(value || '')
+    .split(/[\\/]+/)
+    .filter(Boolean)
+    .map((part) => slugify(part))
+    .filter(Boolean)
+    .join('/');
+}
+
 function save(args = {}) {
   ensureDirs();
   const name = String(args.name || args.title || '').trim();
   const body = String(args.content || args.body || '').trim();
   if (!name) return { ok: false, error: 'name wajib diisi.' };
   if (!body) return { ok: false, error: 'content wajib diisi.' };
+  if (body.length > MAX_SKILL_CONTENT) return { ok: false, error: `Skill terlalu besar (${body.length} > ${MAX_SKILL_CONTENT}).` };
   const slug = slugify(args.slug || name);
-  const folder = path.join(DIR, slug);
+  const category = cleanCategory(args.category);
+  const existing = exact(slug) || exact(name);
+  const targetCategory = category || existing?.category || '';
+  const folder = path.join(DIR, ...(targetCategory ? targetCategory.split('/') : []), slug);
   const file = path.join(folder, 'SKILL.md');
-  const existing = fs.existsSync(file) ? readSkillFile(file) : null;
+  const onDisk = fs.existsSync(file) ? readSkillFile(file) : existing;
+  const tags = Array.isArray(args.tags)
+    ? args.tags
+    : String(args.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean);
   const meta = {
     name,
-    description: String(args.description || body.split('\n').find(Boolean) || '').slice(0, 300),
-    tags: Array.isArray(args.tags) ? args.tags : String(args.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean),
-    version: args.version || existing?.version || '1.0.0',
-    author: args.author || existing?.author || 'Exelyn Babu',
-    created: existing?.created || now(),
+    description: String(args.description || onDisk?.description || body.split('\n').find(Boolean) || '').slice(0, 500),
+    tags,
+    version: args.version || onDisk?.version || '1.0.0',
+    author: args.author || onDisk?.author || 'Exelyn Babu',
+    created: onDisk?.created || now(),
     updated: now(),
+    trigger: args.trigger || onDisk?.trigger || '',
+    uses: args.uses != null ? Number(args.uses) : (onDisk?.uses || 0),
+    successes: args.successes != null ? Number(args.successes) : (onDisk?.successes || 0),
+    failures: args.failures != null ? Number(args.failures) : (onDisk?.failures || 0),
+    quality: args.quality != null ? Number(args.quality) : (onDisk?.quality ?? 1),
+    last_used: args.lastUsed || onDisk?.lastUsed || '',
+    auto: args.auto != null ? Boolean(args.auto) : Boolean(onDisk?.auto),
+    category: targetCategory || '',
   };
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(file, formatFrontmatter(meta) + body + '\n', 'utf8');
   return { ok: true, skill: readSkillFile(file) };
 }
-
 function remove(key) {
   const skill = find(key);
   if (!skill) return { ok: false, error: `Skill tidak ditemukan: ${key}` };
@@ -211,6 +265,187 @@ function indexText(limit = 30) {
   const items = list();
   if (!items.length) return '(belum ada skill)';
   return items.slice(0, limit).map((skill) => `- ${skill.slug}: ${skill.description || skill.name}`).join('\n');
+}
+
+function terms(query) {
+  return String(query || '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((term) => term.length >= 3);
+}
+
+function recommend(query, limit = 8) {
+  const words = [...new Set(terms(query))];
+  const items = list();
+  if (!words.length) {
+    return items
+      .slice()
+      .sort((a, b) => (b.quality || 0) - (a.quality || 0) || b.uses - a.uses || a.name.localeCompare(b.name))
+      .slice(0, limit);
+  }
+  return items
+    .map((skill) => {
+      const name = skill.name.toLowerCase();
+      const desc = skill.description.toLowerCase();
+      const tags = skill.tags.join(' ').toLowerCase();
+      const body = skill.body.toLowerCase();
+      let score = 0;
+      for (const word of words) {
+        if (name.includes(word)) score += 8;
+        if (desc.includes(word)) score += 5;
+        if (tags.includes(word)) score += 3;
+        if (body.includes(word)) score += 1;
+      }
+      if (score > 0) score += (skill.quality ?? 0.5) * 3 + Math.min(3, Math.log10(skill.uses + 1));
+      return { skill, score };
+    })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.skill.name.localeCompare(b.skill.name))
+    .slice(0, limit)
+    .map((item) => item.skill);
+}
+
+function recommendText(query, limit = 8) {
+  const items = recommend(query, limit);
+  if (!items.length) return '(tidak ada skill yang cocok)';
+  return items.map((skill) => `- ${skill.slug}: ${skill.description || skill.name}`).join('\n');
+}
+
+function bumpVersion(version) {
+  const match = String(version || '1.0.0').match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return '1.0.1';
+  return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
+}
+
+function safeSupportPath(skill, filePath) {
+  const normalized = String(filePath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  const parts = normalized.split('/').filter(Boolean);
+  if (!parts.length || parts.some((part) => part === '.' || part === '..')) {
+    throw new Error('file_path tidak valid.');
+  }
+  if (!ALLOWED_SUBDIRS.has(parts[0])) {
+    throw new Error('file_path harus di dalam references/, templates/, scripts/, atau assets/.');
+  }
+  return path.join(path.dirname(skill.file), ...parts);
+}
+
+function manageOne(op = {}) {
+  const action = String(op.action || '').trim().toLowerCase();
+  const name = String(op.name || '').trim();
+  if (!action) return { ok: false, error: 'action wajib diisi.' };
+  if (!name) return { ok: false, error: 'name wajib diisi.' };
+  if (action === 'create' || action === 'edit') {
+    const content = String(op.content || '').trim();
+    if (!content) return { ok: false, error: 'content wajib diisi.' };
+    const parsed = parseFrontmatter(content);
+    const finalName = String(parsed.meta.name || name).trim();
+    if (action === 'edit' && !find(name)) return { ok: false, error: `Skill tidak ditemukan: ${name}` };
+    const result = save({
+      ...parsed.meta,
+      name: finalName,
+      category: op.category || parsed.meta.category,
+      content: parsed.body || content,
+    });
+    return result.ok
+      ? { ok: true, action, name: result.skill.name, slug: result.skill.slug, file: result.skill.file }
+      : result;
+  }
+  const skill = find(name);
+  if (!skill) return { ok: false, error: `Skill tidak ditemukan: ${name}` };
+  if (action === 'patch') {
+    const content = String(op.content || '').trim();
+    if (content) {
+      const parsed = parseFrontmatter(content);
+      const result = save({ ...parsed.meta, name: skill.name, category: skill.category, content: parsed.body || content });
+      return result.ok ? { ok: true, action, name: skill.name, slug: skill.slug, file: skill.file } : result;
+    }
+    const oldString = String(op.old_string || '');
+    if (!oldString) return { ok: false, error: 'old_string wajib diisi untuk patch.' };
+    const target = op.file_path ? safeSupportPath(skill, op.file_path) : skill.file;
+    if (!fs.existsSync(target)) return { ok: false, error: `File skill tidak ditemukan: ${op.file_path || skill.file}` };
+    const before = fs.readFileSync(target, 'utf8');
+    if (!before.includes(oldString)) return { ok: false, error: 'old_string tidak ditemukan.' };
+    const next = op.replace_all
+      ? before.split(oldString).join(String(op.new_string || ''))
+      : before.replace(oldString, String(op.new_string || ''));
+    fs.writeFileSync(target, next, 'utf8');
+    return { ok: true, action, name: skill.name, slug: skill.slug, file: target };
+  }
+  if (action === 'delete') return remove(name);
+  if (action === 'write_file') {
+    const target = safeSupportPath(skill, op.file_path);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, String(op.file_content || ''), 'utf8');
+    return { ok: true, action, name: skill.name, slug: skill.slug, file: target };
+  }
+  if (action === 'remove_file') {
+    const target = safeSupportPath(skill, op.file_path);
+    if (!fs.existsSync(target)) return { ok: false, error: `File tidak ditemukan: ${op.file_path}` };
+    fs.unlinkSync(target);
+    return { ok: true, action, name: skill.name, slug: skill.slug, file: target };
+  }
+  return { ok: false, error: `Action tidak dikenal: ${action}. Gunakan create, edit, patch, delete, write_file, remove_file.` };
+}
+
+function manage(args = {}) {
+  const operations = Array.isArray(args.operations) ? args.operations : [args];
+  const snapshots = [];
+  const results = [];
+  for (const op of operations) {
+    const skill = find(op.name);
+    snapshots.push({
+      name: op.name,
+      file: skill?.file || null,
+      content: skill?.file ? fs.readFileSync(skill.file, 'utf8') : null,
+    });
+    try {
+      results.push(manageOne(op));
+    } catch (err) {
+      results.push({ ok: false, error: err.message });
+    }
+  }
+  const failedIndex = results.findIndex((result) => !result.ok);
+  if (failedIndex !== -1) {
+    for (let index = snapshots.length - 1; index >= 0; index -= 1) {
+      const snapshot = snapshots[index];
+      if (snapshot.content != null && snapshot.file) {
+        fs.mkdirSync(path.dirname(snapshot.file), { recursive: true });
+        fs.writeFileSync(snapshot.file, snapshot.content, 'utf8');
+      } else if (snapshot.content == null) {
+        const created = find(snapshot.name);
+        if (created?.file) fs.rmSync(path.dirname(created.file), { recursive: true, force: true });
+      }
+    }
+    return { ok: false, error: results[failedIndex].error, results, rolledBack: true };
+  }
+  return { ok: true, results };
+}
+
+function recordOutcome(key, outcome = 'view', note = '') {
+  const skill = find(key);
+  if (!skill || skill.legacy || !skill.file) return { ok: false, error: `Skill tidak ditemukan: ${key}` };
+  const raw = fs.readFileSync(skill.file, 'utf8');
+  const { meta, body } = parseFrontmatter(raw);
+  const uses = (Number(meta.uses) || 0) + (outcome === 'view' ? 1 : 0);
+  const successes = (Number(meta.successes) || 0) + (outcome === 'success' ? 1 : 0);
+  const failures = (Number(meta.failures) || 0) + (outcome === 'failure' ? 1 : 0);
+  const total = successes + failures;
+  let nextBody = body;
+  if (note) {
+    const line = `- ${String(note).replace(/\s+/g, ' ').trim().slice(0, 500)}`;
+    if (!nextBody.includes(line)) nextBody = `${nextBody}\n\n## Lessons\n${line}`;
+  }
+  const nextMeta = {
+    ...meta,
+    uses,
+    successes,
+    failures,
+    quality: total ? Number((successes / total).toFixed(2)) : (meta.quality ?? 1),
+    last_used: now(),
+    updated: now(),
+  };
+  fs.writeFileSync(skill.file, formatFrontmatter(nextMeta) + nextBody + '\n', 'utf8');
+  return { ok: true, skill: readSkillFile(skill.file) };
 }
 
 function parseBundleFile(file) {
@@ -293,7 +528,7 @@ async function install(input, ctx = {}) {
   if (!source) return { ok: false, error: 'Sumber skill wajib diisi (id katalog, URL, atau path).' };
   const catalog = hubCatalog().find((entry) => entry.id === source || entry.name === source);
   const target = catalog?.url || catalog?.source || source;
-  let content = '';
+  let content;
   let origin = target;
   if (/^https?:\/\//i.test(target)) {
     const page = await require('../tools/fetch_url').fetch(target);
@@ -327,35 +562,106 @@ function exportSkill(key) {
   return { ok: true, name: skill.name, content: skill.content };
 }
 
+function observationStatus(item, index, steps) {
+  const step = Array.isArray(steps) ? steps[index] : null;
+  if (step?.status === 'failed') return 'failed';
+  if (/^ERROR:/i.test(String(item?.result || ''))) return 'failed';
+  return 'done';
+}
+
+function failureLines(observations, steps) {
+  return (observations || [])
+    .map((item, index) => ({ item, status: observationStatus(item, index, steps) }))
+    .filter(({ status }) => status === 'failed')
+    .map(({ item }) => `- \`${item.tool}\` gagal: ${redactSecrets(String(item.result || 'tanpa detail')).replace(/\s+/g, ' ').slice(0, 350)}`);
+}
+
+function buildAutoBody({ title, observations, steps, project }) {
+  const failures = failureLines(observations, steps);
+  const procedure = (observations || []).map((item, index) => {
+    const status = observationStatus(item, index, steps);
+    const args = redactSecrets(JSON.stringify(item.args || {}));
+    const result = redactSecrets(String(item.result || '')).replace(/\s+/g, ' ').slice(0, 350);
+    return `${index + 1}. ${status === 'failed' ? 'GAGAL' : 'OK'} \`${item.tool}\` ${args.slice(0, 300)}\n   Hasil: ${result || '(kosong)'}`;
+  }).join('\n');
+  return `# ${title}
+
+Use when the user asks for a task similar to: **${title}**. Load this skill before acting.
+
+## When to Use
+- Task mengandung pola, file, command, atau tujuan yang sama dengan: ${title}
+- Workflow ini butuh lebih dari satu tool atau verifikasi nyata
+
+## Procedure
+${procedure || '(belum ada observasi)'}
+
+## Verification
+- Cek hasil tool sebelum menjawab.
+- Jangan mengarang hasil yang tidak ada di observasi.
+- Kalau tool gagal, baca error dan coba argumen atau pendekatan lain.
+- Pastikan output akhir sudah diverifikasi, bukan hanya rencana.
+
+## Pitfalls
+${failures.length ? failures.join('\n') : '- Tidak ada kegagalan tercatat pada run ini.'}
+
+## Notes
+Dibuat otomatis oleh Exelyn Babu dari task yang berhasil${project?.name ? ` di project ${project.name}` : ''}. Perbarui skill ini dengan \`skill_manage(action='patch')\` saat menemukan langkah, command, atau pitfall baru.
+`;
+}
+
 function autoCreate({ input, output, observations, steps, project, enabled = true } = {}) {
   if (!enabled) return { created: false, reason: 'disabled' };
   if (!Array.isArray(observations) || observations.length < 2) return { created: false, reason: 'butuh minimal 2 tool call' };
   if (!output || String(output).trim().length < 40) return { created: false, reason: 'output terlalu pendek' };
-  if (Array.isArray(steps) && steps.some((step) => step.status === 'failed')) {
-    return { created: false, reason: 'ada langkah gagal' };
-  }
-  const title = String(input || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const title = redactSecrets(String(input || '')).replace(/\s+/g, ' ').trim().slice(0, 80);
   if (title.length < 8) return { created: false, reason: 'task terlalu pendek' };
   const name = `task-${slugify(title).slice(0, 48)}`;
-  const existing = find(name);
+  const existing = exact(name);
+  const failures = failureLines(observations, steps);
   if (existing) {
-    return { created: false, existing: true, name: existing.name };
+    const missing = failures.filter((line) => !existing.body.includes(line));
+    if (!missing.length) {
+      const outcome = recordOutcome(existing.slug, 'success');
+      return { created: false, existing: true, updated: false, name: existing.name, slug: existing.slug, quality: outcome.skill?.quality };
+    }
+    const successes = existing.successes + 1;
+    const failureCount = existing.failures + missing.length;
+    const addition = `\n\n## Pitfalls (learned ${new Date().toISOString().slice(0, 10)})\n${missing.join('\n')}`;
+    const result = save({
+      name: existing.name,
+      description: existing.description,
+      tags: existing.tags,
+      version: bumpVersion(existing.version),
+      author: existing.author || 'Exelyn Babu',
+      trigger: existing.trigger,
+      auto: true,
+      quality: Number((successes / (successes + failureCount)).toFixed(2)),
+      uses: existing.uses,
+      successes,
+      failures: failureCount,
+      content: `${existing.body}${addition}`,
+    });
+    return result.ok
+      ? { created: false, updated: true, existing: true, name: result.skill.name, slug: result.skill.slug, file: result.skill.file }
+      : { created: false, error: result.error };
   }
-  const procedure = observations.map((item, index) => {
-    const args = JSON.stringify(item.args || {});
-    return `${index + 1}. Panggil \`${item.tool}\` dengan argumen \`${args.slice(0, 300)}\`.\n   Hasil: ${String(item.result || '').replace(/\s+/g, ' ').slice(0, 300)}`;
-  }).join('\n');
-  const body = `# ${title}\n\nGunakan skill ini saat task mirip: ${title}.\n\n## Prosedur\n${procedure}\n\n## Verifikasi\n- Cek hasil tool sebelum menjawab.\n- Jangan mengarang hasil yang tidak ada di observasi.\n\n## Catatan\nDibuat otomatis oleh Exelyn Babu dari task yang berhasil${project?.name ? ` di project ${project.name}` : ''}.\n`;
+  const body = buildAutoBody({ title, observations, steps, project });
   const result = save({
     name,
-    description: `Prosedur untuk: ${title}`,
-    tags: ['auto', project?.id || 'default'],
-    content: body,
+    description: `Use when: ${title}.`,
+    tags: ['auto', 'procedural', project?.id || 'default'],
+    trigger: title,
     author: 'Exelyn Babu',
+    auto: true,
+    quality: failures.length ? Number((1 / (1 + failures.length)).toFixed(2)) : 1,
+    successes: 1,
+    failures: failures.length,
+    content: body,
   });
-  return result.ok ? { created: true, name: result.skill.name, slug: result.skill.slug, file: result.skill.file } : { created: false, error: result.error };
+  return result.ok
+    ? { created: true, name: result.skill.name, slug: result.skill.slug, file: result.skill.file }
+    : { created: false, error: result.error };
 }
-
 function stats() {
   const items = list();
   return {
@@ -363,6 +669,10 @@ function stats() {
     legacy: items.filter((item) => item.legacy).length,
     bundles: bundles().length,
     hub: hubCatalog().length,
+    auto: items.filter((item) => item.auto).length,
+    uses: items.reduce((sum, item) => sum + (item.uses || 0), 0),
+    successes: items.reduce((sum, item) => sum + (item.successes || 0), 0),
+    failures: items.reduce((sum, item) => sum + (item.failures || 0), 0),
   };
 }
 
@@ -381,6 +691,10 @@ module.exports = {
   remove,
   search,
   indexText,
+  recommend,
+  recommendText,
+  manage,
+  recordOutcome,
   bundles,
   bundle,
   bundleSkills,

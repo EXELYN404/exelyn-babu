@@ -81,6 +81,7 @@ function buildPrompt(state, ctx) {
   const contextFiles = loadContextFiles(project ? projects.primary(project) : ROOT);
   const allowed = Array.isArray(ctx.tools) ? ctx.tools : null;
   const skillIndex = skills.indexText(40);
+  const recommendedSkills = skills.recommendText(state.input, 8);
   const prompt = `Kamu menjalankan satu turn agent otonom. Balas HANYA satu objek JSON valid, tanpa markdown dan tanpa teks di luar JSON.
 
 PROTOKOL
@@ -104,6 +105,9 @@ ${project ? `${project.id} · ${project.name}\n${(project.folders || []).map((fo
 
 SKILLS TERSEDIA (progressive disclosure; panggil skill_view untuk isi lengkap)
 ${skillIndex}
+
+SKILL RELEVAN UNTUK TASK INI (prioritaskan untuk dibaca dengan skill_view)
+${recommendedSkills}
 
 CONTEXT FILES
 ${contextFiles || '(tidak ada)'}
@@ -240,6 +244,14 @@ async function finalAnswer(state, ctx, answer) {
   const text = stripSystemPromptLeak(redactSecrets(String(answer == null ? '' : answer))).trim();
   if (!text) return null;
   memory.saveShortTerm(state.input, text);
+  const failed = (state.steps || []).filter((step) => step.status === 'failed');
+  for (const key of state.loadedSkills || []) {
+    skills.recordOutcome(
+      key,
+      'success',
+      failed.length ? `Task selesai setelah ${failed.length} tool gagal; cek pitfall dan verifikasi sebelum mengulang.` : ''
+    );
+  }
   let createdSkill = null;
   if (ctx.autoSkills && !ctx.isSubagent) {
     const created = skills.autoCreate({
@@ -250,9 +262,9 @@ async function finalAnswer(state, ctx, answer) {
       project: resolveProject(ctx),
       enabled: true,
     });
-    if (created.created) {
+    if (created.created || created.updated) {
       createdSkill = created;
-      if (ctx.onEvent) ctx.onEvent({ type: 'skill_created', ...created });
+      if (ctx.onEvent) ctx.onEvent({ type: created.created ? 'skill_created' : 'skill_updated', ...created });
     }
   }
   if (ctx.onEvent) ctx.onEvent({ type: 'final', text });
@@ -288,6 +300,7 @@ async function runJson(input, ctx = {}) {
     savedFiles: [],
     calls: new Map(),
     callResults: new Map(),
+    loadedSkills: new Set(),
     guard: guardrails.create(ctx),
     autoSkills: Boolean(ctx.autoSkills),
     startedAt,
@@ -493,6 +506,7 @@ function nativeSystemPrompt(ctx) {
     project ? (project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n') : '',
     loadContextFiles(project ? projects.primary(project) : ROOT) || '',
     `SKILLS TERSEDIA (progressive disclosure):\n${skills.indexText(40)}`,
+    `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${skills.recommendText(ctx.input || '', 8)}`,
     relevant.length ? `MEMORY RELEVAN:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
   ].filter(Boolean).join('\n\n');
   return buildSystemPrompt({
@@ -533,6 +547,7 @@ async function runNative(input, ctx = {}) {
     savedFiles: [],
     calls: new Map(),
     callResults: new Map(),
+    loadedSkills: new Set(),
     guard: guardrails.create(ctx),
     autoSkills: Boolean(ctx.autoSkills),
     startedAt,
@@ -598,7 +613,6 @@ async function runNative(input, ctx = {}) {
       const args = parseToolArguments(call.function.arguments);
       const toolId = call.id;
       const signature = `${call.function.name}:${JSON.stringify(args)}`;
-      const seen = state.calls.get(signature) || 0;
 
       if (!spec) {
         messages.push({ role: 'tool', tool_call_id: toolId, name: call.function.name, content: `Tool "${call.function.name}" tidak ada.` });
