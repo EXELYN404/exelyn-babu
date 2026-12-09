@@ -508,7 +508,7 @@ function renderStatus(state, width) {
     } else if (width < 112) {
       left = `${c.key('^K')} ${c.muted('palette')}  ${c.key('^T')} ${c.muted('mode')}  ${c.key('^O')} ${c.muted('tool')}  ${c.key('/help')} ${c.muted('perintah')}`;
     } else {
-      left = `${c.key('^K')} ${c.muted('palette')}   ${c.key('^L')} ${c.muted('bersihkan')}   ${c.key('^T')} ${c.muted('mode')}   ${c.key('^O')} ${c.muted('tool')}   ${c.key('^C')} ${c.muted('keluar')}   ${c.key('/help')} ${c.muted('perintah')}`;
+      left = `${c.key('^K')} ${c.muted('palette')}   ${c.key('PgUp')} ${c.muted('scroll')}   ${c.key('^L')} ${c.muted('bersihkan')}   ${c.key('^T')} ${c.muted('mode')}   ${c.key('^O')} ${c.muted('tool')}   ${c.key('/help')} ${c.muted('perintah')}`;
     }
   }
 

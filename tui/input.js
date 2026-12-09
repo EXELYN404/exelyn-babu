@@ -164,6 +164,8 @@ class Editor {
     const sequences = [
       '\u001b[200~', '\u001b[201~', '\u001b[13;2u', '\u001b\r',
       '\u001b[1;5D', '\u001b[1;5C', '\u001b[1;3D', '\u001b[1;3C',
+      '\u001b[1;3A', '\u001b[1;3B', '\u001b[5;2~', '\u001b[6;2~',
+      '\u001b[5;5~', '\u001b[6;5~',
       '\u001b[3~', '\u001b[5~', '\u001b[6~', '\u001b[1~', '\u001b[4~',
       '\u001b[7~', '\u001b[8~', '\u001b[H', '\u001b[F', '\u001b[A',
       '\u001b[B', '\u001b[D', '\u001b[C', '\u001b[Z', '\u001b',
@@ -295,6 +297,12 @@ class Editor {
       '\u001b[3~': 'delete',
       '\u001b[5~': 'page-up',
       '\u001b[6~': 'page-down',
+      '\u001b[5;2~': 'page-up',
+      '\u001b[6;2~': 'page-down',
+      '\u001b[5;5~': 'page-up',
+      '\u001b[6;5~': 'page-down',
+      '\u001b[1;3A': 'scroll-up',
+      '\u001b[1;3B': 'scroll-down',
       '\u001b[1~': 'home',
       '\u001b[4~': 'end',
       '\u001b[7~': 'home',
@@ -368,6 +376,10 @@ class Editor {
         return { type: 'page-up', handled: true };
       case 'page-down':
         return { type: 'page-down', handled: true };
+      case 'scroll-up':
+        return { type: 'scroll-up', handled: true };
+      case 'scroll-down':
+        return { type: 'scroll-down', handled: true };
       case 'escape':
         return { type: 'escape', handled: true };
       case 'ctrl-c':
