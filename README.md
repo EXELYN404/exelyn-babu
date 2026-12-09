@@ -42,7 +42,7 @@ npm start       # full-screen TUI
 Works on Linux, ChromeOS Linux, and Termux. The installer detects Termux and downloads the Termux package; otherwise it uses the Linux package.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.1/install-v1.2.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.2/install-v1.2.2.sh | bash
 ```
 
 Then continue setup:
@@ -69,7 +69,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.1/install-v1.2.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.2/install-v1.2.2.sh | bash
 exelyn-babu --plain
 ```
 
@@ -150,7 +150,7 @@ daemon mati                │
 ^K palette   ^L bersihkan   ^T mode   ^O tool   ^C keluar   /help perintah mem 12 · skills 6
 ```
 
-Core keys: `Ctrl+K` command palette, `Ctrl+T` Chat/Crew, `Ctrl+L` clear view, `Alt+Enter` newline, `PgUp`/`PgDn` scroll, `Esc` close panel.
+Core keys: `Ctrl+K` command palette, `Ctrl+T` Chat/Crew, `Ctrl+L` clear view, `Alt+Enter` newline, `PgUp`/`PgDn` or mouse wheel to scroll the transcript, `Alt+Up`/`Alt+Down` for line scrolling, `Esc` close panel.
 
 ## Why Exelyn
 

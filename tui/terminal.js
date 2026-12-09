@@ -54,6 +54,8 @@ class Terminal {
     this.write('\u001b[?1049h');
     this.write('\u001b[?25l');
     this.write('\u001b[?2004h');
+    this.write('\u001b[?1000h');
+    this.write('\u001b[?1006h');
     this.write('\u001b[?7l');
     this.write('\u001b[2J\u001b[H');
 
@@ -98,6 +100,8 @@ class Terminal {
     } catch {}
     this.stdin.pause();
     this.write('\u001b[?2004l');
+    this.write('\u001b[?1000l');
+    this.write('\u001b[?1006l');
     this.write('\u001b[?7h');
     this.write('\u001b[?25h');
     this.write('\u001b[?1049l');
@@ -114,6 +118,8 @@ class Terminal {
     } catch {}
     this.stdin.pause();
     this.write('\u001b[?2004l');
+    this.write('\u001b[?1000l');
+    this.write('\u001b[?1006l');
     this.write('\u001b[?7h');
     this.write('\u001b[?25h');
     this.write('\u001b[?1049l');
@@ -125,6 +131,8 @@ class Terminal {
     this.write('\u001b[?1049h');
     this.write('\u001b[?25l');
     this.write('\u001b[?2004h');
+    this.write('\u001b[?1000h');
+    this.write('\u001b[?1006h');
     this.write('\u001b[?7l');
     this.write('\u001b[2J\u001b[H');
     this.rawMode = false;

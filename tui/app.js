@@ -32,6 +32,7 @@ const SHORTCUTS = [
   ['Ctrl+O', 'Buka/tutup output tool terakhir'],
   ['Ctrl+C', 'Dua kali untuk keluar'],
   ['PgUp / PgDn', 'Scroll transcript atau panel'],
+  ['Mouse wheel', 'Scroll transcript atau panel'],
   ['Tab', 'Autocomplete perintah slash'],
   ['Enter', 'Kirim pesan'],
   ['Alt+Enter', 'Baris baru'],
@@ -68,6 +69,25 @@ const OVERLAY_SEQUENCES = [
   '\u001bOA', '\u001bOB', '\u001bOC', '\u001bOD', '\u001bOH', '\u001bOF',
   '\u001b',
 ];
+
+function mouseScrollDelta(data) {
+  const input = String(data || '');
+  let delta = 0;
+  let matched = false;
+  for (const match of input.matchAll(/\u001b\[<(\d+);\d+;\d+[Mm]/g)) {
+    const button = Number(match[1]);
+    matched = true;
+    if (button === 64) delta += 3;
+    else if (button === 65) delta -= 3;
+  }
+  for (const match of input.matchAll(/\u001b\[M([\s\S]{3})/g)) {
+    const button = match[1].charCodeAt(0) - 32;
+    matched = true;
+    if (button === 64) delta += 3;
+    else if (button === 65) delta -= 3;
+  }
+  return matched ? delta : null;
+}
 
 function overlayKey(data) {
   if (data === '\u001b[A' || data === '\u001bOA') return 'up';
@@ -313,6 +333,12 @@ class App {
 
   handleData(data) {
     this.term.log('key', `len=${String(data).length} overlay=${this.overlay?.type || '-'} busy=${this.busy ? 1 : 0}`);
+    const wheel = mouseScrollDelta(data);
+    if (wheel !== null) {
+      if (wheel) this.scrollBy(wheel);
+      this.render();
+      return;
+    }
     if (this.overlay) {
       if (this.overlay.type === 'setup') this.handleSetupData(data);
       else if (this.overlay.type === 'approval') this.handleApprovalData(data);
@@ -331,6 +357,12 @@ class App {
         break;
       case 'page-down':
         this.scrollBy(-10);
+        break;
+      case 'scroll-up':
+        this.scrollBy(3);
+        break;
+      case 'scroll-down':
+        this.scrollBy(-3);
         break;
       case 'ctrl-k':
         this.openPalette();
@@ -1983,7 +2015,6 @@ class App {
     const text = autonomy.reports.render(report, { max: 1600 });
     this.mergeActivity(text.split('\n'));
     this.addMessage({ role: 'assistant', name: 'Exelyn Autonomy', content: text, autonomyReport: true });
-    this.state.scroll = 0;
     if (report.feature !== 'autonomy') {
       this.showToast(`Autonomy ${report.feature}: ${report.status}`, report.status === 'failed' ? 'error' : 'success', 4000);
     }
@@ -2106,4 +2137,4 @@ class App {
   }
 }
 
-module.exports = { App };
+module.exports = { App, mouseScrollDelta };
