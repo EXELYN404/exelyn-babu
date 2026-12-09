@@ -5,6 +5,7 @@ process.env.DOTENV_CONFIG_QUIET = 'true';
 require('dotenv').config();
 
 const readline = require('readline');
+const { redactSecrets } = require('./utils/redact');
 const os = require('os');
 
 const c = {
@@ -323,14 +324,14 @@ async function plainMain() {
     try {
       require('./gateway/telegram');
     } catch (err) {
-      console.warn('[gateway] Telegram gagal start: ' + err.message);
+      console.warn('[gateway] Telegram gagal start: ' + redactSecrets(err.message));
     }
   }
   if (process.env.WA_GATEWAY === 'true') {
     try {
       require('./gateway/whatsapp');
     } catch (err) {
-      console.warn('[gateway] WhatsApp gagal start: ' + err.message);
+      console.warn('[gateway] WhatsApp gagal start: ' + redactSecrets(err.message));
     }
   }
 
@@ -338,7 +339,7 @@ async function plainMain() {
   try {
     orchestrator = require('./orchestrator');
   } catch (err) {
-    console.error(`${c.red}[FATAL] ${err.message}${c.reset}`);
+    console.error(`${c.red}[FATAL] ${redactSecrets(err.message)}${c.reset}`);
     process.exit(1);
   }
 
@@ -419,8 +420,8 @@ async function plainMain() {
         result = await orchestrator.run(input);
       } catch (err) {
         stopLoader();
-        agentSay(`eh bentar, gue lagi error dikit — ${err.message}`);
-        console.error('[main] EXCEPTION:', err.stack);
+        agentSay(`eh bentar, gue lagi error dikit — ${redactSecrets(err.message)}`);
+        console.error('[main] EXCEPTION:', redactSecrets(err.stack));
         prompt();
         return;
       }
@@ -502,6 +503,7 @@ EXELYN BABU — terminal intelligence
 Usage:
   node main.js              Buka TUI (default di terminal interaktif)
   node main.js --plain      Mode CLI sederhana (legacy)
+  node main.js --setup      Buka setup di TUI (default)
   node main.js --check      Cek semua modul bisa dimuat
   node main.js --version    Tampilkan versi
   node main.js --help       Tampilkan bantuan ini
@@ -544,6 +546,22 @@ async function bootstrap() {
     return;
   }
 
+  if (args.includes('--setup')) {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      const { spawnSync } = require('child_process');
+      const result = spawnSync(process.execPath, [require('path').join(__dirname, 'setup.js')], {
+        stdio: 'inherit',
+        cwd: __dirname,
+      });
+      process.exit(result.status == null ? 1 : result.status);
+    }
+    const app = await require('./tui').launch({ skipAutoSetup: true });
+    if (app) {
+      app.openSetup();
+      return;
+    }
+  }
+
   const plain =
     args.includes('--plain') ||
     args.includes('--legacy') ||
@@ -559,12 +577,12 @@ async function bootstrap() {
     const app = await require('./tui').launch();
     if (!app) await plainMain();
   } catch (err) {
-    console.error(`${c.red}[TUI] gagal start: ${err.message}${c.reset}`);
+    console.error(`${c.red}[TUI] gagal start: ${redactSecrets(err.message)}${c.reset}`);
     await plainMain();
   }
 }
 
 bootstrap().catch((err) => {
-  console.error(`${c.red}[FATAL] ${err.message}${c.reset}`);
+  console.error(`${c.red}[FATAL] ${redactSecrets(err.message)}${c.reset}`);
   process.exit(1);
 });

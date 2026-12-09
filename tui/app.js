@@ -2,7 +2,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const { Terminal } = require('./terminal');
 const { Editor } = require('./input');
@@ -14,6 +13,7 @@ const sessions = require('./sessions');
 const { renderBanner } = require('./banner');
 const { c, glyphs } = require('./theme');
 const { truncateAnsi, formatRelative, wrapText } = require('./text');
+const { redactSecrets } = require('../utils/redact');
 
 const ROOT = path.resolve(__dirname, '..');
 const HISTORY_FILE = path.join(ROOT, 'memory', 'tui_history.json');
@@ -133,6 +133,8 @@ class App {
     this.mode = 'chat';
     this.session = null;
     this.overlay = null;
+    this.setup = null;
+    this.skipAutoSetup = Boolean(options.skipAutoSetup);
     this.toast = null;
     this.steps = [];
     this.assistantMessage = null;
@@ -171,6 +173,8 @@ class App {
     const started = features.autoStartGateways();
     if (started.length) this.showToast(`Gateway aktif: ${started.join(', ')}`, 'success', 5000);
     this.render();
+    const currentProvider = features.currentProvider();
+    if (!this.skipAutoSetup && currentProvider !== 'ollama' && !features.hasProviderKey(currentProvider)) this.openSetup();
     this.timer = setInterval(() => this.tick(), 80);
     return true;
   }
@@ -259,7 +263,8 @@ class App {
 
   handleData(data) {
     if (this.overlay) {
-      this.handleOverlayData(data);
+      if (this.overlay.type === 'setup') this.handleSetupData(data);
+      else this.handleOverlayData(data);
       return;
     }
 
@@ -441,7 +446,7 @@ class App {
       if (!result || result.success === false) {
         this.assistantMessage.role = 'error';
         this.assistantMessage.content =
-          (result && (result.clarification || result.error)) || 'Task gagal dijalankan.';
+          redactSecrets((result && (result.clarification || result.error)) || 'Task gagal dijalankan.');
       } else {
         const output = (result.output || this.assistantMessage.content || '').trim();
         this.assistantMessage.content = output || 'Selesai.';
@@ -461,7 +466,7 @@ class App {
       }
     } catch (err) {
       this.assistantMessage.role = 'error';
-      this.assistantMessage.content = `Terjadi error: ${err.message}`;
+      this.assistantMessage.content = `Terjadi error: ${redactSecrets(err.message)}`;
     } finally {
       const logs = this.capture.stop();
       this.mergeActivity(logs);
@@ -517,7 +522,7 @@ class App {
         this.addMessage({ role: 'error', content: 'Crew gagal menyelesaikan task.' });
       }
     } catch (err) {
-      this.addMessage({ role: 'error', content: `Crew error: ${err.message}` });
+      this.addMessage({ role: 'error', content: `Crew error: ${redactSecrets(err.message)}` });
     } finally {
       const logs = this.capture.stop();
       this.mergeActivity(logs);
@@ -621,7 +626,7 @@ class App {
   }
 
   handleError(err) {
-    const message = err && err.message ? err.message : String(err);
+    const message = redactSecrets(err && err.message ? err.message : err);
     this.showToast(message, 'error', 6000);
     this.dirty = true;
   }
@@ -795,6 +800,13 @@ class App {
       this.closeOverlay();
       this.refreshStatus();
       this.showToast(result.ok ? `Provider: ${result.provider}${result.warning ? ` · ${result.warning}` : ''}` : result.error, result.ok ? (result.warning ? 'warn' : 'success') : 'error', 6000);
+      return;
+    }
+    if (item.action === 'set-model-all') {
+      const result = features.setGlobalModel(item.value);
+      this.closeOverlay();
+      this.refreshStatus();
+      this.showToast(result.ok ? `Model global: ${result.model}` : result.error, result.ok ? 'success' : 'error', 5000);
       return;
     }
     if (item.action === 'set-mode') {
@@ -1390,14 +1402,19 @@ class App {
     const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
     if (parts.length === 0) {
       const models = features.listModels();
-      const items = Object.keys(models).map((role) => ({
+      const choices = features.listModelChoices();
+      const items = [];
+      if (choices.length) {
+        items.push({ label: 'pilihan model', description: 'exelyn-auto/free · fallback NVIDIA', action: 'set-model-all', value: 'exelyn-auto/free' });
+      }
+      items.push(...Object.keys(models).map((role) => ({
         label: role,
         description: models[role],
         active: features.resolveModel(role) === models[role],
         action: 'prefill',
         value: `/model ${role} `,
-      }));
-      this.openItems(`Model · ${features.currentProvider()}`, items, '↑↓ pilih role · ⏎ isi model · esc tutup');
+      })));
+      this.openItems(`Model · ${features.currentProvider()}`, items, '↑↓ pilih role · ⏎ terapkan/isi model · esc tutup');
       return;
     }
     if (parts.length < 2) return this.showToast('Pakai: /model <role> <model>', 'warn');
@@ -1444,18 +1461,74 @@ class App {
 
   runSetup() {
     if (this.busy) return this.showToast('Selesaikan task dulu sebelum setup', 'warn');
-    this.term.suspend();
-    let status;
-    try {
-      const result = spawnSync(process.execPath, [path.join(ROOT, 'setup.js')], { stdio: 'inherit', cwd: ROOT });
-      status = result.status == null ? 1 : result.status;
-    } finally {
-      this.reloadEnv();
-      this.term.resume();
-      this.refreshStatus();
+    this.openSetup();
+  }
+
+  openSetup() {
+    const current = features.currentProvider();
+    this.setup = { step: 'key', value: '', existing: features.hasProviderKey(current) };
+    this.openOverlay({
+      type: 'setup',
+      title: 'Setup Exelyn Babu',
+      body: this.setupBody(),
+      footer: 'ketik API key NVIDIA · Enter simpan · Esc nanti',
+    });
+  }
+
+  setupBody() {
+    const current = features.currentProvider();
+    const existing = this.setup && this.setup.existing;
+    const value = this.setup && this.setup.value ? this.setup.value : '';
+    const masked = value ? '•'.repeat(Math.min(24, Math.max(8, value.length))) : '';
+    return [
+      `${c.faint('provider')} ${c.text(current)} ${c.faint('·')} ${c.faint('model')} ${c.brand('exelyn-auto/free')}`,
+      '',
+      `${c.faint('1')} ${c.text('API key NVIDIA NIM')} ${existing ? c.success('(sudah tersimpan)') : c.warn('(belum ada)')}`,
+      `${c.brand(glyphs.user)} ${masked || c.faint('paste API key di sini, lalu Enter')}`,
+      '',
+      `${c.faint('2')} ${c.text('Model')} ${c.brand('exelyn-auto/free')}`,
+      `${c.faint('3')} ${c.text('Fallback otomatis')} ${c.faint('NVIDIA NIM · 4 model + emergency')}`,
+      '',
+      c.faint('Key disimpan ke .env yang sudah di-ignore Git.'),
+    ];
+  }
+
+  handleSetupData(data) {
+    for (const key of overlayKeys(data)) {
+      if (!this.overlay) return;
+      if (key === 'escape' || key === 'ctrl-c') {
+        this.setup = null;
+        this.closeOverlay();
+        return;
+      }
+      if (key === 'enter') {
+        const value = this.setup.value.trim();
+        const existing = this.setup.existing;
+        if (!value && !existing) {
+          this.showToast('API key masih kosong. Paste key NVIDIA dulu.', 'warn', 5000);
+          continue;
+        }
+        const updates = {
+          AI_PROVIDER: 'nvidia',
+          EXELYN_MODEL: 'exelyn-auto/free',
+        };
+        if (value) updates.NVIDIA_API_KEY = value;
+        features.writeEnv(updates);
+        this.reloadEnv();
+        this.setup = null;
+        this.closeOverlay();
+        this.refreshStatus();
+        this.showToast('Setup selesai · exelyn-auto/free aktif', 'success', 5000);
+        continue;
+      }
+      if (key === 'backspace') {
+        this.setup.value = this.setup.value.slice(0, -1);
+      } else if (key.startsWith('char:')) {
+        this.setup.value += key.slice(5).replace(/[\r\n]/g, '');
+      }
+      this.overlay.body = this.setupBody();
+      this.dirty = true;
     }
-    this.showToast(status === 0 ? 'Setup selesai · konfigurasi dimuat ulang' : 'Setup keluar dengan error', status === 0 ? 'success' : 'error', 5000);
-    this.dirty = true;
   }
 
   reloadEnv() {

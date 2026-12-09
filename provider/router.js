@@ -1,5 +1,8 @@
 'use strict';
 
+const auto = require('./exelyn_auto');
+const { redactSecrets, safeErrorMessage } = require('../utils/redact');
+
 const SUPPORTED = ['gemini', 'nvidia', 'groq', 'openrouter', 'ollama', 'openai'];
 
 function currentProvider() {
@@ -50,11 +53,26 @@ const ROLE_MODELS = {
 
 function resolveModel(providerName, role) {
   const roleKey = `MODEL_${String(role || 'default').toUpperCase()}`;
-  if (process.env[roleKey]) return process.env[roleKey];
-  if (process.env.EXELYN_MODEL) return process.env.EXELYN_MODEL;
+  const configured = process.env[roleKey] || process.env.EXELYN_MODEL;
+  if (configured) {
+    if (auto.isAutoModel(configured) && providerName !== 'nvidia') {
+      const providerModels = ROLE_MODELS[providerName] || ROLE_MODELS.nvidia;
+      return providerModels[role] || providerModels.default;
+    }
+    return configured;
+  }
   const providerModels = ROLE_MODELS[providerName] || ROLE_MODELS.nvidia;
   return providerModels[role] || providerModels.default;
 }
+
+const MODEL_CHOICES = {
+  nvidia: [
+    auto.ALIAS,
+    'meta/llama-3.3-70b-instruct',
+    'nvidia/nemotron-3.5-lightning-30b-a3b',
+    'nvidia/nemotron-3.5-bolt-e4b',
+  ],
+};
 
 function getModel(role) {
   return resolveModel(currentProvider(), role);
@@ -97,7 +115,7 @@ async function call(prompt, options = {}) {
       : resolveModel(providerName, options.role);
 
     const opts = { ...options, model };
-    console.log(`[router] Attempt ${attempt}/6 via ${providerName}, model: ${model}`);
+    console.log(`[router] Attempt ${attempt}/6 via ${providerName}, model: ${redactSecrets(model)}`);
     return await p.call(prompt, opts);
   };
 
@@ -114,15 +132,15 @@ async function call(prompt, options = {}) {
     } catch (err) {
       lastError = err;
       if (candidate === provider) {
-        console.log(`[router] ${candidate} gagal: ${err.message.slice(0, 60)}, coba fallback...`);
+        console.log(`[router] ${candidate} gagal: ${safeErrorMessage(err).slice(0, 60)}, coba fallback...`);
       } else {
-        console.log(`[router] ${candidate} gagal: ${err.message.slice(0, 60)}`);
+        console.log(`[router] ${candidate} gagal: ${safeErrorMessage(err).slice(0, 60)}`);
       }
       attempt++;
     }
   }
 
-  throw new Error(`Semua provider gagal. ${lastError ? lastError.message : 'Cek API key dan koneksi internet.'}`);
+  throw new Error(`Semua provider gagal. ${lastError ? safeErrorMessage(lastError) : 'Cek API key dan koneksi internet.'}`);
 }
 
 async function stream(prompt, options = {}, onToken) {
@@ -162,15 +180,15 @@ async function stream(prompt, options = {}, onToken) {
     } catch (err) {
       lastError = err;
       if (emitted) break;
-      console.log(`[router] stream ${candidate} gagal: ${err.message.slice(0, 60)}`);
+      console.log(`[router] stream ${candidate} gagal: ${safeErrorMessage(err).slice(0, 60)}`);
     }
   }
 
-  throw new Error(`Semua provider gagal. ${lastError ? lastError.message : 'Cek API key dan koneksi internet.'}`);
+  throw new Error(`Semua provider gagal. ${lastError ? safeErrorMessage(lastError) : 'Cek API key dan koneksi internet.'}`);
 }
 
 function hasAnyProvider() {
   return SUPPORTED.some((name) => name !== 'ollama' && hasKey(name)) || currentProvider() === 'ollama';
 }
 
-module.exports = { call, stream, getModel, resolveModel, currentProvider, hasKey, hasAnyProvider, ROLE_MODELS, SUPPORTED };
+module.exports = { call, stream, getModel, resolveModel, currentProvider, hasKey, hasAnyProvider, ROLE_MODELS, MODEL_CHOICES, SUPPORTED };

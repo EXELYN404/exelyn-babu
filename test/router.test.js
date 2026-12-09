@@ -65,3 +65,16 @@ test('stream fails fast when no provider has an API key', async () => {
 test('resolveModel returns the provider default model', () => {
   assert.equal(router.resolveModel('nvidia', 'chatter'), 'meta/llama-3.3-70b-instruct');
 });
+
+test('resolveModel accepts exelyn-auto/free for NVIDIA only', () => {
+  const previous = process.env.EXELYN_MODEL;
+  process.env.EXELYN_MODEL = 'exelyn-auto/free';
+  try {
+    assert.equal(router.resolveModel('nvidia', 'chatter'), 'exelyn-auto/free');
+    assert.equal(router.resolveModel('groq', 'chatter'), 'llama-3.3-70b-versatile');
+    assert.ok(router.MODEL_CHOICES.nvidia.includes('exelyn-auto/free'));
+  } finally {
+    if (previous === undefined) delete process.env.EXELYN_MODEL;
+    else process.env.EXELYN_MODEL = previous;
+  }
+});

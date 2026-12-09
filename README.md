@@ -46,7 +46,7 @@ npm start
 
 ```bash
 npm run plain      # mode CLI sederhana (legacy)
-npm run setup      # setup wizard interaktif
+npm run setup      # setup wizard di TUI
 npm test           # unit test TUI dan persona
 node main.js --check
 ```
@@ -246,15 +246,18 @@ npm run plain
 | Windows + WSL2 | Ubuntu di Windows Terminal | Ikuti langkah Linux |
 | Remote | SSH, tmux, screen, container, VS Code Remote | `npm install` |
 
-Setelah instalasi, isi API key lewat `.env` atau jalankan:
+Setelah instalasi, jalankan setup TUI. Wizard ini menyimpan API key dan model ke `.env` otomatis, jadi tidak perlu mengedit file manual:
 
 ```bash
-npm run setup
+npm run setup   # membuka wizard di TUI
+npm start       # TUI utama
 ```
+
+`npm run setup:cli` tetap tersedia untuk setup CLI legacy.
 
 ## Setup Provider
 
-Isi minimal satu provider di `.env`:
+Setup TUI menulis konfigurasi ke `.env` yang sudah di-ignore Git. Untuk setup manual, isi minimal satu provider di `.env`:
 
 ```env
 AI_PROVIDER=groq
@@ -273,6 +276,28 @@ Provider yang didukung:
 | Ollama | — | Lokal, `OLLAMA_HOST` / `OLLAMA_PORT` |
 
 Fallback otomatis berjalan kalau provider utama gagal dan provider lain punya API key. Kalau tidak ada key sama sekali, agent gagal cepat dengan pesan yang jelas. Provider dan model juga bisa diganti dari TUI tanpa restart.
+
+### Model virtual `exelyn-auto/free`
+
+`exelyn-auto/free` adalah satu pilihan model di provider NVIDIA NIM. Model ini mencoba beberapa model secara berurutan:
+
+| Prioritas | Model aktual | Peran |
+|---|---|---|
+| 1 | `nvidia/nemotron-3.5-lightning-30b-a3b` | cepat, reasoning dimatikan |
+| 2 | `nvidia/nemotron-3.5-bolt-e4b` | fallback ringan |
+| 3 | `poolside/laguna-xs-2.1` | fallback non-reasoning |
+| 4 | `moonshotai/kimi-k3.1-pro` | fallback JSON/tool |
+| 5 | `mistralai/mistral-large-4-1t-a52b` | emergency |
+
+Kalau model mengembalikan `429`, `500`, `502`, `503`, `504`, timeout, atau koneksi putus, agent pindah ke model berikutnya. Error akhir disanitasi; API key tidak pernah ditulis ke log atau pesan error.
+
+```env
+AI_PROVIDER=nvidia
+NVIDIA_API_KEY=nvapi-...
+EXELYN_MODEL=exelyn-auto/free
+```
+
+API key hanya dibaca dari `process.env.NVIDIA_API_KEY`; jangan commit `.env`.
 
 ## Keyboard
 
@@ -354,7 +379,7 @@ Ketik `/help` untuk daftar lengkap. Semua perintah juga muncul di command palett
 | `/provider [id]` | Lihat / ganti provider |
 | `/model [role] [model]` | Lihat / ganti model per role |
 | `/gateway [telegram\|whatsapp] [start\|stop\|status]` | Kontrol gateway |
-| `/setup` | Jalankan setup wizard |
+| `/setup` | Buka setup wizard di dalam TUI (tanpa keluar ke CLI) |
 | `/version` | Versi |
 
 ## Fitur
@@ -504,6 +529,13 @@ Test mencakup:
 
 ## Changelog
 
+### v1.1.1 — exelyn-auto/free (2026-12-09)
+
+- Model virtual `exelyn-auto/free` dengan fallback otomatis antar-model NVIDIA NIM.
+- Setup TUI menyimpan API key dan model ke `.env` otomatis.
+- Error dan log disanitasi agar API key tidak bocor.
+- Tool calling `thinker` memakai handler NVIDIA yang mendukung fallback.
+
 ### v1.1.0 — TUI-first (2026-12-09)
 
 - TUI full-screen baru dengan banner **EXELYN BABU**.
@@ -536,7 +568,7 @@ npm install
 cp .env.example .env
 npm start        # TUI
 npm run plain    # legacy CLI
-npm run setup    # setup wizard
+npm run setup    # TUI setup wizard
 npm test
 ```
 

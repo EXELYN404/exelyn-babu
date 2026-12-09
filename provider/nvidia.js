@@ -1,6 +1,8 @@
 'use strict';
 
 const https = require('https');
+const auto = require('./exelyn_auto');
+const { redactSecrets, safeErrorMessage } = require('../utils/redact');
 
 const MODEL = 'meta/llama-3.3-70b-instruct';
 const MAX_TOKENS = 2048;
@@ -80,6 +82,8 @@ async function callOnce(prompt, options = {}) {
 }
 
 async function call(prompt, options = {}) {
+  if (auto.isAutoModel(options.model)) return auto.call(prompt, options);
+
   let lastErr;
   for (let i = 1; i <= MAX_RETRY; i++) {
     try {
@@ -104,7 +108,75 @@ async function call(prompt, options = {}) {
   throw new Error('NVIDIA timeout, coba lagi nanti');
 }
 
+async function chat(messages, options = {}) {
+  if (auto.isAutoModel(options.model)) return auto.chat(messages, options);
+
+  const apiKey = process.env.NVIDIA_API_KEY;
+  if (!apiKey) throw new Error('NVIDIA_API_KEY belum di-set di .env');
+
+  const payload = auto.buildPayload(
+    { model: options.model || MODEL },
+    null,
+    { ...options, messages },
+    false
+  );
+  const body = JSON.stringify(payload);
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: 'integrate.api.nvidia.com',
+        path: '/v1/chat/completions',
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Length': Buffer.byteLength(body),
+        },
+      },
+      (res) => {
+        let data = '';
+        res.on('data', (chunk) => {
+          data += chunk;
+        });
+        res.on('end', () => {
+          if (res.statusCode < 200 || res.statusCode >= 300) {
+            reject(new Error(`NVIDIA HTTP ${res.statusCode}: ${redactSecrets(data).slice(0, 240)}`));
+            return;
+          }
+          try {
+            const json = JSON.parse(data);
+            if (json.error) {
+              reject(new Error(`NVIDIA error: ${redactSecrets(json.error.message || json.error)}`));
+              return;
+            }
+            const message = json.choices?.[0]?.message;
+            if (!message) {
+              reject(new Error('NVIDIA: response kosong'));
+              return;
+            }
+            resolve({
+              content: message.content || null,
+              tool_calls: message.tool_calls || [],
+              message,
+              model: json.model || payload.model,
+            });
+          } catch (err) {
+            reject(new Error(`NVIDIA: parse error (${safeErrorMessage(err)})`));
+          }
+        });
+      }
+    );
+    req.on('error', (err) => reject(new Error(`NVIDIA: koneksi gagal (${safeErrorMessage(err)})`)));
+    req.setTimeout(60000, () => req.destroy(new Error('NVIDIA: timeout (60s)')));
+    req.write(body);
+    req.end();
+  });
+}
+
 async function stream(prompt, options = {}, onToken) {
+  if (auto.isAutoModel(options.model)) return auto.stream(prompt, options, onToken);
+
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) throw new Error('NVIDIA_API_KEY belum di-set di .env');
 
@@ -169,4 +241,4 @@ async function stream(prompt, options = {}, onToken) {
   });
 }
 
-module.exports = { call, stream };
+module.exports = { call, stream, chat };
