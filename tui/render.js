@@ -12,7 +12,7 @@ const {
   ellipsizeMiddle,
   stripAnsi,
 } = require('./text');
-const { renderBanner } = require('./banner');
+const { renderBanner, compactBanner } = require('./banner');
 
 const CREW_COLORS = {
   PM: palette.brandAlt,
@@ -337,14 +337,9 @@ function chipLine(items, width) {
 
 function renderWelcome(state, width) {
   const status = state.status || {};
-  const banner = renderBanner(width, {
-    version: status.version || '',
-    provider: status.provider || '',
-  });
-  const centered = width >= 70
-    ? banner.map((line) => ' '.repeat(Math.max(0, Math.floor((width - visibleWidth(line)) / 2))) + line)
-    : banner;
-  const lines = [...centered, ''];
+  const lines = [''];
+  lines.push(`  ${c.brand('terminal intelligence')} ${c.faint('·')} ${c.muted('crew multi-agent')} ${c.faint('·')} ${c.muted('memory')} ${c.faint('·')} ${c.muted('dev')} ${c.faint('·')} ${c.muted(status.provider || 'provider')}`);
+  lines.push('');
   const workspace = status.workspace || process.cwd();
   const tools = status.toolCount || 0;
   lines.push(`  ${c.faint('workspace')} ${c.muted(ellipsizeMiddle(workspace, Math.max(16, width - 14)))}`);
@@ -482,7 +477,7 @@ function renderStatus(state, width) {
       left = `${c.key('^K')} ${c.muted('palette')}`;
     } else if (width < 52) {
       left = `${c.key('^K')} ${c.muted('palette')}  ${c.key('/help')}`;
-    } else if (width < 92) {
+    } else if (width < 112) {
       left = `${c.key('^K')} ${c.muted('palette')}  ${c.key('^T')} ${c.muted('mode')}  ${c.key('^O')} ${c.muted('tool')}  ${c.key('/help')} ${c.muted('perintah')}`;
     } else {
       left = `${c.key('^K')} ${c.muted('palette')}   ${c.key('^L')} ${c.muted('bersihkan')}   ${c.key('^T')} ${c.muted('mode')}   ${c.key('^O')} ${c.muted('tool')}   ${c.key('^C')} ${c.muted('keluar')}   ${c.key('/help')} ${c.muted('perintah')}`;
@@ -580,21 +575,39 @@ function wrapStyledLine(line, width) {
   return chunks.map((chunk) => `${prefix}${chunk}\u001b[0m`);
 }
 
+function centerLine(line, width) {
+  return ' '.repeat(Math.max(0, Math.floor((width - visibleWidth(line)) / 2))) + line;
+}
+
+function renderPersistentBanner(state, width, height) {
+  const status = state.status || {};
+  const options = { version: status.version || '', provider: status.provider || '' };
+  const lines = width >= 50 && height >= 18
+    ? renderBanner(width, options)
+    : compactBanner(options);
+  return lines.map((line) => centerLine(line, width));
+}
+
 function renderFrame(state, size) {
   const width = Math.max(20, size.cols || 80);
   const height = Math.max(10, size.rows || 24);
   const compact = width < 100;
+  const banner = renderPersistentBanner(state, width, height);
+  const bannerRule = banner.length > 1;
+  const top = banner.length + (bannerRule ? 1 : 0);
   const header = renderHeader(state, width, compact);
   const input = renderInput(state, width);
   const status = renderStatus(state, width);
   const inputHeight = input.lines.length;
-  const bodyTop = header.length + 1; // header + rule
+  const bodyTop = top + header.length + 1; // banner + header + rule
   const bodyBottom = height - 1 - inputHeight; // exclusive
   const bodyHeight = Math.max(1, bodyBottom - bodyTop);
 
   const lines = new Array(height).fill('');
-  for (let i = 0; i < header.length && i < height; i++) lines[i] = header[i];
-  if (header.length < height) lines[header.length] = rule(width);
+  for (let i = 0; i < banner.length && i < height; i++) lines[i] = banner[i];
+  if (bannerRule && banner.length < height) lines[banner.length] = rule(width);
+  for (let i = 0; i < header.length && top + i < height; i++) lines[top + i] = header[i];
+  if (top + header.length < height) lines[top + header.length] = rule(width);
 
   const sidebarWidth = !compact && width >= 104 ? 28 : 0;
   const bodyWidth = sidebarWidth ? width - sidebarWidth - 1 : width;

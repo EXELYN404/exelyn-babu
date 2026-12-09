@@ -192,8 +192,6 @@ class App {
     const started = features.autoStartGateways();
     if (started.length) this.showToast(`Gateway aktif: ${started.join(', ')}`, 'success', 5000);
     this.render();
-    const currentProvider = features.currentProvider();
-    if (!this.skipAutoSetup && currentProvider !== 'ollama' && !features.hasProviderKey(currentProvider)) this.openSetup();
     this.timer = setInterval(() => this.tick(), 80);
     return true;
   }

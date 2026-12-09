@@ -50,7 +50,8 @@
     "assets": [
       ".env.example",
       "memory/.gitkeep",
-      "logs/.gitkeep"
+      "logs/.gitkeep",
+      "banner exelyn.txt"
     ],
     "targets": [
       "node18-linux-arm64"
