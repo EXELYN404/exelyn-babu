@@ -32,6 +32,7 @@ const SHORTCUTS = [
   ['Ctrl+O', 'Buka/tutup output tool terakhir'],
   ['Ctrl+C', 'Dua kali untuk keluar'],
   ['PgUp / PgDn', 'Scroll transcript atau panel'],
+  ['↑ / ↓', 'Scroll transcript saat input kosong (riwayat: Ctrl+P/Ctrl+N)'],
   ['Mouse wheel', 'Scroll transcript atau panel'],
   ['Tab', 'Autocomplete perintah slash'],
   ['Enter', 'Kirim pesan'],
@@ -344,6 +345,16 @@ class App {
       else if (this.overlay.type === 'approval') this.handleApprovalData(data);
       else this.handleOverlayData(data);
       return;
+    }
+
+    if (!this.editor.text && this.state.messages.length) {
+      const up = data === '\u001b[A' || data === '\u001bOA' || data === '\u001b[1;2A' || data === '\u001b[1;5A';
+      const down = data === '\u001b[B' || data === '\u001bOB' || data === '\u001b[1;2B' || data === '\u001b[1;5B';
+      if (up || down) {
+        this.scrollBy(up ? 3 : -3);
+        this.render();
+        return;
+      }
     }
 
     const action = this.editor.handle(data, { commands: this.commandList });
