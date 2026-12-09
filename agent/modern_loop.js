@@ -305,7 +305,7 @@ async function runJson(input, ctx = {}) {
     memoryRelevant: ctx.memoryRelevant || [],
     extra: [
       'Kamu sedang berada di loop agent. Gunakan tool hanya kalau perlu, dan jangan menampilkan protokol JSON ke user.',
-      'Patuhi guardrail: jangan mengulang tool dengan argumen yang sama; kalau tool gagal berulang, laporkan blocker.',
+      'Patuhi guardrail: jangan mengulang tool dengan argumen yang sama. Kalau tool gagal, baca error dan coba pendekatan atau argumen lain; jangan menyerah setelah satu kegagalan.',
       ctx.forceIntent && ctx.forceIntent !== 'chat' ? `User memilih intent "${ctx.forceIntent}". Prioritaskan alur itu, tetapi tetap verifikasi dengan tool.` : '',
       ctx.isSubagent ? 'Kamu adalah subagent: fokus pada subtask, ringkas hasil, dan jangan mengubah tujuan utama.' : '',
     ].filter(Boolean).join('\n'),

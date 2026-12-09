@@ -98,14 +98,29 @@ test('successful multi-tool tasks become reusable procedural skills', () => {
   fs.rmSync(path.dirname(file), { recursive: true, force: true });
 });
 
-test('guardrails steer repeated calls and hard-stop repeated failures', () => {
+test('guardrails steer repeated calls and continue after failures by default', () => {
   const state = guardrails.create({});
   const args = { path: 'a.txt' };
   assert.equal(guardrails.checkRepeat(state, 'read_file', args).steer, false);
-  assert.equal(guardrails.checkRepeat(state, 'read_file', args).steer, true);
-  assert.equal(guardrails.checkRepeat(state, 'read_file', args).hardStop, false);
-  assert.equal(guardrails.checkRepeat(state, 'read_file', args).hardStop, true);
-  const fail = guardrails.create({ failureHardStopAfter: 2 });
+  for (let i = 0; i < 4; i++) {
+    const repeat = guardrails.checkRepeat(state, 'read_file', args);
+    assert.equal(repeat.steer, true);
+    assert.equal(repeat.hardStop, false);
+  }
+  const fail = guardrails.create({});
+  for (const command of ['a', 'b', 'c']) {
+    assert.equal(guardrails.recordResult(fail, 'run_command', { command }, false, 'x').hardStop, false);
+  }
+});
+
+test('guardrail hard stops remain available as an explicit opt-in', () => {
+  const repeat = guardrails.create({ repeatHardStop: true, repeatHardStopAfter: 2 });
+  const args = { path: 'a.txt' };
+  guardrails.checkRepeat(repeat, 'read_file', args);
+  assert.equal(guardrails.checkRepeat(repeat, 'read_file', args).hardStop, false);
+  assert.equal(guardrails.checkRepeat(repeat, 'read_file', args).hardStop, true);
+
+  const fail = guardrails.create({ failureHardStop: true, failureHardStopAfter: 2 });
   assert.equal(guardrails.recordResult(fail, 'run_command', { command: 'a' }, false, 'x').hardStop, false);
   assert.equal(guardrails.recordResult(fail, 'run_command', { command: 'b' }, false, 'x').hardStop, true);
 });
