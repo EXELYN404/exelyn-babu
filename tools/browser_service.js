@@ -1,11 +1,14 @@
 'use strict';
 
+const { URL } = require('url');
+
 require('dotenv').config();
 
 const https    = require('https');
 const http     = require('http');
 const cheerio  = require('cheerio');
 const provider = require('../provider/router');
+const { buildSystemPrompt } = require('../agent/system_prompt');
 
 const CACHE     = new Map();
 const CACHE_TTL = 30 * 60 * 1000; // 30 menit
@@ -140,9 +143,13 @@ INSTRUKSI:
 Jawaban:`;
 
   try {
-    const output = await provider.call(prompt, { maxTokens: 800, temperature: 0.3 });
+    const output = await provider.call(prompt, {
+      maxTokens: 800,
+      temperature: 0.3,
+      systemPrompt: buildSystemPrompt({ role: 'researcher' }),
+    });
     return { ok: true, output };
-  } catch (err) {
+  } catch {
     // Fallback — rangkum manual tanpa LLM
     const summary = pages
       .filter(p => p.ok && p.content)

@@ -1,7 +1,6 @@
 'use strict';
 
 const fetch = require('node-fetch');
-const { parse } = require('node-html-parser');
 
 // ============ EXTRACTOR PER DOMAIN ============
 
@@ -18,7 +17,7 @@ async function extractCoinmarketcap(query) {
     doge: 'doge',
   };
 
-  for (const [name, symbol] of Object.entries(cryptoMap)) {
+  for (const name of Object.keys(cryptoMap)) {
     if (query.toLowerCase().includes(name)) {
       try {
         const res = await fetch(
@@ -34,7 +33,7 @@ async function extractCoinmarketcap(query) {
             source: 'CoinGecko API',
           };
         }
-      } catch (e) {}
+      } catch {}
     }
   }
   return null;
@@ -57,7 +56,7 @@ async function extractIndodax(query) {
         source: 'Indodax API',
       };
     }
-  } catch (e) {}
+  } catch {}
   return null;
 }
 
@@ -84,7 +83,7 @@ async function extractWikipedia(query) {
         };
       }
     }
-  } catch (e) {}
+  } catch {}
   return null;
 }
 
@@ -109,7 +108,7 @@ async function extractNews(query) {
         url: data.AbstractURL || null,
       };
     }
-  } catch (e) {}
+  } catch {}
   return null;
 }
 
@@ -132,7 +131,7 @@ async function extractWeather(query) {
         source: 'wttr.in',
       };
     }
-  } catch (e) {}
+  } catch {}
   return null;
 }
 

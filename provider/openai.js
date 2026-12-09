@@ -9,9 +9,16 @@ async function call(prompt, options = {}) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY belum di-set di .env');
 
+  const messages = options.systemPrompt
+    ? [
+      { role: 'system', content: options.systemPrompt },
+      { role: 'user', content: prompt },
+    ]
+    : [{ role: 'user', content: prompt }];
+
   const body = JSON.stringify({
     model: options.model || MODEL,
-    messages: [{ role: 'user', content: prompt }],
+    messages,
     max_tokens: options.maxTokens || MAX_TOKENS,
     temperature: options.temperature ?? 0.7,
   });

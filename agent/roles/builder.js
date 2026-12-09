@@ -3,6 +3,7 @@
 const provider = require('../../provider/router');
 const fileTool = require('../../tools/file');
 const path = require('path');
+const { withIdentity } = require('../system_prompt');
 
 const PROJECT_ROOT = path.resolve(__dirname, '../../');
 const PROTECTED = [
@@ -28,7 +29,7 @@ async function run(ctx) {
 
   const planContext = plannerOutput ? `\nRENCANA:\n${plannerOutput}\n` : '';
 
-  const systemPrompt = `Kamu adalah Senior Software Engineer spesialis ${lang}.
+  const systemPrompt = withIdentity(`Kamu adalah Senior Software Engineer spesialis ${lang}.
 Tugas kamu: tulis kode yang LANGSUNG BISA DIJALANKAN, profesional, dan bersih.
 
 WAJIB:
@@ -44,7 +45,7 @@ DILARANG:
 - Komentar meta seperti "kode ini tidak perlu" atau "lihat file lain"
 - Package yang tidak jelas (os-utils, node-cpu-usage, dll)
 - Fungsi kosong atau tidak diimplementasi
-- Menyebut atau overwrite file: main.js, orchestrator.js, package.json, .env`;
+- Menyebut atau overwrite file: main.js, orchestrator.js, package.json, .env`, { role: 'builder' });
 
   const userPrompt = `Buat ${lang} script/project LENGKAP untuk:
 

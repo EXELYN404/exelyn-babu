@@ -16,13 +16,17 @@ async function call(prompt, options = {}) {
   const model = options.model || MODEL;
   const tokens = options.maxTokens || MAX_TOKENS;
 
-  const body = JSON.stringify({
+  const bodyPayload = {
     contents: [{ parts: [{ text: prompt }] }],
     generationConfig: {
       maxOutputTokens: tokens,
       temperature: options.temperature ?? 0.7,
     },
-  });
+  };
+  if (options.systemPrompt) {
+    bodyPayload.systemInstruction = { parts: [{ text: options.systemPrompt }] };
+  }
+  const body = JSON.stringify(bodyPayload);
 
   return new Promise((resolve, reject) => {
     const req = https.request(
@@ -51,7 +55,7 @@ async function call(prompt, options = {}) {
             const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
             if (!text) return reject(new Error('Gemini: response kosong'));
             resolve(text.trim());
-          } catch (err) {
+          } catch {
             reject(new Error(`Parse error: ${data.slice(0, 200)}`));
           }
         });

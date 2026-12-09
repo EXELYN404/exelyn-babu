@@ -1,26 +1,18 @@
 'use strict';
 
-const { execSync, exec } = require('child_process');
+const { execSync } = require('child_process');
 
 function run(cmd, timeout = 10000) {
   try {
     return execSync(cmd, { timeout, encoding: 'utf8' }).trim();
-  } catch (err) {
+  } catch {
     return null;
   }
 }
 
-function runAsync(cmd) {
-  return new Promise((resolve) => {
-    exec(cmd, { timeout: 10000 }, (err, stdout) => {
-      resolve(err ? null : stdout.trim());
-    });
-  });
-}
-
 // ─── Notifikasi ───────────────────────────────────────────────────
 function notify(title, content, opts = {}) {
-  const id      = opts.id      || 'sibabu';
+  const id      = opts.id      || 'exelyn';
   const icon    = opts.icon    || 'smart_toy';
   const vibrate = opts.vibrate || '200,100,200';
   const sound   = opts.sound   ? '--sound' : '';

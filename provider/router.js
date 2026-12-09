@@ -1,7 +1,10 @@
 'use strict';
 
-const PROVIDER  = process.env.AI_PROVIDER || 'nvidia';
 const SUPPORTED = ['gemini', 'nvidia', 'groq', 'openrouter', 'ollama', 'openai'];
+
+function currentProvider() {
+  return process.env.AI_PROVIDER || 'nvidia';
+}
 
 const ROLE_MODELS = {
   nvidia: {
@@ -45,9 +48,16 @@ const ROLE_MODELS = {
   },
 };
 
-function getModel(role) {
-  const providerModels = ROLE_MODELS[PROVIDER] || ROLE_MODELS.nvidia;
+function resolveModel(providerName, role) {
+  const roleKey = `MODEL_${String(role || 'default').toUpperCase()}`;
+  if (process.env[roleKey]) return process.env[roleKey];
+  if (process.env.EXELYN_MODEL) return process.env.EXELYN_MODEL;
+  const providerModels = ROLE_MODELS[providerName] || ROLE_MODELS.nvidia;
   return providerModels[role] || providerModels.default;
+}
+
+function getModel(role) {
+  return resolveModel(currentProvider(), role);
 }
 
 // Urutan fallback kalau provider utama gagal
@@ -75,55 +85,92 @@ function hasKey(provider) {
 }
 
 async function call(prompt, options = {}) {
-  if (!SUPPORTED.includes(PROVIDER)) {
-    throw new Error(`Provider "${PROVIDER}" tidak dikenal. Pilih: ${SUPPORTED.join(', ')}`);
+  const provider = currentProvider();
+  if (!SUPPORTED.includes(provider)) {
+    throw new Error(`Provider "${provider}" tidak dikenal. Pilih: ${SUPPORTED.join(', ')}`);
   }
 
   const tryProvider = async (providerName, attempt) => {
     const p = require(`./${providerName}`);
-    const model = options.model && attempt === 1
+    const model = options.model && providerName === provider
       ? options.model
-      : (ROLE_MODELS[providerName]?.[options.role] || ROLE_MODELS[providerName]?.default);
+      : resolveModel(providerName, options.role);
 
     const opts = { ...options, model };
     console.log(`[router] Attempt ${attempt}/6 via ${providerName}, model: ${model}`);
     return await p.call(prompt, opts);
   };
 
-  // Coba provider utama
-  try {
-    return await tryProvider(PROVIDER, 1);
-  } catch (err) {
-    const isRetryable = /timeout|quota|rate.limit|kosong|ECONNRESET/i.test(err.message);
-    if (!isRetryable) throw err;
-    console.log(`[router] ${PROVIDER} gagal: ${err.message.slice(0, 60)}, coba fallback...`);
+  const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])].filter(hasKey);
+  if (candidates.length === 0) {
+    throw new Error('Tidak ada provider dengan API key. Isi .env atau jalankan /setup.');
   }
 
-  // Fallback ke provider lain yang punya key
-  const fallbacks = (FALLBACK_ORDER[PROVIDER] || []).filter(hasKey);
-  let attempt = 2;
-  for (const fb of fallbacks) {
+  let lastError = null;
+  let attempt = 1;
+  for (const candidate of candidates) {
     try {
-      const result = await tryProvider(fb, attempt);
-      return result;
+      return await tryProvider(candidate, attempt);
     } catch (err) {
-      console.log(`[router] ${fb} gagal: ${err.message.slice(0, 60)}`);
+      lastError = err;
+      if (candidate === provider) {
+        console.log(`[router] ${candidate} gagal: ${err.message.slice(0, 60)}, coba fallback...`);
+      } else {
+        console.log(`[router] ${candidate} gagal: ${err.message.slice(0, 60)}`);
+      }
       attempt++;
     }
   }
 
-  throw new Error('Semua provider gagal. Cek API key dan koneksi internet.');
+  throw new Error(`Semua provider gagal. ${lastError ? lastError.message : 'Cek API key dan koneksi internet.'}`);
 }
 
 async function stream(prompt, options = {}, onToken) {
-  const p = require(`./${PROVIDER}`);
-  if (!options.model && options.role) options.model = getModel(options.role);
-  if (!p.stream) {
-    const result = await p.call(prompt, options);
-    if (onToken) for (const word of result.split(' ')) { onToken(word + ' '); await new Promise(r => setTimeout(r, 20)); }
-    return result;
+  const provider = currentProvider();
+  if (!SUPPORTED.includes(provider)) {
+    throw new Error(`Provider "${provider}" tidak dikenal. Pilih: ${SUPPORTED.join(', ')}`);
   }
-  return p.stream(prompt, options, onToken);
+
+  const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])].filter(hasKey);
+  if (candidates.length === 0) {
+    throw new Error('Tidak ada provider dengan API key. Isi .env atau jalankan /setup.');
+  }
+
+  let emitted = false;
+  const emit = (token) => {
+    emitted = true;
+    if (onToken) onToken(token);
+  };
+
+  let lastError = null;
+  for (const candidate of candidates) {
+    try {
+      const p = require(`./${candidate}`);
+      const model = options.model && candidate === provider
+        ? options.model
+        : resolveModel(candidate, options.role);
+      const opts = { ...options, model };
+      if (!p.stream) {
+        const result = await p.call(prompt, opts);
+        for (const word of result.split(' ')) {
+          emit(word + ' ');
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return result;
+      }
+      return await p.stream(prompt, opts, emit);
+    } catch (err) {
+      lastError = err;
+      if (emitted) break;
+      console.log(`[router] stream ${candidate} gagal: ${err.message.slice(0, 60)}`);
+    }
+  }
+
+  throw new Error(`Semua provider gagal. ${lastError ? lastError.message : 'Cek API key dan koneksi internet.'}`);
 }
 
-module.exports = { call, stream, getModel, ROLE_MODELS, SUPPORTED };
+function hasAnyProvider() {
+  return SUPPORTED.some((name) => name !== 'ollama' && hasKey(name)) || currentProvider() === 'ollama';
+}
+
+module.exports = { call, stream, getModel, resolveModel, currentProvider, hasKey, hasAnyProvider, ROLE_MODELS, SUPPORTED };

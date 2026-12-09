@@ -2,7 +2,6 @@
 
 const searchWeb     = require('../../tools/search_web');
 const browserService = require('../../tools/browser_service');
-const memory        = require('../../utils/memory_engine');
 
 async function run(ctx) {
   const input = ctx.input || '';

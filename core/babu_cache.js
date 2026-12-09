@@ -8,6 +8,7 @@ const CACHE_DIR = path.join(__dirname, '..', 'memory');
 const CACHE_FILE = path.join(CACHE_DIR, 'prompt_cache.json');
 const MAX_CACHE = 100; // max 100 entries
 const TTL = 30 * 60 * 1000; // 30 menit expiry
+const CACHE_VERSION = 'exelyn-babu-v1';
 
 let cache = null;
 
@@ -43,7 +44,7 @@ function saveCache() {
 function hashInput(input) {
   // Normalize: lowercase, trim, remove extra spaces
   const normalized = input.toLowerCase().trim().replace(/\s+/g, ' ');
-  return crypto.createHash('md5').update(normalized).digest('hex').slice(0, 12);
+  return crypto.createHash('md5').update(`${CACHE_VERSION}:${normalized}`).digest('hex').slice(0, 12);
 }
 
 // Check cache

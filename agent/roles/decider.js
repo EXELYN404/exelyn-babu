@@ -1,6 +1,7 @@
 'use strict';
 
 const provider = require('../../provider/router');
+const { buildSystemPrompt } = require('../system_prompt');
 
 const FALLBACK = (intent) => ({
   intent,
@@ -31,7 +32,7 @@ function parseJSON(raw) {
 }
 
 async function decide(input, history = '', classifierIntent = 'chat') {
-  const prompt = `Kamu adalah intent classifier untuk AI agent SI BABU.
+  const prompt = `Kamu adalah intent classifier untuk AI agent Exelyn Babu.
 Jawab HANYA dengan JSON, tidak ada teks lain.
 
 INPUT: "${input}"
@@ -62,6 +63,7 @@ RULE PENTING:
     const raw = await provider.call(prompt, {
       maxTokens: 100,
       temperature: 0.1,
+      systemPrompt: buildSystemPrompt({ role: 'decider' }),
     });
     const parsed = parseJSON(raw);
     if (!parsed) return FALLBACK(classifierIntent);
