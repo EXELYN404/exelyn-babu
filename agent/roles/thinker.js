@@ -2,6 +2,7 @@
 
 const https = require('https');
 const { loadPlugins } = require('../../tools/plugin_loader');
+const { buildSystemPrompt } = require('../system_prompt');
 
 function buildTools() {
   const tools = [
@@ -88,7 +89,9 @@ async function think(ctx) {
   const messages = [
     {
       role: 'system',
-      content: `Kamu AI agent. Hari ini: ${now}.
+      content: `${buildSystemPrompt({ role: 'react' })}
+
+Kamu AI agent. Hari ini: ${now}.
 ATURAN:
 - Setelah search_web, WAJIB fetch_url ke URL yang relevan sebelum finish
 - Jangan fetch YouTube — kontennya selalu kosong

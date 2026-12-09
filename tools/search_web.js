@@ -3,6 +3,8 @@
  */
 'use strict';
 
+const { URL } = require('url');
+
 const axios = require('axios');
 const { parse } = require('node-html-parser');
 
@@ -23,7 +25,6 @@ async function search(query, limit = 6) {
     for (const el of root.querySelectorAll('.result')) {
       const titleEl = el.querySelector('.result__title a');
       const snippetEl = el.querySelector('.result__snippet');
-      const linkEl = el.querySelector('.result__url');
 
       if (!titleEl) continue;
 

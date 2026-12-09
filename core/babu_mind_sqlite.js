@@ -17,7 +17,7 @@ function run (sql) {
     execSync(SQLITE + ' ' + DB_FILE + ' "' + safe + '" 2>/dev/null', {
       timeout: 5000,
     });
-  } catch (e) {}
+  } catch {}
 };
 
 // Helper: query SQL, return array
@@ -33,7 +33,7 @@ function query (sql) {
     );
     if (!result.trim()) return [];
     return JSON.parse(result);
-  } catch (e) {
+  } catch {
     return [];
   }
 };
@@ -320,7 +320,8 @@ function maintenance() {
   );
 }
 
-setInterval(maintenance, 30 * 60 * 1000);
+const maintenanceTimer = setInterval(maintenance, 30 * 60 * 1000);
+if (maintenanceTimer.unref) maintenanceTimer.unref();
 
 module.exports = {
   addBelief: addBelief,

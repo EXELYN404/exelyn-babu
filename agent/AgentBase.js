@@ -2,6 +2,7 @@
 
 const AgentMemory = require('./AgentMemory');
 const provider = require('../provider/router');
+const { buildSystemPrompt } = require('./system_prompt');
 
 class AgentBase {
   constructor({ id, role, model, color, personality }) {
@@ -47,6 +48,7 @@ class AgentBase {
       ctx.currentTask?.feedback?.slice(-1)[0]?.feedback?.slice(0, 200) || '';
 
     const systemPrompt = [
+      buildSystemPrompt({ role: 'crew' }),
       this.personality,
       recentSlice ? `\nKonteks terakhir:\n${recentSlice}` : '',
       lessonsSlice ? `\nPelajaran sebelumnya:\n${lessonsSlice}` : '',
@@ -126,7 +128,7 @@ Jawab sebagai ${agent.role}:`;
           agent.receive(this.role, response);
           conversation.push({ from: agent.role, message: response });
           this.say(`${agent.role}: ${response.slice(0, 150)}`);
-        } catch (err) {
+        } catch {
           conversation.push({
             from: agent.role,
             message: `[${agent.role} timeout]`,
@@ -152,7 +154,7 @@ Jawab sebagai ${agent.role}:`;
     return conversation;
   }
 
-  async work(task) {
+  async work() {
     throw new Error(`${this.role}.work() belum diimplementasi`);
   }
 }

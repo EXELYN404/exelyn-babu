@@ -44,8 +44,7 @@ const PROFILES = {
 };
 
 // ── Deteksi intent & mood ───────────────────────────────────
-function route(input, history = '') {
-  const lower = input.toLowerCase();
+function route(input) {
   const emotion = babuMind.load
     ? babuMind.load().emotion
     : { tension: 0, connection: 0.5, energy: 0.8 };
@@ -94,8 +93,8 @@ function route(input, history = '') {
 }
 
 // ── Build context injection ─────────────────────────────────
-function buildContext(input, history = '') {
-  const routeResult = route(input, history);
+function buildContext(input) {
+  const routeResult = route(input);
   const beliefs = babuMind.getBeliefs(null, 0.4);
   const memories = babuMind.recallMemory(input, 3);
   const predictions = babuMind.predictNextAction();
