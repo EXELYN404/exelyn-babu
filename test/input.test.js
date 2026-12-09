@@ -12,6 +12,13 @@ test('submits a command when text and Enter arrive in one chunk', () => {
   assert.equal(action.value, '/help');
 });
 
+test('treats LF as Enter for terminals that send line feed', () => {
+  const editor = new Editor();
+  const action = editor.handle('halo\n');
+  assert.equal(action.type, 'submit');
+  assert.equal(action.value, 'halo');
+});
+
 test('inserts printable text and handles backspace', () => {
   const editor = new Editor();
   editor.handle('hello');
@@ -20,7 +27,7 @@ test('inserts printable text and handles backspace', () => {
   assert.equal(editor.text, 'hell');
 });
 
-test('supports multi-line input with Alt+Enter and Ctrl+J', () => {
+test('supports multi-line input with Alt+Enter', () => {
   const editor = new Editor();
   editor.handle('baris satu');
   editor.handle('\u001b\r');

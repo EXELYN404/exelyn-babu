@@ -264,7 +264,7 @@ class Editor {
   actionForToken(token) {
     const map = {
       '\r': 'submit',
-      '\n': 'newline',
+      '\n': 'submit',
       '\u007f': 'backspace',
       '\b': 'backspace',
       '\t': 'tab',
