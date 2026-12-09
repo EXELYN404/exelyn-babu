@@ -1,0 +1,1469 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const { Terminal } = require('./terminal');
+const { Editor } = require('./input');
+const { renderFrame } = require('./render');
+const { Capture } = require('./capture');
+const commands = require('./commands');
+const features = require('./features');
+const sessions = require('./sessions');
+const { renderBanner } = require('./banner');
+const { c, glyphs } = require('./theme');
+const { truncateAnsi, formatRelative, wrapText } = require('./text');
+
+const ROOT = path.resolve(__dirname, '..');
+const HISTORY_FILE = path.join(ROOT, 'memory', 'tui_history.json');
+
+const SHORTCUTS = [
+  ['Ctrl+K', 'Buka command palette'],
+  ['Ctrl+L', 'Bersihkan tampilan percakapan'],
+  ['Ctrl+T', 'Ganti mode chat / crew'],
+  ['Ctrl+C', 'Dua kali untuk keluar'],
+  ['PgUp / PgDn', 'Scroll transcript atau panel'],
+  ['Tab', 'Autocomplete perintah slash'],
+  ['Enter', 'Kirim pesan'],
+  ['Alt+Enter', 'Baris baru'],
+  ['Esc', 'Tutup panel / bersihkan input'],
+  ['Up / Down', 'Riwayat input'],
+  ['Ctrl+A / Ctrl+E', 'Awal / akhir baris'],
+  ['Ctrl+W', 'Hapus kata sebelum kursor'],
+];
+
+function loadHistory() {
+  try {
+    if (!fs.existsSync(HISTORY_FILE)) return [];
+    const raw = fs.readFileSync(HISTORY_FILE, 'utf8').trim();
+    if (!raw) return [];
+    const data = JSON.parse(raw);
+    return Array.isArray(data) ? data.slice(-200) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHistory(history) {
+  try {
+    fs.mkdirSync(path.dirname(HISTORY_FILE), { recursive: true });
+    fs.writeFileSync(HISTORY_FILE, JSON.stringify(history.slice(-200), null, 2));
+  } catch {}
+}
+
+const OVERLAY_SEQUENCES = [
+  '\u001b[200~', '\u001b[201~', '\u001b[13;2u', '\u001b\r',
+  '\u001b[1;5D', '\u001b[1;5C', '\u001b[3~', '\u001b[5~', '\u001b[6~',
+  '\u001b[1~', '\u001b[4~', '\u001b[7~', '\u001b[8~', '\u001b[H', '\u001b[F',
+  '\u001b[A', '\u001b[B', '\u001b[C', '\u001b[D', '\u001b[Z',
+  '\u001bOA', '\u001bOB', '\u001bOC', '\u001bOD', '\u001bOH', '\u001bOF',
+  '\u001b',
+];
+
+function overlayKey(data) {
+  if (data === '\u001b[A' || data === '\u001bOA') return 'up';
+  if (data === '\u001b[B' || data === '\u001bOB') return 'down';
+  if (data === '\u001b[C' || data === '\u001bOC') return 'right';
+  if (data === '\u001b[D' || data === '\u001bOD') return 'left';
+  if (data === '\u001b[5~') return 'page-up';
+  if (data === '\u001b[6~') return 'page-down';
+  if (data === '\r' || data === '\n') return 'enter';
+  if (data === '\u001b' || data === '\u001b\u001b') return 'escape';
+  if (data === '\u007f' || data === '\b') return 'backspace';
+  if (data === '\u0003') return 'ctrl-c';
+  if (data === '\u000b') return 'ctrl-k';
+  if (data === '\u0004') return 'ctrl-d';
+  if (data === '\u001b[Z') return 'shift-tab';
+  if (data && data.length === 1 && data.charCodeAt(0) >= 32) return `char:${data}`;
+  if (data && !data.startsWith('\u001b') && data.charCodeAt(0) >= 32) return `char:${data}`;
+  return 'other';
+}
+
+function overlayKeys(data) {
+  const input = String(data || '');
+  const keys = [];
+  let text = '';
+  let index = 0;
+  while (index < input.length) {
+    if (input[index] !== '\u001b') {
+      const code = input.charCodeAt(index);
+      if (code < 32 || code === 127) {
+        if (text) {
+          keys.push(`char:${text}`);
+          text = '';
+        }
+        keys.push(overlayKey(input[index]));
+        index += 1;
+        continue;
+      }
+      text += input[index];
+      index += 1;
+      continue;
+    }
+    if (text) {
+      keys.push(`char:${text}`);
+      text = '';
+    }
+    const sequence = OVERLAY_SEQUENCES.find((item) => input.startsWith(item, index));
+    if (sequence) {
+      keys.push(overlayKey(sequence));
+      index += sequence.length;
+    } else {
+      keys.push('escape');
+      index += 1;
+    }
+  }
+  if (text) keys.push(`char:${text}`);
+  return keys;
+}
+
+class App {
+  constructor(options = {}) {
+    this.term = options.terminal || new Terminal();
+    this.editor = new Editor({ history: loadHistory() });
+    this.capture = new Capture();
+    this.commandList = commands.list();
+    this.activity = [];
+    this.busy = false;
+    this.dirty = true;
+    this.spinner = 0;
+    this.lastCtrlC = 0;
+    this.timer = null;
+    this.mode = 'chat';
+    this.session = null;
+    this.overlay = null;
+    this.toast = null;
+    this.steps = [];
+    this.assistantMessage = null;
+    this.state = {
+      screen: 'chat',
+      mode: 'chat',
+      busy: false,
+      busyLabel: '',
+      spinner: 0,
+      messages: [],
+      session: {},
+      sessions: [],
+      input: { text: '', cursor: 0 },
+      scroll: 0,
+      toast: null,
+      status: {},
+      commandList: this.commandList,
+      overlay: null,
+      activity: this.activity,
+      steps: [],
+    };
+  }
+
+  async launch() {
+    if (!this.term.isTTY) return false;
+    this.loadSession();
+    this.refreshStatus();
+    this.term.enter();
+    this.term.setTitle('EXELYN BABU');
+    this.term.onData((data) => this.handleData(data));
+    this.term.onResize(() => {
+      this.dirty = true;
+      this.render();
+    });
+    this.installSignals();
+    const started = features.autoStartGateways();
+    if (started.length) this.showToast(`Gateway aktif: ${started.join(', ')}`, 'success', 5000);
+    this.render();
+    this.timer = setInterval(() => this.tick(), 80);
+    return true;
+  }
+
+  installSignals() {
+    if (this._signalsInstalled) return;
+    this._signalsInstalled = true;
+    process.on('SIGTERM', () => this.quit());
+    process.on('SIGINT', () => {
+      if (!this.term.active) return;
+      this.handleCtrlC();
+    });
+    process.on('uncaughtException', (err) => {
+      try {
+        this.capture.stop();
+      } catch {}
+      this.busy = false;
+      this.state.busy = false;
+      this.handleError(err);
+    });
+    process.on('unhandledRejection', (err) => {
+      try {
+        this.capture.stop();
+      } catch {}
+      this.busy = false;
+      this.state.busy = false;
+      this.handleError(err);
+    });
+  }
+
+  loadSession() {
+    const latest = sessions.latestSession();
+    this.session = latest || sessions.createSession('Sesi baru');
+    this.state.session = this.session;
+    this.state.messages = this.session.messages.slice();
+    this.state.sessions = sessions.listSessions();
+  }
+
+  refreshStatus() {
+    if (!this.session) return;
+    const status = features.getStatus({
+      sessionTitle: this.session.title,
+      sessionMessages: this.session.messages.length,
+    });
+    this.state.status = status;
+    this.state.sessions = sessions.listSessions();
+    this.state.session = this.session;
+  }
+
+  syncState() {
+    this.state.busy = this.busy;
+    this.state.spinner = this.spinner;
+    this.state.input = { text: this.editor.text, cursor: this.editor.cursor };
+    this.state.mode = this.mode;
+    this.state.overlay = this.overlay;
+    this.state.toast = this.toast;
+    this.state.activity = this.activity;
+    this.state.steps = this.steps;
+    this.state.screen = this.overlay ? this.overlay.type : 'chat';
+  }
+
+  tick() {
+    if (this.term.suspended) return;
+    if (this.toast && this.toast.until <= Date.now()) {
+      this.toast = null;
+      this.dirty = true;
+    }
+    if (this.busy) {
+      this.spinner += 1;
+      this.dirty = true;
+    }
+    if (this.dirty) this.render();
+  }
+
+  render() {
+    if (this.term.suspended) return;
+    this.syncState();
+    const { lines, cursor } = renderFrame(this.state, this.term.size());
+    this.term.render(lines, cursor);
+    this.dirty = false;
+  }
+
+  scheduleRender() {
+    this.dirty = true;
+  }
+
+  handleData(data) {
+    if (this.overlay) {
+      this.handleOverlayData(data);
+      return;
+    }
+
+    const action = this.editor.handle(data, { commands: this.commandList });
+    switch (action.type) {
+      case 'submit':
+        this.submit(action.value);
+        break;
+      case 'page-up':
+        this.scrollBy(10);
+        break;
+      case 'page-down':
+        this.scrollBy(-10);
+        break;
+      case 'ctrl-k':
+        this.openPalette();
+        break;
+      case 'ctrl-l':
+        this.clearView();
+        break;
+      case 'ctrl-t':
+      case 'shift-tab':
+        this.toggleMode();
+        break;
+      case 'ctrl-c':
+        this.handleCtrlC();
+        break;
+      case 'ctrl-d':
+        if (this.editor.text.trim() === '') this.quit();
+        break;
+      case 'escape':
+        if (this.editor.text) {
+          this.editor.clear();
+          this.dirty = true;
+        } else if (this.toast) {
+          this.toast = null;
+          this.dirty = true;
+        }
+        break;
+      case 'edit':
+      case 'insert':
+      case 'tab':
+        this.dirty = true;
+        break;
+      default:
+        break;
+    }
+    if (action.handled) this.dirty = true;
+  }
+
+  submit(value) {
+    const text = String(value || '').trim();
+    if (!text) return;
+    const isCommand = text.startsWith('/');
+    if (this.busy && !isCommand) {
+      this.showToast('Tunggu task selesai dulu, lalu kirim pesan.', 'warn');
+      return;
+    }
+    this.editor.pushHistory(text);
+    saveHistory(this.editor.history);
+    this.editor.clear();
+    this.state.input = { text: '', cursor: 0 };
+    this.dirty = true;
+
+    if (text.startsWith('/')) {
+      const parsed = commands.parse(text);
+      if (!parsed || !parsed.command) {
+        this.addMessage({ role: 'error', content: `Perintah tidak dikenal: ${text.split(' ')[0]}. Coba /help.` });
+        this.render();
+        return;
+      }
+      Promise.resolve(this.executeCommand(parsed)).catch((err) => this.handleError(err));
+      return;
+    }
+
+    this.addMessage({ role: 'user', content: text });
+    this.state.scroll = 0;
+    this.render();
+
+    if (this.mode === 'crew') this.runCrew(text).catch((err) => this.handleError(err));
+    else this.runAgent(text).catch((err) => this.handleError(err));
+  }
+
+  addMessage(message) {
+    if (!this.session) this.loadSession();
+    const entry = {
+      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      ts: Date.now(),
+      ...message,
+    };
+    this.session.messages.push(entry);
+    this.state.messages.push(entry);
+    if (this.session.title === 'Sesi baru' && entry.role === 'user') {
+      this.session.title = sessions.deriveTitle(entry.content);
+      this.state.status.sessionTitle = this.session.title;
+    }
+    sessions.saveSession(this.session);
+    this.state.status.sessionMessages = this.session.messages.length;
+    this.state.session = this.session;
+    this.dirty = true;
+    return entry;
+  }
+
+  saveSession() {
+    if (!this.session) return;
+    sessions.saveSession(this.session);
+    this.state.sessions = sessions.listSessions();
+    this.state.session = this.session;
+  }
+
+  mergeActivity(lines) {
+    if (!lines || lines.length === 0) return;
+    for (const line of lines) this.activity.push(line);
+    if (this.activity.length > 600) this.activity = this.activity.slice(-600);
+    this.state.activity = this.activity;
+    if (this.overlay && this.overlay.type === 'logs') {
+      this.overlay.body = this.logsBody();
+    }
+  }
+
+  updateStep(event) {
+    const role = event.role || 'step';
+    const existing = this.steps.find((step) => step.role === role);
+    const status = event.phase === 'done' ? (event.ok === false ? 'failed' : 'done') : 'running';
+    if (existing) existing.status = status;
+    else this.steps.push({ role, status });
+    this.state.steps = this.steps;
+    this.dirty = true;
+  }
+
+  providerAvailable() {
+    try {
+      return require('../provider/router').hasAnyProvider();
+    } catch {
+      return false;
+    }
+  }
+
+  async runAgent(input, options = {}) {
+    if (this.busy) {
+      this.showToast('Masih ada task berjalan. Tunggu selesai dulu.', 'warn');
+      return;
+    }
+    if (options.recordUser) this.addMessage({ role: 'user', content: input });
+    const providerTask = options.forceIntent && options.forceIntent !== 'chat';
+    if (providerTask && !this.providerAvailable()) {
+      this.addMessage({
+        role: 'error',
+        content: 'API key belum di-set. Buka /settings buat pilih provider, atau isi .env dulu ya.',
+      });
+      this.render();
+      return;
+    }
+    this.busy = true;
+    this.steps = [];
+    this.state.busyLabel = `menghubungi ${features.currentProvider()}`;
+    this.assistantMessage = this.addMessage({
+      role: 'assistant',
+      name: this.state.status.agentName || 'Exelyn Babu',
+      content: '',
+      streaming: true,
+    });
+    this.capture.start();
+    this.render();
+
+    try {
+      const orchestrator = require('../orchestrator');
+      const result = await orchestrator.run(input, {
+        stream: true,
+        mode: this.mode,
+        forceIntent: options.forceIntent,
+        onToken: (token) => {
+          this.assistantMessage.content += token;
+          this.dirty = true;
+        },
+        onStep: (event) => this.updateStep(event),
+      });
+
+      if (!result || result.success === false) {
+        this.assistantMessage.role = 'error';
+        this.assistantMessage.content =
+          (result && (result.clarification || result.error)) || 'Task gagal dijalankan.';
+      } else {
+        const output = (result.output || this.assistantMessage.content || '').trim();
+        this.assistantMessage.content = output || 'Selesai.';
+        if (result.savedFiles && result.savedFiles.length) {
+          this.addMessage({
+            role: 'tool',
+            name: 'builder',
+            content: `File tersimpan:\n${result.savedFiles.map((file) => `  ${file}`).join('\n')}`,
+          });
+        }
+        if (result.steps && result.steps.length) {
+          this.steps = result.steps.map((step) => ({
+            role: step.role,
+            status: step.ok ? 'done' : 'failed',
+          }));
+        }
+      }
+    } catch (err) {
+      this.assistantMessage.role = 'error';
+      this.assistantMessage.content = `Terjadi error: ${err.message}`;
+    } finally {
+      const logs = this.capture.stop();
+      this.mergeActivity(logs);
+      this.assistantMessage.streaming = false;
+      this.busy = false;
+      this.state.busy = false;
+      this.state.scroll = 0;
+      this.refreshStatus();
+      this.saveSession();
+      this.render();
+    }
+  }
+
+  async runCrew(task, options = {}) {
+    if (this.busy) {
+      this.showToast('Masih ada task berjalan. Tunggu selesai dulu.', 'warn');
+      return;
+    }
+    if (options.recordUser) this.addMessage({ role: 'user', content: task });
+    if (!this.providerAvailable()) {
+      this.addMessage({
+        role: 'error',
+        content: 'API key belum di-set. Crew butuh provider aktif. Buka /settings atau isi .env dulu.',
+      });
+      this.render();
+      return;
+    }
+    this.busy = true;
+    this.steps = [];
+    this.state.busyLabel = 'crew bekerja';
+    this.addMessage({ role: 'system', content: `Crew session dimulai · ${task}` });
+    this.capture.start();
+    this.render();
+
+    try {
+      const { createCrew } = require('../agent/crew');
+      const crew = createCrew((message) => {
+        const content = String(message.message || '').slice(0, 5000);
+        if (!content.trim()) return;
+        this.addMessage({ role: 'crew', name: message.role || 'Crew', content, ts: message.ts });
+        this.dirty = true;
+      });
+      const result = await crew.pm.run(task);
+      if (result && result.ok) {
+        const summary = [
+          result.approved ? 'Project selesai dan approved.' : 'Project selesai dengan catatan.',
+          result.savedFiles && result.savedFiles.length ? `File: ${result.savedFiles.join(', ')}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+        this.addMessage({ role: 'assistant', name: 'Crew', content: summary });
+      } else {
+        this.addMessage({ role: 'error', content: 'Crew gagal menyelesaikan task.' });
+      }
+    } catch (err) {
+      this.addMessage({ role: 'error', content: `Crew error: ${err.message}` });
+    } finally {
+      const logs = this.capture.stop();
+      this.mergeActivity(logs);
+      this.busy = false;
+      this.state.busy = false;
+      this.state.scroll = 0;
+      this.refreshStatus();
+      this.saveSession();
+      this.render();
+    }
+  }
+
+  async withBusy(label, fn) {
+    if (this.busy) {
+      this.showToast('Masih ada task berjalan. Tunggu selesai dulu.', 'warn');
+      return null;
+    }
+    this.busy = true;
+    this.state.busyLabel = label;
+    this.capture.start();
+    this.render();
+    try {
+      return await fn();
+    } catch (err) {
+      this.handleError(err);
+      return null;
+    } finally {
+      const logs = this.capture.stop();
+      this.mergeActivity(logs);
+      this.busy = false;
+      this.state.busy = false;
+      this.refreshStatus();
+      this.saveSession();
+      this.render();
+    }
+  }
+
+  toggleMode() {
+    this.mode = this.mode === 'chat' ? 'crew' : 'chat';
+    this.state.mode = this.mode;
+    this.showToast(this.mode === 'crew' ? 'Mode crew aktif — kirim task untuk tim' : 'Mode chat aktif', 'info');
+  }
+
+  setMode(value) {
+    const mode = String(value || '').toLowerCase();
+    if (!['chat', 'crew'].includes(mode)) {
+      this.showToast('Mode harus chat atau crew', 'warn');
+      return;
+    }
+    this.mode = mode;
+    this.state.mode = mode;
+    this.showToast(`Mode ${mode} aktif`, 'success');
+  }
+
+  scrollBy(delta) {
+    if (this.overlay) {
+      this.overlay.scroll = Math.max(0, (this.overlay.scroll || 0) + delta);
+      this.dirty = true;
+      return;
+    }
+    this.state.scroll = Math.max(0, (this.state.scroll || 0) + delta);
+    this.dirty = true;
+  }
+
+  clearView() {
+    this.state.messages = [];
+    this.state.scroll = 0;
+    this.showToast('Tampilan dibersihkan · riwayat sesi tetap tersimpan', 'info');
+  }
+
+  newSession() {
+    this.saveSession();
+    this.session = sessions.createSession('Sesi baru');
+    this.state.session = this.session;
+    this.state.messages = [];
+    this.state.scroll = 0;
+    this.refreshStatus();
+    this.showToast('Sesi baru dibuat', 'success');
+  }
+
+  switchSession(id) {
+    this.saveSession();
+    const next = sessions.loadSession(id);
+    if (!next) {
+      this.showToast('Sesi tidak ditemukan', 'error');
+      return;
+    }
+    this.session = next;
+    this.state.session = next;
+    this.state.messages = next.messages.slice();
+    this.state.scroll = 0;
+    this.refreshStatus();
+    this.closeOverlay();
+    this.showToast(`Sesi: ${next.title}`, 'success');
+  }
+
+  showToast(text, kind = 'info', ms = 4000) {
+    this.toast = { text, kind, until: Date.now() + ms };
+    this.state.toast = this.toast;
+    this.dirty = true;
+  }
+
+  handleError(err) {
+    const message = err && err.message ? err.message : String(err);
+    this.showToast(message, 'error', 6000);
+    this.dirty = true;
+  }
+
+  handleCtrlC() {
+    const now = Date.now();
+    if (this.editor.text) {
+      this.editor.clear();
+      this.lastCtrlC = now;
+      this.showToast('Input dibersihkan · Ctrl+C lagi untuk keluar', 'warn');
+      this.dirty = true;
+      return;
+    }
+    if (now - this.lastCtrlC < 2200) {
+      this.quit();
+      return;
+    }
+    this.lastCtrlC = now;
+    this.showToast('Tekan Ctrl+C lagi untuk keluar', 'warn');
+    this.dirty = true;
+  }
+
+  quit() {
+    if (this._quitting) return;
+    this._quitting = true;
+    try {
+      this.capture.stop();
+    } catch {}
+    if (this.timer) clearInterval(this.timer);
+    try {
+      this.saveSession();
+      saveHistory(this.editor.history);
+    } catch {}
+    this.term.leave();
+    process.exit(0);
+  }
+
+  openOverlay(overlay) {
+    this.overlay = { index: 0, scroll: 0, ...overlay };
+    this.state.overlay = this.overlay;
+    this.dirty = true;
+  }
+
+  openBody(title, body, footer = '↑↓ scroll · esc tutup') {
+    this.openOverlay({ type: 'body', title, body, footer });
+  }
+
+  openItems(title, items, footer = '↑↓ pilih · ⏎ buka · esc tutup') {
+    this.openOverlay({ type: 'items', title, items, footer });
+  }
+
+  closeOverlay() {
+    this.overlay = null;
+    this.state.overlay = null;
+    this.dirty = true;
+  }
+
+  openPalette() {
+    this.openOverlay({
+      type: 'palette',
+      title: 'Command palette',
+      query: '',
+      items: this.filterPalette(''),
+      footer: '↑↓ pilih · ⏎ jalankan · esc tutup',
+    });
+  }
+
+  filterPalette(query) {
+    const q = String(query || '').toLowerCase();
+    return this.commandList
+      .map((command) => {
+        const name = command.name.toLowerCase();
+        const aliases = (command.aliases || []).map((alias) => alias.toLowerCase());
+        let score = -1;
+        if (name.startsWith(q)) score = 0;
+        else if (aliases.some((alias) => alias.startsWith(q))) score = 1;
+        else if (name.includes(q)) score = 2;
+        else if (aliases.some((alias) => alias.includes(q))) score = 3;
+        else if (command.description.toLowerCase().includes(q)) score = 4;
+        return { command, score };
+      })
+      .filter((entry) => entry.score >= 0)
+      .sort((a, b) => a.score - b.score)
+      .map((entry) => ({
+        name: entry.command.name,
+        description: entry.command.description,
+        command: entry.command,
+      }));
+  }
+
+  handleOverlayData(data) {
+    for (const key of overlayKeys(data)) {
+      if (!this.overlay) return;
+      if (key === 'escape' || key === 'ctrl-c' || key === 'ctrl-k') {
+        this.closeOverlay();
+        return;
+      }
+
+      if (this.overlay.type === 'palette') {
+        if (key === 'up') this.overlay.index = Math.max(0, this.overlay.index - 1);
+        else if (key === 'down') this.overlay.index = Math.min((this.overlay.items.length || 1) - 1, this.overlay.index + 1);
+        else if (key === 'page-up') this.overlay.index = Math.max(0, this.overlay.index - 6);
+        else if (key === 'page-down') this.overlay.index = Math.min((this.overlay.items.length || 1) - 1, this.overlay.index + 6);
+        else if (key === 'backspace') {
+          this.overlay.query = String(this.overlay.query || '').slice(0, -1);
+          this.overlay.items = this.filterPalette(this.overlay.query);
+          this.overlay.index = 0;
+        } else if (key === 'enter') {
+          const item = this.overlay.items[this.overlay.index];
+          this.closeOverlay();
+          if (item) this.runPaletteItem(item);
+          return;
+        } else if (key.startsWith('char:')) {
+          this.overlay.query = String(this.overlay.query || '') + key.slice(5);
+          this.overlay.items = this.filterPalette(this.overlay.query);
+          this.overlay.index = 0;
+        }
+        this.dirty = true;
+        continue;
+      }
+
+      const items = this.overlay.items || [];
+      if (key === 'up') {
+        if (items.length) this.overlay.index = Math.max(0, this.overlay.index - 1);
+        else this.overlay.scroll = Math.max(0, (this.overlay.scroll || 0) - 1);
+      } else if (key === 'down') {
+        if (items.length) this.overlay.index = Math.min(items.length - 1, this.overlay.index + 1);
+        else this.overlay.scroll = (this.overlay.scroll || 0) + 1;
+      } else if (key === 'page-up') {
+        if (items.length) this.overlay.index = Math.max(0, this.overlay.index - 8);
+        else this.overlay.scroll = Math.max(0, (this.overlay.scroll || 0) - 10);
+      } else if (key === 'page-down') {
+        if (items.length) this.overlay.index = Math.min(items.length - 1, this.overlay.index + 8);
+        else this.overlay.scroll = (this.overlay.scroll || 0) + 10;
+      } else if (key === 'enter') {
+        const item = items[this.overlay.index];
+        if (item) this.activateOverlayItem(item);
+      } else if (key === 'char:n' && this.overlay.type === 'sessions') {
+        this.newSession();
+        this.closeOverlay();
+        return;
+      } else if (key === 'char:q') {
+        this.closeOverlay();
+        return;
+      }
+      this.dirty = true;
+    }
+  }
+
+  runPaletteItem(item) {
+    const command = item.command;
+    const needsArgs = /[<[]/.test(command.usage);
+    if (needsArgs) {
+      this.editor.setText(`/${command.name} `);
+      this.state.input = { text: this.editor.text, cursor: this.editor.cursor };
+      this.dirty = true;
+      return;
+    }
+    Promise.resolve(
+      this.executeCommand({ name: command.name, command, args: '', raw: `/${command.name}` })
+    ).catch((err) => this.handleError(err));
+  }
+
+  activateOverlayItem(item) {
+    if (item.action === 'switch-session') {
+      this.switchSession(item.value);
+      return;
+    }
+    if (item.action === 'set-provider') {
+      const result = features.setProvider(item.value);
+      this.closeOverlay();
+      this.refreshStatus();
+      this.showToast(result.ok ? `Provider: ${result.provider}${result.warning ? ` · ${result.warning}` : ''}` : result.error, result.ok ? (result.warning ? 'warn' : 'success') : 'error', 6000);
+      return;
+    }
+    if (item.action === 'set-mode') {
+      this.closeOverlay();
+      this.setMode(item.value);
+      return;
+    }
+    if (item.action === 'prefill') {
+      this.closeOverlay();
+      this.editor.setText(item.value);
+      this.state.input = { text: this.editor.text, cursor: this.editor.cursor };
+      this.dirty = true;
+      return;
+    }
+    if (item.action === 'open-command') {
+      this.closeOverlay();
+      const command = commands.resolve(item.value);
+      Promise.resolve(
+        this.executeCommand({ name: item.value, command, args: item.args || '', raw: `/${item.value}` })
+      ).catch((err) => this.handleError(err));
+      return;
+    }
+    if (item.action === 'read-file') {
+      this.openRead(item.value);
+      return;
+    }
+    if (item.action === 'list-dir') {
+      this.openList(item.value);
+      return;
+    }
+  }
+
+  executeCommand(parsed) {
+    const name = parsed.command ? parsed.command.name : parsed.name;
+    const args = parsed.args || '';
+    switch (name) {
+      case 'help':
+        return this.openBody('Perintah & shortcut', this.helpBody(), '↑↓ scroll · esc tutup');
+      case 'keys':
+        return this.openBody('Keyboard shortcut', this.keysBody());
+      case 'status':
+        return this.openBody('Status', this.statusBody());
+      case 'clear':
+        return this.clearView();
+      case 'new':
+        return this.newSession();
+      case 'sessions':
+        return this.openSessions();
+      case 'settings':
+        return this.openSettings();
+      case 'about':
+        return this.openBody('Tentang Exelyn Babu', this.aboutBody());
+      case 'doctor':
+        return this.openBody('Doctor', this.doctorBody());
+      case 'logs':
+        return this.openBody('Activity log', this.logsBody());
+      case 'banner':
+        return this.openBody('EXELYN BABU', this.bannerBody(), 'esc tutup');
+      case 'exit':
+        return this.quit();
+      case 'mode':
+        return args ? this.setMode(args.split(/\s+/)[0]) : this.openBody('Mode', this.modeBody());
+      case 'chat':
+        if (!args) return this.showToast('Pakai: /chat <pesan>', 'warn');
+        return this.runAgent(args, { forceIntent: 'chat', recordUser: true });
+      case 'crew':
+        if (args) return this.runCrew(args, { recordUser: true });
+        this.setMode('crew');
+        return;
+      case 'research':
+        if (!args) return this.showToast('Pakai: /research <topik>', 'warn');
+        return this.runAgent(args, { forceIntent: 'research', recordUser: true });
+      case 'build':
+        if (!args) return this.showToast('Pakai: /build <task>', 'warn');
+        return this.runAgent(args, { forceIntent: 'build', recordUser: true });
+      case 'fix':
+        if (!args) return this.showToast('Pakai: /fix <error atau kode>', 'warn');
+        return this.runAgent(args, { forceIntent: 'fix', recordUser: true });
+      case 'automate':
+        if (!args) return this.showToast('Pakai: /automate <task>', 'warn');
+        return this.runAgent(args, { forceIntent: 'automation', recordUser: true });
+      case 'learn':
+        return this.runLearn(args);
+      case 'docs':
+        return this.openBody('Knowledge base', this.docsBody());
+      case 'memory':
+        return this.openBody('Memory', this.memoryBody());
+      case 'profile':
+        return this.openBody('Profil user', this.profileBody());
+      case 'read':
+        return this.openRead(args);
+      case 'ls':
+        return this.openList(args);
+      case 'tools':
+        return this.openBody('Tools', this.toolsBody());
+      case 'tool':
+        return this.runToolCommand(args);
+      case 'stats':
+        return this.openBody('Statistik', this.statsBody());
+      case 'tasks':
+        return this.openBody('Task queue', this.tasksBody());
+      case 'task-add':
+        if (!args) return this.showToast('Pakai: /task-add <deskripsi>', 'warn');
+        features.addTask(args);
+        this.showToast('Task ditambahkan ke queue', 'success');
+        return;
+      case 'task-clear':
+        {
+          const result = features.clearDoneTasks();
+          this.showToast(`${result.removed} task selesai dihapus · ${result.remaining} tersisa`, 'success');
+        }
+        return;
+      case 'daemon':
+        return this.runDaemon(args);
+      case 'crew-daemon':
+        return this.runCrewDaemon(args);
+      case 'update':
+        return this.runUpdate();
+      case 'check-update':
+        return this.runCheckUpdate();
+      case 'changelog':
+        return this.runChangelog();
+      case 'build-binary':
+        return this.runBuildBinary();
+      case 'clean':
+        return this.runClean(args);
+      case 'provider':
+        return this.runProvider(args);
+      case 'model':
+        return this.runModel(args);
+      case 'gateway':
+        return this.runGateway(args);
+      case 'setup':
+        return this.runSetup();
+      case 'version':
+        this.showToast(`${this.state.status.agentName || 'Exelyn Babu'} ${this.state.status.version || ''}`, 'info');
+        return;
+      default:
+        this.addMessage({ role: 'error', content: `Perintah /${name} belum diimplementasikan.` });
+        return;
+    }
+  }
+
+  helpBody() {
+    const width = this.term?.size().cols || 80;
+    const compact = width < 100;
+    const lines = [];
+    for (const [group, list] of commands.groups()) {
+      lines.push(c.brandBold(group.toUpperCase()));
+      for (const command of list) {
+        if (compact) {
+          for (const line of wrapText(command.usage, Math.max(10, width - 6))) {
+            lines.push(`  ${c.brand(line)}`);
+          }
+          for (const line of wrapText(command.description, Math.max(10, width - 10))) {
+            lines.push(`    ${c.muted(line)}`);
+          }
+        } else {
+          lines.push(`  ${c.brand(command.usage.padEnd(30))} ${c.muted(command.description)}`);
+        }
+      }
+      lines.push('');
+    }
+    lines.push(c.brandBold('SHORTCUT'));
+    for (const [key, description] of SHORTCUTS) {
+      if (compact) {
+        lines.push(`  ${c.key(key)}`);
+        lines.push(`    ${c.muted(description)}`);
+      } else {
+        lines.push(`  ${c.key(key.padEnd(16))} ${c.muted(description)}`);
+      }
+    }
+    return lines;
+  }
+
+  keysBody() {
+    const width = this.term?.size().cols || 80;
+    const compact = width < 60;
+    const lines = [c.brandBold('KEYBOARD'), ''];
+    for (const [key, description] of SHORTCUTS) {
+      if (compact) {
+        lines.push(`  ${c.key(key)}`);
+        lines.push(`    ${c.muted(description)}`);
+      } else {
+        lines.push(`  ${c.key(key.padEnd(16))} ${c.muted(description)}`);
+      }
+    }
+    lines.push('', c.faint('Tip: command palette (Ctrl+K) bisa mencari berdasarkan nama atau deskripsi.'));
+    return lines;
+  }
+
+  modeBody() {
+    return [
+      `${c.brand(`${glyphs.brand} Chat`)} ${c.muted('satu agent, pipeline otomatis (chat, build, fix, research, automation)')}`,
+      `${c.brandAlt(`${glyphs.crew} Crew`)} ${c.muted('tim PM, Architect, Builder, QA, Researcher dengan diskusi')}`,
+      '',
+      `${c.faint('Aktif sekarang:')} ${c.strong(this.mode)}`,
+      `${c.faint('Ganti:')} ${c.key('/mode chat')} ${c.faint('atau')} ${c.key('/mode crew')} ${c.faint('· Ctrl+T')}`,
+    ];
+  }
+
+  statusBody() {
+    const s = this.state.status || {};
+    const gatewayLine = (gateway) => {
+      if (gateway.running) return c.success(`aktif (PID ${gateway.pid})`);
+      if (gateway.enabled) return c.warn('enabled tapi belum jalan');
+      return c.faint('mati');
+    };
+    return [
+      `${c.faint('agent')} ${c.text(s.agentName || 'Exelyn Babu')} ${c.faint('·')} ${c.text(s.version || '')}`,
+      `${c.faint('provider')} ${c.text(s.provider || 'n/a')} ${c.faint('·')} ${s.online ? c.success('online') : c.error('API key belum di-set')}`,
+      `${c.faint('model')} ${c.text(s.model || 'default')}`,
+      `${c.faint('memory')} ${c.text(`${s.memory?.short || 0} short · ${s.memory?.long || 0} long · ${s.memory?.skills || 0} skills`)}`,
+      `${c.faint('tools')} ${c.text(String(s.toolCount || 0))}`,
+      `${c.faint('daemon')} ${s.daemon ? c.success('aktif') : c.faint('mati')}`,
+      `${c.faint('crew daemon')} ${s.crewDaemon?.running ? c.success(`aktif (PID ${s.crewDaemon.pid})`) : c.faint('mati')}`,
+      `${c.faint('telegram')} ${gatewayLine(s.gateways?.telegram || {})}`,
+      `${c.faint('whatsapp')} ${gatewayLine(s.gateways?.whatsapp || {})}`,
+      '',
+      `${c.faint('session')} ${c.text(this.session?.title || '')} ${c.faint('·')} ${c.text(`${this.session?.messages.length || 0} pesan`)}`,
+      `${c.faint('updated')} ${c.text(formatRelative(this.session?.updatedAt))}`,
+    ];
+  }
+
+  aboutBody() {
+    return [
+      c.brandBold('EXELYN BABU'),
+      c.muted('Terminal intelligence buat Termux, Linux, dan terminal desktop.'),
+      '',
+      `${c.faint('versi')} ${c.text(this.state.status.version || 'dev')}`,
+      `${c.faint('agent')} ${c.text(this.state.status.agentName || 'Exelyn Babu')}`,
+      `${c.faint('runtime')} ${c.text(`Node ${process.version}`)}`,
+      `${c.faint('arsitektur')} ${c.text('modular multi-agent · orchestrator · RAG · memory · crew')}`,
+      '',
+      c.brandBold('FITUR'),
+      ...commands.groups().entries().map(([group, list]) => `  ${c.brand(group)} ${c.faint(`${list.length} perintah`)}`),
+      '',
+      c.faint('Semua fitur CLI lama tetap tersedia dari TUI ini, termasuk build, fix, research, automation, crew, RAG, memory, daemon, gateway, update, plugin, dan Termux:API.'),
+    ];
+  }
+
+  doctorBody() {
+    const checks = features.doctor();
+    return checks.map((check) => {
+      const mark = check.ok ? c.success(glyphs.ok) : c.warn(glyphs.fail);
+      return `${mark} ${c.text(check.label.padEnd(20))} ${c.faint(check.detail)}`;
+    });
+  }
+
+  logsBody() {
+    if (this.activity.length === 0) return [c.faint('Belum ada log aktivitas. Jalankan task dulu.')];
+    return this.activity.slice(-250).map((line) => c.muted(line));
+  }
+
+  bannerBody() {
+    const width = Math.max(20, Math.min(96, (this.term.size().cols || 80) - 8));
+    return renderBanner(width, {
+      version: this.state.status.version || '',
+      provider: this.state.status.provider || '',
+    });
+  }
+
+  memoryBody() {
+    let memory;
+    try {
+      memory = require('../utils/memory_engine').loadMemory();
+    } catch {
+      return [c.error('Gagal membaca memory.')];
+    }
+    const lines = [];
+    const section = (title, items, formatter) => {
+      lines.push(c.brandBold(title));
+      if (!items || items.length === 0) lines.push(`  ${c.faint('(kosong)')}`);
+      else for (const item of items) lines.push(`  ${formatter(item)}`);
+      lines.push('');
+    };
+    section('SHORT-TERM', memory.short.slice(-10), (item) => `${c.muted('›')} ${c.text(truncateAnsi(item.input, 60))} ${c.faint(formatRelative(item.ts))}`);
+    section('LONG-TERM', memory.long.slice(-10), (item) => `${c.muted('·')} ${c.text(truncateAnsi(item.content, 70))}`);
+    section('SKILLS', memory.skills.slice(-10), (item) => `${c.muted('◆')} ${c.text(truncateAnsi(item.pattern, 60))} ${c.faint((item.roles || []).join(' → '))}`);
+    lines.push(c.brandBold('PROFIL'));
+    lines.push(`  ${c.faint('tone')} ${c.text(memory.profile?.tone || 'santai')}`);
+    lines.push(`  ${c.faint('preferensi')} ${c.text((memory.profile?.preferences || []).join(', ') || '-')}`);
+    return lines;
+  }
+
+  profileBody() {
+    const profile = this.state.status.memory?.profile || {};
+    return [
+      `${c.faint('nama')} ${c.text(profile.name || process.env.USER_NAME || 'user')}`,
+      `${c.faint('tone')} ${c.text(profile.tone || 'santai')}`,
+      `${c.faint('preferensi')} ${c.text((profile.preferences || []).join(', ') || '-')}`,
+      `${c.faint('updated')} ${c.text(profile.updatedAt || '-')}`,
+      '',
+      c.faint('Profil diperbarui otomatis dari gaya bicara dan preferensi yang terdeteksi.'),
+    ];
+  }
+
+  docsBody() {
+    const docs = features.listDocuments();
+    const lines = [c.brandBold('KNOWLEDGE BASE'), ''];
+    if (docs.length === 0) {
+      lines.push(c.faint('Belum ada dokumen. Pakai /learn <file.pdf|txt> untuk menambahkan.'));
+    } else {
+      for (const doc of docs) {
+        lines.push(`${c.muted('·')} ${c.text(doc.source)} ${c.faint(`${doc.chunks} chunks · ${formatRelative(doc.ts)}`)}`);
+      }
+    }
+    return lines;
+  }
+
+  toolsBody() {
+    const info = features.toolInfo();
+    const lines = [c.brandBold('PLUGIN')];
+    if (info.plugins.length === 0) lines.push(`  ${c.faint('(tidak ada)')}`);
+    for (const plugin of info.plugins) lines.push(`  ${c.brand(plugin.name.padEnd(14))} ${c.muted(plugin.description || '')}`);
+    lines.push('', c.brandBold('TERMUX:API'));
+    if (info.termux.length === 0) lines.push(`  ${c.faint('(tidak tersedia)')}`);
+    for (const tool of info.termux) lines.push(`  ${c.brand(tool.name.padEnd(14))} ${c.muted(tool.description || '')}`);
+    lines.push('', c.faint('Jalankan: /tool <nama> <input>'));
+    return lines;
+  }
+
+  statsBody() {
+    const s = features.stats();
+    const uptime = Math.floor(s.uptime);
+    const hours = Math.floor(uptime / 3600);
+    const minutes = Math.floor((uptime % 3600) / 60);
+    const seconds = uptime % 60;
+    const memoryMb = (s.memory.heapUsed / 1024 / 1024).toFixed(1);
+    return [
+      `${c.faint('uptime')} ${c.text(`${hours}j ${minutes}m ${seconds}s`)}`,
+      `${c.faint('requests')} ${c.text(String(s.requests || 0))}`,
+      `${c.faint('chat')} ${c.text(String(s.chatCount || 0))}`,
+      `${c.faint('build')} ${c.text(String(s.buildCount || 0))}`,
+      `${c.faint('research')} ${c.text(String(s.reactCount || 0))}`,
+      `${c.faint('errors')} ${c.text(String(s.errors || 0))}`,
+      `${c.faint('heap')} ${c.text(`${memoryMb} MB`)}`,
+      '',
+      `${c.faint('log file')} ${c.text(require('../utils/logger').LOG_FILE)}`,
+    ];
+  }
+
+  tasksBody() {
+    const tasks = features.tasks();
+    if (tasks.length === 0) return [c.faint('Task queue kosong. Pakai /task-add <deskripsi>.')];
+    return [
+      c.brandBold('TASK QUEUE'),
+      '',
+      ...tasks.slice(-20).reverse().map((task) => {
+        const icon = { pending: c.warn('○'), running: c.brand('◐'), done: c.success(glyphs.ok), failed: c.error(glyphs.fail) }[task.status] || c.faint('?');
+        return `${icon} ${c.text(truncateAnsi(task.input, 54))} ${c.faint(`${task.progress || 0}%`)}`;
+      }),
+    ];
+  }
+
+  openSessions() {
+    const list = sessions.listSessions();
+    const items = list.map((entry) => ({
+      label: entry.title || 'Sesi baru',
+      description: `${entry.count || 0} pesan · ${formatRelative(entry.updatedAt)}`,
+      active: this.session && entry.id === this.session.id,
+      action: 'switch-session',
+      value: entry.id,
+    }));
+    this.openOverlay({
+      type: 'sessions',
+      title: 'Sesi',
+      items,
+      footer: '↑↓ pilih · ⏎ buka · n sesi baru · esc tutup',
+    });
+  }
+
+  openSettings() {
+    const current = features.currentProvider();
+    const items = features.PROVIDER_IDS.map((id) => {
+      const key = features.PROVIDER_KEYS[id];
+      const hasKey = key ? Boolean(process.env[key]) : true;
+      return {
+        label: id,
+        description: `${key || 'lokal'} ${hasKey ? '✓' : '—'}`,
+        active: id === current,
+        action: 'set-provider',
+        value: id,
+      };
+    });
+    items.push({
+      label: 'model',
+      description: `sekarang: ${this.state.status.model || 'default'}`,
+      action: 'open-command',
+      value: 'model',
+    });
+    items.push({
+      label: 'setup wizard',
+      description: 'ubah API key, identitas, dan model crew',
+      action: 'open-command',
+      value: 'setup',
+    });
+    this.openItems('Settings', items, '↑↓ pilih · ⏎ terapkan · esc tutup');
+    const active = items.findIndex((item) => item.active);
+    if (active >= 0) this.overlay.index = active;
+  }
+
+  openRead(target) {
+    if (!target) return this.showToast('Pakai: /read <file>', 'warn');
+    const result = features.readFile(target);
+    if (!result.ok) return this.showToast(result.error, 'error');
+    const lines = result.content.split('\n');
+    const capped = lines.length > 800 ? [...lines.slice(0, 800), c.faint(`… ${lines.length - 800} baris lagi`)] : lines;
+    this.openBody(`File · ${path.basename(result.path)}`, [c.faint(result.path), '', ...capped.map((line) => c.text(line))]);
+  }
+
+  openList(target) {
+    const result = features.listDir(target || '.');
+    if (!result.ok) return this.showToast(result.error, 'error');
+    const items = result.items.map((item) => ({
+      label: item.type === 'dir' ? `${item.name}/` : item.name,
+      description: item.type === 'dir' ? 'direktori' : `${item.size} B`,
+      action: item.type === 'dir' ? 'list-dir' : 'read-file',
+      value: path.join(result.path, item.name),
+    }));
+    this.openItems(`Direktori · ${result.path}`, items, '↑↓ pilih · ⏎ buka · esc tutup');
+  }
+
+  async runLearn(target) {
+    if (!target) return this.showToast('Pakai: /learn <file>', 'warn');
+    await this.withBusy(`membaca ${path.basename(target)}`, async () => {
+      const result = await features.ingestDocument(target);
+      if (result.ok) {
+        this.addMessage({
+          role: 'system',
+          content: `Dokumen "${result.source}" tersimpan · ${result.chunks} chunks. Sekarang bisa ditanya lewat chat.`,
+        });
+      } else {
+        this.addMessage({ role: 'error', content: `Gagal membaca dokumen: ${result.error}` });
+      }
+    });
+  }
+
+  async runToolCommand(args) {
+    const [name, ...rest] = String(args || '').split(/\s+/);
+    if (!name) return this.showToast('Pakai: /tool <nama> <input>', 'warn');
+    await this.withBusy(`menjalankan ${name}`, async () => {
+      const result = await features.runTool(name, rest.join(' '));
+      if (result.ok) this.addMessage({ role: 'tool', name, content: result.output });
+      else this.addMessage({ role: 'error', content: result.error });
+    });
+  }
+
+  runDaemon(args) {
+    const action = String(args || 'status').split(/\s+/)[0].toLowerCase();
+    if (action === 'start') {
+      const result = features.daemonStart();
+      this.refreshStatus();
+      this.showToast(result.ok ? `Daemon aktif${result.pid ? ` (PID ${result.pid})` : ''}` : result.error, result.ok ? 'success' : 'error');
+      return;
+    }
+    if (action === 'stop') {
+      const result = features.daemonStop();
+      this.refreshStatus();
+      this.showToast(result.ok ? `Daemon dihentikan (PID ${result.pid})` : result.error, result.ok ? 'success' : 'error');
+      return;
+    }
+    const status = features.daemonStatus();
+    const tasks = features.tasks();
+    this.openBody('Daemon', [
+      `${c.faint('status')} ${status.running ? c.success(`aktif (PID ${status.pid})`) : c.faint('mati')}`,
+      `${c.faint('queue')} ${c.text(`${tasks.length} task`)}`,
+      '',
+      `${c.faint('start')} ${c.key('/daemon start')}`,
+      `${c.faint('stop')} ${c.key('/daemon stop')}`,
+    ]);
+  }
+
+  runCrewDaemon(args) {
+    const parts = String(args || 'status').split(/\s+/);
+    const action = (parts[0] || 'status').toLowerCase();
+    const rest = parts.slice(1).join(' ');
+    if (action === 'start') {
+      const result = features.crewDaemonStart();
+      this.refreshStatus();
+      this.showToast(result.ok ? `Crew daemon aktif${result.pid ? ` (PID ${result.pid})` : ''}` : result.error, result.ok ? 'success' : 'error');
+      return;
+    }
+    if (action === 'stop') {
+      const result = features.crewDaemonStop();
+      this.refreshStatus();
+      this.showToast(result.ok ? `Crew daemon dihentikan (PID ${result.pid})` : result.error, result.ok ? 'success' : 'error');
+      return;
+    }
+    if (action === 'add') {
+      if (!rest) return this.showToast('Pakai: /crew-daemon add <task>', 'warn');
+      const task = features.crewDaemonAdd(rest);
+      this.showToast(`Task crew ditambahkan (ID ${task.id})`, 'success');
+      return;
+    }
+    if (action === 'log') {
+      const lines = features.crewDaemonLog(120);
+      this.openBody('Crew daemon log', lines.length ? lines.map((line) => c.muted(line)) : [c.faint('Log kosong.')]);
+      return;
+    }
+    const status = features.crewDaemonStatus();
+    const lines = [
+      `${c.faint('status')} ${status.running ? c.success(`aktif (PID ${status.pid})`) : c.faint('mati')}`,
+      `${c.faint('queue')} ${c.text(`${status.counts.pending} pending · ${status.counts.running} running · ${status.counts.done} done · ${status.counts.failed} failed`)}`,
+      '',
+      ...status.tasks.slice(-10).reverse().map((task) => {
+        const icon = { pending: '○', running: '◐', done: glyphs.ok, failed: glyphs.fail }[task.status] || '?';
+        return `${c.muted(icon)} ${c.text(truncateAnsi(task.desc, 60))}`;
+      }),
+    ];
+    this.openBody('Crew daemon', lines);
+  }
+
+  async runUpdate() {
+    await this.withBusy('memeriksa update', async () => {
+      const check = features.checkUpdate();
+      if (check.error) {
+        this.addMessage({ role: 'error', content: `Cek update gagal: ${check.error}` });
+        return;
+      }
+      if (!check.updateAvailable) {
+        this.addMessage({ role: 'system', content: `Sudah versi terbaru (${this.state.status.version || 'dev'}).` });
+        return;
+      }
+      this.state.busyLabel = 'memasang update';
+      this.dirty = true;
+      const result = features.applyUpdate();
+      if (result.success) {
+        this.addMessage({ role: 'system', content: `Update berhasil ke ${result.version}. Restart TUI untuk memakai versi baru.` });
+      } else {
+        this.addMessage({ role: 'error', content: `Update gagal: ${result.error}` });
+      }
+    });
+  }
+
+  async runCheckUpdate() {
+    await this.withBusy('memeriksa update', async () => {
+      const check = features.checkUpdate();
+      if (check.error) this.addMessage({ role: 'error', content: `Cek update gagal: ${check.error}` });
+      else if (check.updateAvailable) this.addMessage({ role: 'system', content: `Update tersedia: ${check.local} → ${check.remote}. Jalankan /update.` });
+      else this.addMessage({ role: 'system', content: 'Sudah versi terbaru.' });
+    });
+  }
+
+  async runChangelog() {
+    await this.withBusy('mengambil changelog', async () => {
+      const log = features.changelog();
+      this.openBody('Changelog', String(log || '').split('\n').map((line) => c.muted(line)));
+    });
+  }
+
+  async runBuildBinary() {
+    await this.withBusy('compile single binary', async () => {
+      const { spawnSync } = require('child_process');
+      const result = spawnSync('bash', [path.join(ROOT, 'build.sh')], { cwd: ROOT, encoding: 'utf8' });
+      const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
+      if (result.status === 0) {
+        this.addMessage({ role: 'system', content: `Build binary selesai.\n${output.slice(-1200)}` });
+      } else {
+        this.addMessage({ role: 'error', content: `Build binary gagal.\n${output.slice(-1200)}` });
+      }
+    });
+  }
+
+  async runClean(args) {
+    if (String(args || '').trim() !== 'confirm') {
+      this.showToast('Ini menghapus memory, logs, dan .env. Jalankan /clean confirm.', 'warn', 6000);
+      return;
+    }
+    await this.withBusy('membersihkan data lokal', async () => {
+      const { spawnSync } = require('child_process');
+      const result = spawnSync('bash', [path.join(ROOT, 'clean.sh')], { cwd: ROOT, encoding: 'utf8' });
+      const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
+      this.addMessage({
+        role: result.status === 0 ? 'system' : 'error',
+        content: `${result.status === 0 ? 'Pembersihan selesai.' : 'Pembersihan gagal.'}\n${output.slice(-1200)}`,
+      });
+    });
+  }
+
+  runProvider(args) {
+    const id = String(args || '').trim().toLowerCase();
+    if (!id) {
+      this.openSettings();
+      return;
+    }
+    const result = features.setProvider(id);
+    this.refreshStatus();
+    this.showToast(result.ok ? `Provider: ${result.provider}${result.warning ? ` · ${result.warning}` : ''}` : result.error, result.ok ? (result.warning ? 'warn' : 'success') : 'error', 6000);
+  }
+
+  runModel(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) {
+      const models = features.listModels();
+      const items = Object.keys(models).map((role) => ({
+        label: role,
+        description: models[role],
+        active: features.resolveModel(role) === models[role],
+        action: 'prefill',
+        value: `/model ${role} `,
+      }));
+      this.openItems(`Model · ${features.currentProvider()}`, items, '↑↓ pilih role · ⏎ isi model · esc tutup');
+      return;
+    }
+    if (parts.length < 2) return this.showToast('Pakai: /model <role> <model>', 'warn');
+    const result = features.setModel(parts[0], parts.slice(1).join(' '));
+    this.refreshStatus();
+    this.showToast(result.ok ? `Model ${result.role}: ${result.model}` : result.error, result.ok ? 'success' : 'error');
+  }
+
+  runGateway(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const name = (parts[0] || '').toLowerCase();
+    const action = (parts[1] || 'status').toLowerCase();
+    if (!name) {
+      const status = features.gatewayStatus();
+      this.openBody('Gateway', [
+        `${c.faint('telegram')} ${status.telegram.running ? c.success(`aktif (PID ${status.telegram.pid})`) : status.telegram.configured ? c.warn('siap · belum jalan') : c.faint('token belum di-set')}`,
+        `${c.faint('whatsapp')} ${status.whatsapp.running ? c.success(`aktif (PID ${status.whatsapp.pid})`) : c.faint('belum jalan')}`,
+        '',
+        `${c.faint('start')} ${c.key('/gateway telegram start')} ${c.faint('·')} ${c.key('/gateway whatsapp start')}`,
+        `${c.faint('stop')} ${c.key('/gateway telegram stop')}`,
+      ]);
+      return;
+    }
+    if (!['telegram', 'whatsapp'].includes(name)) return this.showToast('Gateway harus telegram atau whatsapp', 'warn');
+    if (action === 'start') {
+      const result = features.gatewayStart(name);
+      this.refreshStatus();
+      this.showToast(result.ok ? `${name} aktif${result.pid ? ` (PID ${result.pid})` : ''}` : result.error, result.ok ? 'success' : 'error', 5000);
+      return;
+    }
+    if (action === 'stop') {
+      const result = features.gatewayStop(name);
+      this.refreshStatus();
+      this.showToast(result.ok ? `${name} dihentikan` : result.error, result.ok ? 'success' : 'error');
+      return;
+    }
+    const status = features.gatewayStatus()[name];
+    this.openBody(`Gateway · ${name}`, [
+      `${c.faint('status')} ${status.running ? c.success(`aktif (PID ${status.pid})`) : c.faint('mati')}`,
+      `${c.faint('configured')} ${status.configured ? c.success('ya') : c.warn('belum')}`,
+      `${c.faint('enabled')} ${status.enabled ? c.success('ya') : c.faint('tidak')}`,
+    ]);
+  }
+
+  runSetup() {
+    if (this.busy) return this.showToast('Selesaikan task dulu sebelum setup', 'warn');
+    this.term.suspend();
+    let status;
+    try {
+      const result = spawnSync(process.execPath, [path.join(ROOT, 'setup.js')], { stdio: 'inherit', cwd: ROOT });
+      status = result.status == null ? 1 : result.status;
+    } finally {
+      this.reloadEnv();
+      this.term.resume();
+      this.refreshStatus();
+    }
+    this.showToast(status === 0 ? 'Setup selesai · konfigurasi dimuat ulang' : 'Setup keluar dengan error', status === 0 ? 'success' : 'error', 5000);
+    this.dirty = true;
+  }
+
+  reloadEnv() {
+    try {
+      const env = features.readEnvFile();
+      for (const [key, value] of Object.entries(env)) process.env[key] = value;
+    } catch {}
+  }
+}
+
+module.exports = { App };

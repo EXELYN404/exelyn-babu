@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const LOG_DIR = path.resolve(__dirname, '../logs');
-const LOG_FILE = path.join(LOG_DIR, 'sibabu.log');
+const LOG_FILE = path.join(LOG_DIR, 'exelyn-babu.log');
 const MAX_SIZE = 1 * 1024 * 1024; // 1MB max per file
 
 function ensureDir() {

@@ -6,7 +6,7 @@ const fs       = require('fs');
 const path     = require('path');
 const https    = require('https');
 const http     = require('http');
-const { execSync, spawnSync } = require('child_process');
+const { execSync } = require('child_process');
 
 const ENV_FILE  = path.resolve(__dirname, '.env');
 const ROOT      = __dirname;
@@ -21,7 +21,6 @@ const c = {
 
 const rl  = readline.createInterface({ input: process.stdin, output: process.stdout });
 const ask = (q) => new Promise(resolve => rl.question(q, a => resolve(a.trim())));
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function clear()   { process.stdout.write('\x1bc'); }
 function nl()      { console.log(); }
@@ -41,9 +40,9 @@ function banner() {
   console.log(`${c.cyan}${c.bold}`);
   console.log('  ╔══════════════════════════════════════════════════════╗');
   console.log('  ║                                                      ║');
-  console.log('  ║            SI BABU — SETUP WIZARD v2.0              ║');
+  console.log('  ║         EXELYN BABU — SETUP WIZARD v2.0              ║');
   console.log('  ║                                                      ║');
-  console.log('  ║   AI Agent multi-provider untuk Termux & Linux       ║');
+  console.log('  ║   Terminal intelligence multi-provider · Termux      ║');
   console.log('  ║                                                      ║');
   console.log('  ╚══════════════════════════════════════════════════════╝');
   console.log(`${c.reset}`);
@@ -78,7 +77,7 @@ async function testProvider(id, apiKey, model) {
 
     if (id === 'nvidia')      { hostname = 'integrate.api.nvidia.com'; pathname = '/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; }
     else if (id === 'groq')   { hostname = 'api.groq.com'; pathname = '/openai/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; }
-    else if (id === 'openrouter') { hostname = 'openrouter.ai'; pathname = '/api/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; headers['HTTP-Referer'] = 'https://github.com/sibabu'; headers['X-Title'] = 'SI BABU'; }
+    else if (id === 'openrouter') { hostname = 'openrouter.ai'; pathname = '/api/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; headers['HTTP-Referer'] = 'https://github.com/exelyn-babu'; headers['X-Title'] = 'Exelyn Babu'; }
     else if (id === 'gemini') { hostname = 'generativelanguage.googleapis.com'; pathname = `/v1beta/models/${model}:generateContent?key=${apiKey}`; bodyObj = { contents: [{ parts: [{ text: 'hi' }] }], generationConfig: { maxOutputTokens: 5 } }; }
     else if (id === 'openai') { hostname = 'api.openai.com'; pathname = '/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; }
     else if (id === 'ollama') { hostname = apiKey || 'localhost'; pathname = '/api/chat'; useHttp = true; port = 11434; bodyObj = { model, messages: [{ role: 'user', content: 'hi' }], stream: false }; }
@@ -172,8 +171,8 @@ async function setupIdentity(env) {
   header(2, 6, 'Identitas');
   nl();
 
-  const agentName = await ask(`  ${c.cyan}Nama agent${c.reset} ${c.dim}(default: si babu)${c.reset}: `);
-  env.AGENT_NAME  = agentName || env.AGENT_NAME || 'si babu';
+  const agentName = await ask(`  ${c.cyan}Nama agent${c.reset} ${c.dim}(default: Exelyn Babu)${c.reset}: `);
+  env.AGENT_NAME  = agentName || env.AGENT_NAME || 'Exelyn Babu';
   ok(`Nama agent: ${c.cyan}${env.AGENT_NAME}${c.reset}`);
 
   const userName = await ask(`  ${c.cyan}Nama kamu${c.reset} ${c.dim}(biar agent manggil nama lo)${c.reset}: `);
@@ -215,8 +214,7 @@ async function setupProvider(env) {
   dim(primary.hint);
   nl();
 
-  let apiKey = '';
-  let tested = false;
+  let apiKey;
 
   if (primary.keyName) {
     while (true) {
@@ -231,7 +229,6 @@ async function setupProvider(env) {
       if (result.ok) {
         console.log(`${c.green}✓ Berhasil!${c.reset}`);
         env[primary.keyName] = apiKey;
-        tested = true;
         break;
       } else {
         console.log(`${c.red}✗ Gagal: ${result.error?.slice(0, 60)}${c.reset}`);
@@ -250,7 +247,6 @@ async function setupProvider(env) {
     process.stdout.write(`  Testing Ollama... `);
     const result = await testProvider('ollama', env.OLLAMA_HOST, env.OLLAMA_MODEL);
     console.log(result.ok ? `${c.green}✓ OK${c.reset}` : `${c.red}✗ Gagal (pastiin ollama jalan)${c.reset}`);
-    tested = result.ok;
   }
 
   env.AI_PROVIDER = primary.id;
@@ -314,7 +310,7 @@ async function setupCrewModels(env, primary) {
 async function setupGateway(env) {
   header(5, 6, 'Gateway (Opsional)');
   nl();
-  log('Gateway memungkinkan SI BABU diakses via Telegram atau WhatsApp.');
+  log('Gateway memungkinkan Exelyn Babu diakses via Telegram atau WhatsApp.');
   nl();
 
   const tg = await ask(`  Aktifkan Telegram Gateway? ${c.dim}(y/N)${c.reset}: `);
@@ -435,7 +431,7 @@ async function main() {
     saveEnv(env);
     ok('.env tersimpan');
     nl();
-    log(`${c.green}Selesai! Restart SI BABU untuk menerapkan perubahan.${c.reset}`);
+    log(`${c.green}Selesai! Restart Exelyn Babu untuk menerapkan perubahan.${c.reset}`);
     nl();
   }
 

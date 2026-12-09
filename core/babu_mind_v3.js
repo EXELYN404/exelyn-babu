@@ -5,7 +5,6 @@ const path = require('path');
 const crypto = require('crypto');
 
 const MIND_DIR = path.join(__dirname, '..', 'memory');
-const MIND_FILE = path.join(MIND_DIR, 'babu_mind.json');
 const DIARY_FILE = path.join(MIND_DIR, 'babu_diary.jsonl');
 
 // ─── BABU_DIARY: Buku Harian Super Efisien ala Hermes ─────────────────

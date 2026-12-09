@@ -1,0 +1,108 @@
+'use strict';
+
+// Every user-facing capability of the agent is reachable from this table.
+// The palette, help screen and slash parser all read from the same source.
+const COMMANDS = [
+  // Conversation
+  { name: 'help', aliases: ['h', '?'], group: 'Umum', usage: '/help', description: 'Tampilkan semua perintah dan shortcut' },
+  { name: 'status', aliases: [], group: 'Umum', usage: '/status', description: 'Status provider, memory, daemon, dan sesi' },
+  { name: 'clear', aliases: ['cls'], group: 'Umum', usage: '/clear', description: 'Bersihkan tampilan percakapan' },
+  { name: 'new', aliases: [], group: 'Umum', usage: '/new', description: 'Mulai sesi percakapan baru' },
+  { name: 'sessions', aliases: ['session'], group: 'Umum', usage: '/sessions', description: 'Daftar dan pindah sesi tersimpan' },
+  { name: 'settings', aliases: ['config'], group: 'Umum', usage: '/settings', description: 'Provider, model, dan konfigurasi' },
+  { name: 'keys', aliases: ['shortcuts'], group: 'Umum', usage: '/keys', description: 'Daftar keyboard shortcut' },
+  { name: 'about', aliases: [], group: 'Umum', usage: '/about', description: 'Tentang Exelyn Babu dan stack-nya' },
+  { name: 'doctor', aliases: ['diagnose'], group: 'Umum', usage: '/doctor', description: 'Cek environment, dependency, dan API key' },
+  { name: 'logs', aliases: ['activity'], group: 'Umum', usage: '/logs', description: 'Lihat log aktivitas agent terakhir' },
+  { name: 'banner', aliases: [], group: 'Umum', usage: '/banner', description: 'Tampilkan banner EXELYN BABU' },
+  { name: 'exit', aliases: ['quit', 'q'], group: 'Umum', usage: '/exit', description: 'Keluar dari TUI' },
+
+  // Modes and pipelines
+  { name: 'mode', aliases: [], group: 'Agent', usage: '/mode [chat|crew]', description: 'Ganti mode chat atau crew' },
+  { name: 'chat', aliases: [], group: 'Agent', usage: '/chat <pesan>', description: 'Paksa jalur percakapan biasa' },
+  { name: 'crew', aliases: [], group: 'Agent', usage: '/crew [task]', description: 'Tim multi-agent (PM, Architect, Builder, QA, Researcher)' },
+  { name: 'research', aliases: ['search', 'cari'], group: 'Agent', usage: '/research <topik>', description: 'Paksa riset web real-time' },
+  { name: 'build', aliases: ['buat'], group: 'Agent', usage: '/build <task>', description: 'Paksa pipeline pembuatan kode' },
+  { name: 'fix', aliases: ['debug'], group: 'Agent', usage: '/fix <error/kode>', description: 'Paksa pipeline perbaikan error' },
+  { name: 'automate', aliases: ['automation'], group: 'Agent', usage: '/automate <task>', description: 'Paksa pipeline automation' },
+
+  // Knowledge
+  { name: 'learn', aliases: ['pelajari'], group: 'Pengetahuan', usage: '/learn <file>', description: 'Baca PDF/TXT dan simpan ke knowledge base (RAG)' },
+  { name: 'docs', aliases: ['knowledge'], group: 'Pengetahuan', usage: '/docs', description: 'Daftar dokumen di knowledge base' },
+  { name: 'memory', aliases: ['mem'], group: 'Pengetahuan', usage: '/memory', description: 'Lihat short-term, long-term, skills, dan profil' },
+  { name: 'profile', aliases: [], group: 'Pengetahuan', usage: '/profile', description: 'Lihat profil user dan preferensi' },
+  { name: 'read', aliases: ['open', 'baca'], group: 'Pengetahuan', usage: '/read <file>', description: 'Tampilkan isi file' },
+  { name: 'ls', aliases: ['list'], group: 'Pengetahuan', usage: '/ls [dir]', description: 'Lihat isi direktori' },
+
+  // Tools
+  { name: 'tools', aliases: ['plugins'], group: 'Tools', usage: '/tools', description: 'Daftar plugin dan tool Termux:API' },
+  { name: 'tool', aliases: ['run'], group: 'Tools', usage: '/tool <nama> <input>', description: 'Jalankan plugin atau tool Termux:API' },
+
+  // Operations
+  { name: 'stats', aliases: [], group: 'Operasional', usage: '/stats', description: 'Statistik request, build, research, dan uptime' },
+  { name: 'tasks', aliases: ['task'], group: 'Operasional', usage: '/tasks', description: 'Lihat task queue' },
+  { name: 'task-add', aliases: [], group: 'Operasional', usage: '/task-add <deskripsi>', description: 'Tambah task ke queue daemon' },
+  { name: 'task-clear', aliases: [], group: 'Operasional', usage: '/task-clear', description: 'Hapus task yang sudah selesai' },
+  { name: 'daemon', aliases: [], group: 'Operasional', usage: '/daemon [start|stop|status]', description: 'Kontrol daemon task queue' },
+  { name: 'crew-daemon', aliases: ['crew-daemon'], group: 'Operasional', usage: '/crew-daemon [start|stop|status|log|add]', description: 'Kontrol crew daemon background' },
+  { name: 'update', aliases: [], group: 'Operasional', usage: '/update', description: 'Cek dan terapkan update dari git' },
+  { name: 'check-update', aliases: [], group: 'Operasional', usage: '/check-update', description: 'Cek update tanpa memasang' },
+  { name: 'changelog', aliases: [], group: 'Operasional', usage: '/changelog', description: 'Lihat commit terakhir' },
+  { name: 'build-binary', aliases: ['pkg'], group: 'Operasional', usage: '/build-binary', description: 'Compile single binary lewat build.sh' },
+  { name: 'clean', aliases: [], group: 'Operasional', usage: '/clean [confirm]', description: 'Hapus memory, logs, dan .env (butuh konfirmasi)' },
+  { name: 'provider', aliases: [], group: 'Operasional', usage: '/provider [id]', description: 'Lihat atau ganti AI provider' },
+  { name: 'model', aliases: [], group: 'Operasional', usage: '/model [role] [model]', description: 'Lihat atau ganti model per role' },
+  { name: 'gateway', aliases: [], group: 'Operasional', usage: '/gateway [telegram|whatsapp] [start|stop|status]', description: 'Kontrol gateway Telegram/WhatsApp' },
+  { name: 'setup', aliases: ['wizard'], group: 'Operasional', usage: '/setup', description: 'Jalankan setup wizard interaktif' },
+  { name: 'version', aliases: [], group: 'Operasional', usage: '/version', description: 'Versi Exelyn Babu' },
+];
+
+const COMMAND_MAP = new Map();
+for (const command of COMMANDS) {
+  COMMAND_MAP.set(command.name, command);
+  for (const alias of command.aliases) {
+    if (!COMMAND_MAP.has(alias)) COMMAND_MAP.set(alias, command);
+  }
+}
+
+function resolve(name) {
+  return COMMAND_MAP.get(String(name || '').toLowerCase().replace(/^\//, '')) || null;
+}
+
+function parse(input) {
+  const text = String(input || '').trim();
+  if (!text.startsWith('/')) return null;
+  const withoutSlash = text.slice(1);
+  const space = withoutSlash.indexOf(' ');
+  const name = (space === -1 ? withoutSlash : withoutSlash.slice(0, space)).toLowerCase();
+  const rest = space === -1 ? '' : withoutSlash.slice(space + 1).trim();
+  const command = resolve(name);
+  return { name, command, args: rest, raw: text };
+}
+
+function list() {
+  return COMMANDS.slice();
+}
+
+function groups() {
+  const result = new Map();
+  for (const command of COMMANDS) {
+    if (!result.has(command.group)) result.set(command.group, []);
+    result.get(command.group).push(command);
+  }
+  return result;
+}
+
+function helpLines() {
+  const lines = [];
+  for (const [group, commands] of groups()) {
+    lines.push(group.toUpperCase());
+    for (const command of commands) {
+      lines.push(`  ${command.usage.padEnd(30)} ${command.description}`);
+    }
+    lines.push('');
+  }
+  return lines;
+}
+
+module.exports = { COMMANDS, COMMAND_MAP, resolve, parse, list, groups, helpLines };

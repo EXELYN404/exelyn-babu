@@ -7,7 +7,7 @@ const { runTask } = require('./agent/task_planner');
 
 const POLL_INTERVAL = 5000; // cek queue tiap 5 detik
 
-console.log('[daemon] SI BABU Daemon started');
+console.log('[daemon] Exelyn Babu Daemon started');
 console.log('[daemon] PID:', process.pid);
 console.log('[daemon] Watching task queue...');
 

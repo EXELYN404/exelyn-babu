@@ -101,9 +101,9 @@ function classify(input) {
     return 'chat';
   if (CALC_PATTERN.test(t)) return 'research'; // research → ReAct → calculator plugin
 
-  // Pertanyaan tentang si babu sendiri → chat
+  // Pertanyaan tentang Exelyn Babu sendiri → chat
   if (
-    /\b(si babu|sibabu)\b/i.test(t) &&
+    /\b(exelyn|exelyn babu|si babu|sibabu)\b/i.test(t) &&
     !/\b(buat|bikin|build|create)\b/i.test(t)
   )
     return 'chat';

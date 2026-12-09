@@ -4,7 +4,6 @@ const AgentBase = require('../AgentBase');
 const fileTool  = require('../../tools/file');
 const path      = require('path');
 
-const PROJECT_ROOT = path.resolve(__dirname, '../../');
 const OUTPUT_ROOT   = path.resolve(__dirname, '../../output');
 if (!require('fs').existsSync(OUTPUT_ROOT)) require('fs').mkdirSync(OUTPUT_ROOT, { recursive: true });
 const PROTECTED    = ['main.js', 'orchestrator.js', 'package.json', '.env'];
@@ -73,9 +72,7 @@ class BuilderAgent extends AgentBase {
     ];
     const prompt = parts.filter(Boolean).join('\n');
 
-    // Set output dir unik per subtask
-const subtaskSlug = task.desc.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 20);
-this.say('Nulis kode...');
+    this.say('Nulis kode...');
     let output = null, lastErr = null;
 
     for (let t = 1; t <= 3; t++) {

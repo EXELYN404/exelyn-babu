@@ -2,13 +2,12 @@
 const babuCache = require('../../core/babu_cache');
 const babuMind = require('../../core/babu_mind');
 const babuNavigasi = require('../../core/babu_navigasi');
-const babuEksplorasi = require('../../core/babu_eksplorasi');
 const babuUpdate = require('../../core/babu_update');
-const babuSadar = require('../../core/babu_sadar');
 
 const filesystem = require('../../tools/filesystem');
 const provider = require('../../provider/router');
 const { makeCasual } = require('../../utils/response_style');
+const { buildSystemPrompt } = require('../system_prompt');
 const { smartSearch, shouldBrowse } = require('../../utils/search_engine');
 const { isGreeting } = require('../chatter/greeting');
 const { getHistory } = require('../chatter/history');
@@ -129,7 +128,7 @@ async function run(ctx) {
       return {
         ok: true,
         output:
-          '✅ SI BABU updated ke ' +
+          'Exelyn Babu updated ke ' +
           result.version +
           '! Restart buat apply perubahan.',
         role: 'chatter',
@@ -191,7 +190,7 @@ if (/ingat.*(tadi|sebelumnya)|tadi.*gw.*bilang|chat sebelumnya/i.test(ctx.input)
     .filter(
       (i) =>
         i.input !== '[summary]' &&
-        i.input.toLowerCase() !== input.toLowerCase()
+        i.input.toLowerCase() !== normalizedInput
     )
     .slice(-5);
 
@@ -277,10 +276,6 @@ if (isGibberish) {
     }
   } catch {}
 
-  // Inject self-awareness info
-  try {
-  } catch {}
-
   // SUPER SIMPLE prompt — biar model ga bingung
   // Minimal context injection (biar ringan tapi pintar)
   let extraContext = '';
@@ -291,7 +286,14 @@ if (isGibberish) {
     if (nav) extraContext += `\nStyle: ${nav.profile}`;
   } catch {}
 
-  const systemPrompt = `Lo SI BABU, AI asisten ngobrol santai pake bahasa gaul Indonesia.${extraContext}\nSingkat aja.`;
+  const systemPrompt = buildSystemPrompt({
+    role: 'chatter',
+    tone: ctx.tone,
+    mode: ctx.mode || 'chat',
+    userName: process.env.USER_NAME || '',
+    memoryRelevant: ctx.memoryRelevant,
+    extra: extraContext,
+  });
 
   const dataSection = hasValidData ? `\nINFO:\n${browseSection}\n` : '';
 
@@ -301,14 +303,19 @@ User: "${ctx.input}"
 Balas:`;
 
   let output = '';
+  const offlineMessage =
+    'API key belum di-set. Buka /settings buat pilih provider, atau isi .env dulu ya.';
+  const noProvider = Boolean(
+    provider.hasAnyProvider && !provider.hasAnyProvider()
+  );
 
   try {
     if (ctx.stream && ctx.onToken) {
       output = await provider.stream(
         userPrompt,
-        { maxTokens: 250, role: 'chatter' },
+        { maxTokens: 250, role: 'chatter', systemPrompt },
         (token) => {
-          ctx.onToken(makeCasual(token));
+          ctx.onToken(token);
         }
       );
     } else {
@@ -322,11 +329,15 @@ Balas:`;
           output = await provider.call(userPrompt, {
             maxTokens: 250,
             role: 'chatter',
+            systemPrompt,
           });
           if (output && output.trim().length > 5) break;
         } catch (err) {
           console.log('[chatter] provider.call error:', err.message);
-          // Fallback natural
+          if (noProvider) {
+            output = offlineMessage;
+            break;
+          }
           const fallbacks = [
             'eh bro, server AI lagi sibuk nih. Coba ulangin aja ya?',
             'aduh, gue timeout. Lo tanya lagi bentar ya',
@@ -343,14 +354,16 @@ Balas:`;
   }
 
   // Save to cache for faster response next time
-  if (output && output.trim().length > 10) {
+  if (output && output.trim().length > 10 && !noProvider) {
     try {
       babuCache.set(ctx.input, output);
     } catch {}
   }
 
   if (!output || output.trim().length < 5) {
-    output = 'eh gue ga dapet respon dari model, coba tanya lagi ya';
+    output = noProvider
+      ? offlineMessage
+      : 'eh gue ga dapet respon dari model, coba tanya lagi ya';
   }
   output = makeCasual(output);
 

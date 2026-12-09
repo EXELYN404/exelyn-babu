@@ -2,7 +2,6 @@
 
 require('dotenv').config();
 
-const AGENT_NAME = process.env.AGENT_NAME || 'si babu';
 const WA_MODE    = process.env.WA_MODE || 'wwebjs';
 
 const c = {
@@ -25,7 +24,7 @@ async function startWWebJS() {
     Client    = wwebjs.Client;
     LocalAuth = wwebjs.LocalAuth;
     qrcode    = require('qrcode-terminal');
-  } catch (err) {
+  } catch {
     console.error(`${c.red}❌ whatsapp-web.js belum terinstall.${c.reset}`);
     console.error(`${c.dim}Jalankan: npm install whatsapp-web.js qrcode-terminal${c.reset}`);
     process.exit(1);
@@ -140,7 +139,7 @@ async function startTwilio() {
   try {
     express = require('express');
     twilio  = require('twilio');
-  } catch (err) {
+  } catch {
     console.error(`${c.red}❌ express/twilio belum terinstall.${c.reset}`);
     console.error(`${c.dim}Jalankan: npm install express twilio${c.reset}`);
     process.exit(1);

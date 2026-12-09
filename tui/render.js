@@ -1,0 +1,608 @@
+'use strict';
+
+const { c, palette, glyphs, lineWithBg } = require('./theme');
+const {
+  visibleWidth,
+  truncateAnsi,
+  padAnsi,
+  wrapText,
+  clamp,
+  formatTime,
+  formatRelative,
+  ellipsizeMiddle,
+  stripAnsi,
+} = require('./text');
+const { renderBanner } = require('./banner');
+
+const CREW_COLORS = {
+  PM: palette.brandAlt,
+  Architect: palette.accent,
+  Researcher: palette.info,
+  Builder: palette.success,
+  QA: palette.error,
+};
+
+function fit(line, width) {
+  return truncateAnsi(line || '', width);
+}
+
+function compose(left, right, width) {
+  const rightWidth = visibleWidth(right);
+  if (rightWidth >= width) return fit(right, width);
+  const leftWidth = width - rightWidth;
+  return fit(left, Math.max(0, leftWidth - 1)) + ' ' + right;
+}
+
+function rule(width, color = palette.border) {
+  return c.fg(color) + glyphs.line.repeat(Math.max(0, width)) + c.reset;
+}
+
+function sectionTitle(label) {
+  return c.faint(label.toUpperCase());
+}
+
+function renderHeader(state, width, compact) {
+  const status = state.status || {};
+  const version = status.version || '';
+  const provider = status.provider || 'n/a';
+  const model = status.model || 'default';
+  const online = status.online !== false;
+  const dot = online ? c.success(glyphs.dot) : c.error(glyphs.dot);
+  const clock = formatTime(new Date());
+  const mode = state.mode === 'crew' ? c.brandAltBold('CREW') : c.brandBold('CHAT');
+
+  if (width < 24) {
+    const left = c.brandBold(`${glyphs.brand} EXELYN BABU`);
+    const left2 = `${mode} ${c.faint('·')} ${c.muted(truncateAnsi(provider, Math.max(6, width - 8)))}`;
+    return [lineWithBg(compose(left, dot, width), width, palette.surface), lineWithBg(left2, width, palette.surfaceAlt)];
+  }
+
+  if (width < 60) {
+    const left = c.brandBold(`${glyphs.brand} EXELYN BABU`);
+    const right = `${dot} ${c.muted(clock)}`;
+    const left2 = `${mode} ${c.faint('·')} ${c.muted(truncateAnsi(`${provider} · ${model}`, Math.max(8, width - 12), '…'))}`;
+    return [lineWithBg(compose(left, right, width), width, palette.surface), lineWithBg(left2, width, palette.surfaceAlt)];
+  }
+
+  if (compact) {
+    const left = `${c.brandBold(`${glyphs.brand} EXELYN BABU`)} ${c.faint(version)}`;
+    const right =
+      width < 80
+        ? `${dot} ${c.muted(provider)} ${c.faint('·')} ${c.muted(clock)}`
+        : `${dot} ${online ? c.success('online') : c.error('offline')} ${c.muted(provider)} ${c.faint('·')} ${c.muted(clock)}`;
+    const right2 =
+      width < 72
+        ? `${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))}`
+        : `${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('·')} ${c.faint('skills')} ${c.text(String(status.memory?.skills ?? 0))}`;
+    const left2Budget = Math.max(12, width - visibleWidth(right2) - 1);
+    const left2 = truncateAnsi(
+      `${mode} ${c.faint('·')} ${c.muted(status.sessionTitle || 'sesi baru')} ${c.faint('·')} ${c.muted(model)}`,
+      left2Budget,
+      '…'
+    );
+    return [lineWithBg(compose(left, right, width), width, palette.surface), lineWithBg(compose(left2, right2, width), width, palette.surfaceAlt)];
+  }
+
+  const left = `${c.brandBold(`${glyphs.brand}  EXELYN BABU`)}  ${c.faint(version)}`;
+  const right = `${dot} ${online ? c.success('online') : c.error('offline')}   ${c.muted(provider)} ${c.faint('·')} ${c.muted(model)}   ${c.faint(clock)}`;
+  const tabs =
+    (state.mode === 'crew' ? c.chipActive('Crew') : c.chip('Crew')) +
+    ' ' +
+    (state.mode === 'crew' ? c.chip('Chat') : c.chipActive('Chat')) +
+    '   ' +
+    c.muted(truncateAnsi(status.sessionTitle || 'sesi baru', 34));
+  const right2 = `${c.faint('memory')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('/')} ${c.text(String(status.memory?.long ?? 0))} ${c.faint('/')} ${c.text(String(status.memory?.skills ?? 0))}   ${c.faint('msgs')} ${c.text(String(status.sessionMessages ?? 0))}`;
+  return [lineWithBg(compose(left, right, width), width, palette.surface), lineWithBg(compose(tabs, right2, width), width, palette.surfaceAlt)];
+}
+
+function renderSidebar(state, width, height) {
+  const status = state.status || {};
+  const lines = [];
+  const add = (line) => lines.push(fit(line, width));
+  const blank = () => add('');
+
+  add(sectionTitle('Sesi'));
+  add(c.muted(truncateAnsi(status.sessionTitle || 'sesi baru', width - 2)));
+  add(c.faint(`${status.sessionMessages || 0} pesan ${glyphs.dot} ${formatRelative(state.session?.updatedAt)}`));
+  blank();
+  add(sectionTitle('Mode'));
+  add(state.mode === 'crew' ? c.brandAlt(`${glyphs.crew} Crew · multi-agent`) : c.brand(`${glyphs.brand} Chat · single agent`));
+  blank();
+  add(sectionTitle('Status'));
+  add(`${c.faint('provider')} ${c.muted(status.provider || 'n/a')}`);
+  add(`${c.faint('model')} ${c.muted(ellipsizeMiddle(status.model || 'default', Math.max(8, width - 7)))}`);
+  add(`${c.faint('memory')} ${c.text(`${status.memory?.short ?? 0} / ${status.memory?.long ?? 0} / ${status.memory?.skills ?? 0}`)}`);
+  add(`${c.faint('tools')} ${c.text(String(status.toolCount ?? 0))}`);
+  add(`${c.faint('plugins')} ${c.text(String(status.pluginCount ?? 0))} ${c.faint('· termux')} ${c.text(String(status.termuxCount ?? 0))}`);
+  add(`${c.faint('daemon')} ${status.daemon ? c.success('aktif') : c.faint('mati')}`);
+  blank();
+  add(sectionTitle('Shortcut'));
+  add(`${c.key('^K')} ${c.muted('palette')}`);
+  add(`${c.key('^L')} ${c.muted('bersihkan')}`);
+  add(`${c.key('^T')} ${c.muted('ganti mode')}`);
+  add(`${c.key('PgUp')} ${c.muted('scroll')}`);
+  add(`${c.key('/help')} ${c.muted('semua perintah')}`);
+
+  while (lines.length < height) lines.push('');
+  return lines.slice(0, height);
+}
+
+function renderInline(text) {
+  let out = String(text == null ? '' : text);
+  out = out.replace(/`([^`]+)`/g, (_, code) => c.accent(code));
+  out = out.replace(/\*\*([^*]+)\*\*/g, (_, bold) => c.strong(bold));
+  out = out.replace(/__([^_]+)__/g, (_, bold) => c.strong(bold));
+  out = out.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, (_, pre, italic) => pre + c.italicText(c.text(italic)));
+  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => `${c.text(label)} ${c.faint(`(${url})`)}`);
+  return out;
+}
+
+function renderMarkdown(text, width) {
+  const lines = [];
+  const source = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
+  const rawLines = source.split('\n');
+  let inCode = false;
+  let codeLang;
+
+  for (const raw of rawLines) {
+    const fence = raw.match(/^\s*```\s*([\w.+-]*)\s*$/);
+    if (fence) {
+      if (!inCode) {
+        inCode = true;
+        codeLang = fence[1] || 'code';
+        lines.push(`${c.faint('┌')} ${c.muted(codeLang)}`);
+      } else {
+        inCode = false;
+        lines.push(`${c.faint('└')}`);
+      }
+      continue;
+    }
+
+    if (inCode) {
+      const codeWidth = Math.max(1, width - 4);
+      const chunks = wrapText(raw, codeWidth, { preserveWhitespace: true });
+      for (const chunk of chunks) {
+        lines.push(`${c.border(glyphs.bar)} ${c.accent(chunk)}`);
+      }
+      continue;
+    }
+
+    if (/^\s*$/.test(raw)) {
+      lines.push('');
+      continue;
+    }
+
+    const heading = raw.match(/^\s*(#{1,6})\s+(.*)$/);
+    if (heading) {
+      const content = wrapText(heading[2], width);
+      for (const chunk of content) lines.push(c.strong(c.brand(chunk)));
+      continue;
+    }
+
+    if (/^\s*([-*_])\1{2,}\s*$/.test(raw)) {
+      lines.push(c.faint(glyphs.line.repeat(Math.max(1, width))));
+      continue;
+    }
+
+    const quote = raw.match(/^\s*>\s?(.*)$/);
+    if (quote) {
+      const chunks = wrapText(quote[1], Math.max(1, width - 2));
+      for (const chunk of chunks) lines.push(`${c.border(glyphs.bar)} ${c.italicText(c.muted(chunk))}`);
+      continue;
+    }
+
+    const bullet = raw.match(/^\s*([-*+])\s+(.*)$/);
+    if (bullet) {
+      const chunks = wrapText(bullet[2], Math.max(1, width - 2));
+      chunks.forEach((chunk, index) => {
+        lines.push(`${index === 0 ? c.brand(glyphs.bullet) : ' '} ${renderInline(chunk)}`);
+      });
+      continue;
+    }
+
+    const numbered = raw.match(/^\s*(\d+[.)])\s+(.*)$/);
+    if (numbered) {
+      const prefix = numbered[1];
+      const chunks = wrapText(numbered[2], Math.max(1, width - prefix.length - 1));
+      chunks.forEach((chunk, index) => {
+        lines.push(`${index === 0 ? c.muted(prefix) : ' '.repeat(prefix.length)} ${renderInline(chunk)}`);
+      });
+      continue;
+    }
+
+    const chunks = wrapText(raw, width);
+    for (const chunk of chunks) lines.push(renderInline(chunk));
+  }
+
+  if (inCode) lines.push(`${c.faint('└')}`);
+  return lines;
+}
+
+function messageLabel(message, state) {
+  const time = message.ts ? c.faint(formatTime(message.ts)) : '';
+  switch (message.role) {
+    case 'user':
+      return `${c.userBold(`${glyphs.user} You`)}  ${time}`;
+    case 'assistant':
+      return `${c.exelynBold(`${glyphs.exelyn} ${message.name || state.status?.agentName || 'Exelyn Babu'}`)}  ${time}`;
+    case 'crew': {
+      const name = message.name || 'Crew';
+      const color = CREW_COLORS[name] || palette.crew;
+      return `${c.fg(color)}${glyphs.crew} ${name}${c.reset}  ${time}`;
+    }
+    case 'tool':
+      return `${c.faint(`${glyphs.tool} ${message.name || 'tool'}`)}  ${time}`;
+    case 'error':
+      return `${c.error(`${glyphs.fail} error`)}  ${time}`;
+    case 'system':
+    default:
+      return `${c.brand(`${glyphs.brand} system`)}  ${time}`;
+  }
+}
+
+function renderMessage(message, width, state) {
+  const lines = [];
+  lines.push(messageLabel(message, state));
+  const innerWidth = Math.max(1, width - 2);
+  let bodyLines;
+  if (message.role === 'assistant') {
+    bodyLines = renderMarkdown(message.content || '', innerWidth);
+  } else if (message.role === 'user') {
+    bodyLines = wrapText(message.content || '', innerWidth).map((line) => c.strong(line));
+  } else if (message.role === 'error') {
+    bodyLines = wrapText(message.content || '', innerWidth).map((line) => c.error(line));
+  } else if (message.role === 'tool' || message.role === 'crew') {
+    bodyLines = wrapText(message.content || '', innerWidth).map((line) => c.muted(line));
+  } else {
+    bodyLines = renderMarkdown(message.content || '', innerWidth);
+  }
+
+  if (message.streaming && state.busy) {
+    const cursor = state.spinner % 2 === 0 ? '▌' : ' ';
+    if (bodyLines.length === 0) bodyLines.push(cursor);
+    else bodyLines[bodyLines.length - 1] += c.brand(cursor);
+  }
+
+  for (const line of bodyLines) lines.push(`  ${line}`);
+  return lines;
+}
+
+function renderMessages(messages, width, state) {
+  const lines = [];
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i];
+    if (i > 0) lines.push('');
+    lines.push(...renderMessage(message, width, state));
+  }
+  return lines;
+}
+
+function chipLine(items, width) {
+  const parts = [];
+  let used = 0;
+  for (const item of items) {
+    const piece = `${c.chip(item.name)} ${c.muted(item.label)}`;
+    const pieceWidth = visibleWidth(piece) + 3;
+    if (parts.length > 0 && used + pieceWidth > width - 2) break;
+    parts.push(piece);
+    used += pieceWidth;
+  }
+  return `  ${parts.join('   ')}`;
+}
+
+function renderWelcome(state, width) {
+  const status = state.status || {};
+  const banner = renderBanner(width, {
+    version: status.version || '',
+    provider: status.provider || '',
+  });
+  const centered = width >= 70
+    ? banner.map((line) => ' '.repeat(Math.max(0, Math.floor((width - visibleWidth(line)) / 2))) + line)
+    : banner;
+  const lines = [...centered, ''];
+  const introText = 'Halo, gue Exelyn Babu. Ketik pesan buat mulai, atau pilih salah satu:';
+  const introLines = wrapText(introText, Math.max(12, width - 2));
+  for (const line of introLines) {
+    lines.push(`  ${line.replace('Exelyn Babu', c.strong('Exelyn Babu'))}`);
+  }
+  lines.push('');
+  lines.push(
+    chipLine(
+      [
+        { name: '/help', label: 'semua perintah' },
+        { name: '/crew', label: 'multi-agent' },
+        { name: '/learn', label: 'baca dokumen' },
+        { name: '/settings', label: 'provider & model' },
+      ],
+      width
+    )
+  );
+  lines.push('');
+  if (width >= 64) {
+    lines.push(
+      `  ${c.faint('Ctrl+K')} ${c.muted('palette')}   ${c.faint('Ctrl+T')} ${c.muted('chat / crew')}   ${c.faint('PgUp/PgDn')} ${c.muted('scroll')}   ${c.faint('/exit')} ${c.muted('keluar')}`
+    );
+  } else {
+    lines.push(`  ${c.faint('Ctrl+K')} ${c.muted('palette')}   ${c.faint('/help')} ${c.muted('perintah')}`);
+  }
+  return lines;
+}
+
+function layoutInput(text, cursorIndex, width) {
+  const safeWidth = Math.max(1, width);
+  const chars = Array.from(text || '');
+  let line = 0;
+  let col = 0;
+  const lines = [''];
+  let cursorLine = 0;
+  let cursorCol = 0;
+  let index = 0;
+
+  for (const char of chars) {
+    if (index === cursorIndex) {
+      cursorLine = line;
+      cursorCol = col;
+    }
+    if (char === '\n') {
+      lines.push('');
+      line++;
+      col = 0;
+    } else {
+      const charWidth = require('./text').charWidth(char);
+      if (col + charWidth > safeWidth) {
+        lines.push('');
+        line++;
+        col = 0;
+      }
+      lines[line] += char;
+      col += charWidth;
+    }
+    index += 1;
+  }
+  if (index === cursorIndex) {
+    cursorLine = line;
+    cursorCol = col;
+  }
+
+  return { lines, cursorLine, cursorCol };
+}
+
+function inputMatches(state) {
+  const text = state.input?.text || '';
+  if (!text.startsWith('/') || text.includes(' ')) return [];
+  const query = text.slice(1).toLowerCase();
+  const commands = state.commandList || [];
+  return commands
+    .filter((command) => command.name.startsWith(query) || (command.aliases || []).some((alias) => alias.startsWith(query)))
+    .slice(0, 6);
+}
+
+function renderInput(state, width) {
+  const busy = state.busy;
+  const label = state.mode === 'crew' ? 'message · crew' : 'message';
+  const spinner = glyphs.spinner[state.spinner % glyphs.spinner.length];
+  const labelText = busy ? `${spinner} ${state.busyLabel || 'bekerja…'}` : label;
+  const borderColor = state.mode === 'crew' ? palette.brandAlt : palette.borderBright;
+  const topLabel = ` ${labelText} `;
+  const top = `${c.fg(borderColor)}${glyphs.top}${glyphs.line}${c.reset}${c.muted(topLabel)}${c.fg(borderColor)}${glyphs.line.repeat(Math.max(0, width - visibleWidth(topLabel) - 3))}${glyphs.cornerTopRight}${c.reset}`;
+
+  const innerWidth = Math.max(1, width - 6);
+  const text = state.input?.text || '';
+  const cursorIndex = state.input?.cursor ?? text.length;
+  const layout = layoutInput(text, cursorIndex, innerWidth);
+  const placeholder = busy ? 'Exelyn sedang bekerja…' : state.mode === 'crew' ? 'Tulis task buat tim crew…' : 'Tulis pesan…';
+  const content = [];
+
+  for (let i = 0; i < layout.lines.length; i++) {
+    const raw = layout.lines[i];
+    const shown = raw === '' && i === 0 && !text ? c.faint(placeholder) : raw;
+    const prompt = i === 0 ? c.user(glyphs.user) : ' ';
+    const padded = padAnsi(shown, innerWidth);
+    content.push(`${c.fg(borderColor)}${glyphs.bar}${c.reset} ${prompt} ${fit(padded, innerWidth)} ${c.fg(borderColor)}${glyphs.bar}${c.reset}`);
+  }
+
+  const bottom = `${c.fg(borderColor)}${glyphs.bottom}${glyphs.line.repeat(Math.max(0, width - 2))}${glyphs.cornerBottomRight}${c.reset}`;
+  const cursor = {
+    visible: !busy && state.screen === 'chat',
+    row: 0,
+    col: 4 + layout.cursorCol,
+  };
+  return { lines: [top, ...content, bottom], cursor, cursorLine: layout.cursorLine, innerWidth };
+}
+
+function renderStatus(state, width) {
+  const status = state.status || {};
+  const spinner = glyphs.spinner[state.spinner % glyphs.spinner.length];
+  let left;
+  if (state.busy) {
+    const steps = (state.steps || []).map((step) => {
+      const mark = step.status === 'done' ? c.success(glyphs.ok) : step.status === 'failed' ? c.error(glyphs.fail) : c.brand(glyphs.dot);
+      return `${mark} ${c.muted(step.role)}`;
+    });
+    const stepText = steps.length ? `  ${steps.join(c.faint(` ${glyphs.arrow} `))}` : '';
+    left = `${c.brand(spinner)} ${c.muted(state.busyLabel || 'bekerja…')}${stepText}`;
+  } else if (state.toast && state.toast.until > Date.now()) {
+    const kind = state.toast.kind || 'info';
+    const color = kind === 'error' ? c.error : kind === 'success' ? c.success : kind === 'warn' ? c.warn : c.brand;
+    left = `${color(glyphs.dot)} ${c.text(state.toast.text)}`;
+  } else {
+    const matches = inputMatches(state);
+    if (matches.length > 0) {
+      left = `${c.faint('tab')} ${matches.map((match) => c.brand(`/${match.name}`)).join(' ')}`;
+    } else if (width < 30) {
+      left = `${c.key('^K')} ${c.muted('palette')}`;
+    } else if (width < 52) {
+      left = `${c.key('^K')} ${c.muted('palette')}  ${c.key('/help')}`;
+    } else if (width < 92) {
+      left = `${c.key('^K')} ${c.muted('palette')}  ${c.key('^T')} ${c.muted('mode')}  ${c.key('/help')} ${c.muted('perintah')}`;
+    } else {
+      left = `${c.key('^K')} ${c.muted('palette')}   ${c.key('^L')} ${c.muted('bersihkan')}   ${c.key('^T')} ${c.muted('mode')}   ${c.key('^C')} ${c.muted('keluar')}   ${c.key('/help')} ${c.muted('perintah')}`;
+    }
+  }
+
+  const scroll = state.scroll > 0 ? `${c.faint('↑')} ${c.text(String(state.scroll))} ` : '';
+  const right = width < 60
+    ? `${scroll}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))}`
+    : `${scroll}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('·')} ${c.faint('skills')} ${c.text(String(status.memory?.skills ?? 0))}`;
+  return lineWithBg(compose(left, right, width), width, palette.surface);
+}
+
+function overlayBox(state, width, height) {
+  const overlay = state.overlay;
+  if (!overlay) return { lines: [], cursor: { visible: false } };
+  const boxWidth = Math.max(12, Math.min(overlay.width || 96, width - 2));
+  const innerWidth = Math.max(1, boxWidth - 4);
+  const maxHeight = Math.max(8, height - 2);
+  const content = [];
+
+  if (overlay.type === 'palette') {
+    content.push(`${c.user(glyphs.user)} ${c.strong(overlay.query || '')}`);
+    content.push('');
+    const items = overlay.items || [];
+    if (items.length === 0) content.push(c.faint('  tidak ada perintah yang cocok'));
+    items.forEach((item, index) => {
+      const selected = index === overlay.index;
+      const label = selected ? `${c.inverseText(` ${item.name} `)}` : ` ${c.brand(item.name)} `;
+      const description = truncateAnsi(item.description || '', Math.max(1, innerWidth - visibleWidth(item.name) - 3));
+      content.push(`${selected ? c.brand('▸') : ' '} ${label} ${c.muted(description)}`);
+    });
+  } else if (overlay.body) {
+    for (const line of overlay.body) {
+      if (visibleWidth(line) <= innerWidth) content.push(line);
+      else content.push(...wrapStyledLine(line, innerWidth));
+    }
+  } else if (overlay.items) {
+    const items = overlay.items;
+    items.forEach((item, index) => {
+      const selected = index === overlay.index;
+      const marker = item.active ? c.success(glyphs.dot) : selected ? c.brand(glyphs.arrow) : ' ';
+      const label = selected ? c.inverseText(` ${item.label} `) : c.text(item.label);
+      const description = item.description ? c.muted(`  ${truncateAnsi(item.description, Math.max(1, innerWidth - visibleWidth(item.label) - 4))}`) : '';
+      content.push(`${marker} ${label}${description}`);
+    });
+  }
+
+  const title = overlay.title || 'Panel';
+  const footer = overlay.footer || 'esc tutup';
+  const innerHeight = Math.min(maxHeight - 4, Math.max(1, content.length));
+  let scroll = clamp(overlay.scroll || 0, 0, Math.max(0, content.length - innerHeight));
+  if (overlay.items && overlay.items.length > 0) {
+    if (overlay.index < scroll) scroll = overlay.index;
+    if (overlay.index >= scroll + innerHeight) scroll = overlay.index - innerHeight + 1;
+  }
+  const visible = content.slice(scroll, scroll + innerHeight);
+
+  const box = [];
+  const titleText = ` ${title} `;
+  box.push(`${c.border(glyphs.top)}${c.border(glyphs.line)}${c.reset}${c.brandBold(titleText)}${c.border(glyphs.line.repeat(Math.max(0, boxWidth - visibleWidth(titleText) - 2)))}${glyphs.cornerTopRight}${c.reset}`);
+  for (let i = 0; i < innerHeight; i++) {
+    const line = visible[i] || '';
+    box.push(`${c.border(glyphs.bar)}${c.reset} ${padAnsi(fit(line, innerWidth), innerWidth)} ${c.border(glyphs.bar)}${c.reset}`);
+  }
+  box.push(`${c.border(glyphs.bottom)}${c.border(glyphs.line.repeat(Math.max(0, boxWidth - 2)))}${glyphs.cornerBottomRight}${c.reset}`);
+  box.push(c.faint(`  ${footer}`));
+
+  const top = Math.max(0, Math.floor((height - box.length) / 2));
+  const left = Math.max(0, Math.floor((width - boxWidth) / 2));
+  const lines = [];
+  for (let i = 0; i < height; i++) {
+    const boxLine = box[i - top];
+    lines.push(boxLine ? ' '.repeat(left) + boxLine : '');
+  }
+
+  let cursor = { visible: false };
+  if (overlay.type === 'palette') {
+    cursor = { visible: true, row: top + 1, col: left + 4 + Array.from(overlay.query || '').length };
+  }
+  return { lines, cursor };
+}
+
+function wrapStyledLine(line, width) {
+  const plain = stripAnsi(line);
+  if (visibleWidth(plain) <= width) return [line];
+  const prefixMatch = line.match(/^(?:\u001b\[[0-9;]*m)+/);
+  const prefix = prefixMatch ? prefixMatch[0] : '';
+  const chunks = wrapText(plain, width, { preserveWhitespace: /^\s/.test(plain) });
+  return chunks.map((chunk) => `${prefix}${chunk}\u001b[0m`);
+}
+
+function renderFrame(state, size) {
+  const width = Math.max(20, size.cols || 80);
+  const height = Math.max(10, size.rows || 24);
+  const compact = width < 100;
+  const header = renderHeader(state, width, compact);
+  const input = renderInput(state, width);
+  const status = renderStatus(state, width);
+  const inputHeight = input.lines.length;
+  const bodyTop = header.length + 1; // header + rule
+  const bodyBottom = height - 1 - inputHeight; // exclusive
+  const bodyHeight = Math.max(1, bodyBottom - bodyTop);
+
+  const lines = new Array(height).fill('');
+  for (let i = 0; i < header.length && i < height; i++) lines[i] = header[i];
+  if (header.length < height) lines[header.length] = rule(width);
+
+  const sidebarWidth = !compact && width >= 104 ? 28 : 0;
+  const bodyWidth = sidebarWidth ? width - sidebarWidth - 1 : width;
+  let bodyLines;
+  if (state.messages.length === 0) {
+    bodyLines = renderWelcome(state, Math.max(20, bodyWidth - 4));
+  } else {
+    bodyLines = renderMessages(state.messages, Math.max(20, bodyWidth - 4), state);
+  }
+
+  const maxScroll = Math.max(0, bodyLines.length - bodyHeight);
+  const scroll = clamp(state.scroll || 0, 0, maxScroll);
+  const start = state.messages.length === 0 ? 0 : Math.max(0, bodyLines.length - bodyHeight - scroll);
+  const visibleBody = bodyLines.slice(start, start + bodyHeight);
+
+  const topPad = 0;
+  if (sidebarWidth) {
+    const sidebar = renderSidebar(state, sidebarWidth - 2, bodyHeight);
+    for (let i = 0; i < bodyHeight; i++) {
+      const bodyLine = visibleBody[i - topPad] || '';
+      const sideLine = padAnsi(sidebar[i] || '', sidebarWidth - 2);
+      lines[bodyTop + i] = `${sideLine} ${c.border(glyphs.bar)} ${fit(bodyLine, bodyWidth)}`;
+    }
+  } else {
+    for (let i = 0; i < bodyHeight; i++) {
+      lines[bodyTop + i] = fit(visibleBody[i - topPad] || '', bodyWidth);
+    }
+  }
+
+  const inputTop = bodyBottom;
+  for (let i = 0; i < input.lines.length; i++) {
+    if (inputTop + i < height - 1) lines[inputTop + i] = input.lines[i];
+  }
+  lines[height - 1] = status;
+
+  let cursor = input.cursor;
+  if (cursor.visible) cursor.row = inputTop + 1 + input.cursorLine;
+
+  if (state.overlay) {
+    const overlay = overlayBox(state, width, bodyHeight);
+    for (let i = 0; i < bodyHeight; i++) {
+      if (overlay.lines[i] !== undefined) lines[bodyTop + i] = fit(overlay.lines[i], width);
+    }
+    if (overlay.cursor.visible) {
+      cursor = overlay.cursor;
+      cursor.row += bodyTop;
+    } else {
+      cursor = { visible: false };
+    }
+  }
+
+  const safeLines = lines.map((line) => fit(line || '', width));
+  return { lines: safeLines, cursor };
+}
+
+module.exports = {
+  renderFrame,
+  renderMarkdown,
+  renderWelcome,
+  renderHeader,
+  renderInput,
+  renderStatus,
+  layoutInput,
+  compose,
+};

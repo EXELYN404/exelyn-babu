@@ -1,15 +1,10 @@
 'use strict';
 
 const { think } = require('./roles/thinker');
+const { buildSystemPrompt } = require('./system_prompt');
 const { executeAction } = require('./core/tool_executor');
 
 const MAX_STEPS = 6;
-
-function isMathQuery(input) {
-  return /[0-9].*[+\-*\/^%].*[0-9]|hitung|kalikan|tambah|kurang|bagi|persen|%/i.test(
-    input
-  );
-}
 
 async function tryMath(input) {
   try {
@@ -61,6 +56,7 @@ JAWABAN:`,
       {
         maxTokens: 180,
         temperature: 0.3,
+        systemPrompt: buildSystemPrompt({ role: 'react' }),
       }
     );
   } catch {
@@ -98,6 +94,7 @@ JAWABAN:`,
       {
         maxTokens: 220,
         temperature: 0.2,
+        systemPrompt: buildSystemPrompt({ role: 'react' }),
       }
     );
   } catch {

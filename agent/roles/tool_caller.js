@@ -1,9 +1,12 @@
 'use strict';
 
-require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
+require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env'), quiet: true });
 
+const fs           = require('fs');
+const path         = require('path');
 const provider     = require('../../provider/router');
 const { loadPlugins } = require('../../tools/plugin_loader');
+const { buildSystemPrompt } = require('../system_prompt');
 
 const TOOLS = [
   {
@@ -49,7 +52,12 @@ const TOOLS = [
 ];
 
 async function decide(input) {
-  const toolList = TOOLS.map(t =>
+  const plugins = Object.values(loadPlugins()).map((plugin) => ({
+    name: plugin.name,
+    description: plugin.description,
+    params: 'input string',
+  }));
+  const toolList = [...TOOLS, ...plugins].map(t =>
     `- ${t.name}: ${t.description} (params: ${t.params})`
   ).join('\n');
 
@@ -69,7 +77,7 @@ Contoh:
 - 'cek lokasi sekarang' → {"tool": "cek_lokasi", "params": {}}
 - 'bacain halo dunia' → {"tool": "tts", "params": {"teks": "halo dunia"}}
 - 'baca sms' → {"tool": "baca_sms", "params": {"jumlah": 5}}
-- 'kasih notif test' → {"tool": "kirim_notifikasi", "params": {"judul": "SI BABU", "isi": "test"}}
+- 'kasih notif test' → {"tool": "kirim_notifikasi", "params": {"judul": "Exelyn Babu", "isi": "test"}}
 - 'foto kamera depan' → {"tool": "ambil_foto", "params": {"kamera": "depan"}}
 - 'cuaca hari ini' → {"tool": "NONE"}
 
@@ -80,7 +88,11 @@ Atau kalau tidak butuh tool:
 {"tool": "NONE"}`;
 
   try {
-    const raw = await provider.call(prompt, { maxTokens: 150, temperature: 0.1 });
+    const raw = await provider.call(prompt, {
+      maxTokens: 150,
+      temperature: 0.1,
+      systemPrompt: buildSystemPrompt({ role: 'tool_caller' }),
+    });
     const match = raw.match(/\{[\s\S]*\}/);
     if (!match) return { tool: 'NONE' };
     return JSON.parse(match[0]);
@@ -90,8 +102,17 @@ Atau kalau tidak butuh tool:
 }
 
 async function execute(toolName, params = {}) {
+  if (typeof params === 'string') params = { input: params };
+  params = params || {};
   const plugins = loadPlugins();
-  const api     = require('../../tools/termux_api');
+  const plugin = plugins[toolName];
+  if (plugin) {
+    const input = params.input || params.query || params.text || params.ekspresi || params.format || '';
+    const output = await plugin.run(input);
+    return output == null ? null : String(output);
+  }
+
+  const api = require('../../tools/termux_api');
 
   switch (toolName) {
     case 'baca_sms': {
@@ -107,7 +128,7 @@ async function execute(toolName, params = {}) {
     }
 
     case 'kirim_notifikasi': {
-      const ok = api.notify(params.judul || 'SI BABU', params.isi || '', { sound: true });
+      const ok = api.notify(params.judul || 'Exelyn Babu', params.isi || '', { sound: true });
       return ok ? 'Notifikasi berhasil dikirim.' : 'Gagal kirim notifikasi.';
     }
 
@@ -125,7 +146,9 @@ async function execute(toolName, params = {}) {
 
     case 'ambil_foto': {
       const depan  = params.kamera === 'depan';
-      const output = `/data/data/com.termux/files/home/sibabu/output/foto_${Date.now()}.jpg`;
+      const outputDir = path.resolve(__dirname, '../../output');
+      fs.mkdirSync(outputDir, { recursive: true });
+      const output = path.join(outputDir, `foto_${Date.now()}.jpg`);
       const ok     = api.takePicture(output, depan ? 1 : 0);
       return ok ? `Foto tersimpan di: ${output}` : 'Gagal ambil foto.';
     }

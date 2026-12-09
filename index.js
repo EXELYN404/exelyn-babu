@@ -1,9 +1,3 @@
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const https = require('https');
-const childProcess = require('child_process');
-const readline = require('readline');
 const axios = require('axios');
 require('dotenv').config();
 
