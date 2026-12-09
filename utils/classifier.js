@@ -103,7 +103,7 @@ function classify(input) {
 
   // Pertanyaan tentang Exelyn Babu sendiri → chat
   if (
-    /\b(exelyn|exelyn babu|si babu|sibabu)\b/i.test(t) &&
+    /\b(exelyn|exelyn babu|exelyn agent)\b/i.test(t) &&
     !/\b(buat|bikin|build|create)\b/i.test(t)
   )
     return 'chat';

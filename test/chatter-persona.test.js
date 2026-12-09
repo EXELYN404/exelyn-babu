@@ -6,7 +6,7 @@ const router = require('../provider/router');
 const toolCaller = require('../agent/roles/tool_caller');
 const chatter = require('../agent/roles/chatter');
 
-test('chatter sends the Exelyn Babu persona to the provider', async () => {
+test('chatter sends the Exelyn Agent persona to the provider', async () => {
   const originalDecide = toolCaller.decide;
   const originalCall = router.call;
   let captured = null;
@@ -26,7 +26,7 @@ test('chatter sends the Exelyn Babu persona to the provider', async () => {
     });
     assert.equal(result.ok, true);
     assert.ok(captured, 'provider should be called');
-    assert.match(captured.options.systemPrompt, /EXELYN BABU/);
+    assert.match(captured.options.systemPrompt, /EXELYN AGENT/);
     assert.match(captured.options.systemPrompt, /MODE CHAT/);
     assert.match(captured.options.systemPrompt, /tone=teknis/);
   } finally {

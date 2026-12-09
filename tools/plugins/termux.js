@@ -35,8 +35,8 @@ async function run(input) {
 
   // Notifikasi
   if (/\b(kasih|kirim|tampil|buat)\s*(notif|notifikasi)\b/.test(cmd)) {
-    const text = input.replace(/.*?(kasih|kirim|tampil|buat)\s*(notif|notifikasi)\s*/i, '').trim() || 'Pesan dari Exelyn Babu';
-    const ok   = api.notify('Exelyn Babu', text, { sound: true });
+    const text = input.replace(/.*?(kasih|kirim|tampil|buat)\s*(notif|notifikasi)\s*/i, '').trim() || 'Pesan dari Exelyn Agent';
+    const ok   = api.notify('Exelyn Agent', text, { sound: true });
     return ok ? `✅ Notifikasi terkirim: "${text}"` : '❌ Gagal kirim notifikasi';
   }
 
@@ -88,7 +88,7 @@ async function run(input) {
 
   // Toast
   if (/\btoast\b/.test(cmd)) {
-    const text = input.replace(/.*?toast\s*/i, '').trim() || 'Halo dari Exelyn Babu!';
+    const text = input.replace(/.*?toast\s*/i, '').trim() || 'Halo dari Exelyn Agent!';
     api.toast(text);
     return `✅ Toast: "${text}"`;
   }

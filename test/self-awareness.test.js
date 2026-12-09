@@ -11,10 +11,11 @@ test('detects identity questions without hijacking normal tasks', () => {
   assert.equal(isSelfQuery('ingat memory tadi'), false);
   assert.equal(isSelfQuery('crew'), false);
   assert.equal(isSelfQuery('agent'), false);
-  assert.equal(isSelfQuery('siapa babu'), true);
+  assert.equal(isSelfQuery('siapa exelyn agent'), true);
 });
 
-test('answers identity with Exelyn Babu persona', () => {
-  assert.match(answerSelfQuery('siapa kamu'), /Exelyn Babu/);
-  assert.match(answerSelfQuery('kamu ai apa'), /Exelyn Babu/);
+test('answers identity with Exelyn Agent persona', () => {
+  assert.match(answerSelfQuery('siapa kamu'), /Exelyn Agent/);
+  assert.match(answerSelfQuery('kamu ai apa'), /Exelyn Agent/);
+  assert.match(answerSelfQuery('siapa kamu'), /EXELYN404/);
 });

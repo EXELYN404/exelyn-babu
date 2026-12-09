@@ -103,6 +103,8 @@ test('guardrails steer repeated calls and hard-stop repeated failures', () => {
   const args = { path: 'a.txt' };
   assert.equal(guardrails.checkRepeat(state, 'read_file', args).steer, false);
   assert.equal(guardrails.checkRepeat(state, 'read_file', args).steer, true);
+  assert.equal(guardrails.checkRepeat(state, 'read_file', args).hardStop, false);
+  assert.equal(guardrails.checkRepeat(state, 'read_file', args).hardStop, true);
   const fail = guardrails.create({ failureHardStopAfter: 2 });
   assert.equal(guardrails.recordResult(fail, 'run_command', { command: 'a' }, false, 'x').hardStop, false);
   assert.equal(guardrails.recordResult(fail, 'run_command', { command: 'b' }, false, 'x').hardStop, true);

@@ -6,6 +6,7 @@ const { smartSearch, shouldBrowse } = require('../../utils/search_engine');
 const { getHistory } = require('../chatter/history');
 const { loadMemory } = require('../../utils/memory_engine');
 const { redactSecrets } = require('../../utils/redact');
+const { stripSystemPromptLeak } = require('../../utils/prompt_leak');
 
 function isOpinionQuery(input) {
   return (
@@ -68,7 +69,7 @@ ${historyText() || '(kosong)'}
 
 ${ragContext(ctx.input)}${webContext ? `${webContext}\n` : ''}
 User: ${ctx.input}
-Balas sebagai Exelyn Babu. Jawab langsung, natural, dan jangan memakai template sapaan.`;
+Balas sebagai Exelyn Agent. Jawab langsung, natural, dan jangan memakai template sapaan.`;
 
   try {
     let output;
@@ -77,7 +78,7 @@ Balas sebagai Exelyn Babu. Jawab langsung, natural, dan jangan memakai template 
     } else {
       output = await provider.call(prompt, { maxTokens: 900, role: 'chatter', systemPrompt });
     }
-    const text = redactSecrets(String(output || '')).trim();
+    const text = stripSystemPromptLeak(redactSecrets(String(output || ''))).trim();
     if (!text) {
       return { ok: false, role: 'chatter', error: 'Model tidak mengembalikan jawaban.' };
     }
