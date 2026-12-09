@@ -33,7 +33,7 @@ async function callOnce(prompt, options = {}) {
         'Content-Type'        : 'application/json',
         'Authorization'       : `Bearer ${apiKey}`,
         'HTTP-Referer'        : 'https://github.com/exelyn-babu',
-        'X-Title'             : 'Exelyn Babu Agent',
+        'X-Title'             : 'Exelyn Agent',
         'Content-Length'      : Buffer.byteLength(body),
       },
     }, (res) => {
@@ -100,7 +100,7 @@ async function stream(prompt, options = {}, onToken) {
         'Content-Type'  : 'application/json',
         'Authorization' : `Bearer ${apiKey}`,
         'HTTP-Referer'  : 'https://github.com/exelyn-babu',
-        'X-Title'       : 'Exelyn Babu Agent',
+        'X-Title'       : 'Exelyn Agent',
         'Content-Length': Buffer.byteLength(body),
       },
     }, (res) => {

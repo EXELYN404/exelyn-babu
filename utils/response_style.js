@@ -2,9 +2,9 @@
 
 const REPLACEMENTS = [
   // Identitas
-  { from: /asisten virtual/gi, to: 'Exelyn Babu' },
-  { from: /asisten AI/gi, to: 'Exelyn Babu' },
-  { from: /AI assistant/gi, to: 'Exelyn Babu' },
+  { from: /asisten virtual/gi, to: 'Exelyn Agent' },
+  { from: /asisten AI/gi, to: 'Exelyn Agent' },
+  { from: /AI assistant/gi, to: 'Exelyn Agent' },
   { from: /Bagaimana (gue|aku) bisa membantu lo hari ini\??/gi, to: '' },
   { from: /Ada yang bisa gue bantu hari ini\??/gi, to: '' },
   // Formal → santai

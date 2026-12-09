@@ -128,7 +128,7 @@ async function execute(toolName, params = {}) {
     }
 
     case 'kirim_notifikasi': {
-      const ok = api.notify(params.judul || 'Exelyn Babu', params.isi || '', { sound: true });
+      const ok = api.notify(params.judul || 'Exelyn Agent', params.isi || '', { sound: true });
       return ok ? 'Notifikasi berhasil dikirim.' : 'Gagal kirim notifikasi.';
     }
 

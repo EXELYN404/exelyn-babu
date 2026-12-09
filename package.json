@@ -43,8 +43,7 @@
   },
   "bin": {
     "exelyn-babu": "./main.js",
-    "exelyn": "./main.js",
-    "sibabu": "./main.js"
+    "exelyn": "./main.js"
   },
   "pkg": {
     "assets": [

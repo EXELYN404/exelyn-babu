@@ -9,6 +9,7 @@ function resolveConfig(ctx = {}) {
   const envEnabled = process.env.EXELYN_FAILURE_HARD_STOP;
   return {
     repeatSteerAfter: number(ctx.repeatSteerAfter || process.env.EXELYN_REPEAT_STEER_AFTER, 1),
+    repeatHardStopAfter: number(ctx.repeatHardStopAfter || process.env.EXELYN_REPEAT_HARD_STOP_AFTER, 3),
     failureHardStopAfter: number(ctx.failureHardStopAfter || process.env.EXELYN_FAILURE_HARD_STOP_AFTER, 3),
     failureHardStop: ctx.failureHardStop != null
       ? Boolean(ctx.failureHardStop)
@@ -23,6 +24,7 @@ function create(ctx = {}) {
   return {
     config: resolveConfig(ctx),
     calls: new Map(),
+    repeatSteers: new Map(),
     results: new Map(),
     failures: new Map(),
     steers: 0,
@@ -40,10 +42,18 @@ function checkRepeat(state, name, args) {
   const count = state.calls.get(key) || 0;
   if (count >= state.config.repeatSteerAfter) {
     state.steers += 1;
+    const repeated = (state.repeatSteers.get(key) || 0) + 1;
+    state.repeatSteers.set(key, repeated);
+    const hardStop = state.config.hardStop && repeated >= state.config.repeatHardStopAfter;
+    if (hardStop) state.stops += 1;
     return {
       steer: true,
+      hardStop,
       count,
-      message: `Tool ${name} sudah dipanggil ${count} kali dengan argumen yang sama. Jangan ulangi; gunakan hasil sebelumnya atau ubah pendekatan.`,
+      repeated,
+      message: hardStop
+        ? `Hard stop: tool ${name} terus dipanggil dengan argumen yang sama (${count + repeated} kali). Hentikan pengulangan dan laporkan blocker.`
+        : `Tool ${name} sudah dipanggil ${count} kali dengan argumen yang sama. Jangan ulangi; gunakan hasil sebelumnya atau ubah pendekatan.`,
     };
   }
   state.calls.set(key, count + 1);
@@ -81,6 +91,7 @@ function previous(state, name, args) {
 function stats(state) {
   return {
     repeatSteerAfter: state.config.repeatSteerAfter,
+    repeatHardStopAfter: state.config.repeatHardStopAfter,
     failureHardStopAfter: state.config.failureHardStopAfter,
     failureHardStop: state.config.failureHardStop,
     calls: state.calls.size,

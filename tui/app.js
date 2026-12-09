@@ -18,6 +18,7 @@ const { renderBanner } = require('./banner');
 const { c, glyphs } = require('./theme');
 const { truncateAnsi, formatRelative, wrapText } = require('./text');
 const { redactSecrets } = require('../utils/redact');
+const { containsSystemPrompt, stripSystemPromptLeak } = require('../utils/prompt_leak');
 const { contextInfo, compactMessages } = require('../utils/context');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -479,6 +480,7 @@ class App {
       content: '',
       streaming: true,
     });
+    this.promptLeakBlocked = false;
     this.capture.start();
     this.render();
 
@@ -499,7 +501,14 @@ class App {
         approve: (request) => this.requestApproval(request),
         onEvent: (event) => this.handleAgentEvent(event),
         onToken: (token) => {
-          if (this.assistantMessage.streaming) this.assistantMessage.content += token;
+          if (this.promptLeakBlocked || !this.assistantMessage.streaming) return;
+          const next = this.assistantMessage.content + token;
+          if (containsSystemPrompt(next)) {
+            this.promptLeakBlocked = true;
+            this.assistantMessage.content = '[system prompt disembunyikan]';
+          } else {
+            this.assistantMessage.content = next;
+          }
           this.dirty = true;
         },
       });
@@ -512,7 +521,7 @@ class App {
           result?.cancelled ? 'Turn dibatalkan.' : result?.error || 'Task gagal dijalankan.'
         );
       } else {
-        const output = (result.output || this.assistantMessage.content || '').trim();
+        const output = stripSystemPromptLeak((result.output || this.assistantMessage.content || '').trim());
         this.assistantMessage.content = output || 'Selesai.';
         if (Array.isArray(result.steps)) this.steps = result.steps;
         if (Array.isArray(result.todos)) this.todos = result.todos;
@@ -545,13 +554,13 @@ class App {
     if (event.type === 'start') {
       this.state.busyLabel = `merencanakan · max ${event.maxSteps} langkah`;
     } else if (event.type === 'thought') {
-      const thought = String(event.text || '').replace(/\s+/g, ' ').trim();
+      const thought = stripSystemPromptLeak(String(event.text || '').replace(/\s+/g, ' ').trim());
       if (thought) this.state.busyLabel = truncateAnsi(thought, 72);
     } else if (event.type === 'plan') {
       this.plan = Array.isArray(event.steps) ? event.steps : [];
       this.addMessage({
         role: 'plan',
-        content: this.plan.map((step, index) => `${index + 1}. ${step}`).join('\n'),
+        content: stripSystemPromptLeak(this.plan.map((step, index) => `${index + 1}. ${step}`).join('\n')),
       });
     } else if (event.type === 'tool_start') {
       const message = this.addMessage({
@@ -579,10 +588,15 @@ class App {
     } else if (event.type === 'skill_created') {
       this.showToast(`Skill baru: ${event.name}`, 'success', 4000);
     } else if (event.type === 'guardrail') {
-      this.addMessage({
-        role: 'system',
-        content: event.kind === 'hard_stop' ? `Guardrail hard stop: ${event.message}` : `Guardrail: ${event.message}`,
-      });
+      const base = event.kind === 'hard_stop' ? `Guardrail hard stop: ${event.message}` : `Guardrail: ${event.message}`;
+      const last = this.state.messages[this.state.messages.length - 1];
+      if (last && last.role === 'system' && last.guardrailBase === base) {
+        last.guardrailCount = (last.guardrailCount || 1) + 1;
+        last.content = `${base} (x${last.guardrailCount})`;
+        this.saveSession();
+      } else {
+        this.addMessage({ role: 'system', content: base, guardrailBase: base, guardrailCount: 1 });
+      }
       this.showToast(event.kind === 'hard_stop' ? 'Guardrail hard stop' : 'Guardrail steer', 'warn', 3000);
     }
     this.dirty = true;

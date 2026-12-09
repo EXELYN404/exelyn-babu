@@ -13,6 +13,7 @@ const {
   stripAnsi,
 } = require('./text');
 const { renderBanner, compactBanner } = require('./banner');
+const { stripSystemPromptLeak } = require('../utils/prompt_leak');
 
 const CREW_COLORS = {
   PM: palette.brandAlt,
@@ -266,13 +267,16 @@ function renderMessage(message, width, state) {
   const lines = [];
   lines.push(messageLabel(message, state));
   const innerWidth = Math.max(1, width - 2);
+  const displayContent = ['assistant', 'user', 'system', 'error', 'plan'].includes(message.role)
+    ? stripSystemPromptLeak(message.content || '')
+    : message.content;
   let bodyLines;
   if (message.role === 'assistant') {
-    bodyLines = renderMarkdown(message.content || '', innerWidth);
+    bodyLines = renderMarkdown(displayContent || '', innerWidth);
   } else if (message.role === 'user') {
-    bodyLines = wrapText(message.content || '', innerWidth).map((line) => c.strong(line));
+    bodyLines = wrapText(displayContent || '', innerWidth).map((line) => c.strong(line));
   } else if (message.role === 'error') {
-    bodyLines = wrapText(message.content || '', innerWidth).map((line) => c.error(line));
+    bodyLines = wrapText(displayContent || '', innerWidth).map((line) => c.error(line));
   } else if (message.role === 'tool') {
     const args = message.content ? wrapText(message.content, Math.max(1, innerWidth - 2)) : [];
     bodyLines = args.map((line, index) => `${index === 0 ? c.faint('$ ') : '  '}${c.muted(line)}`);
@@ -299,7 +303,7 @@ function renderMessage(message, width, state) {
   } else if (message.role === 'thinking') {
     bodyLines = wrapText(message.content || '', innerWidth).map((line) => c.faint(line));
   } else {
-    bodyLines = renderMarkdown(message.content || '', innerWidth);
+    bodyLines = renderMarkdown(displayContent || '', innerWidth);
   }
 
   if (message.streaming && state.busy) {

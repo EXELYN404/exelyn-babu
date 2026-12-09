@@ -6,6 +6,7 @@ require('dotenv').config();
 
 const readline = require('readline');
 const { redactSecrets } = require('./utils/redact');
+const { stripSystemPromptLeak } = require('./utils/prompt_leak');
 const os = require('os');
 
 const c = {
@@ -94,7 +95,7 @@ function cleanOutput(text) {
 }
 
 function printOutput(text) {
-  const clean = cleanOutput(text);
+  const clean = stripSystemPromptLeak(cleanOutput(text));
   if (!clean) return;
 
   const CHUNK = 800;

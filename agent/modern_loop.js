@@ -12,6 +12,7 @@ const cache = require('./cache');
 const skills = require('./skills');
 const projects = require('../utils/projects');
 const { redactSecrets } = require('../utils/redact');
+const { stripSystemPromptLeak } = require('../utils/prompt_leak');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_MAX_STEPS = 8;
@@ -236,7 +237,7 @@ async function approve(spec, args, ctx) {
 }
 
 async function finalAnswer(state, ctx, answer) {
-  const text = redactSecrets(String(answer == null ? '' : answer)).trim();
+  const text = stripSystemPromptLeak(redactSecrets(String(answer == null ? '' : answer))).trim();
   if (!text) return null;
   memory.saveShortTerm(state.input, text);
   let createdSkill = null;
@@ -392,7 +393,17 @@ async function runJson(input, ctx = {}) {
         args,
         result: `${repeat.message}\n${cap(previous, 2500)}`,
       });
-      if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'repeat', message: repeat.message, tool: spec.name, step });
+      if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
+      if (repeat.hardStop) {
+        return {
+          success: false,
+          error: repeat.message,
+          steps: state.steps,
+          output: null,
+          observations: state.observations,
+          usage: { steps: state.steps.length, tools: state.observations.length, guardrails: guardrails.stats(state.guard) },
+        };
+      }
       continue;
     }
     const signature = guardrails.signature(spec.name, args);
@@ -602,7 +613,17 @@ async function runNative(input, ctx = {}) {
       if (repeat.steer) {
         const previous = guardrails.previous(state.guard, spec.name, args) || '(tidak tersedia)';
         messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, content: `${repeat.message}\n${cap(previous, 2500)}` });
-        if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'repeat', message: repeat.message, tool: spec.name, step });
+        if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
+        if (repeat.hardStop) {
+          return {
+            success: false,
+            error: repeat.message,
+            steps: state.steps,
+            output: null,
+            observations: state.observations,
+            usage: { steps: state.steps.length, tools: state.observations.length, guardrails: guardrails.stats(state.guard) },
+          };
+        }
         continue;
       }
 

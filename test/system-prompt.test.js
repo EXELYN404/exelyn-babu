@@ -4,11 +4,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildSystemPrompt, withIdentity, ROLE_PROMPTS } = require('../agent/system_prompt');
 
-test('persona identifies itself as Exelyn Babu', () => {
+test('persona identifies itself as Exelyn Agent by EXELYN404', () => {
   const prompt = buildSystemPrompt({ role: 'chatter' });
-  assert.match(prompt, /EXELYN BABU/);
-  assert.match(prompt, /Exelyn Babu/);
+  assert.match(prompt, /EXELYN AGENT/);
+  assert.match(prompt, /Exelyn Agent/);
+  assert.match(prompt, /EXELYN404/);
   assert.match(prompt, /MODE CHAT/);
+  assert.match(prompt, /Tool-use enforcement/);
+  assert.match(prompt, /Finishing the job/);
   assert.doesNotMatch(prompt, /undefined/);
 });
 
