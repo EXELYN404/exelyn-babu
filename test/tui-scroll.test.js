@@ -21,3 +21,34 @@ test('keyboard scroll shortcuts are tokenized', () => {
   assert.equal(editor.handle('\u001b[1;3A').type, 'scroll-up');
   assert.equal(editor.handle('\u001b[1;3B').type, 'scroll-down');
 });
+
+test('Termux disables mouse tracking while desktop can enable it', () => {
+  const { Terminal } = require('../tui/terminal');
+  const stream = () => ({
+    isTTY: true,
+    columns: 80,
+    rows: 24,
+    writes: [],
+    write(chunk) { this.writes.push(chunk); },
+    setRawMode() {},
+    setEncoding() {},
+    on() {},
+    resume() {},
+    pause() {},
+    removeListener() {},
+  });
+  const run = (mouse) => {
+    const stdin = stream();
+    const stdout = stream();
+    const terminal = new Terminal({ stdin, stdout, stderr: stdout, mouse });
+    terminal.enter();
+    const output = stdout.writes.join('');
+    terminal.leave();
+    return output;
+  };
+  const disabled = run(false);
+  assert.ok(disabled.includes('\u001b[?1000l'));
+  assert.ok(!disabled.includes('\u001b[?1000h'));
+  const enabled = run(true);
+  assert.ok(enabled.includes('\u001b[?1000h'));
+});
