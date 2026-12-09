@@ -321,7 +321,12 @@ async function setupGateway(env) {
       env.TELEGRAM_BOT_TOKEN   = token;
       env.TELEGRAM_GATEWAY     = 'true';
       ok('Telegram Gateway aktif');
+    } else {
+      env.TELEGRAM_GATEWAY = 'false';
+      warn('Token kosong; Telegram Gateway dimatikan');
     }
+  } else {
+    env.TELEGRAM_GATEWAY = 'false';
   }
 
   nl();
@@ -329,7 +334,6 @@ async function setupGateway(env) {
   if (wa.toLowerCase() === 'y') {
     dim('Butuh Twilio account atau whatsapp-web.js');
     const waMode = await ask(`  Mode: 1. Twilio  2. whatsapp-web.js [1/2]: `);
-    env.WA_GATEWAY = 'true';
     env.WA_MODE    = waMode === '2' ? 'wwebjs' : 'twilio';
     if (waMode !== '2') {
       const sid    = await ask(`  TWILIO_ACCOUNT_SID= `);
@@ -338,8 +342,19 @@ async function setupGateway(env) {
       if (sid)    env.TWILIO_ACCOUNT_SID      = sid;
       if (token)  env.TWILIO_AUTH_TOKEN       = token;
       if (number) env.TWILIO_WHATSAPP_NUMBER  = number;
+      if (sid && token && number) {
+        env.WA_GATEWAY = 'true';
+        ok(`WhatsApp Gateway aktif (${env.WA_MODE})`);
+      } else {
+        env.WA_GATEWAY = 'false';
+        warn('Kredensial Twilio belum lengkap; WhatsApp Gateway dimatikan');
+      }
+    } else {
+      env.WA_GATEWAY = 'true';
+      ok(`WhatsApp Gateway aktif (${env.WA_MODE})`);
     }
-    ok(`WhatsApp Gateway aktif (${env.WA_MODE})`);
+  } else {
+    env.WA_GATEWAY = 'false';
   }
 }
 
