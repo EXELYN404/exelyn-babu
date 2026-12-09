@@ -41,8 +41,17 @@ const COMMANDS = [
   { name: 'ls', aliases: ['list'], group: 'Pengetahuan', usage: '/ls [dir]', description: 'Lihat isi direktori' },
 
   // Tools
-  { name: 'tools', aliases: ['plugins'], group: 'Tools', usage: '/tools', description: 'Daftar plugin dan tool Termux:API' },
+  { name: 'tools', aliases: ['plugins'], group: 'Tools', usage: '/tools', description: 'Daftar built-in tool, toolsets, plugin, dan Termux:API' },
   { name: 'tool', aliases: ['run'], group: 'Tools', usage: '/tool <nama> <input>', description: 'Jalankan plugin atau tool Termux:API' },
+  { name: 'toolsets', aliases: ['toolset-list'], group: 'Tools', usage: '/toolsets', description: 'Lihat toolset dinamis dan status aktif' },
+  { name: 'toolset', aliases: [], group: 'Tools', usage: '/toolset <enable|disable> <nama>', description: 'Aktifkan atau matikan toolset' },
+  { name: 'projects', aliases: ['project-list'], group: 'Tools', usage: '/projects', description: 'Daftar project multi-folder' },
+  { name: 'project', aliases: ['workspace'], group: 'Tools', usage: '/project [new|use|add|remove|delete|info]', description: 'Kelola project multi-folder' },
+  { name: 'skills', aliases: ['skill-list'], group: 'Tools', usage: '/skills', description: 'Daftar skill procedural dan bundle' },
+  { name: 'skill', aliases: [], group: 'Tools', usage: '/skill <nama|install|delete>', description: 'Lihat, pasang, atau hapus skill' },
+  { name: 'hub', aliases: ['skills-hub'], group: 'Tools', usage: '/hub [search|install] <query>', description: 'Skills Hub: cari dan pasang skill' },
+  { name: 'cache', aliases: ['prompt-cache'], group: 'Tools', usage: '/cache [stats|clear]', description: 'Statistik dan pembersihan cache' },
+  { name: 'guardrails', aliases: ['guards'], group: 'Tools', usage: '/guardrails', description: 'Status guardrail dan statistik turn terakhir' },
 
   // Operations
   { name: 'stats', aliases: [], group: 'Operasional', usage: '/stats', description: 'Statistik request, build, research, dan uptime' },

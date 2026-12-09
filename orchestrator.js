@@ -5,6 +5,7 @@ const memory = require('./utils/memory_engine');
 const stop = require('./utils/stop');
 const modernLoop = require('./agent/modern_loop');
 const legacy = require('./agent/legacy_orchestrator');
+const projects = require('./utils/projects');
 
 async function run(input, ctx = {}) {
   logger.track('requests');
@@ -24,12 +25,16 @@ async function run(input, ctx = {}) {
         ]);
 
   try {
+    const requestedProject = ctx.project || (process.env.EXELYN_PROJECT ? projects.get(process.env.EXELYN_PROJECT) : null);
+    const project = requestedProject || projects.active();
     return await modernLoop.run(input, {
       ...ctx,
       history,
       memoryRelevant: relevant,
       tone: mem.profile?.tone || 'santai',
-      workspace: ctx.workspace || process.env.EXELYN_WORKSPACE || process.cwd(),
+      project,
+      workspace: ctx.workspace || projects.primary(project),
+      autoSkills: ctx.autoSkills !== false && process.env.EXELYN_AUTO_SKILLS !== '0',
     });
   } catch (err) {
     logger.error?.(`[agent] ${err.message}`);

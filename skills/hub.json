@@ -1,0 +1,33 @@
+{
+  "name": "Exelyn Skills Hub",
+  "entries": [
+    {
+      "id": "systematic-debugging",
+      "name": "Systematic Debugging",
+      "description": "Debug kegagalan dengan reproduksi, isolasi penyebab, perbaikan minimal, dan verifikasi.",
+      "tags": ["debugging", "reliability"],
+      "source": "skills/catalog/systematic-debugging.md"
+    },
+    {
+      "id": "code-review",
+      "name": "Code Review",
+      "description": "Review perubahan untuk bug, risiko keamanan, regresi, dan maintainability.",
+      "tags": ["review", "security"],
+      "source": "skills/catalog/code-review.md"
+    },
+    {
+      "id": "release-notes",
+      "name": "Release Notes",
+      "description": "Susun changelog dan catatan rilis dari riwayat commit.",
+      "tags": ["release", "git"],
+      "source": "skills/catalog/release-notes.md"
+    },
+    {
+      "id": "frontend-quality",
+      "name": "Frontend Quality",
+      "description": "Bangun UI yang responsif, aksesibel, dan tidak terlihat generik.",
+      "tags": ["frontend", "ui", "accessibility"],
+      "source": "skills/catalog/frontend-quality.md"
+    }
+  ]
+}
