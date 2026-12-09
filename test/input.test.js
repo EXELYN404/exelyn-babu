@@ -27,6 +27,13 @@ test('inserts printable text and handles backspace', () => {
   assert.equal(editor.text, 'hell');
 });
 
+test('inserts one character per key event', () => {
+  const editor = new Editor();
+  for (const char of 'halo') editor.handle(char);
+  assert.equal(editor.text, 'halo');
+  assert.equal(editor.cursor, 4);
+});
+
 test('supports multi-line input with Alt+Enter', () => {
   const editor = new Editor();
   editor.handle('baris satu');

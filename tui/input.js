@@ -238,11 +238,14 @@ class Editor {
     let inserted = false;
     let lastAction = { type: 'none', handled: false };
     for (const token of this.tokenize(input)) {
-      if (token.length > 1 && !token.startsWith('\u001b')) {
-        this.insert(token.replace(/\r/g, '\n'));
-        inserted = true;
-        lastAction = { type: 'insert', handled: true };
-        continue;
+      if (!token.startsWith('\u001b')) {
+        const code = token.charCodeAt(0);
+        if (token.length > 1 || (code >= 32 && code !== 127)) {
+          this.insert(token.replace(/\r/g, '\n'));
+          inserted = true;
+          lastAction = { type: 'insert', handled: true };
+          continue;
+        }
       }
       const action = this.applyAction(this.actionForToken(token), options);
       if (action.type === 'edit') {

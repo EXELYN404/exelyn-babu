@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO="EXELYN404/exelyn-babu"
-VERSION="${EXELYN_VERSION:-v1.1.4}"
+VERSION="${EXELYN_VERSION:-v1.1.5}"
 ASSET_URL="https://github.com/${REPO}/releases/download/${VERSION}/exelyn-babu-linux.tar.gz"
 DEST="${EXELYN_HOME:-$HOME/.local/share/exelyn-babu}"
 
