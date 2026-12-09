@@ -4,8 +4,15 @@ const { App } = require('./app');
 
 async function launch(options = {}) {
   const app = options.app || new App(options);
-  const started = await app.launch();
-  return started ? app : null;
+  try {
+    const started = await app.launch();
+    return started ? app : null;
+  } catch (err) {
+    try {
+      app.term.leave();
+    } catch {}
+    throw err;
+  }
 }
 
 module.exports = { launch, App };

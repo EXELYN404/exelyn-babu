@@ -181,9 +181,9 @@ class App {
     if (!this.term.isTTY) return false;
     this.loadSession();
     this.refreshStatus();
+    this.term.onData((data) => this.handleData(data));
     this.term.enter();
     this.term.setTitle('EXELYN BABU');
-    this.term.onData((data) => this.handleData(data));
     this.term.onResize(() => {
       this.dirty = true;
       this.render();
@@ -205,6 +205,7 @@ class App {
       this.handleCtrlC();
     });
     process.on('uncaughtException', (err) => {
+      this.logError(err);
       try {
         this.capture.stop();
       } catch {}
@@ -213,6 +214,7 @@ class App {
       this.handleError(err);
     });
     process.on('unhandledRejection', (err) => {
+      this.logError(err);
       try {
         this.capture.stop();
       } catch {}
@@ -220,6 +222,14 @@ class App {
       this.state.busy = false;
       this.handleError(err);
     });
+  }
+
+  logError(err) {
+    try {
+      const dir = path.join(ROOT, 'logs');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.appendFileSync(path.join(dir, 'tui-error.log'), `${new Date().toISOString()} ${err?.stack || err}\n`);
+    } catch {}
   }
 
   loadSession() {

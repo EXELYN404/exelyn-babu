@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
+
 // Thin ANSI terminal layer. It owns the alternate screen, raw mode and the
 // single write path used by the renderer. Everything else in the TUI writes
 // through this class so console output from the agent can be captured without
@@ -54,13 +57,16 @@ class Terminal {
     this.write('\u001b[?7l');
     this.write('\u001b[2J\u001b[H');
 
+    this.debug = process.env.EXELYN_TUI_DEBUG === '1';
+    this.rawMode = false;
     try {
       this.stdin.setRawMode(true);
+      this.rawMode = true;
     } catch {}
     this.stdin.setEncoding('utf8');
-    this.stdin.resume();
 
     this._boundData = (chunk) => {
+      this.log('data', `len=${String(chunk).length}`);
       if (this._dataHandler) this._dataHandler(chunk);
     };
     this._boundResize = () => {
@@ -68,7 +74,18 @@ class Terminal {
     };
     this.stdin.on('data', this._boundData);
     process.on('SIGWINCH', this._boundResize);
+    this.stdin.resume();
+    this.log('enter', `raw=${this.rawMode} size=${this.cols}x${this.rows}`);
     return true;
+  }
+
+  log(event, detail = '') {
+    if (!this.debug) return;
+    try {
+      const dir = path.join(__dirname, '..', 'logs');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.appendFileSync(path.join(dir, 'tui-debug.log'), `${new Date().toISOString()} ${event} ${detail}\n`);
+    } catch {}
   }
 
   leave() {
@@ -110,13 +127,15 @@ class Terminal {
     this.write('\u001b[?2004h');
     this.write('\u001b[?7l');
     this.write('\u001b[2J\u001b[H');
+    this.rawMode = false;
     try {
       this.stdin.setRawMode(true);
+      this.rawMode = true;
     } catch {}
     this.stdin.setEncoding('utf8');
-    this.stdin.resume();
     this.stdin.on('data', this._boundData);
     process.on('SIGWINCH', this._boundResize);
+    this.stdin.resume();
   }
 
   render(lines, cursor) {
