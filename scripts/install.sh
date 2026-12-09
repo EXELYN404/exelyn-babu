@@ -2,7 +2,8 @@
 set -euo pipefail
 
 REPO="EXELYN404/exelyn-babu"
-ASSET_URL="https://github.com/${REPO}/releases/latest/download/exelyn-babu-linux.tar.gz"
+VERSION="${EXELYN_VERSION:-v1.1.1}"
+ASSET_URL="https://github.com/${REPO}/releases/download/${VERSION}/exelyn-babu-linux.tar.gz"
 DEST="${EXELYN_HOME:-$HOME/.local/share/exelyn-babu}"
 
 if [ -n "${PREFIX:-}" ] && [ -d "${PREFIX}/bin" ]; then
