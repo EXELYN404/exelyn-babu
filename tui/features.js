@@ -5,6 +5,7 @@ const path = require('path');
 const { spawn, execSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
+const projects = require('../utils/projects');
 const ENV_FILE = path.join(ROOT, '.env');
 const VERSION_FILE = path.join(ROOT, '.version');
 const PROVIDER_IDS = ['gemini', 'nvidia', 'groq', 'openrouter', 'ollama', 'openai'];
@@ -53,10 +54,15 @@ function resolveModel(role = 'default') {
 function memoryInfo() {
   try {
     const memory = require('../utils/memory_engine').loadMemory();
+    let skillCount = memory.skills.length;
+    try {
+      const stats = require('../agent/skills').stats();
+      skillCount = stats.installed + stats.legacy;
+    } catch {}
     return {
       short: memory.short.length,
       long: memory.long.length,
-      skills: memory.skills.length,
+      skills: skillCount,
       profile: memory.profile,
     };
   } catch {
@@ -88,7 +94,13 @@ function termuxTools() {
 function toolInfo() {
   const plugins = loadPluginsSilent();
   const termux = termuxTools();
-  return { plugins, termux, count: plugins.length + termux.length };
+  let modern = [];
+  let toolsetCount = 0;
+  try {
+    modern = require('../agent/modern_tools').TOOLS || [];
+    toolsetCount = require('../agent/toolsets').summary().length;
+  } catch {}
+  return { plugins, termux, modern, toolsetCount, count: plugins.length + termux.length + modern.length };
 }
 
 function pidRunning(pidFile) {
@@ -142,7 +154,9 @@ function getStatus(extra = {}) {
       }
     })(),
     memory,
+    project: projects.summary(),
     toolCount: tools.count,
+    toolsetCount: tools.toolsetCount,
     pluginCount: tools.plugins.length,
     termuxCount: tools.termux.length,
     daemon: daemon.running,

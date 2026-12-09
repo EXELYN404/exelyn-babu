@@ -28,24 +28,7 @@ try {
 } catch {}
 
 function getGreeting() {
-  const h = new Date().getHours();
-  const time =
-    h < 11
-      ? 'selamat pagi'
-      : h < 15
-        ? 'selamat siang'
-        : h < 18
-          ? 'selamat sore'
-          : 'selamat malam';
-  const list = [
-    'halo, butuh bantuan apa?',
-    'selamat datang. mau ngapain?',
-    'halo, ada yang bisa gue bantu?',
-    'yo, lagi butuh apa?',
-    `${time}, ada yang bisa gue bantu?`,
-    'siap nerima perintah. mau ngapain?',
-  ];
-  return list[Math.floor(Math.random() * list.length)];
+  return 'Exelyn Babu siap. Ketik task, atau /help untuk perintah.';
 }
 
 function printBanner() {
@@ -420,7 +403,7 @@ async function plainMain() {
         result = await orchestrator.run(input);
       } catch (err) {
         stopLoader();
-        agentSay(`eh bentar, gue lagi error dikit — ${redactSecrets(err.message)}`);
+        agentSay(`Agent error: ${redactSecrets(err.message)}`);
         console.error('[main] EXCEPTION:', redactSecrets(err.stack));
         prompt();
         return;
@@ -437,55 +420,28 @@ async function plainMain() {
           })
         );
       if (!result.success) {
-        if (result.clarification) {
-          agentSay(
-            `maksud lo yang mana ya? jelasin dikit dong\n\n${result.clarification}`
-          );
-        } else {
-          agentSay('eh bentar, gue lagi error dikit. coba ulang lagi ya');
-          if (process.env.DEBUG) console.log(`${c.dim}(${result.error})${c.reset}`);
-        }
+        agentSay(`Agent error: ${redactSecrets(result.error || 'Task gagal dijalankan.')}`);
+        if (result.clarification) agentSay(result.clarification);
+        if (process.env.DEBUG) console.log(`${c.dim}(${result.error})${c.reset}`);
       } else {
         if (process.env.DEBUG && result.steps?.length) {
           console.log(
             `${c.dim}  [${result.steps.map((s) => `${s.role}:${s.ok ? '✓' : '✗'}`).join('→')}]${c.reset}`
           );
         }
-        const steps = result.steps || [];
-        const isBuild = steps.some((s) => s.role === 'builder');
-        const savedFiles = result.savedFiles || [];
-        if (process.env.DEBUG)
-          console.log(
-            '[main] output:',
-            result.output?.slice(0, 100),
-            'isBuild:',
-            isBuild
-          );
-
+        if (process.env.DEBUG) console.log('[main] output:', result.output?.slice(0, 100));
         if (result._streamed) {
           prompt();
           return;
         }
-
-        if (isBuild) {
-          const fileList =
-            savedFiles.length > 0
-              ? savedFiles.map((f) => '  ' + f).join('\n')
-              : '  (tidak ada file tersimpan)';
-          agentSay(
-            'Done! File tersimpan:\n' +
-              fileList +
-              '\n\nKetik "tampilkan [nama file]" untuk lihat isinya.'
-          );
+        const cleaned = String(result.output || '').trim();
+        if (!cleaned) {
+          agentSay('Agent tidak menghasilkan jawaban.');
         } else {
-          const cleaned = result.output;
-          if (!cleaned || cleaned.trim() === '') {
-            agentSay('Task selesai!');
-          } else {
-            if (process.env.DEBUG)
-              console.log('[main] cleaned:', JSON.stringify(cleaned?.slice(0, 100)));
-            printOutput(cleaned);
-          }
+          printOutput(cleaned);
+        }
+        if (Array.isArray(result.savedFiles) && result.savedFiles.length) {
+          agentSay(`File tersimpan:\n${result.savedFiles.map((file) => `  ${file}`).join('\n')}`);
         }
       }
 
@@ -504,6 +460,7 @@ Usage:
   node main.js              Buka TUI (default di terminal interaktif)
   node main.js --plain      Mode CLI sederhana (legacy)
   node main.js --setup      Buka setup di TUI (default)
+  node main.js --project <id>  Pakai project multi-folder tertentu
   node main.js --check      Cek semua modul bisa dimuat
   node main.js --version    Tampilkan versi
   node main.js --help       Tampilkan bantuan ini
@@ -544,6 +501,16 @@ async function bootstrap() {
   if (args.includes('--check')) {
     runCheck();
     return;
+  }
+
+  const projectFlag = args.findIndex((arg) => arg === '--project' || arg.startsWith('--project='));
+  if (projectFlag >= 0) {
+    const value = args[projectFlag].includes('=') ? args[projectFlag].split('=')[1] : args[projectFlag + 1];
+    if (value) {
+      process.env.EXELYN_PROJECT = value;
+      const result = require('./utils/projects').use(value);
+      if (!result.ok) console.error(`${c.yellow}[project] ${result.error}${c.reset}`);
+    }
   }
 
   if (args.includes('--setup')) {
