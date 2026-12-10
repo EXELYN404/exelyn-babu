@@ -255,3 +255,31 @@ test('simple greetings bypass tools, todos, and the agent loop', async () => {
   assert.equal(loop.isSimpleChat('halo exel'), true);
   assert.equal(loop.isSimpleChat('perbaiki bug di agent loop'), false);
 });
+
+test('native loop surfaces provider reasoning as thinking events', async () => {
+  const provider = require('../provider/router');
+  const original = provider.chat;
+  const events = [];
+  provider.chat = async () => ({
+    content: 'Halo, saya Exelyn.',
+    message: { reasoning_content: 'Saya perlu menjawab dengan singkat.' },
+    tool_calls: [],
+  });
+  try {
+    const result = await loop.runNative('halo exel', {
+      maxSteps: 1,
+      onEvent: (event) => events.push(event),
+    });
+    assert.equal(result.success, true);
+    assert.equal(result.output, 'Halo, saya Exelyn.');
+    assert.ok(events.some((event) => event.type === 'thinking' && /menjawab/.test(event.text)));
+  } finally {
+    provider.chat = original;
+  }
+});
+
+test('reasoningText handles native and array reasoning payloads', () => {
+  assert.equal(loop.reasoningText({ message: { reasoning_content: 'cek file' } }), 'cek file');
+  assert.equal(loop.reasoningText({ message: { reasoning: [{ text: 'a' }, { text: 'b' }] } }), 'a\nb');
+  assert.equal(loop.reasoningText({ message: { reasoning_content: '[REDACTED]' } }), '');
+});

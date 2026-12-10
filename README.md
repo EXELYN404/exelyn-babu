@@ -42,7 +42,7 @@ npm start       # full-screen TUI
 Works on Linux, ChromeOS Linux, and Termux. The installer detects Termux and downloads the Termux package; otherwise it uses the Linux package.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.11/install-v1.2.11.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.12/install-v1.2.12.sh | bash
 ```
 
 Then continue setup:
@@ -69,7 +69,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.11/install-v1.2.11.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.12/install-v1.2.12.sh | bash
 exelyn-babu --plain
 ```
 
@@ -124,7 +124,7 @@ The original TUI shell stays intact: ASCII banner, `EXELYN BABU` header, sidebar
                  ░█▀▀░▄▀▄░█▀▀░█░░░░█░░█░█░░░█▀█░█░█░█▀▀░█░█░░█░
                  ░▀▀▀░▀░▀░▀▀▀░▀▀▀░░▀░░▀░▀░░░▀░▀░▀▀▀░▀▀▀░▀░▀░░▀░
 ────────────────────────────────────────────────────────────────────────────────
-◈ EXELYN BABU v1.2.11 ● online nvidia · 06.35 · ctx 12%
+◈ EXELYN BABU v1.2.12 ● online nvidia · 06.35 · ctx 12%
 CHAT · Sesi baru · exelyn-auto/free mem 3 · skills 2
 ────────────────────────────────────────────────────────────────────────────────
 
@@ -165,6 +165,16 @@ On Termux/Android, mouse tracking stays off by default so the soft keyboard keep
 The agent preloads the two most relevant skills plus `verification-before-completion` into its prompt, so the workflow is used even when the model does not call `skill_view` first. Full skill text remains available through `skill_view`; `/skills` lists installed skills and `/hub` shows the catalog.
 
 Only `SKILL.md` instructions are vendored. Bundled scripts from the source repositories are not executed. Attribution and license metadata live in each skill and in `skills/README.md`.
+
+## Thinking and chat renderer
+
+The transcript now follows the OpenCode chat layout for content, without changing the rest of the TUI shell:
+
+- **Thinking block.** Provider reasoning (`reasoning_content` / `reasoning` / `thinking`) and JSON `thought` fields render as a muted, left-border block. Streaming shows `Thinking`; completed shows `Thought` plus duration. `/thinking on|off` toggles the block.
+- **Code blocks.** Fenced code gets a language header, syntax colors, diff colors, wrapping, and a clean closing rule.
+- **Markdown.** Tables render as grid tables; task lists use `☐` / `☑`; headings, quotes, links, and inline code keep their styling.
+- **Ordering.** The assistant answer stays below thinking and tool cards, so the transcript reads top-to-bottom like a real agent trace.
+- **Auto-compaction.** Before a turn, context above 80% is compacted automatically; `/compact` remains available manually.
 
 ## Chat vs work routing
 

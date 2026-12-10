@@ -153,33 +153,153 @@ function renderInline(text) {
   return out;
 }
 
+const CODE_KEYWORDS = new Set([
+  'const', 'let', 'var', 'function', 'return', 'if', 'else', 'for', 'while', 'class', 'new',
+  'import', 'from', 'export', 'default', 'async', 'await', 'try', 'catch', 'throw', 'finally',
+  'def', 'lambda', 'None', 'True', 'False', 'and', 'or', 'not', 'in', 'is', 'with', 'as',
+  'echo', 'cd', 'npm', 'npx', 'node', 'git', 'sudo', 'curl', 'bash', 'sh', 'fi', 'then', 'do', 'done',
+]);
+
+function codeTokenStyle(token, lang) {
+  if (/^\/\/|^#|^--/.test(token)) return c.faint(token);
+  if (/^["'`]/.test(token)) return c.success(token);
+  if (/^\d/.test(token)) return c.brandAlt(token);
+  if (CODE_KEYWORDS.has(token)) return c.brand(token);
+  return c.muted(token);
+}
+
+function highlightCodeLine(line, lang) {
+  const source = String(line == null ? '' : line);
+  if (lang === 'diff') {
+    if (source.startsWith('+')) return c.success(source);
+    if (source.startsWith('-')) return c.error(source);
+    if (source.startsWith('@@')) return c.brandAlt(source);
+    return c.muted(source);
+  }
+  const pattern = /(\/\/[^\n]*|#[^\n]*|--[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:const|let|var|function|return|if|else|for|while|class|new|import|from|export|default|async|await|try|catch|throw|finally|def|lambda|None|True|False|and|or|not|in|is|with|as|echo|cd|npm|npx|node|git|sudo|curl|bash|sh|fi|then|do|done)\b|\b\d+(?:\.\d+)?\b|[{}()[\];,])/g;
+  return source
+    .split(pattern)
+    .map((part, index) => {
+      if (!part) return '';
+      return index % 2 === 0 ? c.accent(part) : codeTokenStyle(part, lang);
+    })
+    .join('');
+}
+
+function renderCodeBlock(codeLines, lang, width) {
+  const label = String(lang || 'code').trim() || 'code';
+  const inner = Math.max(1, width - 4);
+  const ruleWidth = Math.max(0, width - visibleWidth(`┌ ${label} `) - 1);
+  const lines = [`${c.faint('┌')} ${c.brand(label)}${ruleWidth ? ` ${c.faint('─'.repeat(ruleWidth))}` : ''}`];
+  for (const raw of codeLines) {
+    const chunks = wrapText(String(raw == null ? '' : raw), inner, { preserveWhitespace: true });
+    for (const chunk of chunks) lines.push(`${c.faint(glyphs.bar)} ${highlightCodeLine(chunk, label)}`);
+  }
+  lines.push(`${c.faint('└')}`);
+  return lines;
+}
+
+function splitTableRow(line) {
+  return String(line || '')
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => cell.trim());
+}
+
+function isTableSeparator(line) {
+  const value = String(line || '').trim();
+  return value.includes('|') && value.includes('-') && /^\|?[\s:|-]+\|?[\s:|-]*$/.test(value);
+}
+
+function collectTable(rawLines, start) {
+  const rows = [];
+  let index = start;
+  while (index < rawLines.length && String(rawLines[index]).trim().startsWith('|')) {
+    if (!isTableSeparator(rawLines[index])) rows.push(splitTableRow(rawLines[index]));
+    index += 1;
+  }
+  return { rows, end: index };
+}
+
+function renderTable(rows, width) {
+  if (!rows.length) return [];
+  const columns = Math.max(...rows.map((row) => row.length));
+  if (columns < 2 || width < 24) {
+    return rows.map((row) => fit(row.join(' · '), width));
+  }
+  const normalized = rows.map((row) => Array.from({ length: columns }, (_, index) => row[index] || ''));
+  const natural = Array.from({ length: columns }, (_, column) =>
+    Math.max(3, ...normalized.map((row) => visibleWidth(stripAnsi(renderInline(row[column])))))
+  );
+  const available = Math.max(columns * 3, width - (columns + 1) - columns * 2);
+  let total = natural.reduce((sum, value) => sum + value, 0);
+  const widths = natural.slice();
+  while (total > available) {
+    let changed = false;
+    for (let index = 0; index < widths.length && total > available; index += 1) {
+      if (widths[index] > 3) {
+        widths[index] -= 1;
+        total -= 1;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  const border = (left, middle, right) =>
+    c.faint(left + widths.map((value) => '─'.repeat(value + 2)).join(middle) + right);
+  const rowLine = (row, header = false) => {
+    const cells = row.map((cell, index) => {
+      const text = truncateAnsi(renderInline(cell), widths[index], '…');
+      return ` ${padAnsi(text, widths[index])} `;
+    });
+    const line = `${c.faint('│')}${cells.join(c.faint('│'))}${c.faint('│')}`;
+    return header ? c.strong(line) : line;
+  };
+  const lines = [border('┌', '┬', '┐')];
+  normalized.forEach((row, index) => {
+    lines.push(rowLine(row, index === 0));
+    if (index === 0) lines.push(border('├', '┼', '┤'));
+  });
+  lines.push(border('└', '┴', '┘'));
+  return lines;
+}
+
 function renderMarkdown(text, width) {
   const lines = [];
   const source = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
   const rawLines = source.split('\n');
   let inCode = false;
-  let codeLang;
+  let codeLang = '';
+  let codeLines = [];
 
-  for (const raw of rawLines) {
+  for (let index = 0; index < rawLines.length; index += 1) {
+    const raw = rawLines[index];
     const fence = raw.match(/^\s*```\s*([\w.+-]*)\s*$/);
     if (fence) {
       if (!inCode) {
         inCode = true;
         codeLang = fence[1] || 'code';
-        lines.push(`${c.faint('┌')} ${c.muted(codeLang)}`);
+        codeLines = [];
       } else {
+        lines.push(...renderCodeBlock(codeLines, codeLang, width));
         inCode = false;
-        lines.push(`${c.faint('└')}`);
+        codeLang = '';
+        codeLines = [];
       }
       continue;
     }
 
     if (inCode) {
-      const codeWidth = Math.max(1, width - 4);
-      const chunks = wrapText(raw, codeWidth, { preserveWhitespace: true });
-      for (const chunk of chunks) {
-        lines.push(`${c.border(glyphs.bar)} ${c.accent(chunk)}`);
-      }
+      codeLines.push(raw);
+      continue;
+    }
+
+    if (String(raw).trim().startsWith('|') && isTableSeparator(rawLines[index + 1])) {
+      const table = collectTable(rawLines, index);
+      lines.push(...renderTable(table.rows, width));
+      index = table.end - 1;
       continue;
     }
 
@@ -207,11 +327,22 @@ function renderMarkdown(text, width) {
       continue;
     }
 
+    const task = raw.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/);
+    if (task) {
+      const checked = task[1].toLowerCase() === 'x';
+      const box = checked ? c.success('☑') : c.muted('☐');
+      const chunks = wrapText(task[2], Math.max(1, width - 2));
+      chunks.forEach((chunk, offset) => {
+        lines.push(`${offset === 0 ? box : ' '} ${renderInline(chunk)}`);
+      });
+      continue;
+    }
+
     const bullet = raw.match(/^\s*([-*+])\s+(.*)$/);
     if (bullet) {
       const chunks = wrapText(bullet[2], Math.max(1, width - 2));
-      chunks.forEach((chunk, index) => {
-        lines.push(`${index === 0 ? c.brand(glyphs.bullet) : ' '} ${renderInline(chunk)}`);
+      chunks.forEach((chunk, offset) => {
+        lines.push(`${offset === 0 ? c.brand(glyphs.bullet) : ' '} ${renderInline(chunk)}`);
       });
       continue;
     }
@@ -220,8 +351,8 @@ function renderMarkdown(text, width) {
     if (numbered) {
       const prefix = numbered[1];
       const chunks = wrapText(numbered[2], Math.max(1, width - prefix.length - 1));
-      chunks.forEach((chunk, index) => {
-        lines.push(`${index === 0 ? c.muted(prefix) : ' '.repeat(prefix.length)} ${renderInline(chunk)}`);
+      chunks.forEach((chunk, offset) => {
+        lines.push(`${offset === 0 ? c.muted(prefix) : ' '.repeat(prefix.length)} ${renderInline(chunk)}`);
       });
       continue;
     }
@@ -230,8 +361,24 @@ function renderMarkdown(text, width) {
     for (const chunk of chunks) lines.push(renderInline(chunk));
   }
 
-  if (inCode) lines.push(`${c.faint('└')}`);
+  if (inCode) lines.push(...renderCodeBlock(codeLines, codeLang, width));
   return lines;
+}
+
+function renderThinking(message, width, state) {
+  const raw = String(message.content || '').replace(/\[REDACTED\]/g, '').trim();
+  if (!raw) return [];
+  const titleMatch = raw.match(/^\*\*([^*\n]+)\*\*(?:\r?\n\r?\n|$)/);
+  const title = titleMatch ? titleMatch[1].trim() : '';
+  const content = titleMatch ? raw.slice(titleMatch[0].length).trim() : raw;
+  const duration = message.durationMs != null ? ` · ${(message.durationMs / 1000).toFixed(1)}s` : '';
+  const spinner = glyphs.spinner[(state.spinner || 0) % glyphs.spinner.length];
+  const heading = `${title ? `: ${title}` : ''}${duration}`;
+  const header = message.streaming
+    ? `${c.warn(spinner)} ${c.warn('Thinking')}${title ? c.warn(`: ${title}`) : ''}`
+    : `${c.faint('Thought')}${heading ? c.faint(heading) : ''}`;
+  const body = content ? renderMarkdown(content, Math.max(1, width - 2)).map((line) => c.faint(stripAnsi(line))) : [];
+  return [`${c.faint(glyphs.bar)} ${header}`, ...body.map((line) => `${c.faint(glyphs.bar)} ${line}`)];
 }
 
 function renderMessage(message, width, state) {
@@ -245,6 +392,11 @@ function renderMessage(message, width, state) {
     : message.content;
   let bodyLines;
 
+  if (message.role === 'thinking') {
+    if (state.showThinking === false) return [];
+    return renderThinking(message, width, state);
+  }
+
   if (message.role === 'assistant' || message.role === 'plan') {
     bodyLines = renderMarkdown(displayContent || '', innerWidth);
   } else if (message.role === 'user') {
@@ -253,8 +405,6 @@ function renderMessage(message, width, state) {
     bodyLines = wrapText(displayContent || '', innerWidth).map((line) => c.error(line));
   } else if (message.role === 'crew') {
     bodyLines = wrapText(message.content || '', innerWidth).map((line) => c.muted(line));
-  } else if (message.role === 'thinking') {
-    bodyLines = wrapText(message.content || '', innerWidth).map((line) => c.faint(line));
   } else {
     bodyLines = renderMarkdown(displayContent || '', innerWidth);
   }
@@ -298,10 +448,6 @@ function renderMessage(message, width, state) {
     bg = TuiRenderer.colors.block;
     label = `${c.fg(accent)}${glyphs.crew} ${message.name || 'Crew'}${c.reset}`;
     meta = time ? c.faint(time) : '';
-  } else if (message.role === 'thinking') {
-    accent = palette.faint;
-    bg = TuiRenderer.colors.blockAlt;
-    label = c.faint(`${glyphs.dot} berpikir`);
   }
 
   return TuiRenderer.renderBlock({ width, accent, bg, label, meta, bodyLines, bottomMeta });
@@ -319,6 +465,7 @@ function messageCacheKey(message, width, state) {
     message.ts || 0,
     state.status?.provider || '',
     state.status?.model || '',
+    state.showThinking === false ? 0 : 1,
     message.streaming ? 1 : 0,
     message.expanded ? 1 : 0,
     message.toolStatus || '',
@@ -331,15 +478,12 @@ function renderMessages(messages, width, state) {
   const lines = [];
   for (let i = 0; i < messages.length; i++) {
     const message = messages[i];
-    if (i > 0) lines.push('');
     const key = messageCacheKey(message, width, state);
     const cached = messageCache.get(message);
-    if (cached && cached.key === key) {
-      lines.push(...cached.lines);
-      continue;
-    }
-    const rendered = renderMessage(message, width, state);
-    messageCache.set(message, { key, lines: rendered });
+    const rendered = cached && cached.key === key ? cached.lines : renderMessage(message, width, state);
+    if (!cached || cached.key !== key) messageCache.set(message, { key, lines: rendered });
+    if (!rendered.length) continue;
+    if (lines.length) lines.push('');
     lines.push(...rendered);
   }
   return lines;
