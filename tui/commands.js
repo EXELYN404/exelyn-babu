@@ -79,6 +79,7 @@ const COMMANDS = [
 
   // Operations
   { name: 'stats', aliases: [], group: 'Operasional', usage: '/stats', description: 'Statistik request, build, research, dan uptime' },
+  { name: 'quota', aliases: ['limits'], group: 'Operasional', usage: '/quota', description: 'Kuota harian provider dan sisa request' },
   { name: 'tasks', aliases: ['task'], group: 'Operasional', usage: '/tasks', description: 'Lihat task queue' },
   { name: 'task-add', aliases: [], group: 'Operasional', usage: '/task-add <deskripsi>', description: 'Tambah task ke queue daemon' },
   { name: 'task-clear', aliases: [], group: 'Operasional', usage: '/task-clear', description: 'Hapus task yang sudah selesai' },

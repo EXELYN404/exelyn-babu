@@ -8,6 +8,7 @@ const https    = require('https');
 const http     = require('http');
 const { execSync } = require('child_process');
 const { redactSecrets } = require('./utils/redact');
+const catalog = require('./provider/catalog');
 
 const ENV_FILE  = path.resolve(__dirname, '.env');
 const ROOT      = __dirname;
@@ -111,7 +112,7 @@ async function testProvider(id, apiKey, model) {
 const PROVIDERS = [
   { id: 'groq',       name: 'Groq',          free: true,  keyName: 'GROQ_API_KEY',       hint: 'console.groq.com → API Keys',           defaultModel: 'llama-3.3-70b-versatile',              models: ['llama-3.3-70b-versatile','llama-3.1-8b-instant','mixtral-8x7b-32768','deepseek-r1-distill-llama-70b'] },
   { id: 'nvidia',     name: 'NVIDIA NIM',    free: true,  keyName: 'NVIDIA_API_KEY',     hint: 'build.nvidia.com → Get API Key',        defaultModel: 'exelyn-auto/free',                     testModel: 'nvidia/nemotron-3.5-bolt-e4b', models: ['exelyn-auto/free','meta/llama-3.3-70b-instruct','nvidia/nemotron-3.5-lightning-30b-a3b','nvidia/nemotron-3.5-bolt-e4b','poolside/laguna-xs-2.1'] },
-  { id: 'openrouter', name: 'OpenRouter',    free: true,  keyName: 'OPENROUTER_API_KEY', hint: 'openrouter.ai → Keys',                  defaultModel: 'meta-llama/llama-3.3-70b-instruct:free', models: ['meta-llama/llama-3.3-70b-instruct:free','deepseek/deepseek-r1:free','google/gemini-2.0-flash-exp:free'] },
+  { id: 'openrouter', name: 'OpenRouter',    free: true,  keyName: 'OPENROUTER_API_KEY', hint: 'openrouter.ai → Keys',                  defaultModel: 'nvidia/nemotron-3-ultra-550b-a55b:free', models: ['nvidia/nemotron-3-ultra-550b-a55b:free','meta/muse-ember-1.1:free','scaledown/toolcall:free','nvidia/nemotron-3.5-lightning:free','google/gemma-4-31b-it:free','openrouter/free'] },
   { id: 'gemini',     name: 'Google Gemini', free: true,  keyName: 'GEMINI_API_KEY',     hint: 'aistudio.google.com → Get API Key',     defaultModel: 'gemini-2.5-flash',                     models: ['gemini-2.5-flash','gemini-2.0-flash','gemini-1.5-pro'] },
   { id: 'openai',     name: 'OpenAI',        free: false, keyName: 'OPENAI_API_KEY',     hint: 'platform.openai.com → API Keys',        defaultModel: 'gpt-4o-mini',                          models: ['gpt-4o-mini','gpt-4o','gpt-4-turbo'] },
   { id: 'ollama',     name: 'Ollama (Local)',free: true,  keyName: null,                 hint: 'ollama.ai — jalankan: ollama pull llama3.2', defaultModel: 'llama3.2',                         models: ['llama3.2','llama3.1','mistral','codellama','deepseek-r1'] },
@@ -192,6 +193,53 @@ async function setupIdentity(env) {
   }
 }
 
+// ─── Pilih model utama ───────────────────────────────────────────
+function modelBadge(model) {
+  const free = model.free ? `${c.green}GRATIS${c.reset}` : `${c.yellow}PAID${c.reset}`;
+  const tools = model.tools === false ? `${c.red}NO-TOOLS${c.reset}` : `${c.cyan}TOOLS${c.reset}`;
+  const context = model.context ? `${c.dim}${Math.round(model.context / 1000)}k ctx${c.reset}` : '';
+  return `${free} ${tools}${context ? ` ${context}` : ''}`;
+}
+
+async function chooseMainModel(primary, apiKey, env) {
+  let models = [];
+  try {
+    models = await catalog.fetchModels(primary.id, apiKey, { host: env.OLLAMA_HOST });
+  } catch (err) {
+    warn(`Gagal ambil daftar model ${primary.name}: ${err.message}`);
+  }
+  if (!models.length) {
+    models = (primary.models || [primary.defaultModel]).map((id) => ({
+      id,
+      free: primary.free,
+      tools: true,
+      context: 0,
+    }));
+  }
+  models = catalog.sortModels(models);
+  if (!models.some((model) => model.id === primary.defaultModel)) {
+    models.unshift({ id: primary.defaultModel, free: primary.free, tools: true, context: 0 });
+  }
+  const limit = Math.min(models.length, 40);
+  log(`${c.bold}Model ${primary.name}${c.reset} ${c.dim}(${models.length} tersedia, gratis di atas)${c.reset}`);
+  for (let i = 0; i < limit; i++) {
+    const model = models[i];
+    log(`  ${c.bold}${i + 1}.${c.reset} ${c.cyan}${model.id.padEnd(42)}${c.reset} ${modelBadge(model)}`);
+  }
+  if (models.length > limit) dim(`  ... ${models.length - limit} model lainnya tidak ditampilkan`);
+  nl();
+  const input = await ask(`  Pilih model utama [1-${limit}] atau Enter default (${primary.defaultModel}): `);
+  const chosen = models[parseInt(input, 10) - 1] || models.find((model) => model.id === primary.defaultModel) || models[0];
+  if (chosen.tools === false) {
+    warn('Model ini tidak melaporkan dukungan tools. Agent mungkin memakai protokol JSON yang lebih rapuh.');
+  }
+  primary.defaultModel = chosen.id;
+  primary.models = models.map((model) => model.id);
+  env.EXELYN_MODEL = chosen.id;
+  ok(`Model utama: ${c.cyan}${chosen.id}${c.reset}`);
+  return chosen;
+}
+
 // ─── Provider setup ───────────────────────────────────────────────
 async function setupProvider(env) {
   header(3, 6, 'AI Provider');
@@ -216,6 +264,7 @@ async function setupProvider(env) {
   nl();
 
   let apiKey;
+  let chosenModel = null;
 
   if (primary.keyName) {
     while (true) {
@@ -240,18 +289,22 @@ async function setupProvider(env) {
   } else {
     // Ollama — tanya host
     const host  = await ask(`  Ollama host ${c.dim}(default: localhost)${c.reset}: `);
-    const model = await ask(`  Ollama model ${c.dim}(default: llama3.2)${c.reset}: `);
     env.OLLAMA_HOST  = host  || 'localhost';
-    env.OLLAMA_MODEL = model || 'llama3.2';
     env.OLLAMA_PORT  = '11434';
 
     process.stdout.write(`  Testing Ollama... `);
-    const result = await testProvider('ollama', env.OLLAMA_HOST, env.OLLAMA_MODEL);
+    const result = await testProvider('ollama', env.OLLAMA_HOST, primary.defaultModel);
     console.log(result.ok ? `${c.green}✓ OK${c.reset}` : `${c.red}✗ Gagal (pastiin ollama jalan)${c.reset}`);
+    chosenModel = await chooseMainModel(primary, env.OLLAMA_HOST, env);
+    env.OLLAMA_MODEL = chosenModel.id;
+  }
+
+  if (primary.keyName && ['groq', 'openrouter'].includes(primary.id)) {
+    chosenModel = await chooseMainModel(primary, apiKey || env[primary.keyName], env);
   }
 
   env.AI_PROVIDER = primary.id;
-  if (primary.id === 'nvidia') env.EXELYN_MODEL = primary.defaultModel;
+  env.EXELYN_MODEL = chosenModel?.id || env.EXELYN_MODEL || primary.defaultModel;
   ok(`Provider utama: ${c.cyan}${primary.name}${c.reset}`);
 
   // Provider fallback (opsional)
@@ -291,11 +344,13 @@ async function setupCrewModels(env, primary) {
   log(`${c.dim}Kosongkan untuk pakai default: ${primary.defaultModel}${c.reset}`);
   nl();
 
-  const models = primary.models || [primary.defaultModel];
+  const allModels = primary.models || [primary.defaultModel];
+  const models = allModels.slice(0, 40);
 
   models.forEach((m, i) => {
     log(`  ${c.dim}${i+1}. ${m}${c.reset}`);
   });
+  if (allModels.length > models.length) dim(`  ... ${allModels.length - models.length} model lainnya tidak ditampilkan`);
   nl();
 
   for (const agent of CREW_AGENTS) {
@@ -373,6 +428,7 @@ async function showSummary(env, primary) {
   log(`${c.bold}Konfigurasi:${c.reset}`);
   log(`  Agent    : ${c.cyan}${env.AGENT_NAME}${c.reset}`);
   log(`  Provider : ${c.cyan}${primary.name}${c.reset}`);
+  log(`  Model    : ${c.dim}${env.EXELYN_MODEL || primary.defaultModel}${c.reset}`);
   log(`  Model PM : ${c.dim}${env.CREW_MODEL_PM || primary.defaultModel}${c.reset}`);
   log(`  Builder  : ${c.dim}${env.CREW_MODEL_BUILDER || primary.defaultModel}${c.reset}`);
   if (env.TELEGRAM_GATEWAY === 'true') log(`  Telegram : ${c.green}Aktif${c.reset}`);

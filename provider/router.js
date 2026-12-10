@@ -1,6 +1,8 @@
 'use strict';
 
 const auto = require('./exelyn_auto');
+const catalog = require('./catalog');
+const quota = require('./quota');
 const { redactSecrets, safeErrorMessage } = require('../utils/redact');
 
 const SUPPORTED = ['gemini', 'nvidia', 'groq', 'openrouter', 'ollama', 'openai'];
@@ -32,14 +34,14 @@ const ROLE_MODELS = {
     default   : 'llama-3.3-70b-versatile',
   },
   openrouter: {
-    builder   : 'deepseek/deepseek-r1:free',
-    checker   : 'deepseek/deepseek-r1:free',
-    researcher: 'meta-llama/llama-3.3-70b-instruct:free',
-    thinker   : 'meta-llama/llama-3.3-70b-instruct:free',
-    planner   : 'meta-llama/llama-3.3-70b-instruct:free',
-    chatter   : 'meta-llama/llama-3.3-70b-instruct:free',
-    decider   : 'meta-llama/llama-3.3-70b-instruct:free',
-    default   : 'meta-llama/llama-3.3-70b-instruct:free',
+    builder   : 'nvidia/nemotron-3-ultra-550b-a55b:free',
+    checker   : 'nvidia/nemotron-3-ultra-550b-a55b:free',
+    researcher: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+    thinker   : 'nvidia/nemotron-3-ultra-550b-a55b:free',
+    planner   : 'nvidia/nemotron-3-ultra-550b-a55b:free',
+    chatter   : 'nvidia/nemotron-3-ultra-550b-a55b:free',
+    decider   : 'nvidia/nemotron-3-ultra-550b-a55b:free',
+    default   : 'nvidia/nemotron-3-ultra-550b-a55b:free',
   },
   gemini: {
     default   : 'gemini-2.5-flash',
@@ -55,14 +57,16 @@ const ROLE_MODELS = {
 function resolveModel(providerName, role) {
   const roleKey = `MODEL_${String(role || 'default').toUpperCase()}`;
   const configured = process.env[roleKey] || process.env.EXELYN_MODEL;
+  const providerModels = ROLE_MODELS[providerName] || ROLE_MODELS.nvidia;
   if (configured) {
     if (auto.isAutoModel(configured) && providerName !== 'nvidia') {
-      const providerModels = ROLE_MODELS[providerName] || ROLE_MODELS.nvidia;
       return providerModels[role] || providerModels.default;
     }
-    return configured;
+    // EXELYN_MODEL belongs to the active provider. A fallback provider must use
+    // its own role model instead of receiving a model id it cannot serve.
+    if (providerName === currentProvider()) return configured;
+    return providerModels[role] || providerModels.default;
   }
-  const providerModels = ROLE_MODELS[providerName] || ROLE_MODELS.nvidia;
   return providerModels[role] || providerModels.default;
 }
 
@@ -73,6 +77,23 @@ const MODEL_CHOICES = {
     'nvidia/nemotron-3.5-lightning-30b-a3b',
     'nvidia/nemotron-3.5-bolt-e4b',
   ],
+  groq: [
+    'llama-3.3-70b-versatile',
+    'llama-3.1-8b-instant',
+    'openai/gpt-oss-120b',
+    'qwen/qwen3-32b',
+  ],
+  openrouter: [
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'meta/muse-ember-1.1:free',
+    'scaledown/toolcall:free',
+    'nvidia/nemotron-3.5-lightning:free',
+    'google/gemma-4-31b-it:free',
+    'openrouter/free',
+  ],
+  gemini: ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-pro'],
+  openai: ['gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo'],
+  ollama: ['llama3.2', 'llama3.1', 'mistral', 'codellama', 'deepseek-r1'],
 };
 
 function getModel(role) {
@@ -120,17 +141,21 @@ async function call(prompt, options = {}) {
     return await p.call(prompt, opts);
   };
 
-  const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])]
+  const keyed = [provider, ...(FALLBACK_ORDER[provider] || [])]
     .filter(hasKey)
     .filter((name) => require('../agent/offline').providerAllowed(name));
+  const candidates = keyed.filter((name) => quota.available(name));
   if (candidates.length === 0) {
-    throw new Error('Tidak ada provider dengan API key. Isi .env atau jalankan /setup.');
+    throw new Error(keyed.length
+      ? `Kuota harian provider habis: ${keyed.map((name) => `${name} (${quota.usage(name)}/${quota.limit(name)})`).join(', ')}. Isi kredit atau tunggu reset harian.`
+      : 'Tidak ada provider dengan API key. Isi .env atau jalankan /setup.');
   }
 
   let lastError = null;
   let attempt = 1;
   for (const candidate of candidates) {
     try {
+      quota.record(candidate);
       return await tryProvider(candidate, attempt);
     } catch (err) {
       lastError = err;
@@ -152,11 +177,14 @@ async function stream(prompt, options = {}, onToken) {
     throw new Error(`Provider "${provider}" tidak dikenal. Pilih: ${SUPPORTED.join(', ')}`);
   }
 
-  const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])]
+  const keyed = [provider, ...(FALLBACK_ORDER[provider] || [])]
     .filter(hasKey)
     .filter((name) => require('../agent/offline').providerAllowed(name));
+  const candidates = keyed.filter((name) => quota.available(name));
   if (candidates.length === 0) {
-    throw new Error('Tidak ada provider dengan API key. Isi .env atau jalankan /setup.');
+    throw new Error(keyed.length
+      ? `Kuota harian provider habis: ${keyed.map((name) => `${name} (${quota.usage(name)}/${quota.limit(name)})`).join(', ')}. Isi kredit atau tunggu reset harian.`
+      : 'Tidak ada provider dengan API key. Isi .env atau jalankan /setup.');
   }
 
   let emitted = false;
@@ -168,6 +196,7 @@ async function stream(prompt, options = {}, onToken) {
   let lastError = null;
   for (const candidate of candidates) {
     try {
+      quota.record(candidate);
       const p = require(`./${candidate}`);
       const model = options.model && candidate === provider
         ? options.model
@@ -208,7 +237,10 @@ function providerHasNative(providerName) {
 function supportsNativeTools(providerName) {
   if (providerName) return providerHasNative(providerName);
   const current = currentProvider();
-  return [current, ...(FALLBACK_ORDER[current] || [])].filter(hasKey).some(providerHasNative);
+  return [current, ...(FALLBACK_ORDER[current] || [])]
+    .filter(hasKey)
+    .filter((name) => quota.available(name))
+    .some(providerHasNative);
 }
 
 async function chat(messages, options = {}) {
@@ -220,7 +252,8 @@ async function chat(messages, options = {}) {
     .filter((name) => name !== provider || hasKey(provider))
     .filter(hasKey)
     .filter((name) => require('../agent/offline').providerAllowed(name))
-    .filter(providerHasNative);
+    .filter(providerHasNative)
+    .filter((name) => quota.available(name));
   if (!candidates.length) {
     const error = new Error('Provider ini belum mendukung native tool calls.');
     error.code = 'NATIVE_UNSUPPORTED';
@@ -233,6 +266,7 @@ async function chat(messages, options = {}) {
       ? options.model
       : resolveModel(candidate, options.role);
     try {
+      quota.record(candidate);
       return await module.chat(messages, { ...options, model });
     } catch (err) {
       lastError = err;
@@ -244,4 +278,8 @@ async function chat(messages, options = {}) {
   throw error;
 }
 
-module.exports = { call, stream, chat, supportsNativeTools, getModel, resolveModel, currentProvider, hasKey, hasAnyProvider, ROLE_MODELS, MODEL_CHOICES, SUPPORTED };
+function isFreeModel(model) {
+  return catalog.isFreeModelId(model);
+}
+
+module.exports = { call, stream, chat, supportsNativeTools, isFreeModel, getModel, resolveModel, currentProvider, hasKey, hasAnyProvider, ROLE_MODELS, MODEL_CHOICES, SUPPORTED };

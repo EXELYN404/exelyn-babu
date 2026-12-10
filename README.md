@@ -712,11 +712,22 @@ Example `memory/autonomy/config.json` additions:
 | Provider | Key | Notes |
 | --- | --- | --- |
 | NVIDIA NIM | `NVIDIA_API_KEY` | Supports the `exelyn-auto/free` fallback chain |
-| Groq | `GROQ_API_KEY` | Low-latency inference |
-| OpenRouter | `OPENROUTER_API_KEY` | Wide model catalog |
+| Groq | `GROQ_API_KEY` | Free tier; `/setup` fetches the live model list and puts free models first |
+| OpenRouter | `OPENROUTER_API_KEY` | Free defaults use tool-capable `:free` models; live catalog in `/setup` |
 | Google Gemini | `GEMINI_API_KEY` | Google AI models |
 | OpenAI | `OPENAI_API_KEY` | Paid |
 | Ollama | — | Local; set `OLLAMA_HOST` / `OLLAMA_PORT` |
+
+Run `/setup` in the TUI, choose a provider, paste the key, and EXELYN fetches the
+provider model catalog. Models tagged `GRATIS` appear first, followed by models
+that support native tools. The chosen model is locked to the current session so
+the agent does not switch models mid-task. Use `/model` to change it deliberately
+and `/quota` to inspect daily provider usage.
+
+Free models automatically use a compact `free` tool profile: fewer tools, a
+smaller prompt, and a lower step budget. Set `EXELYN_FREE_PROFILE=0` to disable
+that behaviour. Daily limits are configurable with `EXELYN_QUOTA_OPENROUTER`,
+`EXELYN_QUOTA_GROQ`, and similar variables; `0` means unlimited.
 
 Minimal `.env`:
 

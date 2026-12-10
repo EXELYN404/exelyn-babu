@@ -66,6 +66,32 @@ function fastContext(input, ctx = {}) {
     tools: FAST_TOOLS,
   };
 }
+function freeProfileEnabled(ctx = {}) {
+  if (ctx.freeProfile === false) return false;
+  if (ctx.freeProfile === true) return true;
+  if (/^(0|false|no|off)$/i.test(String(process.env.EXELYN_FREE_PROFILE || ''))) return false;
+  if (/^(1|true|yes|on)$/i.test(String(process.env.EXELYN_FREE_PROFILE || ''))) return true;
+  const model = ctx.model || process.env.MODEL_DEFAULT || process.env.EXELYN_MODEL || provider.getModel('default');
+  return provider.isFreeModel(model) || provider.currentProvider() === 'groq';
+}
+
+function freeContext(input, ctx = {}) {
+  if (!freeProfileEnabled(ctx)) return ctx;
+  const next = { ...ctx, freeProfile: true };
+  if (needsActionTools(input)) {
+    next.toolBudget = Math.max(Number(next.toolBudget) || 28, 28);
+    next.toolTokenBudget = Math.max(Number(next.toolTokenBudget) || 12000, 12000);
+  } else {
+    next.toolBudget = Math.min(Number(next.toolBudget) || 14, 14);
+    next.toolTokenBudget = Math.min(Number(next.toolTokenBudget) || 6000, 6000);
+  }
+  next.skillLimit = Math.min(Number(next.skillLimit) || 2, 2);
+  if (next.maxSteps == null && !process.env.EXELYN_MAX_STEPS) {
+    next.maxSteps = isSmallTask(input, next) ? 16 : 24;
+  }
+  return next;
+}
+
 function mergeDiscovered(state, ctx) {
   if (!state.discoveredTools || !state.discoveredTools.size) return false;
   const current = new Set(Array.isArray(ctx.tools) ? ctx.tools : []);
@@ -886,7 +912,7 @@ async function runJson(input, ctx = {}) {
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
-  ctx = fastContext(state.input, ctx);
+  ctx = freeContext(state.input, fastContext(state.input, ctx));
   await tools.refreshMcp();
   routeTools(state, ctx);
 
@@ -896,7 +922,7 @@ async function runJson(input, ctx = {}) {
   const project = resolveProject(ctx);
   const systemPrompt = buildSystemPrompt({
     role: 'agent',
-    compact: Boolean(ctx.fast),
+    compact: Boolean(ctx.fast || ctx.freeProfile),
     tone: ctx.tone || 'santai',
     mode: ctx.forceIntent || ctx.mode || 'chat',
     memoryRelevant: ctx.memoryRelevant || [],
@@ -1115,23 +1141,24 @@ JAWABAN FINAL:`;
 }
 
 function nativeSystemPrompt(ctx) {
+  const compact = Boolean(ctx.fast || ctx.freeProfile);
   const relevant = Array.isArray(ctx.memoryRelevant) ? ctx.memoryRelevant : [];
   const project = resolveProject(ctx);
   const context = [
     `PROJECT: ${project ? `${project.id} · ${project.name}` : '(default)'}`,
     project ? (project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n') : '',
-    ctx.fast ? '' : (loadContextFiles(project ? projects.primary(project) : ROOT) || ''),
-    `SKILLS TERSEDIA (progressive disclosure):\n${ctx.fast ? skills.indexText(10) : skills.indexText(25)}`,
-    `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${ctx.fast ? skills.recommendText(ctx.input || '', 3) : skills.recommendText(ctx.input || '', 8)}`,
-    `SKILL PRELOAD (WAJIB diikuti):\n${ctx.fast ? '(task kecil; skill tidak di-preload)' : preloadSkills(ctx.input || '')}`,
-    !ctx.fast ? (() => { try { const map = require('./repo_map').summary(ctx, 20); return `REPO MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
+    compact ? '' : (loadContextFiles(project ? projects.primary(project) : ROOT) || ''),
+    `SKILLS TERSEDIA (progressive disclosure):\n${compact ? skills.indexText(10) : skills.indexText(25)}`,
+    `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${compact ? skills.recommendText(ctx.input || '', 3) : skills.recommendText(ctx.input || '', 8)}`,
+    `SKILL PRELOAD (WAJIB diikuti):\n${compact ? '(task kecil; skill tidak di-preload)' : preloadSkills(ctx.input || '')}`,
+    !compact ? (() => { try { const map = require('./repo_map').summary(ctx, 20); return `REPO MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
     relevant.length ? `MEMORY RELEVAN:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
     workingMemoryText({ workingMemory: ctx.workingMemory, input: ctx.input }, ctx),
     ctx.codingContext || '',
   ].filter(Boolean).join('\n\n');
   return cap(buildSystemPrompt({
     role: 'agent',
-    compact: Boolean(ctx.fast),
+    compact,
     tone: ctx.tone || 'santai',
     mode: ctx.forceIntent || ctx.mode || 'chat',
     memoryRelevant: relevant,
@@ -1225,7 +1252,7 @@ async function runNative(input, ctx = {}) {
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
-  ctx = fastContext(state.input, { ...ctx, input: state.input, workingMemory: state.workingMemory });
+  ctx = freeContext(state.input, fastContext(state.input, { ...ctx, input: state.input, workingMemory: state.workingMemory }));
   await tools.refreshMcp();
   routeTools(state, ctx);
 
@@ -1582,4 +1609,5 @@ module.exports = {
   isSimpleChat, isSmallTask, maxStepsFor, fastContext, needsActionTools,
   effectiveRequest, isActionRequest, actionGate, isFollowUpText,
   buildPrompt, normalizeDecision, estimateTokens, reasoningText,
+  freeProfileEnabled, freeContext,
 };
