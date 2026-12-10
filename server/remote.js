@@ -1,0 +1,158 @@
+'use strict';
+
+const http = require('http');
+const crypto = require('crypto');
+const trace = require('../agent/trace');
+
+function token() {
+  return process.env.EXELYN_SERVER_TOKEN || '';
+}
+
+function authorized(req) {
+  const expected = token();
+  if (!expected) return true;
+  const header = String(req.headers.authorization || '');
+  const bearer = header.startsWith('Bearer ') ? header.slice(7) : '';
+  const supplied = bearer || String(req.headers['x-exelyn-token'] || '');
+  if (!supplied || supplied.length !== expected.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected));
+}
+
+function json(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
+  res.end(body);
+}
+
+function readBody(req, limit = 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => {
+      data += chunk;
+      if (data.length > limit) {
+        reject(new Error('Body terlalu besar.'));
+        req.destroy();
+      }
+    });
+    req.on('end', () => resolve(data));
+    req.on('error', reject);
+  });
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[char]));
+}
+
+function sharePage(id) {
+  const events = trace.read(id, 5000);
+  if (!events.length) return null;
+  const rows = events.map((event) => {
+    const safe = escapeHtml(JSON.stringify(event, null, 2));
+    return `<details><summary>${new Date(event.ts).toISOString()} · ${escapeHtml(event.type)}</summary><pre>${safe}</pre></details>`;
+  }).join('\n');
+  return `<!doctype html>
+<meta charset="utf-8">
+<title>EXELYN share ${escapeHtml(id)}</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font: 14px/1.55 system-ui, sans-serif; background: #0b0d10; color: #d7dde5; max-width: 960px; margin: 32px auto; padding: 0 20px; }
+  h1 { font-size: 18px; letter-spacing: .04em; }
+  details { background: #151a20; border: 1px solid #26303a; border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+  summary { cursor: pointer; color: #8fd3ff; }
+  pre { white-space: pre-wrap; word-break: break-word; margin: 8px 0 0; color: #c9d4e0; }
+</style>
+<h1>EXELYN BABU trace · ${escapeHtml(id)}</h1>
+${rows}`;
+}
+
+function createServer(options = {}) {
+  const host = options.host || '127.0.0.1';
+  const port = options.port === undefined ? 4096 : Number(options.port);
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      if (url.pathname === '/health') {
+        return json(res, 200, { ok: true, service: 'exelyn', version: require('../tui/features').readVersion() });
+      }
+      if (url.pathname.startsWith('/share/')) {
+        const html = sharePage(url.pathname.split('/').pop());
+        if (!html) {
+          res.writeHead(404);
+          return res.end('Not found');
+        }
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(html);
+      }
+      if (url.pathname === '/api/channels/slack' && req.method === 'POST') {
+        const raw = await readBody(req);
+        const payload = JSON.parse(raw || '{}');
+        if (payload.type === 'url_verification') return json(res, 200, { challenge: payload.challenge });
+        req.exelynPayload = payload;
+      }
+      if (!authorized(req)) return json(res, 401, { error: 'unauthorized' });
+
+      if (url.pathname === '/api/sessions' && req.method === 'GET') {
+        return json(res, 200, { sessions: trace.list(50) });
+      }
+      if (url.pathname.startsWith('/api/channels/') && req.method === 'POST') {
+        const channel = url.pathname.split('/').pop();
+        const payload = req.exelynPayload || JSON.parse((await readBody(req)) || '{}');
+        const incoming = require('../agent/channels').parseIncoming(channel, payload);
+        if (!incoming.text) return json(res, 400, { error: 'text kosong' });
+        const sessionId = trace.newSessionId(channel);
+        const result = await require('../orchestrator').run(incoming.text, {
+          stream: false,
+          autoApprove: true,
+          approvalMode: 'auto',
+          onEvent: (event) => trace.append(sessionId, event),
+        });
+        return json(res, 200, { sessionId, channel, ok: Boolean(result?.success), output: result?.output || result?.error || '' });
+      }
+      if (url.pathname === '/api/run' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const input = String(body.input || body.task || '').trim();
+        if (!input) return json(res, 400, { error: 'input wajib diisi' });
+        const sessionId = trace.newSessionId('remote');
+        const stream = url.searchParams.get('stream') === '1';
+        if (stream) {
+          res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache' });
+          const write = (event) => res.write(`${JSON.stringify({ sessionId, ...event })}\n`);
+          const result = await require('../orchestrator').run(input, {
+            stream: true,
+            approvalMode: body.approval || 'auto',
+            autoApprove: body.approval !== 'manual',
+            fullAccess: body.approval === 'full',
+            onEvent: (event) => { trace.append(sessionId, event); write(event); },
+          });
+          write({ type: 'final', ok: Boolean(result?.success), output: result?.output || '', error: result?.error || null });
+          return res.end();
+        }
+        const result = await require('../orchestrator').run(input, {
+          stream: true,
+          approvalMode: body.approval || 'auto',
+          autoApprove: body.approval !== 'manual',
+          fullAccess: body.approval === 'full',
+          onEvent: (event) => trace.append(sessionId, event),
+        });
+        return json(res, 200, { sessionId, ok: Boolean(result?.success), output: result?.output || '', error: result?.error || null });
+      }
+      return json(res, 404, { error: 'not found' });
+    } catch (err) {
+      return json(res, 500, { error: err.message });
+    }
+  });
+  return new Promise((resolve) => server.listen(port, host, () => resolve({ server, host, port: server.address().port })));
+}
+
+async function start(options = {}) {
+  const { server, host, port } = await createServer(options);
+  console.log(`EXELYN remote listening on http://${host}:${port}`);
+  console.log(`Token: ${token() ? 'enabled' : 'disabled (set EXELYN_SERVER_TOKEN)'}`);
+  if (!token() && !['127.0.0.1', 'localhost', '::1'].includes(host)) {
+    console.warn('PERINGATAN: server terbuka tanpa token. Set EXELYN_SERVER_TOKEN sebelum bind ke host publik.');
+  }
+  return { server, host, port };
+}
+
+module.exports = { start, createServer, sharePage };

@@ -130,6 +130,7 @@ function renderSidebar(state, width, height) {
   add(`${c.faint('tools')} ${c.text(String(status.toolCount ?? 0))}`);
   const approval = status.approvalMode || (status.autoApprove ? 'auto' : 'manual');
   add(`${c.faint('approval')} ${approval === 'full' ? c.error('akses penuh') : approval === 'auto' ? c.warn('otomatis') : c.text('manual')}`);
+  add(`${c.faint('plan')} ${status.planMode ? c.warn('aktif') : c.faint('off')}`);
   add(`${c.faint('plugins')} ${c.text(String(status.pluginCount ?? 0))} ${c.faint('· termux')} ${c.text(String(status.termuxCount ?? 0))}`);
   add(`${c.faint('daemon')} ${status.daemon ? c.success('aktif') : c.faint('mati')}`);
   blank();
@@ -388,7 +389,7 @@ function renderMessage(message, width, state) {
   const status = state.status || {};
   const innerWidth = TuiRenderer.blockInnerWidth(width);
   const time = message.ts ? formatTime(message.ts) : '';
-  const displayContent = ['assistant', 'user', 'system', 'error', 'plan'].includes(message.role)
+  const displayContent = ['assistant', 'user', 'system', 'error', 'plan', 'diff'].includes(message.role)
     ? stripSystemPromptLeak(message.content || '')
     : message.content;
   let bodyLines;
@@ -400,6 +401,14 @@ function renderMessage(message, width, state) {
 
   if (message.role === 'assistant' || message.role === 'plan') {
     bodyLines = renderMarkdown(displayContent || '', innerWidth);
+  } else if (message.role === 'diff') {
+    bodyLines = String(displayContent || '').split('\n').map((line) => {
+      if (line.startsWith('+++') || line.startsWith('---')) return c.brand(line);
+      if (line.startsWith('@@')) return c.faint(line);
+      if (line.startsWith('+')) return c.success(line);
+      if (line.startsWith('-')) return c.error(line);
+      return c.muted(line);
+    });
   } else if (message.role === 'user') {
     bodyLines = wrapText(displayContent || '', innerWidth).map((line) => c.strong(line));
   } else if (message.role === 'error') {
@@ -444,6 +453,11 @@ function renderMessage(message, width, state) {
     bg = TuiRenderer.colors.block;
     label = c.brand(`${glyphs.brand} rencana`);
     meta = time ? c.faint(time) : '';
+  } else if (message.role === 'diff') {
+    accent = palette.brandAlt;
+    bg = TuiRenderer.colors.blockAlt;
+    label = c.brand(`${glyphs.brand} diff${message.name ? ` · ${message.name}` : ''}`);
+    meta = message.summary ? c.faint(message.summary) : '';
   } else if (message.role === 'crew') {
     accent = CREW_COLORS[message.name] || palette.crew;
     bg = TuiRenderer.colors.block;
@@ -658,9 +672,10 @@ function renderStatus(state, width) {
   const todo = (status.todos || []).length
     ? `${c.faint('todo')} ${c.text(`${status.todos.filter((item) => item.status === 'done').length}/${status.todos.length}`)}`
     : '';
+  const plan = status.planMode ? `${c.warn('plan')}` : '';
   const right = width < 60
-    ? `${scroll}${elapsed}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))}`
-    : `${scroll}${elapsed}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('·')} ${c.faint('skills')} ${c.text(String(status.memory?.skills ?? 0))}${ctx ? ` ${c.faint('·')} ${ctx}` : ''}${todo ? ` ${c.faint('·')} ${todo}` : ''}`;
+    ? `${scroll}${elapsed}${plan ? `${plan} ` : ''}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))}`
+    : `${scroll}${elapsed}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('·')} ${c.faint('skills')} ${c.text(String(status.memory?.skills ?? 0))}${ctx ? ` ${c.faint('·')} ${ctx}` : ''}${todo ? ` ${c.faint('·')} ${todo}` : ''}${plan ? ` ${c.faint('·')} ${plan}` : ''}`;
   return lineWithBg(compose(left, right, width), width, palette.surface);
 }
 

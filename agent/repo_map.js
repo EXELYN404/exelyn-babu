@@ -1,0 +1,243 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const CACHE_DIR = path.join(ROOT, '.exelyn');
+const CACHE_FILE = path.join(CACHE_DIR, 'repo-map.json');
+const crypto = require('crypto');
+const MAX_FILES = 4000;
+const MAX_FILE_BYTES = 300 * 1024;
+
+const EXTENSIONS = new Set([
+  '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs',
+  '.py', '.go', '.rs', '.java', '.kt', '.c', '.h', '.cc', '.cpp', '.hpp',
+  '.cs', '.php', '.rb', '.swift', '.lua', '.sh',
+]);
+
+const SKIP_DIRS = new Set([
+  '.git', 'node_modules', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt',
+  'vendor', 'target', 'memory', 'logs', 'tmp', '.cache', '.exelyn', '.openhands',
+]);
+
+const SYMBOL_PATTERNS = [
+  { re: /^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/gm, kind: 'function' },
+  { re: /^\s*(?:export\s+)?class\s+([A-Za-z_$][\w$]*)/gm, kind: 'class' },
+  { re: /^\s*(?:export\s+)?(?:interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm, kind: 'type' },
+  { re: /^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\(/gm, kind: 'function' },
+  { re: /^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?[A-Za-z_$][\w$]*\s*=>/gm, kind: 'function' },
+  { re: /^\s*def\s+([A-Za-z_]\w*)\s*\(/gm, kind: 'function' },
+  { re: /^\s*class\s+([A-Za-z_]\w*)/gm, kind: 'class' },
+  { re: /^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(/gm, kind: 'function' },
+  { re: /^\s*(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)/gm, kind: 'function' },
+  { re: /^\s*(?:pub\s+)?(?:struct|enum|trait)\s+([A-Za-z_]\w*)/gm, kind: 'type' },
+  { re: /^\s*(?:public|private|protected)?\s*(?:static\s+)?(?:class|interface|enum)\s+([A-Za-z_]\w*)/gm, kind: 'type' },
+];
+
+const IMPORT_PATTERNS = [
+  /^\s*import\s+(?:[^'"]+?\s+from\s+)?['"]([^'"]+)['"]/gm,
+  /^\s*(?:const|let|var)\s+[^=]+=\s*require\(\s*['"]([^'"]+)['"]\s*\)/gm,
+  /^\s*from\s+([A-Za-z0-9_.]+)\s+import/gm,
+  /^\s*import\s+([A-Za-z0-9_.]+)/gm,
+  /^\s*use\s+([A-Za-z0-9_:]+)/gm,
+];
+
+function projectRoot(ctx = {}) {
+  if (ctx.workspace) return ctx.workspace;
+  try {
+    const projects = require('../utils/projects');
+    const project = ctx.project || projects.active();
+    return projects.primary(project) || ctx.workspace || process.cwd();
+  } catch {
+    return ctx.workspace || process.cwd();
+  }
+}
+
+function relative(root, file) {
+  return path.relative(root, file).split(path.sep).join('/');
+}
+
+function walk(dir, root, out, depth = 0) {
+  if (depth > 12 || out.length >= MAX_FILES) return;
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (out.length >= MAX_FILES) return;
+    if (entry.name.startsWith('.') && entry.name !== '.env.example') continue;
+    if (SKIP_DIRS.has(entry.name)) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walk(full, root, out, depth + 1);
+    else if (entry.isFile() && EXTENSIONS.has(path.extname(entry.name).toLowerCase())) out.push(full);
+  }
+}
+
+function parseFile(file, root) {
+  const stat = fs.statSync(file);
+  if (stat.size > MAX_FILE_BYTES) return null;
+  const text = fs.readFileSync(file, 'utf8');
+  const symbols = [];
+  const seen = new Set();
+  for (const pattern of SYMBOL_PATTERNS) {
+    pattern.re.lastIndex = 0;
+    let match;
+    while ((match = pattern.re.exec(text))) {
+      const name = match[1];
+      if (!name || seen.has(`${pattern.kind}:${name}`)) continue;
+      seen.add(`${pattern.kind}:${name}`);
+      const line = text.slice(0, match.index).split('\n').length;
+      symbols.push({ name, kind: pattern.kind, line });
+    }
+  }
+  const imports = [];
+  for (const pattern of IMPORT_PATTERNS) {
+    pattern.lastIndex = 0;
+    let match;
+    while ((match = pattern.exec(text))) {
+      if (match[1] && !imports.includes(match[1])) imports.push(match[1]);
+    }
+  }
+  return {
+    path: relative(root, file),
+    mtime: stat.mtimeMs,
+    size: stat.size,
+    symbols: symbols.slice(0, 300),
+    imports: imports.slice(0, 120),
+  };
+}
+
+function emptyIndex() {
+  return { version: 1, generatedAt: 0, root: '', files: {} };
+}
+
+function cacheFile(root) {
+  if (!root || path.resolve(root) === ROOT) return CACHE_FILE;
+  const hash = crypto.createHash('sha1').update(path.resolve(root)).digest('hex').slice(0, 12);
+  return path.join(CACHE_DIR, `repo-map-${hash}.json`);
+}
+
+function load(root) {
+  try {
+    const data = JSON.parse(fs.readFileSync(cacheFile(root), 'utf8'));
+    if (data && data.version === 1 && data.files) return data;
+  } catch {}
+  return emptyIndex();
+}
+
+function save(index) {
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  fs.writeFileSync(cacheFile(index.root), JSON.stringify(index, null, 2));
+}
+
+function ensure(ctx = {}) {
+  const root = projectRoot(ctx);
+  const index = load(root);
+  if (index.root !== root) {
+    index.root = root;
+    index.files = {};
+  }
+  const files = [];
+  walk(root, root, files);
+  const seen = new Set();
+  for (const file of files) {
+    const rel = relative(root, file);
+    seen.add(rel);
+    let stat;
+    try { stat = fs.statSync(file); } catch { continue; }
+    const current = index.files[rel];
+    if (current && current.mtime === stat.mtimeMs && current.size === stat.size) continue;
+    const parsed = parseFile(file, root);
+    if (parsed) index.files[rel] = parsed;
+  }
+  for (const rel of Object.keys(index.files)) if (!seen.has(rel)) delete index.files[rel];
+  index.generatedAt = Date.now();
+  save(index);
+  return index;
+}
+
+function updateFile(file, ctx = {}) {
+  const root = projectRoot(ctx);
+  const index = load(root);
+  if (index.root !== root) index.root = root;
+  const rel = relative(root, path.resolve(file));
+  try {
+    const parsed = parseFile(path.resolve(file), root);
+    if (parsed) index.files[rel] = parsed;
+    else delete index.files[rel];
+  } catch {
+    delete index.files[rel];
+  }
+  index.generatedAt = Date.now();
+  save(index);
+  return index;
+}
+
+function summary(ctx = {}, limit = 120) {
+  const index = ensure(ctx);
+  const files = Object.values(index.files);
+  const symbols = files.flatMap((file) => file.symbols.map((symbol) => ({ ...symbol, file: file.path })));
+  const byFile = files
+    .slice()
+    .sort((a, b) => b.symbols.length - a.symbols.length)
+    .slice(0, limit)
+    .map((file) => `${file.path} · ${file.symbols.length} symbol · ${file.imports.length} import`);
+  return {
+    root: index.root,
+    files: files.length,
+    symbols: symbols.length,
+    generatedAt: index.generatedAt,
+    byFile,
+    topSymbols: symbols.slice(0, 80),
+  };
+}
+
+function searchSymbols(query, ctx = {}, limit = 20) {
+  const q = String(query || '').toLowerCase();
+  if (!q) return [];
+  const index = ensure(ctx);
+  return Object.values(index.files)
+    .flatMap((file) => file.symbols.map((symbol) => ({ ...symbol, file: file.path })))
+    .filter((symbol) => symbol.name.toLowerCase().includes(q))
+    .slice(0, limit);
+}
+
+function findReferences(name, ctx = {}, limit = 40) {
+  const needle = String(name || '').trim();
+  if (!needle) return [];
+  const root = projectRoot(ctx);
+  const index = ensure(ctx);
+  const result = [];
+  for (const file of Object.values(index.files)) {
+    let text;
+    try { text = fs.readFileSync(path.join(root, file.path), 'utf8'); } catch { continue; }
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].includes(needle)) {
+        result.push({ file: file.path, line: i + 1, text: lines[i].trim().slice(0, 240) });
+        if (result.length >= limit) return result;
+      }
+    }
+  }
+  return result;
+}
+
+function impact(file, ctx = {}, limit = 40) {
+  const index = ensure(ctx);
+  const target = String(file || '').replace(/^\.?\//, '');
+  const stem = target.replace(/\.[^.]+$/, '');
+  const dependents = [];
+  for (const item of Object.values(index.files)) {
+    if (item.path === target) continue;
+    if (item.imports.some((entry) => entry.includes(stem) || stem.includes(entry.replace(/^\.\//, '')))) {
+      dependents.push(item.path);
+    }
+  }
+  const symbols = index.files[target]?.symbols || [];
+  return { file: target, dependents: dependents.slice(0, limit), symbols };
+}
+
+module.exports = { ensure, updateFile, summary, searchSymbols, findReferences, impact, CACHE_FILE, projectRoot };

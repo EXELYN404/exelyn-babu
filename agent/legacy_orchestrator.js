@@ -1,4 +1,5 @@
 'use strict';
+const { debugEnabled } = require('../utils/debug');
 
 const logger = require('../utils/logger');
 const classifier = require('../utils/classifier');
@@ -222,7 +223,7 @@ function fail(task, error, steps = []) {
 }
 
 function log(msg) {
-  if (process.env.DEBUG || process.env.VERBOSE)
+  if (debugEnabled() || process.env.VERBOSE)
     console.log(`[orchestrator] ${msg}`);
 }
 

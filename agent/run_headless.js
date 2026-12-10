@@ -1,0 +1,137 @@
+'use strict';
+
+const readline = require('readline');
+const budgetFactory = require('./budget');
+const trace = require('./trace');
+
+function parseArgs(argv) {
+  const args = { input: [], json: false, approval: 'auto', maxSteps: 32, budget: 0, cwd: '', trace: true, model: '', remote: '' };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--json') args.json = true;
+    else if (arg === '--no-trace') args.trace = false;
+    else if (arg === '--approval') args.approval = String(argv[++i] || 'auto');
+    else if (arg.startsWith('--approval=')) args.approval = arg.slice(11);
+    else if (arg === '--max-steps') args.maxSteps = Number(argv[++i]) || 32;
+    else if (arg.startsWith('--max-steps=')) args.maxSteps = Number(arg.slice(12)) || 32;
+    else if (arg === '--budget') args.budget = Number(argv[++i]) || 0;
+    else if (arg.startsWith('--budget=')) args.budget = Number(arg.slice(9)) || 0;
+    else if (arg === '--cwd') args.cwd = String(argv[++i] || '');
+    else if (arg.startsWith('--cwd=')) args.cwd = arg.slice(6);
+    else if (arg === '--model') args.model = String(argv[++i] || '');
+    else if (arg === '--remote') args.remote = String(argv[++i] || '');
+    else if (arg.startsWith('--remote=')) args.remote = arg.slice(9);
+    else if (arg.startsWith('--model=')) args.model = arg.slice(8);
+    else args.input.push(arg);
+  }
+  return args;
+}
+
+function askApproval(request) {
+  if (!process.stdin.isTTY) return Promise.resolve({ approved: false, reason: 'Mode manual tanpa TTY. Gunakan --approval auto.' });
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
+    rl.question(`Izinkan ${request.tool}? [y/N] `, (answer) => {
+      rl.close();
+      resolve({ approved: /^y(es)?$/i.test(String(answer).trim()) });
+    });
+  });
+}
+
+async function run(argv = [], io = {}) {
+  const args = parseArgs(argv);
+  const input = args.input.join(' ').trim();
+  const write = io.write || ((line) => process.stdout.write(line));
+  const writeErr = io.writeErr || ((line) => process.stderr.write(line));
+  if (argv.includes('--help') || argv.includes('-h')) {
+    write('Usage: exelyn run "task" [--json] [--approval auto|full|manual] [--max-steps 32] [--budget tokens] [--cwd path] [--remote url]\n');
+    return 0;
+  }
+  if (!input) {
+    writeErr('Usage: exelyn run "task" [--json] [--approval auto|full|manual] [--max-steps 32] [--budget tokens] [--cwd path] [--remote url]\n');
+    return 2;
+  }
+  if (args.cwd) {
+    try { process.chdir(args.cwd); } catch (err) { writeErr(`cwd error: ${err.message}\n`); return 2; }
+  }
+  if (args.remote) {
+    const url = `${args.remote.replace(/\/$/, '')}/api/run`;
+    const payload = JSON.stringify({ input, approval: args.approval });
+    const http = require('http');
+    const https = require('https');
+    const target = new URL(url);
+    const lib = target.protocol === 'https:' ? https : http;
+    const body = await new Promise((resolve, reject) => {
+      const req = lib.request({
+        hostname: target.hostname,
+        port: target.port || undefined,
+        path: `${target.pathname}${target.search}`,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(payload),
+          ...(process.env.EXELYN_SERVER_TOKEN ? { Authorization: `Bearer ${process.env.EXELYN_SERVER_TOKEN}` } : {}),
+        },
+      }, (res) => {
+        let data = '';
+        res.on('data', (chunk) => { data += chunk; });
+        res.on('end', () => {
+          try { resolve({ status: res.statusCode, json: JSON.parse(data) }); }
+          catch { resolve({ status: res.statusCode, text: data }); }
+        });
+      });
+      req.on('error', reject);
+      req.setTimeout(120000, () => req.destroy(new Error('remote timeout')));
+      req.write(payload);
+      req.end();
+    });
+    if (args.json) write(`${JSON.stringify(body.json || body)}\n`);
+    else if (body.json?.ok) write(`${body.json.output || 'Selesai.'}\n`);
+    else writeErr(`${body.json?.error || body.text || 'Remote gagal.'}\n`);
+    return body.status >= 200 && body.status < 300 && body.json?.ok ? 0 : 1;
+  }
+  const sessionId = trace.newSessionId('run');
+  const budget = budgetFactory.create({ maxTokens: args.budget });
+  const emit = (event) => {
+    if (args.trace) trace.append(sessionId, event);
+    if (args.json) write(`${JSON.stringify({ sessionId, ...event })}\n`);
+  };
+  emit({ type: 'start', input, approval: args.approval, maxSteps: args.maxSteps, model: args.model || null });
+
+  const orchestrator = require('../orchestrator');
+  let result;
+  try {
+    result = await orchestrator.run(input, {
+      stream: true,
+      approvalMode: args.approval,
+      autoApprove: args.approval === 'auto' || args.approval === 'full',
+      fullAccess: args.approval === 'full',
+      maxSteps: args.maxSteps,
+      model: args.model || undefined,
+      approve: args.approval === 'manual' ? askApproval : undefined,
+      isCancelled: () => budget.stopped,
+      onEvent: (event) => {
+        const text = event.text || event.content || event.message || '';
+        if (text) budget.add(text);
+        emit({ ...event, budget: budget.snapshot() });
+        if (budget.stopped) emit({ type: 'budget_stop', budget: budget.snapshot() });
+      },
+      onToken: (token) => {
+        budget.add(token);
+        emit({ type: 'token', text: token });
+      },
+    });
+  } catch (err) {
+    result = { success: false, error: err.message, output: null, steps: [] };
+  }
+  const output = result?.output || '';
+  if (output) budget.add(output);
+  emit({ type: 'final', ok: Boolean(result?.success), output, error: result?.error || null, usage: result?.usage || null, budget: budget.snapshot(), steps: result?.steps?.length || 0 });
+  if (!args.json) {
+    if (result?.success) write(`${output || 'Selesai.'}\n`);
+    else writeErr(`${result?.error || 'Task gagal.'}\n`);
+  }
+  return result?.success ? 0 : 1;
+}
+
+module.exports = { run, parseArgs };

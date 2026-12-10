@@ -1,4 +1,5 @@
 'use strict';
+const { debugEnabled } = require('../utils/debug');
 
 const { think } = require('./roles/thinker');
 const { buildSystemPrompt } = require('./system_prompt');
@@ -124,7 +125,7 @@ async function runReAct(input) {
 
     if (!decision.ok) break;
 
-    if (process.env.DEBUG) {
+    if (debugEnabled()) {
       console.log(
         `[react] ${decision.action}: ${decision.input}`
       );

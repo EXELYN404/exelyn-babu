@@ -1,0 +1,35 @@
+name: EXELYN BABU
+description: Jalankan agent EXELYN BABU secara headless di GitHub Actions
+inputs:
+  task:
+    description: Task atau instruksi untuk agent
+    required: true
+  approval:
+    description: Mode persetujuan (auto, full, manual)
+    required: false
+    default: auto
+  json:
+    description: Output NDJSON
+    required: false
+    default: "true"
+  max-steps:
+    description: Batas langkah agent
+    required: false
+    default: "32"
+runs:
+  using: composite
+  steps:
+    - name: Install dependencies
+      shell: bash
+      run: npm ci --ignore-scripts
+    - name: Run EXELYN BABU
+      shell: bash
+      env:
+        EXELYN_APPROVAL: ${{ inputs.approval }}
+        EXELYN_TASK: ${{ inputs.task }}
+        EXELYN_JSON: ${{ inputs.json }}
+        EXELYN_MAX_STEPS: ${{ inputs.max-steps }}
+      run: |
+        flags=(--approval "$EXELYN_APPROVAL" --max-steps "$EXELYN_MAX_STEPS")
+        if [ "$EXELYN_JSON" = "true" ]; then flags+=(--json); fi
+        node main.js run "$EXELYN_TASK" "${flags[@]}"

@@ -30,3 +30,8 @@ skills/*/SKILL.md
 
 # MCP server config (may contain secrets)
 mcp.json
+
+# Generated code intelligence and traces
+.exelyn/repo-map*.json
+memory/traces/
+memory/screenshots/

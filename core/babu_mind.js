@@ -1,4 +1,5 @@
 'use strict';
+const { debugEnabled } = require('../utils/debug');
 
 const { execSync } = require('child_process');
 let _impl = null;
@@ -8,10 +9,10 @@ function getImpl() {
   try {
     execSync('sqlite3 --version', { timeout: 2000, stdio: 'ignore' });
     _impl = require('./babu_mind_sqlite');
-    if (process.env.DEBUG) console.log('[babu_mind] Using SQLite');
+    if (debugEnabled()) console.log('[babu_mind] Using SQLite');
   } catch {
     _impl = require('./babu_mind_json');
-    if (process.env.DEBUG) console.log('[babu_mind] Using JSON');
+    if (debugEnabled()) console.log('[babu_mind] Using JSON');
   }
   return _impl;
 }

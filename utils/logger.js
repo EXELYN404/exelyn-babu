@@ -1,4 +1,5 @@
 'use strict';
+const { debugEnabled } = require('./debug');
 
 const fs = require('fs');
 const path = require('path');
@@ -36,7 +37,7 @@ function write(level, ...args) {
 
   // Console output
   if (level === 'error') process.stderr.write(line);
-  else if (process.env.DEBUG || level === 'warn') process.stdout.write(line);
+  else if (debugEnabled() || level === 'warn') process.stdout.write(line);
 
   // File output
   try {
@@ -70,7 +71,7 @@ const logger = {
   warn: (...args) => write('warn', ...args),
   error: (...args) => write('error', ...args),
   debug: (...args) => {
-    if (process.env.DEBUG) write('debug', ...args);
+    if (debugEnabled()) write('debug', ...args);
   },
   track,
   getStats,

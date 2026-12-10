@@ -21,6 +21,7 @@ tar -cf - -C "$ROOT" \
   --exclude='test' \
   --exclude='android' \
   --exclude='.github' \
+  --exclude='.exelyn/repo-map*' \
   --exclude='*.apk' \
   . | tar -xf - -C "$STAGE"
 
@@ -34,6 +35,9 @@ touch "$STAGE/memory/.gitkeep" "$STAGE/logs/.gitkeep"
 
 tar -czf "$DIST/exelyn-babu-linux.tar.gz" -C "$STAGE" .
 cp "$DIST/exelyn-babu-linux.tar.gz" "$DIST/exelyn-babu-termux.tar.gz"
+
+cp "$ROOT/scripts/install.sh" "$DIST/install-${VERSION}.sh"
+chmod +x "$DIST/install-${VERSION}.sh"
 
 printf 'Built %s\n' "$VERSION"
 sha256sum "$DIST/exelyn-babu-linux.tar.gz" "$DIST/exelyn-babu-termux.tar.gz"

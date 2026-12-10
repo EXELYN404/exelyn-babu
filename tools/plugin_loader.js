@@ -1,4 +1,5 @@
 'use strict';
+const { debugEnabled } = require('../utils/debug');
 
 const fs = require('fs');
 const path = require('path');
@@ -15,7 +16,7 @@ function loadPlugins() {
       const plugin = require(path.join(PLUGIN_DIR, file));
       if (plugin.name && plugin.description && plugin.run) {
         plugins[plugin.name] = plugin;
-        if (process.env.DEBUG) console.log(`[plugin] Loaded: ${plugin.name}`);
+        if (debugEnabled()) console.log(`[plugin] Loaded: ${plugin.name}`);
       }
     } catch (err) {
       console.error(`[plugin] Gagal load ${file}: ${err.message}`);
