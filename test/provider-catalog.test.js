@@ -83,3 +83,24 @@ test('model capability lookup reports tools and context', () => {
   });
   assert.equal(catalog.modelCapability(models, 'missing'), null);
 });
+
+test('NVIDIA pinned models lead the free tool-capable list', () => {
+  const sorted = catalog.sortModels([
+    { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', provider: 'nvidia', free: true, tools: true, context: 0, active: true },
+    { id: 'nvidia/nemotron-3-ultra-550b-a55b', provider: 'nvidia', free: true, tools: true, context: 0, active: true },
+    { id: 'nvidia/nemotron-3.5-super-vl-120b-a12b', provider: 'nvidia', free: true, tools: true, context: 0, active: true },
+    { id: 'meta/llama-3.3-70b-instruct', provider: 'nvidia', free: true, tools: true, context: 0, active: true },
+  ]);
+  assert.deepEqual(sorted.slice(0, 2).map((model) => model.id), [
+    'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    'nvidia/nemotron-3-ultra-550b-a55b',
+  ]);
+});
+
+test('NVIDIA fallback choices put the pinned models first', () => {
+  const { MODEL_CHOICES } = require('../provider/router');
+  assert.deepEqual(MODEL_CHOICES.nvidia.slice(0, 2), [
+    'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    'nvidia/nemotron-3-ultra-550b-a55b',
+  ]);
+});
