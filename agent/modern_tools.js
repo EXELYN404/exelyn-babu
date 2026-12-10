@@ -149,11 +149,19 @@ function editFile(args, ctx) {
   return `File diedit: ${rel(file, ctx)} (${count} kecocokan) · checkpoint ${checkpoint.id}`;
 }
 
+function commandTimeoutMs(command, requested) {
+  const text = String(command || '');
+  const termux = /\btermux-[a-z-]+/i.test(text);
+  const heavy = /\b(npm|pnpm|yarn|bun)\s+(install|ci|run\s+(build|test)|test)|\b(pip|pip3)\s+install|\bpkg\s+install|\bapt(-get)?\s+install|\bpytest\b|\bcargo\s+(build|test|run)|\bgo\s+(build|test)|\bgradle\b|\bmvn\b|\bdocker\s+build|\bmake\b|\btsc\b|\beslint\b/i.test(text);
+  const ceiling = termux ? 8000 : heavy ? 120000 : 30000;
+  return Math.max(1000, Math.min(ceiling, Number(requested) || ceiling));
+}
+
 async function runCommand(args, ctx) {
   const command = String(args.command || '').trim();
   if (!command) throw new Error('command wajib diisi.');
   const cwd = safePath(args.cwd || '.', ctx);
-  const timeout = Math.max(1000, Math.min(120000, Number(args.timeout) || 60000));
+  const timeout = commandTimeoutMs(command, args.timeout);
   const result = await sandbox.run(command, { cwd, timeout, ctx });
   const body = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
   const summary = `exit=${result.code == null ? 'signal' : result.code}${result.signal ? ` signal=${result.signal}` : ''}${result.killed ? ' (timeout/cancel)' : ''} [${result.backend}]\n${cap(body || '(tidak ada output)', 10000)}`;
@@ -491,15 +499,15 @@ async function runScript(args, ctx) {
   };
   const command = commands[ext];
   if (!command) throw new Error(`Ekstensi script tidak didukung: ${ext}`);
-  const timeout = Math.max(1000, Number(args.timeout) || 60000);
   const docker = sandbox.backend() === 'docker';
   const scriptPath = docker ? path.basename(file) : file;
   const executable = docker && command[0] === process.execPath ? 'node' : command[0];
   const scriptArgs = command[1].map((item) => (item === file ? scriptPath : item));
   const shellCommand = [executable, ...scriptArgs].map(sandbox.quote).join(' ');
+  const timeout = commandTimeoutMs(shellCommand, args.timeout);
   const result = await sandbox.run(shellCommand, { cwd: path.dirname(file), timeout, ctx });
   const output = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
-  const summary = `exit=${result.code == null ? 'signal' : result.code} [${result.backend}]\n${cap(output || '(tidak ada output)', 12000)}`;
+  const summary = `exit=${result.code == null ? 'signal' : result.code}${result.killed ? ' (timeout/cancel)' : ''} [${result.backend}]\n${cap(output || '(tidak ada output)', 12000)}`;
   if (result.killed || result.code !== 0) {
     const error = new Error(summary);
     error.exitCode = result.code;
@@ -1529,7 +1537,7 @@ async function execute(name, args, ctx = {}) {
   return result;
 }
 
-module.exports = {
+module.exports = { commandTimeoutMs,
   TOOLS,
   allTools,
   refreshMcp,

@@ -42,7 +42,7 @@ npm start       # full-screen TUI
 Works on Linux, ChromeOS Linux, and Termux. The installer detects Termux and downloads the Termux package; otherwise it uses the Linux package.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.0/install-v1.3.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.1/install-v1.3.1.sh | bash
 ```
 
 Then continue setup:
@@ -69,7 +69,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.0/install-v1.3.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.1/install-v1.3.1.sh | bash
 exelyn-babu --plain
 ```
 
@@ -124,7 +124,7 @@ The original TUI shell stays intact: ASCII banner, `EXELYN BABU` header, sidebar
                  ░█▀▀░▄▀▄░█▀▀░█░░░░█░░█░█░░░█▀█░█░█░█▀▀░█░█░░█░
                  ░▀▀▀░▀░▀░▀▀▀░▀▀▀░░▀░░▀░▀░░░▀░▀░▀▀▀░▀▀▀░▀░▀░░▀░
 ────────────────────────────────────────────────────────────────────────────────
-◈ EXELYN BABU v1.3.0 ● online nvidia · 06.35 · ctx 12%
+◈ EXELYN BABU v1.3.1 ● online nvidia · 06.35 · ctx 12%
 CHAT · Sesi baru · exelyn-auto/free mem 3 · skills 2
 ────────────────────────────────────────────────────────────────────────────────
 
@@ -176,6 +176,14 @@ These run by default; no feature flag is needed to turn them on.
 - **Sandbox.** `run_command` and `run_script` automatically use Docker when the daemon is reachable and fall back to a scrubbed process environment otherwise. The host workspace is mounted at `/workspace` in Docker mode.
 - **Parallel worktree subagents.** `delegate_parallel` (or `delegate_task` with a `tasks` array) creates one git worktree per independent task, runs the subagents concurrently, commits each worktree, merges successful branches, and cleans the worktrees. Non-git workspaces fall back to sequential execution.
 - **Dynamic MCP tools.** Once `mcp.json` exists, each MCP tool is registered as `mcp__<server>__<tool>` and appears directly in the agent tool list. `mcp_list` and `mcp_call` remain as manual escape hatches.
+
+### Fast path for small tasks
+
+- Task satu file / pendek otomatis dibatasi 12 langkah; task besar tetap 32.
+- Command timeout adaptif: `termux-*` 8 detik, command biasa 30 detik, build/test/install sampai 120 detik.
+- Proses dijalankan di process group sendiri, jadi command yang menggantung ikut dibunuh.
+- Dua timeout `run_command`/`run_script` berturut-turut langsung hard-stop, bukan menunggu 120 detik lagi.
+- Judge dilewati untuk task dengan kurang dari 2 langkah tool; timeout judge 20 detik.
 
 ### Escape hatches
 

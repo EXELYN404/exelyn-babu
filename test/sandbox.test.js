@@ -33,3 +33,19 @@ test('sandbox can be explicitly disabled for debugging', () => {
     else process.env.EXELYN_SANDBOX = previous;
   }
 });
+
+test('sandbox kills a hanging process group at the timeout', async () => {
+  const previous = process.env.EXELYN_SANDBOX;
+  process.env.EXELYN_SANDBOX = 'process';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-sandbox-timeout-'));
+  const started = Date.now();
+  try {
+    const result = await sandbox.run('sleep 5', { cwd: dir, timeout: 800 });
+    assert.equal(result.killed, true);
+    assert.ok(Date.now() - started < 3500);
+  } finally {
+    if (previous == null) delete process.env.EXELYN_SANDBOX;
+    else process.env.EXELYN_SANDBOX = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

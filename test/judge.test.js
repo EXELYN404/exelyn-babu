@@ -33,6 +33,8 @@ test('judge rejects a weak final answer and the loop continues until it passes',
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-judge-'));
   fs.writeFileSync(path.join(workspace, 'a.txt'), 'bukti 42\n');
   const originalCall = provider.call;
+  const previousMin = process.env.EXELYN_JUDGE_MIN_STEPS;
+  process.env.EXELYN_JUDGE_MIN_STEPS = '1';
   let calls = 0;
   provider.call = async () => {
     calls += 1;
@@ -55,6 +57,8 @@ test('judge rejects a weak final answer and the loop continues until it passes',
     assert.ok(result.observations.some((item) => item.tool === 'judge'));
   } finally {
     provider.call = originalCall;
+    if (previousMin == null) delete process.env.EXELYN_JUDGE_MIN_STEPS;
+    else process.env.EXELYN_JUDGE_MIN_STEPS = previousMin;
     fs.rmSync(workspace, { recursive: true, force: true });
   }
 });
