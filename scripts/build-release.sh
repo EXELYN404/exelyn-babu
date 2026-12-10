@@ -6,6 +6,8 @@ VERSION="v$(node -p "require('${ROOT}/package.json').version")"
 DIST="$ROOT/dist"
 STAGE="$DIST/stage"
 
+node "$ROOT/scripts/sync-release-docs.js"
+
 rm -rf "$DIST"
 mkdir -p "$STAGE"
 
@@ -37,7 +39,8 @@ tar -czf "$DIST/exelyn-babu-linux.tar.gz" -C "$STAGE" .
 cp "$DIST/exelyn-babu-linux.tar.gz" "$DIST/exelyn-babu-termux.tar.gz"
 
 cp "$ROOT/scripts/install.sh" "$DIST/install-${VERSION}.sh"
-chmod +x "$DIST/install-${VERSION}.sh"
+cp "$ROOT/scripts/install.sh" "$DIST/install.sh"
+chmod +x "$DIST/install-${VERSION}.sh" "$DIST/install.sh"
 
 printf 'Built %s\n' "$VERSION"
 sha256sum "$DIST/exelyn-babu-linux.tar.gz" "$DIST/exelyn-babu-termux.tar.gz"

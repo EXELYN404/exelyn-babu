@@ -16,6 +16,8 @@
     "postinstall": "node -e \"console.log('Exelyn Babu installed. Run npm run setup (TUI), then npm start.')\"",
     "update": "node -e \"require('./core/babu_update').applyUpdate()\"",
     "build": "bash build.sh",
+    "release:sync": "node scripts/sync-release-docs.js",
+    "version": "node scripts/sync-release-docs.js && git add README.md scripts/install.sh .version",
     "check-update": "node -e \"const u = require('./core/babu_update'); const c = u.checkForUpdates(); console.log(c.updateAvailable ? 'Update available!' : 'Up to date')\"",
     "telegram": "node gateway/telegram.js",
     "gateway": "node gateway/telegram.js",
