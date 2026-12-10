@@ -238,3 +238,20 @@ test('agent preloads relevant imported skills into the planning prompt', async (
   assert.match(prompt, /systematic-debugging/);
   assert.match(prompt, /verification-before-completion/);
 });
+
+test('simple greetings bypass tools, todos, and the agent loop', async () => {
+  let prompt = '';
+  const result = await loop.run('halo exel', {
+    callModel: async (request) => {
+      prompt = request.prompt;
+      return '{"action":"final","answer":"Halo! Ada yang bisa saya bantu?"}';
+    },
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.output, 'Halo! Ada yang bisa saya bantu?');
+  assert.equal(result.steps.length, 0);
+  assert.match(prompt, /tanpa tool/);
+  assert.doesNotMatch(prompt, /TODO BELUM SELESAI/);
+  assert.equal(loop.isSimpleChat('halo exel'), true);
+  assert.equal(loop.isSimpleChat('perbaiki bug di agent loop'), false);
+});

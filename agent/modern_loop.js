@@ -179,6 +179,7 @@ PROTOKOL
 - Kalau task butuh lebih dari satu langkah, tulis todo dulu dengan todo_write, lalu kerjakan satu tool per turn.
 - Kalau sudah cukup, jawab final. Jangan memanggil tool yang tidak perlu.
 - Kamu bekerja sampai selesai. JANGAN menjawab final selama masih ada todo berstatus pending atau in_progress.
+- TODO di bagian TODO adalah satu-satunya todo aktif untuk turn ini. Jangan menyalin todo dari RIWAYAT PERCAKAPAN.
 - Jika ada SKILL PRELOAD yang cocok, ikuti prosedurnya. Jangan mengabaikan skill lalu mengulang tool yang sama.
 - Setelah setiap tool, perbarui todo_write. Jika tool berulang, ganti strategi dan jangan mengulang argumen yang sama.
 - Pertahankan markdown pada jawaban final. Jangan mengubah istilah teknis, kode, angka, atau nama file.
@@ -648,6 +649,7 @@ function nativeSystemPrompt(ctx) {
       'Jangan mengulang tool dengan argumen yang sama; pakai hasil sebelumnya.',
       'Kalau task panjang, buat todo dulu dan perbarui statusnya.',
       'Kamu bekerja sampai selesai. Jangan menjawab final selama masih ada todo pending atau in_progress. Setelah setiap tool, perbarui todo_write.',
+      'TODO di bagian TODO adalah satu-satunya todo aktif untuk turn ini. Jangan menyalin todo dari riwayat percakapan.',
       'Jika ada SKILL PRELOAD yang cocok, ikuti prosedurnya. Jangan mengabaikan skill lalu mengulang tool yang sama.',
       ctx.planOnly ? 'MODE PLAN ONLY: jangan memanggil tool. Jawab dengan rencana langkah yang konkret.' : '',
       context,
@@ -855,7 +857,65 @@ async function runNative(input, ctx = {}) {
   return finishBlocked(state, ctx, `batas ${maxSteps} langkah tercapai tanpa jawaban final yang valid.`);
 }
 
+const TASK_WORDS = /\b(buat|buatkan|tulis|tuliskan|perbaiki|fix|debug|error|bug|test|tes|repo|project|proyek|file|folder|kode|script|install|pasang|jalankan|audit|analisa|analisis|cari|cari tahu|research|riset|deploy|commit|push|review|refactor|optimize|desain|ui|todo|verifikasi|verify|npm|git|python|node|api|database|supabase|telegram|selesaikan|kerjakan|lakukan|lanjutkan|langkah|baca|lihat|cek|periksa|buka|simpan|hapus|ubah|ganti|eksekusi|download|upload|kirim|ambil)\b/i;
+
+function isSimpleChat(input, ctx = {}) {
+  if (ctx.planOnly || ctx.goal || ctx.verifyCommand) return false;
+  if (ctx.forceIntent && ctx.forceIntent !== 'chat') return false;
+  if (ctx.forceIntent === 'chat') return true;
+  const text = String(input || '').trim().toLowerCase();
+  if (!text || text.length > 140) return false;
+  if (TASK_WORDS.test(text)) return false;
+  if (/^(halo|hai|hi|hello|hey|pagi|siang|malam|selamat|assalam|salam|apa kabar|kabar|thanks|makasih|terima kasih|oke|ok|siap|siapa kamu|kamu siapa|bisa apa|kamu bisa apa|lagi apa)\b/i.test(text)) return true;
+  return text.split(/\s+/).filter(Boolean).length <= 8;
+}
+
+async function runSimpleChat(input, ctx = {}) {
+  const startedAt = Date.now();
+  const state = {
+    input: String(input || '').trim(),
+    history: Array.isArray(ctx.history) ? ctx.history : [],
+    observations: [],
+    todos: [],
+    steps: [],
+    savedFiles: [],
+    loadedSkills: new Set(),
+    guard: null,
+    autoSkills: Boolean(ctx.autoSkills),
+    startedAt,
+  };
+  const systemPrompt = buildSystemPrompt({
+    role: 'agent',
+    tone: ctx.tone || 'santai',
+    mode: 'chat',
+    memoryRelevant: ctx.memoryRelevant || [],
+    extra: [
+      'Ini percakapan biasa, bukan task agent.',
+      'Jawab langsung ke user dengan hangat dan ringkas.',
+      'JANGAN memanggil tool, JANGAN membuat todo, JANGAN mengaudit project, dan JANGAN menyebut protokol JSON.',
+      'Kalau user hanya menyapa, balas sapaan dan tawarkan bantuan. Jangan mengerjakan task yang tidak diminta.',
+    ].join('\n'),
+  });
+  if (ctx.onEvent) ctx.onEvent({ type: 'start', input: state.input, maxSteps: 1, direct: true });
+  const prompt = `Percakapan biasa. Balas langsung tanpa tool, tanpa todo, dan tanpa audit project.\n\nRIWAYAT:\n${historyText(state.history)}\n\nUSER:\n${state.input}\n\nJAWABAN:`;
+  let raw;
+  try {
+    raw = await callModel(prompt, systemPrompt, ctx, 900);
+  } catch (err) {
+    const reason = `Model error: ${redactSecrets(err.message)}`;
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: reason, step: 1 });
+    return { success: false, error: reason, steps: [], output: null };
+  }
+  const decision = normalizeDecision(raw);
+  const answer = decision.action === 'final'
+    ? decision.answer
+    : (String(raw || '').includes('{') ? 'Halo! Ada yang bisa saya bantu?' : String(raw || '').trim());
+  if (!answer) return { success: false, error: 'Model tidak menghasilkan jawaban.', steps: [], output: null };
+  return finalAnswer(state, ctx, answer);
+}
+
 async function run(input, ctx = {}) {
+  if (isSimpleChat(input, ctx)) return runSimpleChat(input, ctx);
   const nativeEnabled = ctx.nativeTools === true || process.env.EXELYN_NATIVE_TOOLS === '1';
   if (
     nativeEnabled &&
@@ -873,4 +933,4 @@ async function run(input, ctx = {}) {
   return runJson(input, ctx);
 }
 
-module.exports = { run, runJson, runNative, buildPrompt, normalizeDecision, estimateTokens };
+module.exports = { run, runJson, runNative, runSimpleChat, isSimpleChat, buildPrompt, normalizeDecision, estimateTokens };

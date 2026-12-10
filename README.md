@@ -166,6 +166,12 @@ The agent preloads the two most relevant skills plus `verification-before-comple
 
 Only `SKILL.md` instructions are vendored. Bundled scripts from the source repositories are not executed. Attribution and license metadata live in each skill and in `skills/README.md`.
 
+## Chat vs work routing
+
+A greeting or ordinary short message must not enter the tool loop. Before the agent loop starts, Exelyn checks whether the message is simple conversation. Simple messages go to a direct answer path with **no tools, no todo list, and no project audit**. Task messages keep the full TODO and verification gates.
+
+This prevents a stale todo from an earlier task from trapping a new greeting like “halo exel”.
+
 ## Agent loop
 
 The loop follows the same pattern used by Hermes, OpenCode, Codex, and Claude Code: observe, plan, act, verify, then continue. It is not a single model call.

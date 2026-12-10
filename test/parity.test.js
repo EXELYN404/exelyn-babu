@@ -104,6 +104,14 @@ test('successful multi-tool tasks become reusable procedural skills', () => {
   fs.rmSync(path.dirname(file), { recursive: true, force: true });
 });
 
+test('guardrails treat reordered tool arguments as the same signature', () => {
+  const state = guardrails.create({});
+  assert.equal(guardrails.checkRepeat(state, 'read_file', { path: 'a.js', limit: 2 }).steer, false);
+  const repeat = guardrails.checkRepeat(state, 'read_file', { limit: 2, path: 'a.js' });
+  assert.equal(repeat.steer, true);
+  assert.match(repeat.message, /sudah dipanggil/);
+});
+
 test('guardrails steer repeated calls and continue after failures by default', () => {
   const state = guardrails.create({});
   const args = { path: 'a.txt' };
