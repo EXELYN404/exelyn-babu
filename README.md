@@ -155,6 +155,26 @@ Core keys: `Ctrl+K` command palette, `Ctrl+T` Chat/Crew, `Ctrl+L` clear view, `A
 
 On Termux/Android, mouse tracking stays off by default so the soft keyboard keeps focus; use `Up`/`Down` while the input is empty, or `PgUp`/`PgDn`, for scrolling. Set `EXELYN_MOUSE=1` to force mouse-wheel tracking, or `EXELYN_MOUSE=0` to disable it everywhere.
 
+## Agent loop
+
+The loop follows the same pattern used by Hermes, OpenCode, Codex, and Claude Code: observe, plan, act, verify, then continue. It is not a single model call.
+
+- **TODO gate.** The agent may not return a final answer while its todo list still has `pending` or `in_progress` items. It gets the unfinished list back and must continue or mark a real blocker.
+- **Verification gate.** Set `EXELYN_VERIFY_COMMAND` to a deterministic check such as `npm test` or `bash scripts/check.sh`. The final answer is rejected until that command exits 0. Output is fed back into the loop.
+- **Bounded persistence.** The default budget is 32 steps, configurable up to 80 with `EXELYN_MAX_STEPS`. The loop keeps working inside that budget instead of stopping after the first plausible answer.
+- **Repeat recovery.** Repeating the same tool and arguments returns the previous result and asks the model to change strategy. Hard stops are opt-in with `EXELYN_REPEAT_HARD_STOP=1`.
+- **Compaction and checkpoints.** Context is capped, old observations are trimmed, and file writes create checkpoints.
+
+Useful environment variables:
+
+```bash
+EXELYN_MAX_STEPS=48
+EXELYN_VERIFY_COMMAND="npm test"
+EXELYN_VERIFY_TIMEOUT_MS=180000
+EXELYN_TODO_GATE=0          # disable the todo gate
+EXELYN_REPEAT_HARD_STOP=1   # opt in to hard stop on repeats
+```
+
 ## Why Exelyn
 
 | | |

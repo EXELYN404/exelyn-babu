@@ -183,3 +183,42 @@ test('modern loop turns a model error into a blocker report instead of an empty 
   assert.match(result.output, /Model error: model down/);
   assert.match(result.output, /menghentikan loop/);
 });
+
+test('modern loop refuses a final answer while todos are still pending', async () => {
+  const workspace = tempWorkspace();
+  const events = [];
+  const result = await loop.run('Selesaikan dua langkah.', {
+    workspace,
+    maxSteps: 8,
+    onEvent: (event) => events.push(event),
+    callModel: fakeModel([
+      '{"action":"todo_write","args":{"todos":[{"content":"baca file","status":"pending"}]}}',
+      '{"action":"final","answer":"Selesai."}',
+      '{"action":"todo_write","args":{"todos":[{"content":"baca file","status":"done"}]}}',
+      '{"action":"final","answer":"Selesai dengan todo lengkap."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.output, 'Selesai dengan todo lengkap.');
+  assert.equal(result.todos[0].status, 'done');
+  assert.ok(events.some((event) => event.type === 'todo_gate'));
+});
+
+test('modern loop runs the verification command before accepting a final answer', async () => {
+  const workspace = tempWorkspace();
+  const events = [];
+  const result = await loop.run('Selesaikan task ini.', {
+    workspace,
+    maxSteps: 2,
+    verifyCommand: 'test -f belum-ada.txt',
+    onEvent: (event) => events.push(event),
+    callModel: fakeModel([
+      '{"action":"final","answer":"Selesai."}',
+      '{"action":"final","answer":"Selesai."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.blocked, true);
+  assert.match(result.error, /Verifikasi gagal/);
+  assert.ok(events.some((event) => event.type === 'verification' && event.ok === false));
+});
