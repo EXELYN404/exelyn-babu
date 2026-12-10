@@ -413,7 +413,8 @@ Thinking blocks are always visible by default and do not need `/thinking`. If th
 
 ### Fast path for small tasks
 
-- Task satu file / pendek otomatis dibatasi 12 langkah; task besar tetap 32.
+- Task satu file / pendek otomatis dibatasi 24 langkah; task besar 48 langkah.
+- Jika tool terakhir gagal pada task perbaikan/build, final diblokir sampai agent memperbaiki dan menjalankan ulang. Loop menambah 12 langkah (maksimal 2 ronde) alih-alih berhenti di batas awal.
 - Command timeout adaptif: `termux-*` 8 detik, command biasa 30 detik, build/test/install sampai 120 detik.
 - Proses dijalankan di process group sendiri, jadi command yang menggantung ikut dibunuh.
 - Dua timeout `run_command`/`run_script` berturut-turut langsung hard-stop, bukan menunggu 120 detik lagi.

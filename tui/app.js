@@ -766,6 +766,11 @@ class App {
         assistant.content = redactSecrets(
           result?.cancelled ? 'Turn dibatalkan.' : result?.error || 'Task gagal dijalankan.'
         );
+      } else if (result.blocked) {
+        assistant.role = 'blocked';
+        assistant.content = redactSecrets(result.output || `Task belum selesai: ${result.error || 'blocker tidak diketahui'}`);
+        if (Array.isArray(result.steps)) this.steps = result.steps;
+        if (Array.isArray(result.todos)) this.todos = result.todos;
       } else {
         const output = stripSystemPromptLeak((result.output || assistant.content || '').trim());
         assistant.content = output || 'Selesai.';

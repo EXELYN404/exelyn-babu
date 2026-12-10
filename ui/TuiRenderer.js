@@ -103,7 +103,7 @@ function renderToolCard(message, width, state = {}) {
   const duration = message.durationMs != null
     ? ` • ${(message.durationMs / 1000).toFixed(1)}s`
     : status !== 'running' ? ' • 0.0s' : '';
-  const expanded = Boolean(message.expanded);
+  const expanded = message.expanded === false ? false : Boolean(message.expanded) || status === 'failed';
   const hint = expanded
     ? (width >= 46 ? '[Ctrl+O tutup]' : '[^O tutup]')
     : (width >= 52 ? '[Ctrl+O untuk lihat output]' : '[^O detail]');

@@ -378,3 +378,48 @@ test('markdown tables and task lists stay inside the transcript width', () => {
   assert.match(plain, /☐ lanjut/);
   for (const line of lines) assert.ok(visibleWidth(line) <= 40);
 });
+
+test('choice sections are visually distinct from agent prose', () => {
+  const lines = renderMarkdown('Pilihan:\n1. Perbaiki bug\n2. Tambah tes', 40);
+  const plain = stripAnsi(lines.join('\n'));
+  assert.match(plain, /◇ PILIHAN/);
+  assert.match(plain, /1\. Perbaiki bug/);
+  assert.match(plain, /2\. Tambah tes/);
+});
+
+test('blocked task renders as a dedicated card, not an agent answer', () => {
+  const state = baseState({
+    messages: [
+      {
+        role: 'blocked',
+        content: 'Saya menghentikan loop karena batas langkah tercapai.\nTask belum selesai.',
+        ts: Date.now(),
+      },
+    ],
+  });
+  const frame = renderFrame(state, { cols: 80, rows: 24 });
+  assertFrame(frame, 80, 24);
+  const plain = stripAnsi(frame.lines.join('\n'));
+  assert.match(plain, /TASK BELUM SELESAI/);
+  assert.match(plain, /batas langkah/);
+});
+
+test('failed tool cards expose the error output by default', () => {
+  const TuiRenderer = require('../ui/TuiRenderer');
+  const lines = TuiRenderer.renderToolCard(
+    {
+      role: 'tool',
+      name: 'run_command',
+      content: '{"command":"python mahjong.py"}',
+      toolStatus: 'failed',
+      result: 'Traceback (most recent call last):\nEOFError: EOF when reading a line',
+      durationMs: 420,
+    },
+    72,
+    { spinner: 0 }
+  );
+  const plain = stripAnsi(lines.join('\n'));
+  assert.match(plain, /run_command/);
+  assert.match(plain, /Traceback/);
+  assert.match(plain, /EOFError/);
+});
