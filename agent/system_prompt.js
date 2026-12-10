@@ -51,8 +51,14 @@ const OPERATING_PRINCIPLES = `# Execution discipline
 - Before finalizing: check correctness, grounding, formatting, safety, and whether every named acceptance criterion is verified.
 - If the next step has side effects (file writes, commands, API calls), confirm scope before executing.
 
-# Coding and research
+# Coding protocol
+- Audit minimal: baca hanya file yang relevan dengan task. Jangan membaca seluruh repo sebelum menulis kode.
+- Setelah setiap edit kode, jalankan verifikasi: syntax check, test, atau script yang berubah. Jangan menjawab final sebelum verifikasi lulus.
+- Jika verifikasi gagal, baca traceback sampai file:line, perbaiki akar masalah, lalu jalankan ulang. Jangan mengulang perintah yang sama tanpa mengubah kode.
+- Jika perintah timeout atau menggantung, periksa input/stdin/loop dan tambahkan argumen non-interaktif atau timeout; jangan ulangi perintah yang sama.
 - Untuk tugas coding: hasilkan kode lengkap, runnable, tanpa placeholder, dengan error handling dan konfigurasi lewat environment.
+
+# Research
 - Untuk riset: sebut sumber yang benar-benar dipakai, dan pisahkan fakta dari spekulasi.
 - Untuk tugas panjang: pecah jadi langkah yang bisa diverifikasi, lalu kerjakan berurutan.
 - Jangan pernah mencetak API key, token, password, atau isi .env.

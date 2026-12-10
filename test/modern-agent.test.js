@@ -329,13 +329,19 @@ test('provider router advertises native chat for every keyed provider adapter', 
   }
 });
 
-test('two command timeouts hard-stop the loop instead of waiting again', () => {
+test('a command timeout blocks the hanging call without ending the turn', () => {
   const guardrails = require('../agent/guardrails');
   const guard = guardrails.create({});
-  const first = guardrails.recordResult(guard, 'run_command', { command: 'a' }, false, 'ERROR: timeout setelah 8000 ms');
-  const second = guardrails.recordResult(guard, 'run_command', { command: 'b' }, false, 'ERROR: timeout setelah 8000 ms');
+  const args = { command: 'python3 hitung.py' };
+  const first = guardrails.recordResult(guard, 'run_command', args, false, 'ERROR: timeout setelah 8000 ms');
   assert.equal(first.hardStop, false);
-  assert.equal(second.hardStop, true);
+  assert.equal(first.timeout, true);
+  assert.equal(first.blocked, true);
+  assert.match(first.message, /periksa input\/stdin\/loop/i);
+  assert.equal(guardrails.checkRepeat(guard, 'run_command', args).blocked, true);
+
+  guardrails.clearAfterEdit(guard);
+  assert.equal(Boolean(guardrails.checkRepeat(guard, 'run_command', args).blocked), false);
 });
 
 test('native loop executes independent read tool calls in parallel', async () => {
@@ -379,6 +385,7 @@ test('small tasks use a compact prompt and a reduced tool list', async () => {
   let systemPrompt = '';
   const result = await loop.run('buat file otomiklab.py yaitu program pengecekan project otomatis berbasis termux-api', {
     maxSteps: 1,
+    codingGate: false,
     callModel: async (request) => {
       prompt = request.prompt;
       systemPrompt = request.systemPrompt;

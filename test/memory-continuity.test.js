@@ -118,6 +118,7 @@ test('the loop extends its own budget and reaches final without a manual continu
     fast: true,
     autoSkills: false,
     lsp: false,
+    codingGate: false,
     workspace: process.cwd(),
     callModel: async () => {
       calls += 1;

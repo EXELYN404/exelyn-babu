@@ -6,9 +6,9 @@ const { c, gradient } = require('./theme');
 const { visibleWidth } = require('./text');
 
 const FALLBACK_ART = [
-  '█▀▀ █ █ █▀▀ █   █ █ █▀█     █▀▄ █▀█ █▀▄ █ █',
-  '█▀▀ ▄▀▄ █▀▀ █   ▀█▀ █ █     █▀▄ █▀█ █▀▄ █ █',
-  '▀▀▀ ▀ ▀ ▀▀▀ ▀▀▀  ▀  ▀ ▀     ▀▀  ▀ ▀ ▀▀  ▀▀▀',
+  '░█▀▀░█░█░█▀▀░█░░░█░█░█▀█░░░█▀█░█▀▀░█▀▀░█▀█░▀█▀',
+  '░█▀▀░▄▀▄░█▀▀░█░░░░█░░█░█░░░█▀█░█░█░█▀▀░█░█░░█░',
+  '░▀▀▀░▀░▀░▀▀▀░▀▀▀░░▀░░▀░▀░░░▀░▀░▀▀▀░▀▀▀░▀░▀░░▀░',
 ];
 
 function loadArt() {
@@ -33,7 +33,7 @@ function wordmark() {
 }
 
 function fullBanner() {
-  return [...ART.map(paint), c.faint('terminal intelligence · android + desktop')];
+  return ART.map(paint);
 }
 
 function compactBanner(options = {}) {
