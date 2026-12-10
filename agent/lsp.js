@@ -55,7 +55,7 @@ const EXTENSIONS = {
 };
 
 function enabled(ctx = {}) {
-  return ctx.lsp !== false && process.env.EXELYN_LSP !== '0';
+  return ctx.lsp !== false;
 }
 
 function commandExists(command) {
