@@ -17,6 +17,7 @@ function resolveConfig(ctx = {}) {
         : false,
     repeatHardStopAfter: number(ctx.repeatHardStopAfter || process.env.EXELYN_REPEAT_HARD_STOP_AFTER, 3),
     repeatRecoverAfter: number(ctx.repeatRecoverAfter || process.env.EXELYN_REPEAT_RECOVER_AFTER, 3),
+    repeatBlockAfter: number(ctx.repeatBlockAfter || process.env.EXELYN_REPEAT_BLOCK_AFTER, 3),
     failureHardStopAfter: number(ctx.failureHardStopAfter || process.env.EXELYN_FAILURE_HARD_STOP_AFTER, 3),
     failureHardStop: ctx.failureHardStop != null
       ? Boolean(ctx.failureHardStop)
@@ -32,6 +33,7 @@ function create(ctx = {}) {
     config: resolveConfig(ctx),
     calls: new Map(),
     repeatSteers: new Map(),
+    blocked: new Set(),
     results: new Map(),
     failures: new Map(),
     steers: 0,
@@ -46,6 +48,17 @@ function signature(name, args) {
 
 function checkRepeat(state, name, args) {
   const key = signature(name, args);
+  if (state.blocked.has(key)) {
+    state.steers += 1;
+    return {
+      steer: true,
+      blocked: true,
+      hardStop: false,
+      count: state.calls.get(key) || 0,
+      repeated: state.repeatSteers.get(key) || 0,
+      message: `Tool ${name} diblokir untuk sisa turn karena argumen yang sama terus diulang. Gunakan hasil sebelumnya, pilih tool lain, atau ubah pendekatan.`,
+    };
+  }
   const count = state.calls.get(key) || 0;
   if (count >= state.config.repeatSteerAfter) {
     state.steers += 1;
@@ -53,14 +66,18 @@ function checkRepeat(state, name, args) {
     state.repeatSteers.set(key, repeated);
     const hardStop = state.config.repeatHardStop && state.config.hardStop && repeated >= state.config.repeatHardStopAfter;
     if (hardStop) state.stops += 1;
+    if (!hardStop && repeated >= state.config.repeatBlockAfter) state.blocked.add(key);
     return {
       steer: true,
+      blocked: state.blocked.has(key),
       hardStop,
       count,
       repeated,
       message: hardStop
         ? `Hard stop: tool ${name} terus dipanggil dengan argumen yang sama (${count + repeated} kali). Hentikan pengulangan dan laporkan blocker.`
-        : `Tool ${name} sudah dipanggil ${count + repeated} kali dengan argumen yang sama. Jangan ulangi; gunakan hasil sebelumnya atau ubah pendekatan.`,
+        : state.blocked.has(key)
+          ? `Tool ${name} diblokir untuk sisa turn: argumen yang sama sudah diulang ${count + repeated} kali. Pilih tool lain, ubah argumen, atau jawab final hanya jika todo sudah selesai.`
+          : `Tool ${name} sudah dipanggil ${count + repeated} kali dengan argumen yang sama. Jangan ulangi; gunakan hasil sebelumnya atau ubah pendekatan.`,
     };
   }
   state.calls.set(key, count + 1);
@@ -101,6 +118,8 @@ function stats(state) {
     repeatHardStop: state.config.repeatHardStop,
     repeatHardStopAfter: state.config.repeatHardStopAfter,
     repeatRecoverAfter: state.config.repeatRecoverAfter,
+    repeatBlockAfter: state.config.repeatBlockAfter,
+    blocked: state.blocked.size,
     failureHardStopAfter: state.config.failureHardStopAfter,
     failureHardStop: state.config.failureHardStop,
     calls: state.calls.size,
