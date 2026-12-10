@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
+const { debugEnabled } = require('./utils/debug');
+
 process.env.DOTENV_CONFIG_QUIET = 'true';
 require('dotenv').config();
 
@@ -439,7 +441,7 @@ async function plainMain() {
       }
       stopLoader();
 
-      if (process.env.DEBUG)
+      if (debugEnabled())
         console.log(
           '[main] result:',
           JSON.stringify({
@@ -451,14 +453,14 @@ async function plainMain() {
       if (!result.success) {
         agentSay(`Agent error: ${redactSecrets(result.error || 'Task gagal dijalankan.')}`);
         if (result.clarification) agentSay(result.clarification);
-        if (process.env.DEBUG) console.log(`${c.dim}(${result.error})${c.reset}`);
+        if (debugEnabled()) console.log(`${c.dim}(${result.error})${c.reset}`);
       } else {
-        if (process.env.DEBUG && result.steps?.length) {
+        if (debugEnabled() && result.steps?.length) {
           console.log(
             `${c.dim}  [${result.steps.map((s) => `${s.role}:${s.ok ? '✓' : '✗'}`).join('→')}]${c.reset}`
           );
         }
-        if (process.env.DEBUG) console.log('[main] output:', result.output?.slice(0, 100));
+        if (debugEnabled()) console.log('[main] output:', result.output?.slice(0, 100));
         if (result._streamed) {
           prompt();
           return;
@@ -487,6 +489,12 @@ EXELYN BABU — terminal intelligence
 
 Usage:
   node main.js              Buka TUI (default di terminal interaktif)
+  node main.js run "task"    Mode headless (CI/automation), NDJSON dengan --json
+  node main.js serve         Jalankan server remote (HTTP + NDJSON stream)
+  node main.js share <id>    Cetak URL share trace sesi
+  node main.js trace [list|show <id>]  Lihat trace agent
+  node main.js eval <id>    Ringkas kualitas trace
+  node main.js replay <id>  Replay event trace
   node main.js --plain      Mode CLI sederhana (legacy)
   node main.js --setup      Buka setup di TUI (default)
   node main.js --project <id>  Pakai project multi-folder tertentu
@@ -514,12 +522,66 @@ function runCheck() {
   require('./agent/system_prompt');
   require('./agent/autonomy');
   require('./provider/router');
+  require('./agent/repo_map');
+  require('./agent/run_headless');
+  require('./agent/trace');
+  require('./server/remote');
+  require('./agent/eval');
   console.log('ok');
   process.exit(0);
 }
 
 async function bootstrap() {
   const args = process.argv.slice(2);
+  if (args[0] === 'run') {
+    const code = await require('./agent/run_headless').run(args.slice(1));
+    process.exit(code);
+  }
+  if (args[0] === 'serve') {
+    if (args.includes('--help') || args.includes('-h')) {
+      console.log('Usage: exelyn serve [--port 4096] [--host 127.0.0.1]');
+      return;
+    }
+    const portFlag = args.findIndex((arg) => arg === '--port' || arg.startsWith('--port='));
+    const hostFlag = args.findIndex((arg) => arg === '--host' || arg.startsWith('--host='));
+    const parsedPort = portFlag >= 0 ? Number(args[portFlag].includes('=') ? args[portFlag].split('=')[1] : args[portFlag + 1]) : 4096;
+    const port = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 4096;
+    const host = hostFlag >= 0 ? (args[hostFlag].includes('=') ? args[hostFlag].split('=')[1] : args[hostFlag + 1]) || '127.0.0.1' : '127.0.0.1';
+    await require('./server/remote').start({ port, host });
+    return;
+  }
+  if (args[0] === 'trace') {
+    const trace = require('./agent/trace');
+    if (args[1] === 'list' || !args[1]) {
+      const rows = trace.list(50);
+      console.log(rows.length ? rows.map((row) => `${row.id} · ${(row.size / 1024).toFixed(1)}KB · ${new Date(row.updatedAt).toISOString()}`).join('\n') : 'Belum ada trace.');
+      return;
+    }
+    if (args[1] === 'show' && args[2]) {
+      const events = trace.read(args[2], 5000);
+      for (const event of events) console.log(`${new Date(event.ts).toISOString()} ${event.type} ${event.tool || ''} ${String(event.text || event.output || event.message || '').replace(/\s+/g, ' ').slice(0, 300)}`);
+      return;
+    }
+    console.error('Usage: exelyn trace [list|show <id>]');
+    process.exit(2);
+  }
+  if (args[0] === 'eval') {
+    if (!args[1]) { console.error('Usage: exelyn eval <trace-id>'); process.exit(2); }
+    const result = require('./agent/eval').summarize(args[1]);
+    console.log(require('./agent/eval').format(result));
+    process.exit(result.ok ? 0 : 1);
+  }
+  if (args[0] === 'replay') {
+    if (!args[1]) { console.error('Usage: exelyn replay <trace-id>'); process.exit(2); }
+    process.exit(require('./agent/eval').replay(args[1]));
+  }
+  if (args[0] === 'share') {
+    const id = args[1];
+    if (!id) { console.error('Usage: exelyn share <trace-id>'); process.exit(2); }
+    const base = process.env.EXELYN_PUBLIC_URL || `http://127.0.0.1:${process.env.EXELYN_SERVER_PORT || 4096}`;
+    console.log(`${base.replace(/\/$/, '')}/share/${id}`);
+    return;
+  }
   if (args.includes('--help') || args.includes('-h')) {
     printHelp();
     process.exit(0);

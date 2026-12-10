@@ -22,7 +22,7 @@ function writeIndex(items) {
   fs.writeFileSync(INDEX, JSON.stringify(items.slice(-200), null, 2));
 }
 
-function create(filePath, label = '') {
+function create(filePath, label = '', options = {}) {
   const absolute = path.resolve(filePath);
   const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const exists = fs.existsSync(absolute);
@@ -35,6 +35,7 @@ function create(filePath, label = '') {
     backup: exists ? backup : null,
     existed: exists,
     label: String(label || path.basename(absolute)).slice(0, 160),
+    turnId: options.turnId || null,
     ts: Date.now(),
   };
   const items = readIndex();
@@ -68,4 +69,27 @@ function latest() {
   return list(1)[0] || null;
 }
 
-module.exports = { create, list, restore, latest, DIR };
+function listTurn(turnId) {
+  return readIndex().filter((item) => item.turnId === turnId);
+}
+
+function lastTurn() {
+  const items = readIndex();
+  for (let index = items.length - 1; index >= 0; index--) {
+    if (items[index].turnId) return items[index].turnId;
+  }
+  return null;
+}
+
+function restoreTurn(turnId) {
+  const items = listTurn(turnId);
+  if (!items.length) return { ok: false, error: `Turn ${turnId} tidak punya checkpoint.` };
+  const restored = [];
+  for (const item of items.slice().reverse()) {
+    const result = restore(item.id);
+    if (result.ok) restored.push(result.path);
+  }
+  return { ok: true, turnId, restored: Array.from(new Set(restored)) };
+}
+
+module.exports = { create, list, restore, latest, listTurn, lastTurn, restoreTurn, DIR };

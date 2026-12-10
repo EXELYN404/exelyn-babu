@@ -181,6 +181,12 @@ class App {
     this.thinkingStartedAt = 0;
     this.toolMessages = new Map();
     this.approvalResolver = null;
+    this.diffResolver = null;
+    this.turnId = null;
+    this.lastTurnId = null;
+    this.planMode = false;
+    this.traceId = null;
+    this.pendingPlan = null;
     this.lastUsage = null;
     this.state = {
       screen: 'chat',
@@ -206,6 +212,7 @@ class App {
       autoApprove: this.autoApprove,
       approvalMode: this.approvalMode,
       fullAccess: this.fullAccess,
+      planMode: this.planMode,
     };
   }
 
@@ -224,6 +231,12 @@ class App {
     const started = features.autoStartGateways();
     if (started.length) this.showToast(`Gateway aktif: ${started.join(', ')}`, 'success', 5000);
     this.autonomyOff = autonomy.onReport((report) => this.handleAutonomyReport(report));
+    this.schedulerTimer = require('../agent/scheduler').start({
+      onResult: ({ job, output }) => {
+        this.addMessage({ role: 'system', content: `Jadwal ${job.id} selesai\n${String(output || '').slice(0, 2000)}` });
+        this.dirty = true;
+      },
+    });
     let auto = { ok: false };
     try {
       auto = autonomy.start();
@@ -293,6 +306,7 @@ class App {
     });
     status.approvalMode = this.approvalMode;
     status.fullAccess = this.fullAccess;
+    status.planMode = this.planMode;
     this.state.status = status;
     this.state.sessions = sessions.listSessions();
     this.state.session = this.session;
@@ -313,6 +327,7 @@ class App {
     this.state.autoApprove = this.autoApprove;
     this.state.approvalMode = this.approvalMode;
     this.state.fullAccess = this.fullAccess;
+    this.state.planMode = this.planMode;
     this.state.elapsed = this.turnStartedAt
       ? Math.max(0, Math.floor(((this.turnEndedAt || Date.now()) - this.turnStartedAt) / 1000))
       : 0;
@@ -356,6 +371,8 @@ class App {
     if (this.overlay) {
       if (this.overlay.type === 'setup') this.handleSetupData(data);
       else if (this.overlay.type === 'approval') this.handleApprovalData(data);
+      else if (this.overlay.type === 'diff') this.handleDiffData(data);
+      else if (this.overlay.type === 'plan-review') this.handlePlanReviewData(data);
       else this.handleOverlayData(data);
       return;
     }
@@ -456,6 +473,20 @@ class App {
       return;
     }
 
+    const mention = text.match(/^@([A-Za-z0-9_.-]+)\s+([\s\S]+)$/);
+    if (mention) {
+      const custom = require('../agent/agents').get(mention[1]);
+      if (!custom) {
+        this.addMessage({ role: 'error', content: `Agent tidak ditemukan: @${mention[1]}. Coba /agents.` });
+        this.render();
+        return;
+      }
+      this.addMessage({ role: 'user', content: text });
+      this.state.scroll = 0;
+      this.render();
+      this.runAgent(mention[2], { agentName: custom.name, recordUser: false }).catch((err) => this.handleError(err));
+      return;
+    }
     this.addMessage({ role: 'user', content: text });
     this.state.scroll = 0;
     this.render();
@@ -551,7 +582,10 @@ class App {
       return;
     }
     this.busy = true;
+    this.state.busy = true;
     this.cancelRequested = false;
+    this.planSteps = [];
+    this.pendingPlan = null;
     this.turnStartedAt = Date.now();
     this.autoCompactIfNeeded();
     this.turnEndedAt = null;
@@ -572,6 +606,20 @@ class App {
     this.capture.start();
     this.render();
 
+    this.turnId = `turn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    this.traceId = require('../agent/trace').newSessionId('tui');
+    let customAgent = null;
+    if (options.agentName) {
+      customAgent = require('../agent/agents').get(options.agentName);
+      if (!customAgent) {
+        this.busy = false;
+        this.state.busy = false;
+        this.capture.stop();
+        this.addMessage({ role: 'error', content: `Agent tidak ditemukan: @${options.agentName}` });
+        this.render();
+        return;
+      }
+    }
     try {
       const orchestrator = require('../orchestrator');
       const project = (process.env.EXELYN_PROJECT && projects.get(process.env.EXELYN_PROJECT)) || projects.active();
@@ -579,11 +627,17 @@ class App {
         stream: true,
         mode: this.mode,
         forceIntent: options.forceIntent,
-        planOnly: Boolean(options.planOnly),
+        planOnly: Boolean(options.planOnly) || (this.planMode && !options.planApproved),
+        plan: options.plan || null,
         history: this.session.messages.slice(0, -2).slice(-12),
         autoApprove: this.autoApprove,
         fullAccess: this.fullAccess,
         approvalMode: this.approvalMode,
+        turnId: this.turnId,
+        reviewDiff: (request) => this.reviewDiff(request),
+        agentPrompt: customAgent?.body,
+        model: customAgent?.model || undefined,
+        tools: customAgent?.tools || undefined,
         project,
         workspace: projects.primary(project),
         autoSkills: true,
@@ -615,6 +669,12 @@ class App {
         this.assistantMessage.content = output || 'Selesai.';
         if (Array.isArray(result.steps)) this.steps = result.steps;
         if (Array.isArray(result.todos)) this.todos = result.todos;
+        if ((this.planMode || options.planOnly) && !options.planApproved) {
+          const steps = this.planSteps.length
+            ? this.planSteps
+            : String(result.output || '').split('\n').map((line) => line.replace(/^\s*(?:[-*]|\d+[.)])\s*/, '').trim()).filter(Boolean).slice(0, 20);
+          if (steps.length) this.pendingPlan = { task: input, steps };
+        }
       }
     } catch (err) {
       this.assistantMessage.role = 'error';
@@ -630,6 +690,7 @@ class App {
       this.refreshStatus();
       this.saveSession();
       this.render();
+      if (this.pendingPlan && !options.planApproved) this.openPlanReview(this.pendingPlan);
     }
   }
 
@@ -700,6 +761,7 @@ class App {
         if (event.done) this.finishThinking();
       }
     } else if (event.type === 'plan') {
+      this.planSteps = Array.isArray(event.steps) ? event.steps : [];
       this.plan = Array.isArray(event.steps) ? event.steps : [];
       this.addMessage({
         role: 'plan',
@@ -770,7 +832,241 @@ class App {
       }
       this.showToast(event.kind === 'hard_stop' ? 'Guardrail hard stop' : 'Guardrail steer', 'warn', 3000);
     }
+    if (this.traceId) {
+      try { require('../agent/trace').append(this.traceId, event); } catch {}
+    }
     this.dirty = true;
+  }
+
+  reviewDiff(request) {
+    const diff = request.diff;
+    if (this.autoApprove) {
+      this.addMessage({
+        role: 'diff',
+        name: request.display,
+        content: diff.text,
+        summary: `${diff.added} tambah · ${diff.removed} hapus`,
+      });
+      return Promise.resolve({ approved: true, hunks: diff.hunks.map((hunk) => hunk.index) });
+    }
+    return new Promise((resolve) => {
+      this.diffResolver = resolve;
+      this.diffRequest = request;
+      this.diffSelected = new Set(diff.hunks.map((hunk) => hunk.index));
+      this.diffIndex = 0;
+      this.openDiffOverlay();
+    });
+  }
+
+  diffBody() {
+    const request = this.diffRequest;
+    const diff = request.diff;
+    const lines = [
+      `${c.brandBold(request.display)} ${c.muted(`· ${request.label || 'perubahan'}`)}`,
+      `${c.success(`+${diff.added}`)} ${c.faint('·')} ${c.error(`-${diff.removed}`)} ${c.faint('·')} ${c.muted('space toggle hunk · a semua · r tolak · enter terapkan')}`,
+      '',
+    ];
+    for (const hunk of diff.hunks) {
+      const selected = this.diffSelected.has(hunk.index);
+      const marker = selected ? c.success(glyphs.ok) : c.faint('·');
+      const active = hunk.index === this.diffIndex ? c.inverseText(` hunk ${hunk.index + 1} `) : c.brand(`hunk ${hunk.index + 1}`);
+      lines.push(`${marker} ${active} ${c.faint(`-${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines}`)}`);
+      for (const line of hunk.lines) {
+        if (line.type === '+') lines.push(c.success(`+${line.text}`));
+        else if (line.type === '-') lines.push(c.error(`-${line.text}`));
+        else lines.push(c.faint(` ${line.text}`));
+      }
+      lines.push('');
+    }
+    return lines;
+  }
+
+  openDiffOverlay() {
+    this.openOverlay({
+      type: 'diff',
+      title: 'Review perubahan',
+      body: this.diffBody(),
+      footer: '↑↓ hunk · space toggle · a semua · r tolak · ⏎ terapkan',
+      request: this.diffRequest,
+    });
+  }
+
+  handleDiffData(data) {
+    const keys = overlayKeys(data);
+    const key = String(keys[0] || '').toLowerCase();
+    const hunks = this.diffRequest?.diff?.hunks || [];
+    if (key === 'up') this.diffIndex = Math.max(0, this.diffIndex - 1);
+    else if (key === 'down') this.diffIndex = Math.min(Math.max(0, hunks.length - 1), this.diffIndex + 1);
+    else if (key === 'char: ') {
+      if (this.diffSelected.has(this.diffIndex)) this.diffSelected.delete(this.diffIndex);
+      else this.diffSelected.add(this.diffIndex);
+    } else if (key === 'char:a') {
+      this.diffSelected = new Set(hunks.map((hunk) => hunk.index));
+    } else if (key === 'char:r' || key === 'escape' || key === 'ctrl-c') {
+      const resolve = this.diffResolver;
+      this.diffResolver = null;
+      this.closeOverlay();
+      if (resolve) resolve({ approved: false, reason: 'Ditolak user.' });
+      return;
+    } else if (key === 'enter') {
+      if (!this.diffSelected.size) {
+        this.showToast('Pilih minimal satu hunk atau tekan r untuk menolak', 'warn');
+        return;
+      }
+      const resolve = this.diffResolver;
+      this.diffResolver = null;
+      this.closeOverlay();
+      if (resolve) resolve({ approved: true, hunks: Array.from(this.diffSelected).sort((a, b) => a - b) });
+      return;
+    }
+    if (this.overlay) this.overlay.body = this.diffBody();
+    this.dirty = true;
+  }
+
+  openPlanReview(pending) {
+    this.pendingPlan = pending;
+    this.openOverlay({
+      type: 'plan-review',
+      title: 'Rencana siap',
+      body: [
+        c.brandBold('RENCANA EKSEKUSI'),
+        '',
+        ...pending.steps.map((step, index) => `${c.brand(String(index + 1).padStart(2, '0'))} ${c.text(step)}`),
+        '',
+        c.muted('a setujui dan mulai build · r tolak · esc batal'),
+      ],
+      footer: 'a build · r tolak · esc batal',
+      pending,
+    });
+  }
+
+  handlePlanReviewData(data) {
+    const key = String(overlayKeys(data)[0] || '').toLowerCase();
+    if (key === 'char:a' || key === 'enter') {
+      const pending = this.overlay.pending;
+      this.pendingPlan = null;
+      this.closeOverlay();
+      if (pending) this.runAgent(pending.task, { planApproved: true, plan: pending.steps, recordUser: false });
+      return;
+    }
+    if (key === 'char:r' || key === 'escape' || key === 'ctrl-c') {
+      this.pendingPlan = null;
+      this.closeOverlay();
+      this.showToast('Rencana ditolak', 'info');
+    }
+  }
+
+  async runImage(args) {
+    if (this.busy) return this.showToast('Tunggu task berjalan selesai dulu', 'warn');
+    const value = String(args || '').trim();
+    if (!value) return this.showToast('Pakai /image <path> [prompt]', 'warn');
+    const split = value.indexOf(' ');
+    const file = (split < 0 ? value : value.slice(0, split)).replace(/^['"]|['"]$/g, '');
+    const prompt = split < 0 ? '' : value.slice(split + 1).trim();
+    if (!file) return this.showToast('Path gambar tidak valid', 'warn');
+    this.addMessage({ role: 'user', content: `/image ${file}${prompt ? ` ${prompt}` : ''}` });
+    await this.withBusy('menganalisis gambar', async () => {
+      try {
+        const result = await require('../agent/vision').analyze(file, prompt || undefined);
+        this.addMessage({ role: 'assistant', content: require('../agent/vision').format(result) });
+      } catch (err) {
+        this.addMessage({ role: 'error', content: `Vision gagal: ${err.message}` });
+      }
+    });
+  }
+
+  shareTrace() {
+    if (!this.traceId) return this.showToast('Belum ada trace untuk dibagikan', 'warn');
+    const base = process.env.EXELYN_PUBLIC_URL || `http://127.0.0.1:${process.env.EXELYN_SERVER_PORT || 4096}`;
+    const url = `${base.replace(/\/$/, '')}/share/${this.traceId}`;
+    this.addMessage({ role: 'system', content: `Trace: ${this.traceId}\nShare: ${url}\nJalankan \`exelyn serve\` agar URL aktif.` });
+    this.render();
+  }
+
+  showTrace(args) {
+    const id = String(args || '').trim() || this.traceId;
+    if (!id) return this.showToast('Belum ada trace', 'warn');
+    const events = require('../agent/trace').read(id, 200);
+    this.addMessage({ role: 'system', content: `Trace ${id}\n${events.map((event) => `${event.type} ${event.tool || ''}`).join('\n')}` });
+    this.render();
+  }
+
+  openChannels() {
+    const channels = require('../agent/channels');
+    const body = ['discord', 'slack', 'telegram'].map((name) => `${name}: ${channels.webhook(name) ? 'configured' : 'not configured'}`).join('\n');
+    this.addMessage({ role: 'system', content: `Channel\n${body}` });
+    this.render();
+  }
+
+  runSchedule(args) {
+    const value = String(args || '').trim();
+    const scheduler = require('../agent/scheduler');
+    if (!value || value === 'list') {
+      const jobs = scheduler.list();
+      const body = jobs.length
+        ? jobs.map((job) => `${job.id} · ${job.scheduleText} · next ${new Date(job.nextRun).toISOString()} · ${job.task}`).join('\n')
+        : 'Belum ada jadwal.';
+      this.addMessage({ role: 'system', content: `Jadwal\n${body}\n\nTambah: /schedule add setiap senin 09:00 | cek repo` });
+      this.render();
+      return;
+    }
+    if (value.startsWith('remove ')) {
+      const removed = scheduler.remove(value.slice(7).trim());
+      this.showToast(removed ? 'Jadwal dihapus' : 'Jadwal tidak ditemukan', removed ? 'success' : 'warn');
+      return;
+    }
+    if (value.startsWith('add ')) {
+      const rest = value.slice(4).trim();
+      const split = rest.indexOf('|');
+      if (split < 0) return this.showToast('Format: /schedule add <waktu> | <task>', 'warn');
+      const when = rest.slice(0, split).trim();
+      let task = rest.slice(split + 1).trim();
+      let channel = '';
+      const channelMatch = task.match(/\s+#(discord|slack|telegram)\s*$/i);
+      if (channelMatch) { channel = channelMatch[1].toLowerCase(); task = task.slice(0, channelMatch.index).trim(); }
+      let job;
+      try {
+        job = scheduler.add(when, task, { channel });
+      } catch (err) {
+        return this.showToast(`Jadwal gagal: ${err.message}`, 'warn');
+      }
+      this.addMessage({ role: 'system', content: `Jadwal dibuat: ${job.id} · ${job.scheduleText} · next ${new Date(job.nextRun).toISOString()}` });
+      this.render();
+      return;
+    }
+    this.showToast('Pakai /schedule, /schedule add <waktu> | <task>, atau /schedule remove <id>', 'warn');
+  }
+
+  openAgents() {
+    const list = require('../agent/agents').list();
+    const body = list.length
+      ? list.map((agent) => {
+          const tools = agent.tools?.length ? `\n  ${c.faint('tools')} ${agent.tools.join(', ')}` : '';
+          return `@${agent.name}${agent.description ? ` · ${agent.description}` : ''}${tools}`;
+        }).join('\n')
+      : 'Belum ada agent khusus. Buat file di .exelyn/agents/<nama>.md';
+    this.addMessage({ role: 'system', content: `Agent khusus\n${body}\n\nPakai: @nama task` });
+    this.render();
+  }
+
+  runPlanMode(args) {
+    const value = String(args || '').trim().toLowerCase();
+    if (value === 'on' || value === 'off') this.planMode = value === 'on';
+    else this.planMode = !this.planMode;
+    this.state.planMode = this.planMode;
+    this.refreshStatus();
+    this.showToast(this.planMode ? 'Plan mode aktif · agent hanya membaca dan menyusun rencana' : 'Plan mode nonaktif', 'info', 3000);
+  }
+
+  runUndo() {
+    if (this.busy) return this.showToast('Tunggu task berjalan selesai dulu', 'warn');
+    const turnId = this.lastTurnId || require('../agent/checkpoints').lastTurn();
+    if (!turnId) return this.showToast('Tidak ada turn untuk di-undo', 'warn');
+    const result = require('../agent/checkpoints').restoreTurn(turnId);
+    if (!result.ok) return this.showToast(result.error, 'warn');
+    this.addMessage({ role: 'system', content: `Undo ${turnId}: ${result.restored.length} file dipulihkan.` });
+    this.showToast(`Undo selesai · ${result.restored.length} file`, 'success', 4000);
+    this.refreshStatus();
   }
 
   requestApproval(request) {
@@ -831,9 +1127,12 @@ class App {
       return;
     }
     this.busy = true;
+    this.state.busy = true;
     this.steps = [];
+    this.traceId = require('../agent/trace').newSessionId('crew');
     this.state.busyLabel = 'crew bekerja';
     this.addMessage({ role: 'system', content: `Crew session dimulai · ${task}` });
+    try { require('../agent/trace').append(this.traceId, { type: 'crew_start', task }); } catch {}
     this.capture.start();
     this.render();
 
@@ -843,6 +1142,7 @@ class App {
         const content = String(message.message || '').slice(0, 5000);
         if (!content.trim()) return;
         this.addMessage({ role: 'crew', name: message.role || 'Crew', content, ts: message.ts });
+        if (this.traceId) { try { require('../agent/trace').append(this.traceId, { type: 'crew', role: message.role || 'Crew', text: content }); } catch {} }
         this.dirty = true;
       });
       const result = await crew.pm.run(task);
@@ -876,6 +1176,7 @@ class App {
       return null;
     }
     this.busy = true;
+    this.state.busy = true;
     this.state.busyLabel = label;
     this.capture.start();
     this.render();
@@ -1065,6 +1366,7 @@ class App {
       this.capture.stop();
     } catch {}
     if (this.timer) clearInterval(this.timer);
+    if (this.schedulerTimer) clearInterval(this.schedulerTimer);
     try { autonomy.stop(); } catch {}
     try { this.autonomyOff?.(); } catch {}
     try {
@@ -1327,6 +1629,22 @@ class App {
         return this.runPlan(args);
       case 'todos':
         return this.openTodos();
+      case 'undo':
+        return this.runUndo();
+      case 'plan-mode':
+        return this.runPlanMode(args);
+      case 'agents':
+        return this.openAgents();
+      case 'image':
+        return this.runImage(args);
+      case 'schedule':
+        return this.runSchedule(args);
+      case 'channels':
+        return this.openChannels();
+      case 'share':
+        return this.shareTrace();
+      case 'trace':
+        return this.showTrace(args);
       case 'context':
         return this.openContext();
       case 'compact':
@@ -1980,6 +2298,7 @@ class App {
   }
 
   runRollback(args) {
+    if (this.busy) return this.showToast('Tunggu task berjalan selesai dulu', 'warn');
     const checkpoints = require('../agent/checkpoints');
     const id = String(args || '').trim();
     if (id) {

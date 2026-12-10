@@ -49,6 +49,24 @@ function rel(file, ctx = {}) {
   return projects.displayPath(file, project);
 }
 
+async function reviewMutation(file, before, after, label, ctx) {
+  if (before.length + after.length > 200000) {
+    if (typeof ctx.approve === 'function') {
+      const result = await ctx.approve({ tool: 'write_file', args: { path: rel(file, ctx) }, risk: 'write', description: label });
+      if (!result || result.approved === false) throw new Error(`Perubahan ditolak: ${rel(file, ctx)}`);
+    }
+    return { approved: true, content: after, diff: { file: rel(file, ctx), hunks: [], added: 0, removed: 0, text: '' } };
+  }
+  const diff = require('./diff').unified(before, after, { file: rel(file, ctx) });
+  if (!diff.hunks.length) return { approved: true, content: after, diff };
+  if (typeof ctx.reviewDiff !== 'function') return { approved: true, content: after, diff };
+  const result = await ctx.reviewDiff({ file, display: rel(file, ctx), label, before, after, diff });
+  if (!result || result.approved === false) throw new Error(`Perubahan ditolak: ${rel(file, ctx)}`);
+  const selected = Array.isArray(result.hunks) ? result.hunks : null;
+  if (selected && !selected.length) throw new Error(`Tidak ada hunk dipilih: ${rel(file, ctx)}`);
+  return { approved: true, content: selected ? diff.applyHunks(before, diff.hunks, selected) : after, diff };
+}
+
 function cap(text, max = 8000) {
   const value = String(text == null ? '' : text);
   return value.length > max ? `${value.slice(0, max)}\n… (${value.length - max} karakter dipotong)` : value;
@@ -129,16 +147,19 @@ function searchFiles(args, ctx) {
   return results.length ? cap(results.join('\n')) : 'Tidak ada hasil.';
 }
 
-function writeFile(args, ctx) {
+async function writeFile(args, ctx) {
   const file = safePath(args.path, ctx);
   const content = String(args.content == null ? '' : args.content);
-  const checkpoint = checkpoints.create(file, `write ${rel(file, ctx)}`);
+  const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const review = await reviewMutation(file, before, content, `write ${rel(file, ctx)}`, ctx);
+  const checkpoint = checkpoints.create(file, `write ${rel(file, ctx)}`, { turnId: ctx.turnId });
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, content, 'utf8');
-  return `File ditulis: ${rel(file, ctx)} (${content.length} karakter) · checkpoint ${checkpoint.id}`;
+  fs.writeFileSync(file, review.content, 'utf8');
+  try { require('./repo_map').updateFile(file, ctx); } catch {}
+  return `File ditulis: ${rel(file, ctx)} (${review.content.length} karakter) · checkpoint ${checkpoint.id}`;
 }
 
-function editFile(args, ctx) {
+async function editFile(args, ctx) {
   const file = safePath(args.path, ctx);
   if (!fs.existsSync(file)) throw new Error(`File tidak ada: ${args.path}`);
   const oldText = String(args.old == null ? args.old_string : args.old);
@@ -147,9 +168,11 @@ function editFile(args, ctx) {
   const before = fs.readFileSync(file, 'utf8');
   const count = before.split(oldText).length - 1;
   if (count === 0) throw new Error('Teks lama tidak ditemukan.');
-  const checkpoint = checkpoints.create(file, `edit ${rel(file, ctx)}`);
   const after = args.replace_all ? before.split(oldText).join(newText) : before.replace(oldText, newText);
-  fs.writeFileSync(file, after, 'utf8');
+  const review = await reviewMutation(file, before, after, `edit ${rel(file, ctx)}`, ctx);
+  const checkpoint = checkpoints.create(file, `edit ${rel(file, ctx)}`, { turnId: ctx.turnId });
+  fs.writeFileSync(file, review.content, 'utf8');
+  try { require('./repo_map').updateFile(file, ctx); } catch {}
   return `File diedit: ${rel(file, ctx)} (${count} kecocokan) · checkpoint ${checkpoint.id}`;
 }
 
@@ -190,7 +213,136 @@ async function gitCommand(args, ctx, extra = []) {
   }
 }
 
+function repoMapTool(args, ctx) {
+  const result = require('./repo_map').summary(ctx, Math.max(10, Math.min(300, Number(args.limit) || 80)));
+  return [
+    `repo: ${result.root}`,
+    `files: ${result.files} · symbols: ${result.symbols} · generated: ${new Date(result.generatedAt).toISOString()}`,
+    '',
+    ...result.byFile,
+    '',
+    'TOP SYMBOLS',
+    ...result.topSymbols.map((symbol) => `${symbol.file}:${symbol.line} ${symbol.kind} ${symbol.name}`),
+  ].join('\n');
+}
+
+function searchSymbolsTool(args, ctx) {
+  const results = require('./repo_map').searchSymbols(args.query, ctx, Math.max(1, Math.min(100, Number(args.limit) || 20)));
+  return results.length
+    ? results.map((item) => `${item.file}:${item.line} ${item.kind} ${item.name}`).join('\n')
+    : 'Symbol tidak ditemukan.';
+}
+
+function findReferencesTool(args, ctx) {
+  const results = require('./repo_map').findReferences(args.name, ctx, Math.max(1, Math.min(100, Number(args.limit) || 40)));
+  return results.length
+    ? results.map((item) => `${item.file}:${item.line} ${item.text}`).join('\n')
+    : 'Referensi tidak ditemukan.';
+}
+
+function impactAnalysisTool(args, ctx) {
+  const result = require('./repo_map').impact(args.path, ctx, Math.max(1, Math.min(100, Number(args.limit) || 40)));
+  return [
+    `file: ${result.file}`,
+    `dependents: ${result.dependents.length}`,
+    ...result.dependents.map((item) => `- ${item}`),
+    '',
+    `symbols: ${result.symbols.length}`,
+    ...result.symbols.map((symbol) => `- ${symbol.kind} ${symbol.name} (line ${symbol.line})`),
+  ].join('\n');
+}
+
+function agentListTool() {
+  const list = require('./agents').list();
+  if (!list.length) return 'Belum ada agent khusus. Buat file di .exelyn/agents/<nama>.md';
+  return list.map((agent) => `@${agent.name}${agent.description ? ` · ${agent.description}` : ''}${agent.tools?.length ? ` · tools: ${agent.tools.join(', ')}` : ''}`).join('\n');
+}
+
+function agentViewTool(args) {
+  return require('./agents').format(require('./agents').get(args.name));
+}
+
+async function channelSend(args) {
+
+  return require('./channels').send(args.channel, args.text);
+}
+
+async function scheduleAdd(args) {
+  const job = require('./scheduler').add(args.when, args.task, { channel: args.channel });
+  return `Jadwal dibuat: ${job.id} · ${job.scheduleText} · next ${new Date(job.nextRun).toISOString()}`;
+}
+
+function scheduleList() {
+  const jobs = require('./scheduler').list();
+  if (!jobs.length) return 'Belum ada jadwal.';
+  return jobs.map((job) => `${job.id} · ${job.scheduleText} · next ${new Date(job.nextRun).toISOString()} · ${job.enabled ? 'on' : 'off'} · ${job.task}`).join('\n');
+}
+
+function scheduleRemove(args) {
+  require('./scheduler').remove(args.id);
+  return `Jadwal dihapus: ${args.id}`;
+}
+
+async function readImage(args) {
+
+  const result = await require('./vision').analyze(args.path, args.prompt);
+  return require('./vision').format(result);
+}
+
+async function imageInfo(args) {
+  return JSON.stringify(require('./vision').info(args.path), null, 2);
+}
+
+async function browserOpen(args) {
+
+  const result = await require('./browser').open(args);
+  return JSON.stringify(result, null, 2);
+}
+
+async function browserSnapshot(args) {
+  const result = await require('./browser').snapshot(args);
+  return JSON.stringify(result, null, 2);
+}
+
+async function browserClick(args) {
+  return require('./browser').click(args);
+}
+
+async function browserType(args) {
+  return require('./browser').type(args);
+}
+
+async function browserPress(args) {
+  return require('./browser').press(args);
+}
+
+async function browserWait(args) {
+  return require('./browser').wait(args);
+}
+
+async function browserScreenshot(args) {
+  return require('./browser').screenshot(args);
+}
+
+async function browserConsole(args) {
+  return JSON.stringify(await require('./browser').consoleLogs(args), null, 2);
+}
+
+async function browserNetwork(args) {
+  return JSON.stringify(await require('./browser').networkLog(args), null, 2);
+}
+
+async function browserAssert(args) {
+  return require('./browser').assert(args);
+}
+
+async function browserClose() {
+  return require('./browser').close();
+}
+
 async function webSearch(args) {
+
+
   const query = String(args.query || '').trim();
   if (!query) throw new Error('query wajib diisi.');
   const search = require('../tools/search_web');
@@ -326,14 +478,18 @@ async function delegateTask(args, ctx) {
   }
   const task = String(args.task || args.prompt || '').trim();
   if (!task) throw new Error('task wajib diisi.');
+  const custom = args.agent ? require('./agents').get(args.agent, ctx) : null;
+  if (args.agent && !custom) throw new Error(`Agent tidak ditemukan: ${args.agent}`);
   const loop = require('./modern_loop');
   const result = await loop.run(task, {
     ...ctx,
     history: [],
-    maxSteps: Math.max(1, Math.min(5, Number(args.max_steps) || 3)),
+    maxSteps: Math.max(1, Math.min(12, Number(args.max_steps) || (custom ? 8 : 3))),
     isSubagent: true,
-    tools: Array.isArray(args.tools) ? args.tools : undefined,
-    onEvent: (event) => ctx.onEvent && ctx.onEvent({ ...event, subagent: true }),
+    tools: Array.isArray(args.tools) ? args.tools : custom?.tools || undefined,
+    model: custom?.model || ctx.model,
+    agentPrompt: custom?.body || ctx.agentPrompt,
+    onEvent: (event) => ctx.onEvent && ctx.onEvent({ ...event, subagent: true, agent: custom?.name || null }),
   });
   return result.output || result.error || 'Subagent tidak menghasilkan output.';
 }
@@ -365,40 +521,49 @@ function currentTime() {
   return new Date().toLocaleString('id-ID', { dateStyle: 'full', timeStyle: 'long' });
 }
 
-function appendFile(args, ctx) {
+async function appendFile(args, ctx) {
   const file = safePath(args.path, ctx);
   const content = String(args.content == null ? '' : args.content);
-  const saved = checkpoints.create(file, `append ${rel(file, ctx)}`);
+  const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const review = await reviewMutation(file, before, before + content, `append ${rel(file, ctx)}`, ctx);
+  const saved = checkpoints.create(file, `append ${rel(file, ctx)}`, { turnId: ctx.turnId });
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.appendFileSync(file, content, 'utf8');
+  fs.writeFileSync(file, review.content, 'utf8');
+  try { require('./repo_map').updateFile(file, ctx); } catch {}
   return `File ditambahkan: ${rel(file, ctx)} (+${content.length} karakter) · checkpoint ${saved.id}`;
 }
 
-function prependFile(args, ctx) {
+async function prependFile(args, ctx) {
   const file = safePath(args.path, ctx);
   const content = String(args.content == null ? '' : args.content);
-  const saved = checkpoints.create(file, `prepend ${rel(file, ctx)}`);
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const review = await reviewMutation(file, before, content + before, `prepend ${rel(file, ctx)}`, ctx);
+  const saved = checkpoints.create(file, `prepend ${rel(file, ctx)}`, { turnId: ctx.turnId });
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, content + before, 'utf8');
+  fs.writeFileSync(file, review.content, 'utf8');
+  try { require('./repo_map').updateFile(file, ctx); } catch {}
   return `File ditambahkan di awal: ${rel(file, ctx)} (+${content.length} karakter) · checkpoint ${saved.id}`;
 }
 
-function deleteFile(args, ctx) {
+async function deleteFile(args, ctx) {
   const file = safePath(args.path, ctx);
   if (!fs.existsSync(file)) throw new Error(`File tidak ada: ${args.path}`);
   if (fs.statSync(file).isDirectory()) throw new Error('Gunakan remove_dir untuk folder.');
-  const saved = checkpoints.create(file, `delete ${rel(file, ctx)}`);
-  fs.unlinkSync(file);
-  return `File dihapus: ${rel(file, ctx)} · checkpoint ${saved.id}`;
+  const before = fs.readFileSync(file, 'utf8');
+  const review = await reviewMutation(file, before, '', `delete ${rel(file, ctx)}`, ctx);
+  const saved = checkpoints.create(file, `delete ${rel(file, ctx)}`, { turnId: ctx.turnId });
+  if (!review.content) fs.unlinkSync(file);
+  else fs.writeFileSync(file, review.content, 'utf8');
+  try { require('./repo_map').updateFile(file, ctx); } catch {}
+  return `${review.content ? 'File diubah sebagian' : 'File dihapus'}: ${rel(file, ctx)} · checkpoint ${saved.id}`;
 }
 
 function moveFile(args, ctx) {
   const from = safePath(args.from || args.source || args.path, ctx);
   const to = safePath(args.to || args.destination, ctx);
   if (!fs.existsSync(from)) throw new Error(`Sumber tidak ada: ${args.from || args.source || args.path}`);
-  checkpoints.create(from, `move ${rel(from, ctx)}`);
-  if (fs.existsSync(to)) checkpoints.create(to, `move overwrite ${rel(to, ctx)}`);
+  checkpoints.create(from, `move ${rel(from, ctx)}`, { turnId: ctx.turnId });
+  checkpoints.create(to, `move ${fs.existsSync(to) ? 'overwrite ' : ''}${rel(to, ctx)}`, { turnId: ctx.turnId });
   fs.mkdirSync(path.dirname(to), { recursive: true });
   fs.renameSync(from, to);
   return `Dipindah: ${rel(from, ctx)} → ${rel(to, ctx)}`;
@@ -408,7 +573,7 @@ function copyFile(args, ctx) {
   const from = safePath(args.from || args.source || args.path, ctx);
   const to = safePath(args.to || args.destination, ctx);
   if (!fs.existsSync(from)) throw new Error(`Sumber tidak ada: ${args.from || args.source || args.path}`);
-  if (fs.existsSync(to)) checkpoints.create(to, `copy overwrite ${rel(to, ctx)}`);
+  checkpoints.create(to, `copy ${fs.existsSync(to) ? 'overwrite ' : ''}${rel(to, ctx)}`, { turnId: ctx.turnId });
   fs.mkdirSync(path.dirname(to), { recursive: true });
   fs.copyFileSync(from, to);
   return `Disalin: ${rel(from, ctx)} → ${rel(to, ctx)}`;
@@ -418,6 +583,33 @@ function makeDir(args, ctx) {
   const dir = safePath(args.path, ctx);
   fs.mkdirSync(dir, { recursive: true });
   return `Folder dibuat: ${rel(dir, ctx)}`;
+}
+
+function checkpointTree(dir, ctx) {
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) checkpointTree(full, ctx);
+    else if (entry.isFile()) checkpoints.create(full, `delete ${rel(full, ctx)}`, { turnId: ctx.turnId });
+  }
+}
+
+function removeDir(args, ctx) {
+  const dir = safePath(args.path, ctx);
+  if (!fs.existsSync(dir)) throw new Error(`Folder tidak ada: ${args.path}`);
+  if (!fs.statSync(dir).isDirectory()) throw new Error(`Bukan folder: ${args.path}`);
+  if (!args.recursive) {
+    fs.rmdirSync(dir);
+    return `Folder dihapus: ${rel(dir, ctx)}`;
+  }
+  checkpointTree(dir, ctx);
+  fs.rmSync(dir, { recursive: true, force: true });
+  return `Folder dihapus rekursif: ${rel(dir, ctx)}`;
 }
 
 function fileInfo(args, ctx) {
@@ -483,7 +675,7 @@ function replaceInFiles(args, ctx) {
       return;
     }
     if (!content.includes(query)) return;
-    checkpoints.create(full, `replace ${rel(full, ctx)}`);
+    checkpoints.create(full, `replace ${rel(full, ctx)}`, { turnId: ctx.turnId });
     fs.writeFileSync(full, content.split(query).join(replacement), 'utf8');
     changed.push(rel(full, ctx));
   }, ctx);
@@ -656,7 +848,7 @@ async function downloadFile(args, ctx) {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const buffer = Buffer.from(await response.arrayBuffer());
   if (buffer.length > 20 * 1024 * 1024) throw new Error('File terlalu besar (>20 MB).');
-  checkpoints.create(file, `download ${rel(file, ctx)}`);
+  checkpoints.create(file, `download ${rel(file, ctx)}`, { turnId: ctx.turnId });
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, buffer);
   return `Diunduh: ${rel(file, ctx)} (${buffer.length} byte)`;
@@ -1175,6 +1367,174 @@ const BASE_TOOLS = [
     run: calculator,
   },
   {
+    name: 'repo_map',
+    description: 'Peta struktur repo: file, symbol, import, dan ringkasan arsitektur.',
+    args: '{"limit":80}',
+    risk: 'read',
+    run: repoMapTool,
+  },
+  {
+    name: 'search_symbols',
+    description: 'Cari function/class/symbol di repo.',
+    args: '{"query":"nama","limit":20}',
+    risk: 'read',
+    run: searchSymbolsTool,
+  },
+  {
+    name: 'find_references',
+    description: 'Cari semua referensi nama symbol di repo.',
+    args: '{"name":"nama","limit":40}',
+    risk: 'read',
+    run: findReferencesTool,
+  },
+  {
+    name: 'impact_analysis',
+    description: 'Lihat file yang bergantung pada file tertentu.',
+    args: '{"path":"src/app.ts","limit":40}',
+    risk: 'read',
+    run: impactAnalysisTool,
+  },
+  {
+    name: 'agent_list',
+    description: 'Daftar agent khusus dari .exelyn/agents.',
+    args: '{}',
+    risk: 'read',
+    run: agentListTool,
+  },
+  {
+    name: 'agent_view',
+    description: 'Baca definisi agent khusus.',
+    args: '{"name":"reviewer"}',
+    risk: 'read',
+    run: agentViewTool,
+  },
+  {
+    name: 'channel_send',
+    description: 'Kirim hasil ke Discord/Slack/Telegram webhook.',
+    args: '{"channel":"slack","text":"..."}',
+    risk: 'exec',
+    approval: true,
+    run: channelSend,
+  },
+  {
+    name: 'schedule_add',
+    description: 'Buat jadwal natural language, misalnya setiap Senin 09:00.',
+    args: '{"when":"setiap senin 09:00","task":"cek repo","channel":"slack"}',
+    risk: 'write',
+    approval: true,
+    run: scheduleAdd,
+  },
+  {
+    name: 'schedule_list',
+    description: 'Daftar jadwal otomatis.',
+    args: '{}',
+    risk: 'read',
+    run: scheduleList,
+  },
+  {
+    name: 'schedule_remove',
+    description: 'Hapus jadwal.',
+    args: '{"id":"job-..."}',
+    risk: 'write',
+    approval: true,
+    run: scheduleRemove,
+  },
+  {
+    name: 'read_image',
+    description: 'Baca gambar/screenshot dengan model vision. Cocok untuk debug UI dan OCR.',
+    args: '{"path":"screenshot.png","prompt":"Jelaskan error UI ini"}',
+    risk: 'read',
+    run: readImage,
+  },
+  {
+    name: 'image_info',
+    description: 'Info format dan ukuran gambar.',
+    args: '{"path":"screenshot.png"}',
+    risk: 'read',
+    run: imageInfo,
+  },
+  {
+    name: 'browser_open',
+    description: 'Buka URL di browser Chromium dan ambil snapshot halaman.',
+    args: '{"url":"http://localhost:3000","headless":true}',
+    risk: 'read',
+    run: browserOpen,
+  },
+  {
+    name: 'browser_snapshot',
+    description: 'Ambil teks dan elemen interaktif halaman aktif.',
+    args: '{"max":12000}',
+    risk: 'read',
+    run: browserSnapshot,
+  },
+  {
+    name: 'browser_click',
+    description: 'Klik elemen berdasarkan selector atau teks.',
+    args: '{"selector":"button.login"}',
+    risk: 'exec',
+    approval: true,
+    run: browserClick,
+  },
+  {
+    name: 'browser_type',
+    description: 'Isi input pada halaman aktif.',
+    args: '{"selector":"input[name=email]","text":"...","enter":false}',
+    risk: 'exec',
+    approval: true,
+    run: browserType,
+  },
+  {
+    name: 'browser_press',
+    description: 'Tekan tombol keyboard di halaman aktif.',
+    args: '{"key":"Enter"}',
+    risk: 'exec',
+    approval: true,
+    run: browserPress,
+  },
+  {
+    name: 'browser_wait',
+    description: 'Tunggu selector atau durasi.',
+    args: '{"selector":"#app","timeout":10000}',
+    risk: 'read',
+    run: browserWait,
+  },
+  {
+    name: 'browser_screenshot',
+    description: 'Simpan screenshot halaman aktif.',
+    args: '{"path":"memory/screenshots/page.png","full_page":false}',
+    risk: 'write',
+    approval: true,
+    run: browserScreenshot,
+  },
+  {
+    name: 'browser_console',
+    description: 'Baca console log dan page error browser.',
+    args: '{"limit":50}',
+    risk: 'read',
+    run: browserConsole,
+  },
+  {
+    name: 'browser_network',
+    description: 'Baca request/response jaringan browser.',
+    args: '{"limit":80}',
+    risk: 'read',
+    run: browserNetwork,
+  },
+  {
+    name: 'browser_assert',
+    description: 'Pastikan selector ada atau jumlahnya sesuai.',
+    args: '{"selector":".success","count":1}',
+    risk: 'read',
+    run: browserAssert,
+  },
+  {
+    name: 'browser_close',
+    description: 'Tutup browser aktif.',
+    args: '{}',
+    risk: 'read',
+    run: browserClose,
+  },
+  {
     name: 'time',
     description: 'Waktu dan tanggal sekarang.',
     args: '{}',
@@ -1205,6 +1565,29 @@ const BASE_META = {
   delegate_task: { toolset: 'agent' },
   delegate_parallel: { toolset: 'agent', cache: false },
   calculator: { toolset: 'agent' },
+  repo_map: { toolset: 'code', cache: false },
+  search_symbols: { toolset: 'code', cache: false },
+  find_references: { toolset: 'code', cache: false },
+  impact_analysis: { toolset: 'code', cache: false },
+  agent_list: { toolset: 'agent', cache: false },
+  agent_view: { toolset: 'agent', cache: false },
+  channel_send: { toolset: 'channel', cache: false },
+  schedule_add: { toolset: 'schedule', cache: false },
+  schedule_list: { toolset: 'schedule', cache: false },
+  schedule_remove: { toolset: 'schedule', cache: false },
+  read_image: { toolset: 'vision', cache: false },
+  image_info: { toolset: 'vision', cache: false },
+  browser_open: { toolset: 'browser', cache: false },
+  browser_snapshot: { toolset: 'browser', cache: false },
+  browser_click: { toolset: 'browser', cache: false },
+  browser_type: { toolset: 'browser', cache: false },
+  browser_press: { toolset: 'browser', cache: false },
+  browser_wait: { toolset: 'browser', cache: false },
+  browser_screenshot: { toolset: 'browser', cache: false },
+  browser_console: { toolset: 'browser', cache: false },
+  browser_network: { toolset: 'browser', cache: false },
+  browser_assert: { toolset: 'browser', cache: false },
+  browser_close: { toolset: 'browser', cache: false },
   time: { toolset: 'agent', cache: false },
 };
 
@@ -1225,6 +1608,7 @@ const EXTRA_TOOLS = [
   tool('append_file', 'file', 'Tambahkan teks ke akhir file. Butuh approval.', '{"path":"...","content":"..."}', 'write', appendFile),
   tool('prepend_file', 'file', 'Tambahkan teks ke awal file. Butuh approval.', '{"path":"...","content":"..."}', 'write', prependFile),
   tool('delete_file', 'file', 'Hapus file dengan checkpoint. Butuh approval.', '{"path":"..."}', 'write', deleteFile),
+  tool('remove_dir', 'file', 'Hapus folder. Pakai recursive=true untuk isi folder. Butuh approval.', '{"path":"...","recursive":false}', 'write', removeDir),
   tool('move_file', 'file', 'Pindahkan/rename file. Butuh approval.', '{"from":"...","to":"..."}', 'write', moveFile),
   tool('copy_file', 'file', 'Salin file. Butuh approval.', '{"from":"...","to":"..."}', 'write', copyFile),
   tool('make_dir', 'file', 'Buat folder rekursif. Butuh approval.', '{"path":"..."}', 'write', makeDir),

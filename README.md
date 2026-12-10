@@ -42,7 +42,7 @@ npm start       # full-screen TUI
 Works on Linux, ChromeOS Linux, and Termux. The installer detects Termux and downloads the Termux package; otherwise it uses the Linux package.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.7/install-v1.3.7.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.0/install-v1.4.0.sh | bash
 ```
 
 Then continue setup:
@@ -69,7 +69,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.7/install-v1.3.7.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.0/install-v1.4.0.sh | bash
 exelyn-babu --plain
 ```
 
@@ -124,7 +124,7 @@ The original TUI shell stays intact: ASCII banner, `EXELYN BABU` header, sidebar
                  ░█▀▀░▄▀▄░█▀▀░█░░░░█░░█░█░░░█▀█░█░█░█▀▀░█░█░░█░
                  ░▀▀▀░▀░▀░▀▀▀░▀▀▀░░▀░░▀░▀░░░▀░▀░▀▀▀░▀▀▀░▀░▀░░▀░
 ────────────────────────────────────────────────────────────────────────────────
-◈ EXELYN BABU v1.3.7 ● online nvidia · 06.35 · ctx 12%
+◈ EXELYN BABU v1.4.0 ● online nvidia · 06.35 · ctx 12%
 CHAT · Sesi baru · exelyn-auto/free mem 3 · skills 2
 ────────────────────────────────────────────────────────────────────────────────
 
@@ -177,9 +177,71 @@ These run by default; no feature flag is needed to turn them on.
 - **Parallel worktree subagents.** `delegate_parallel` (or `delegate_task` with a `tasks` array) creates one git worktree per independent task, runs the subagents concurrently, commits each worktree, merges successful branches, and cleans the worktrees. Non-git workspaces fall back to sequential execution.
 - **Dynamic MCP tools.** Once `mcp.json` exists, each MCP tool is registered as `mcp__<server>__<tool>` and appears directly in the agent tool list. `mcp_list` and `mcp_call` remain as manual escape hatches.
 
+### Diff review, plan mode, and undo
+
+- **Hunk-level diff review.** In `Persetujuan Manual`, every write/edit/append/prepend opens a diff overlay. Use `Up`/`Down` to move between hunks, `Space` to toggle a hunk, `a` to select all, `r` to reject, and `Enter` to apply only the selected hunks.
+- **Plan mode.** `/plan-mode on` makes the agent read-only first. It returns a numbered plan, and the TUI asks for approval before it writes anything. `/plan-mode off` restores normal execution.
+- **Turn undo.** `/undo` (alias `/revert`) restores every file changed by the last turn from the automatic checkpoint, without touching files from earlier turns.
+
+### Code intelligence
+
+- `repo_map` indexes files, symbols, imports, and references; the agent gets a compact repo map in its prompt automatically.
+- `search_symbols`, `find_references`, and `impact_analysis` answer code-navigation questions without reading the whole tree.
+- The `code` toolset is enabled by default.
+
+### Headless, traces, and sharing
+
+```bash
+exelyn run "fix the failing test" --json --approval auto --max-steps 24
+exelyn run "review this repo" --remote http://127.0.0.1:4096
+exelyn serve --port 4096 --host 127.0.0.1
+exelyn trace list
+exelyn eval <trace-id>
+exelyn replay <trace-id>
+exelyn share <trace-id>
+```
+
+`run` streams NDJSON events and returns a non-zero exit code on failure, so it works in CI. `serve` exposes `/health`, `/api/run` (JSON or `?stream=1` NDJSON), `/api/channels/:channel`, and read-only `/share/:id` pages. Set `EXELYN_SERVER_TOKEN` before binding to a non-loopback host.
+
+### Browser, vision, and channels
+
+- **Browser automation.** `browser_open`, `browser_click`, `browser_type`, `browser_press`, `browser_wait`, `browser_screenshot`, `browser_console`, `browser_network`, `browser_assert`, and `browser_close` drive Chromium through `playwright-core`. Set `EXELYN_CHROMIUM` if Chromium is not in a standard path.
+- **Vision.** `/image <path> [prompt]` or the `read_image` tool sends a screenshot to a vision-capable provider and returns a description or OCR.
+- **Channels.** Discord, Slack, and Telegram webhooks can receive results with `channel_send` or scheduled jobs. Inbound messages are accepted at `POST /api/channels/:channel` on the remote server.
+
+### Custom agents
+
+Create `.exelyn/agents/<name>.md` with frontmatter:
+
+```markdown
+---
+name: reviewer
+description: Review diff and regressions
+tools: [read_file, git_diff, repo_map]
+---
+You are a senior reviewer. Report blockers first.
+```
+
+Then use `@reviewer review the current diff` in the TUI, `/agents` to list profiles, or `delegate_task` with `{"agent":"reviewer","task":"..."}`. Two examples ship in `.exelyn/agents/`.
+
+### Natural-language schedules
+
+```text
+/schedule add setiap senin 09:00 | cek dependency dan buat laporan #slack
+/schedule add setiap 30 menit | cek service health
+/schedule
+/schedule remove <id>
+```
+
+Schedules persist in `memory/schedule.json`. The TUI starts the scheduler automatically and reports each completed job in the transcript. Add a channel name to forward the result to Discord, Slack, or Telegram.
+
+### GitHub Actions
+
+`.github/actions/exelyn/action.yml` runs the headless agent in a workflow. The example `.github/workflows/exelyn.yml` is a manual `workflow_dispatch` job; add provider keys as repository secrets.
+
 ### Global speed
 
-- Task kecil memakai **15 tool inti** dan prompt system ringkas, bukan 102 tool + system prompt penuh.
+- Task kecil memakai **15 tool inti** dan prompt system ringkas, bukan 125 tool + system prompt penuh.
 - Tool read-only yang independen dalam satu respons native dijalankan **paralel**, bukan satu per satu.
 - Riwayat native dipangkas dan output tool dibatasi supaya context tidak membengkak di task panjang.
 - LSP dijalankan sekali saat gate final, bukan setelah setiap edit.
@@ -361,6 +423,13 @@ Type `/help` for every command and shortcut. The command palette reads from the 
 | `/update` · `/check-update` | Update from Git |
 | `/autonomy` | Autonomous suite: watchdog, supervisor, routines, janitor, incidents, local model |
 | `/jobs` | Autonomy job history and last reports |
+| `/undo` · `/revert` | Restore every file changed in the last turn |
+| `/plan-mode` | Read-only planning, then approve before build |
+| `/agents` | List custom agents from `.exelyn/agents` |
+| `/image` | Analyze an image or screenshot |
+| `/schedule` | Natural-language scheduled jobs |
+| `/channels` | Discord/Slack/Telegram webhook status |
+| `/share` · `/trace` | Share or inspect the current trace |
 
 ## Autonomous mode
 

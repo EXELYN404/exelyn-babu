@@ -208,6 +208,13 @@ function buildPrompt(state, ctx) {
   const allowed = Array.isArray(ctx.tools) ? ctx.tools : null;
   const skillIndex = ctx.fast ? skills.indexText(10) : skills.indexText(40);
   const recommendedSkills = ctx.fast ? skills.recommendText(state.input, 3) : skills.recommendText(state.input, 8);
+  let repoMapText = '';
+  if (!ctx.fast) {
+    try {
+      const map = require('./repo_map').summary(ctx, 24);
+      repoMapText = [`files=${map.files} symbols=${map.symbols}`, ...map.byFile.slice(0, 24)].join('\n');
+    } catch {}
+  }
   const prompt = `Kamu menjalankan satu turn agent otonom. Balas HANYA satu objek JSON valid, tanpa markdown dan tanpa teks di luar JSON.
 
 PROTOKOL
@@ -245,6 +252,9 @@ ${ctx.fast ? '(task kecil; skill tidak di-preload)' : preloadSkills(state.input)
 CONTEXT FILES
 ${contextFiles || '(tidak ada)'}
 
+REPO MAP
+${repoMapText || '(tidak tersedia)'}
+
 MEMORY RELEVAN
 ${relevant.length ? relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n') : '(tidak ada)'}
 
@@ -254,6 +264,10 @@ ${historyText(state.history)}
 TODO
 ${todoText(state.todos)}
 
+${ctx.plan && ctx.plan.length ? `RENCANA YANG SUDAH DISETUJUI USER:
+${ctx.plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}
+Ikuti rencana ini; kalau ada blocker, jelaskan dan sesuaikan.` : ''}
+
 OBSERVASI TOOL
 ${observationText(state.observations, ctx.fast ? 4 : 8, ctx.fast ? 1400 : 3500)}
 
@@ -261,6 +275,7 @@ TASK USER
 ${state.input}
 
 ${ctx.planOnly ? 'MODE PLAN ONLY: jangan memanggil tool. Balas final berisi rencana langkah yang konkret, urut, dan bisa diverifikasi.' : ''}
+${ctx.agentPrompt ? `INSTRUKSI AGENT KHUSUS:\n${ctx.agentPrompt}` : ''}
 
 Sekarang balas JSON untuk langkah berikutnya.`;
 
@@ -345,8 +360,11 @@ async function callModel(prompt, systemPrompt, ctx, maxTokens = 1400) {
   });
 }
 
+const REVIEWED_MUTATIONS = new Set(['write_file', 'write_json', 'edit_file', 'append_file', 'prepend_file', 'delete_file']);
+
 async function approve(spec, args, ctx) {
   if (!spec.approval) return { approved: true };
+  if (typeof ctx.reviewDiff === 'function' && REVIEWED_MUTATIONS.has(spec.name)) return { approved: true, deferred: true };
   if (ctx.fullAccess || ctx.autoApprove || process.env.EXELYN_AUTO_APPROVE === '1') return { approved: true, always: true };
   if (typeof ctx.approve !== 'function') {
     return {
@@ -547,6 +565,7 @@ async function runJson(input, ctx = {}) {
       'Patuhi guardrail: jangan mengulang tool dengan argumen yang sama. Kalau tool gagal, baca error dan coba pendekatan atau argumen lain; jangan menyerah setelah satu kegagalan.',
       ctx.forceIntent && ctx.forceIntent !== 'chat' ? `User memilih intent "${ctx.forceIntent}". Prioritaskan alur itu, tetapi tetap verifikasi dengan tool.` : '',
       ctx.isSubagent ? 'Kamu adalah subagent: fokus pada subtask, ringkas hasil, dan jangan mengubah tujuan utama.' : '',
+      ctx.agentPrompt ? `INSTRUKSI AGENT KHUSUS:\n${ctx.agentPrompt}` : '',
     ].filter(Boolean).join('\n'),
   });
   cache.warm({ ctx, systemPrompt, toolsDescription: tools.describe(ctx.tools, ctx), contextFiles: loadContextFiles(project ? projects.primary(project) : ROOT) });
@@ -741,6 +760,7 @@ function nativeSystemPrompt(ctx) {
     `SKILLS TERSEDIA (progressive disclosure):\n${ctx.fast ? skills.indexText(10) : skills.indexText(40)}`,
     `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${ctx.fast ? skills.recommendText(ctx.input || '', 3) : skills.recommendText(ctx.input || '', 8)}`,
     `SKILL PRELOAD (WAJIB diikuti):\n${ctx.fast ? '(task kecil; skill tidak di-preload)' : preloadSkills(ctx.input || '')}`,
+    !ctx.fast ? (() => { try { const map = require('./repo_map').summary(ctx, 20); return `REPO MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
     relevant.length ? `MEMORY RELEVAN:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
   ].filter(Boolean).join('\n\n');
   return cap(buildSystemPrompt({
@@ -758,6 +778,8 @@ function nativeSystemPrompt(ctx) {
       'TODO di bagian TODO adalah satu-satunya todo aktif untuk turn ini. Jangan menyalin todo dari riwayat percakapan.',
       'Jika ada SKILL PRELOAD yang cocok, ikuti prosedurnya. Jangan mengabaikan skill lalu mengulang tool yang sama.',
       ctx.planOnly ? 'MODE PLAN ONLY: jangan memanggil tool. Jawab dengan rencana langkah yang konkret.' : '',
+      ctx.plan && ctx.plan.length ? `RENCANA YANG SUDAH DISETUJUI USER:\n${ctx.plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}` : '',
+      ctx.agentPrompt ? `INSTRUKSI AGENT KHUSUS:\n${ctx.agentPrompt}` : '',
       context,
     ].filter(Boolean).join('\n\n'),
   }), MAX_CONTEXT_CHARS);
