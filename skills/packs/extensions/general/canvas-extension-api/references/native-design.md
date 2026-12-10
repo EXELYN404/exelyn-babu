@@ -1,4 +1,4 @@
-# Native OpenHands App design
+# Native Exelyn App design
 
 Build Apps for Agent Canvas that visually belong in the host while remaining a self-contained, safe extension package. Use this reference together with the main `SKILL.md` workflow before changing an App's UI.
 
@@ -12,7 +12,7 @@ Use semantic names (`surface`, `foreground`, `border`, `primary`) rather than co
 
 ## Design for every color theme
 
-Agent Canvas ships several color themes, selected in Settings -> Application -> Color Theme. Dark themes are OpenHands-Neutral (the default), OpenHands-Deepsea, and OpenHands-Neo. Light themes are Light+, Solarized Light, and Paper. Each theme reassigns the same `--oh-*` variables, so an App that reads only those variables follows the user's theme automatically.
+Agent Canvas ships several color themes, selected in Settings -> Application -> Color Theme. Dark themes are Exelyn-Neutral (the default), Exelyn-Deepsea, and Exelyn-Neo. Light themes are Light+, Solarized Light, and Paper. Each theme reassigns the same `--oh-*` variables, so an App that reads only those variables follows the user's theme automatically.
 
 - Never hard-code a dark or light assumption. `contrast` is white in dark themes and near-black in light themes, and `primary` changes from white to blue or ink.
 - Do not use Tailwind palette colors (`red-500`, `zinc-900`) or `prefers-color-scheme` for App chrome. Canvas themes ignore the operating system appearance; Paper stays light on a dark OS.
@@ -277,7 +277,7 @@ Make the icon a colored tile so it stays visible in every theme and is easy to t
 ## Verify before delivery
 
 - Confirm extension markup uses a unique root class and no App CSS leaks outside it.
-- Confirm styles survive a real Canvas mount, route remount, and disable/re-enable cycle, and stay readable in at least one dark theme (OpenHands-Neutral) and one light theme (Light+ or Paper).
+- Confirm styles survive a real Canvas mount, route remount, and disable/re-enable cycle, and stay readable in at least one dark theme (Exelyn-Neutral) and one light theme (Light+ or Paper).
 - Confirm the App icon renders as a colored tile in the sidebar under both a dark and a light theme.
 - Confirm `extension.js` has no unresolved CSS import, bare package import, extra CSS chunk, or Node global.
 - Run the Canvas extension static validator plus the App's lint, tests, and build.

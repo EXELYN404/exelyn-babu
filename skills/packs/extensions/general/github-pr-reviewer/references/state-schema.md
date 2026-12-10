@@ -14,7 +14,7 @@ different repositories never share a bucket.
 
 **Primary (cloud):** The state is stored in the automation service's built-in KV
 store under the key `state:{owner}__{repo}` — for example
-`state:OpenHands__extensions`. The KV store is available when
+`state:Exelyn__extensions`. The KV store is available when
 `AUTOMATION_KV_TOKEN` is injected into the run environment. Each automation has
 its own isolated namespace.
 
@@ -31,7 +31,7 @@ environment variable, stripping `automation-runs/{run_id}`.
 Example on a local install:
 
 ```
-~/.openhands/workspaces/automation-state/github_pr_reviewer_label_event_abc12345-..._myorg__backend.json
+~/.exelyn/workspaces/automation-state/github_pr_reviewer_label_event_abc12345-..._myorg__backend.json
 ```
 
 The `automation_id` is read from the `AUTOMATION_EVENT_PAYLOAD` environment
@@ -54,7 +54,7 @@ empty state.
 {
   "version": 3,
   "repo": "owner/repo",
-  "trigger_label": "openhands-review",
+  "trigger_label": "exelyn-review",
   "updated_at": 1717200000.0,
   "reviews": {},
   "prs": {}
@@ -102,7 +102,7 @@ When a review closes after posting, `completed_at` records the completion time.
 `llm_profile` labels the server's default settings as `default`, and `llm_model`
 records the concrete model already used to start the conversation. They become
 the footer of each review
-whose hidden `<!-- openhands-review-run: {conversation_id} -->` marker names
+whose hidden `<!-- exelyn-review-run: {conversation_id} -->` marker names
 this record's `conversation_id`; no other review is edited. A record written
 before these fields existed reports both as `unknown`.
 When a review expires, `expired_after` records how many seconds it had been
@@ -132,7 +132,7 @@ Value: latest PR snapshot observed during polling:
 {
   "head_sha": "0123456789abcdef...",
   "label_present": true,
-  "labels": ["openhands-review", "bug"],
+  "labels": ["exelyn-review", "bug"],
   "last_seen": 1717200000.0
 }
 ```
@@ -182,13 +182,13 @@ for that repository from the KV store (cloud) or the fallback file (local).
 
 **Cloud (KV store):**
 ```bash
-curl -X DELETE "${OPENHANDS_HOST}/api/automation/v1/kv/state:owner__repo" \
+curl -X DELETE "${EXELYN_HOST}/api/automation/v1/kv/state:owner__repo" \
   -H "Authorization: Bearer ${AUTOMATION_KV_TOKEN}"
 ```
 
 **Local (file fallback):**
 ```bash
-rm ~/.openhands/workspaces/automation-state/github_pr_reviewer_label_event_<id>_owner__repo.json
+rm ~/.exelyn/workspaces/automation-state/github_pr_reviewer_label_event_<id>_owner__repo.json
 ```
 
 Resetting state also forgets which checkouts are outstanding, so remove any

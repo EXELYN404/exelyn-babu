@@ -233,6 +233,62 @@ bot.on('text', async (ctx) => {
   }
 });
 
+// ─── Remote approval ──────────────────────────────────────────────
+const remoteApprovals = require('../agent/remote_approval');
+const sentApprovals = new Set();
+
+function approvalChats() {
+  const ids = new Set();
+  for (const value of String(process.env.TELEGRAM_CHAT_ID || '').split(',')) {
+    if (value.trim()) ids.add(value.trim());
+  }
+  try {
+    const file = path.join(__dirname, '..', 'memory', 'autonomy', 'telegram-chats.json');
+    const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (Array.isArray(stored)) for (const id of stored) ids.add(String(id));
+  } catch {}
+  return Array.from(ids);
+}
+
+async function pollApprovals() {
+  if (!remoteApprovals.enabled()) return;
+  const chats = approvalChats();
+  if (!chats.length) return;
+  for (const record of remoteApprovals.pending()) {
+    if (sentApprovals.has(record.id)) continue;
+    const text = remoteApprovals.format(record);
+    for (const chatId of chats) {
+      try {
+        await bot.telegram.sendMessage(chatId, text, {
+          reply_markup: {
+            inline_keyboard: [[
+              { text: 'Approve', callback_data: `approval:${record.id}:approve` },
+              { text: 'Always', callback_data: `approval:${record.id}:always` },
+              { text: 'Reject', callback_data: `approval:${record.id}:reject` },
+            ]],
+          },
+        });
+      } catch (err) {
+        log(`Gagal kirim approval: ${err.message}`);
+      }
+    }
+    sentApprovals.add(record.id);
+  }
+}
+
+bot.action(/^approval:(.+):(approve|always|reject)$/, async (ctx) => {
+  const [, id, action] = ctx.match;
+  const result = remoteApprovals.resolve(id, action === 'reject' ? 'reject' : 'approve', {
+    always: action === 'always',
+    by: 'telegram',
+  });
+  await ctx.answerCbQuery(result.ok ? 'Tersimpan' : result.error).catch(() => {});
+  if (result.ok) {
+    await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => {});
+    await ctx.reply(`✅ Approval ${id}: ${result.approval.status}`).catch(() => {});
+  }
+});
+
 // ─── Handle foto / dokumen ────────────────────────────────────────
 bot.on('document', async (ctx) => {
   await ctx.reply('📎 Kirim file teks/kode via pesan biasa ya, belum support upload file.');
@@ -248,6 +304,7 @@ bot.catch((err, ctx) => {
 async function start() {
   try {
     await bot.launch();
+    setInterval(() => { pollApprovals().catch(() => {}); }, 2000);
     const botInfo = bot.botInfo;
     console.log(`${c.green}✅ Telegram Gateway aktif!${c.reset}`);
     console.log(`${c.cyan}   Bot: @${botInfo?.username}${c.reset}`);

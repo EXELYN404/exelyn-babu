@@ -3,10 +3,10 @@ name: slack-channel-monitor
 description: >
   This skill should be used when the user asks to "monitor a Slack channel",
   "watch Slack for messages", "create a Slack bot that responds to mentions",
-  "set up an OpenHands Slack integration", "trigger OpenHands from Slack",
-  "respond to @openhands in Slack", or "poll Slack channels for a trigger
+  "set up an Exelyn Slack integration", "trigger Exelyn from Slack",
+  "respond to @exelyn in Slack", or "poll Slack channels for a trigger
   phrase". Guides the user through creating a cron automation that watches up
-  to 10 Slack channels and starts an OpenHands conversation whenever a
+  to 10 Slack channels and starts an Exelyn conversation whenever a
   configurable trigger phrase is detected.
 triggers:
   - /slack-monitor:poll
@@ -16,11 +16,11 @@ triggers:
 
 Create a cron automation that polls up to 10 Slack channels every minute.
 Windows PowerShell equivalents for the setup, packaging, upload, and API-check shell snippets are in `references/windows.md`.
-When a message containing the **trigger phrase** (default: `@openhands`) is
+When a message containing the **trigger phrase** (default: `@exelyn`) is
 detected it:
 
 1. Adds a 👀 reaction to the triggering message.
-2. Opens an OpenHands conversation with the message and recent channel context.
+2. Opens an Exelyn conversation with the message and recent channel context.
 3. Posts a reply in the Slack thread with a link to the conversation.
 
 On every subsequent run:
@@ -29,11 +29,11 @@ On every subsequent run:
 - When the conversation finishes (or errors), the agent's final response is
   posted back to the Slack thread.
 - Completed conversations stay in a short follow-up watch window, allowing
-  triggered Slack replies to continue the same OpenHands conversation.
+  triggered Slack replies to continue the same Exelyn conversation.
 
-> Runs on a local Agent Canvas (`dev:automation` stack) and on OpenHands Cloud
+> Runs on a local Agent Canvas (`dev:automation` stack) and on Exelyn Cloud
 > and Enterprise. On Cloud and Enterprise each conversation is started through
-> the OpenHands API in a sandbox of its own, with the user's own settings, and
+> the Exelyn API in a sandbox of its own, with the user's own settings, and
 > the automation keeps its state in the automation service's KV store.
 
 ---
@@ -43,7 +43,7 @@ On every subsequent run:
 ### Required secrets
 
 Verify that at least one of the following secrets is set in
-**OpenHands Settings → Secrets** before proceeding:
+**Exelyn Settings → Secrets** before proceeding:
 
 | Secret name | Token type | Minimum scopes |
 |---|---|---|
@@ -68,7 +68,7 @@ function without Slack credentials.
 
 | Secret name | Default | Purpose |
 |---|---|---|
-| `OPENHANDS_URL` | `http://localhost:8000` | Base URL used to build conversation links posted in Slack (local Agent Canvas only; on OpenHands Cloud and Enterprise the links open the deployment's own Canvas) |
+| `EXELYN_URL` | `http://localhost:8000` | Base URL used to build conversation links posted in Slack (local Agent Canvas only; on Exelyn Cloud and Enterprise the links open the deployment's own Canvas) |
 
 ---
 
@@ -117,11 +117,11 @@ Collect up to 10 channel IDs. Record them as a Python list literal, e.g.:
 
 ### Step 2  -  Collect trigger phrase
 
-Ask the user: *"What trigger phrase should OpenHands respond to?
-(Press Enter to use the default: `@openhands`)"*
+Ask the user: *"What trigger phrase should Exelyn respond to?
+(Press Enter to use the default: `@exelyn`)"*
 
 Accepted values: any non-empty string unlikely to appear accidentally, e.g.
-`@openhands`, `jazz hands`, `take-me-to-funky-town`.
+`@exelyn`, `jazz hands`, `take-me-to-funky-town`.
 
 ### Step 3  -  Generate the automation script
 
@@ -135,9 +135,9 @@ Apply exactly three constant substitutions near the top of the file:
 
 | Placeholder | Replace with |
 |---|---|
-| `TRIGGER_PHRASE = "@openhands"` | `TRIGGER_PHRASE = "{user_phrase}"` |
+| `TRIGGER_PHRASE = "@exelyn"` | `TRIGGER_PHRASE = "{user_phrase}"` |
 | `CHANNEL_IDS: list[str] = []` | `CHANNEL_IDS: list[str] = {channel_id_list}` |
-| `DEFAULT_OPENHANDS_URL = "http://localhost:8000"` | `DEFAULT_OPENHANDS_URL = "{url}"` (keep default if user has no preference) |
+| `DEFAULT_EXELYN_URL = "http://localhost:8000"` | `DEFAULT_EXELYN_URL = "{url}"` (keep default if user has no preference) |
 
 Write the customised script to a temporary directory:
 ```bash
@@ -156,7 +156,7 @@ present and only the configuration block was customised:
 ```bash
 grep -n 'TRIGGER_PHRASE = "' /tmp/slack-monitor-build/main.py
 grep -n 'CHANNEL_IDS: list\[str\] =' /tmp/slack-monitor-build/main.py
-grep -n 'DEFAULT_OPENHANDS_URL = "' /tmp/slack-monitor-build/main.py
+grep -n 'DEFAULT_EXELYN_URL = "' /tmp/slack-monitor-build/main.py
 grep -n 'def get_secret' /tmp/slack-monitor-build/main.py
 grep -n 'def _state_file_path' /tmp/slack-monitor-build/main.py
 grep -n 'def create_conversation' /tmp/slack-monitor-build/main.py
@@ -167,26 +167,26 @@ repair a hand-written variant.
 
 ### Step 4  -  Package and upload
 
-Set `OPENHANDS_HOST` and `AUTH_HEADER` for the commands below:
-- **OpenHands Cloud or Enterprise** - a `<HOST>` value is in your system prompt:
-  use it as `OPENHANDS_HOST`, with `AUTH_HEADER="Authorization: Bearer $OPENHANDS_API_KEY"`
+Set `EXELYN_HOST` and `AUTH_HEADER` for the commands below:
+- **Exelyn Cloud or Enterprise** - a `<HOST>` value is in your system prompt:
+  use it as `EXELYN_HOST`, with `AUTH_HEADER="Authorization: Bearer $EXELYN_API_KEY"`
 - **Local Agent Canvas** - an **Automation backend** is listed in the
   `<RUNTIME_SERVICES>` block of your system context: use its `url_from_agent` as
-  `OPENHANDS_HOST`, with `AUTH_HEADER="X-Session-API-Key: $OPENHANDS_AUTOMATION_API_KEY"`
+  `EXELYN_HOST`, with `AUTH_HEADER="X-Session-API-Key: $EXELYN_AUTOMATION_API_KEY"`
 
 If neither is available, stop and tell the user to start the full automation
 stack.
 
-On OpenHands Cloud or Enterprise each run starts in a fresh sandbox, so the
+On Exelyn Cloud or Enterprise each run starts in a fresh sandbox, so the
 automation keeps its state in the KV store: check that `kvStore` is listed under
-`features` in `GET ${OPENHANDS_HOST}/api/automation/v1/capabilities` before
+`features` in `GET ${EXELYN_HOST}/api/automation/v1/capabilities` before
 deploying.
 
 ```bash
 tar -czf /tmp/slack-monitor.tar.gz -C /tmp/slack-monitor-build .
 
 TARBALL_PATH=$(curl -s -X POST \
-  "${OPENHANDS_HOST}/api/automation/v1/uploads?name=slack-channel-monitor" \
+  "${EXELYN_HOST}/api/automation/v1/uploads?name=slack-channel-monitor" \
   -H "$AUTH_HEADER" \
   -H "Content-Type: application/gzip" \
   --data-binary @/tmp/slack-monitor.tar.gz \
@@ -201,7 +201,7 @@ If the upload fails with a size error, the tarball must be under 1 MB.
 ### Step 5  -  Create the automation
 
 ```bash
-curl -s -X POST "${OPENHANDS_HOST}/api/automation/v1" \
+curl -s -X POST "${EXELYN_HOST}/api/automation/v1" \
   -H "$AUTH_HEADER" \
   -H "Content-Type: application/json" \
   -d "{
@@ -228,7 +228,7 @@ Tell the user:
 > - Trigger phrase: `{phrase}`
 > - Polling every minute via cron `* * * * *`
 > - State: the automation service's KV store (a local Agent Canvas without one
->   uses `~/.openhands/workspaces/automation-state/slack_poller_{id}.json`)
+>   uses `~/.exelyn/workspaces/automation-state/slack_poller_{id}.json`)
 >
 > Send a message containing `{phrase}` in any monitored channel to test it.
 > The bot will react with 👀 and reply with a link to the new conversation.
@@ -261,8 +261,8 @@ Each cron run executes `main.py`, which runs **10 polling iterations** (every
      a new conversation, post link.
      - Records `default` and the concrete model from the server settings already
        used to start the conversation, for the response footer.
-     - On OpenHands Cloud and Enterprise the conversation is started through the
-       OpenHands API in a sandbox of its own, with the user's own settings; the
+     - On Exelyn Cloud and Enterprise the conversation is started through the
+       Exelyn API in a sandbox of its own, with the user's own settings; the
        link opens it in the deployment's Canvas, and the footer names the model
        the conversation reports once it is up.
      - Thread replies: agent receives full thread history for context.
@@ -300,7 +300,7 @@ Debug output is written to both stdout and a persistent log at:
 ### Script Template
 
 - **`scripts/main.py`**  -  The complete automation script. Customise the three
-  constants at the top (`TRIGGER_PHRASE`, `CHANNEL_IDS`, `DEFAULT_OPENHANDS_URL`)
+  constants at the top (`TRIGGER_PHRASE`, `CHANNEL_IDS`, `DEFAULT_EXELYN_URL`)
   before packaging.
 
 ---
@@ -313,8 +313,8 @@ Debug output is written to both stdout and a persistent log at:
 | `not_in_channel` error in run logs | Bot token used but bot not a member | Invite bot or switch to user token |
 | `missing_scope` error | Token lacks required scopes | Re-install Slack app with correct scopes (see `references/slack-api.md`) |
 | No messages detected | `last_poll` timestamp is in the future | Delete the state file to reset; it will be recreated on next run |
-| Conversation link 404 | `OPENHANDS_URL` points to wrong host (local Agent Canvas) | Set the `OPENHANDS_URL` secret to the correct base URL |
-| Summary never posted | Conversation stuck in `running` state | Check conversation in the OpenHands UI; the agent may need intervention |
+| Conversation link 404 | `EXELYN_URL` points to wrong host (local Agent Canvas) | Set the `EXELYN_URL` secret to the correct base URL |
+| Summary never posted | Conversation stuck in `running` state | Check conversation in the Exelyn UI; the agent may need intervention |
 | Duplicate conversations created | `processed_ts` state missing or corrupted | Delete the state file to reset; dedup will rebuild on next run |
 | Trigger message processed on each cron run | State file deleted between runs | Ensure `automation-state/` directory is persistent across runs |
 | Debug info needed | Need detailed per-message trace | Check `{WORKSPACE_BASE_ROOT}/automation-state/slack_poller_debug.log` |

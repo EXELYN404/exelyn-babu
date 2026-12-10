@@ -1,16 +1,16 @@
 ---
 name: setup-pr-review
-description: Set up the OpenHands automated PR review workflow in a GitHub repository. Creates the workflow file and asks the user for configuration preferences. Use when a user wants AI code review on their pull requests.
+description: Set up the Exelyn automated PR review workflow in a GitHub repository. Creates the workflow file and asks the user for configuration preferences. Use when a user wants AI code review on their pull requests.
 triggers:
 - setup-pr-review
 - set up pr review
 - add code review workflow
-- openhands pr review
+- exelyn pr review
 ---
 
-# Set Up OpenHands PR Review
+# Set Up Exelyn PR Review
 
-Add the PR review workflow to a GitHub repository so an OpenHands agent can
+Add the PR review workflow to a GitHub repository so an Exelyn agent can
 review pull requests and post inline comments.
 
 **Docs**: https://docs.all-hands.dev/sdk/guides/github-workflows/pr-review
@@ -20,19 +20,19 @@ review pull requests and post inline comments.
 Create `.github/workflows/pr-review.yml` in the target repo. Fetch the latest
 example from https://docs.all-hands.dev/sdk/guides/github-workflows/pr-review
 and use it as the starting template. The workflow calls the
-`OpenHands/extensions/plugins/pr-review` composite action directly.
+`Exelyn/extensions/plugins/pr-review` composite action directly.
 
 ## Step 2: Configure the LLM
 
-Ask the user whether they are using the **OpenHands app** (app.all-hands.dev)
+Ask the user whether they are using the **Exelyn app** (app.all-hands.dev)
 or their **own LLM provider** (e.g. Anthropic, OpenAI directly).
 
-### OpenHands app (default)
+### Exelyn app (default)
 
-OpenHands app users already have access to an LLM API key through the
-OpenHands litellm proxy. Tell them:
+Exelyn app users already have access to an LLM API key through the
+Exelyn litellm proxy. Tell them:
 
-> Go to https://app.all-hands.dev → Account → API Keys → OpenHands LLM Key, and copy your key.
+> Go to https://app.all-hands.dev → Account → API Keys → Exelyn LLM Key, and copy your key.
 > Then add it as a GitHub repository secret:
 > Settings → Secrets and variables → Actions → New repository secret.
 > Name it `LLM_API_KEY`.
@@ -61,7 +61,7 @@ Present these options and apply any requested changes to the workflow file:
 - `standard` — balanced, covers style/readability/security.
 
 **When to trigger** (default: on-demand only)
-- On-demand: add `review-this` label or request `openhands-agent` as reviewer.
+- On-demand: add `review-this` label or request `exelyn-agent` as reviewer.
 - Automatic: review every new PR. Add `opened` and `ready_for_review` to
   `on.pull_request.types` and matching conditions to the `if:` block.
 

@@ -1,4 +1,4 @@
-# Troubleshooting an OpenHands RL run on Cortex Training
+# Troubleshooting an Exelyn RL run on Cortex Training
 
 Each entry below is a failure seen on real runs. Find the cause with
 [monitoring.md](monitoring.md) first, then match the symptom. Before you
@@ -8,8 +8,8 @@ cancel or relaunch anything, check that the job's `comment` is yours.
 
 Every rollout in a step fails with this, even with free disk space.
 
-**Cause:** the machine ran out of ptys, not disk. Each OpenHands terminal is a
-tmux session named `openhands-<id>` and holds a pty. A driver that was
+**Cause:** the machine ran out of ptys, not disk. Each Exelyn terminal is a
+tmux session named `exelyn-<id>` and holds a pty. A driver that was
 killed, or whose worker processes were orphaned, leaves its sessions behind.
 Thousands of leftover sessions exhaust `/proc/sys/kernel/pty/max`.
 
@@ -17,12 +17,12 @@ Thousands of leftover sessions exhaust `/proc/sys/kernel/pty/max`.
 the leftovers and check that the count has dropped:
 
 ```bash
-tmux ls -F '#{session_name}' 2>/dev/null | grep '^openhands-' | xargs -r -n1 tmux kill-session -t
+tmux ls -F '#{session_name}' 2>/dev/null | grep '^exelyn-' | xargs -r -n1 tmux kill-session -t
 cat /proc/sys/kernel/pty/nr /proc/sys/kernel/pty/max
 ```
 
 Check that no driver processes from the old run survived
-(`pgrep -af 'skyrl.train|openhands_localization'`), then relaunch.
+(`pgrep -af 'skyrl.train|exelyn_localization'`), then relaunch.
 
 ## The Harbor launcher exits with `ERROR: task <name> failed on SnowflakeSandboxEnvironment`
 
@@ -84,10 +84,10 @@ Sandboxes from older revisions have generated names. Find them by their
 ## `fatal: fetch-pack: invalid index-pack output` or `fatal: error writing to <workspace>/...`
 
 Most rollouts in a step fail while cloning, and `df` shows the
-`OPENHANDS_WORKSPACE` disk at or near 100%.
+`EXELYN_WORKSPACE` disk at or near 100%.
 
 **Cause:** every rollout clones its task repository under
-`$OPENHANDS_WORKSPACE/<id>/`. The current recipe deletes each clone when its
+`$EXELYN_WORKSPACE/<id>/`. The current recipe deletes each clone when its
 conversation ends. A run killed mid-step, or an older revision of the recipe,
 leaves clones behind, and a few hundred steps of them fill a large disk.
 
@@ -95,8 +95,8 @@ leaves clones behind, and a few hundred steps of them fill a large disk.
 under an hour, so directories older than that are leftovers:
 
 ```bash
-find "$OPENHANDS_WORKSPACE" -mindepth 1 -maxdepth 1 -type d -mmin +60 -exec rm -rf {} +
-df -h "$OPENHANDS_WORKSPACE"
+find "$EXELYN_WORKSPACE" -mindepth 1 -maxdepth 1 -type d -mmin +60 -exec rm -rf {} +
+df -h "$EXELYN_WORKSPACE"
 ```
 
 A step that failed this way contributes little to the update, and a run can
@@ -108,7 +108,7 @@ The launcher's tmux session exits, or your own tmux sessions disappear, the
 moment step 1 begins.
 
 **Cause:** the launcher ran inside tmux with `TMUX` and `TMUX_PANE` set.
-OpenHands drives its terminal tool through `libtmux`, which follows `TMUX` to
+Exelyn drives its terminal tool through `libtmux`, which follows `TMUX` to
 the launcher's tmux server and creates and kills sessions there.
 
 **Fix:** cancel the job if it is still alive, then launch on a dedicated

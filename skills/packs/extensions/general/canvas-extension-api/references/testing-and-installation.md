@@ -1,4 +1,4 @@
-# Testing and installing OpenHands Apps
+# Testing and installing Exelyn Apps
 
 Use layered verification: static package checks, unit tests against the real entrypoint, repository build checks, then a manual Canvas lifecycle test.
 
@@ -108,9 +108,9 @@ Do not run the browser bundle directly with Node as a functional test. Use a DOM
 
 ## Upstream mock frontend workflow
 
-The initial OpenHands frontend includes an MSW development mode that can install a checked-in fixture before Agent Server app endpoints are available.
+The initial Exelyn frontend includes an MSW development mode that can install a checked-in fixture before Agent Server app endpoints are available.
 
-From an OpenHands checkout:
+From an Exelyn checkout:
 
 ```sh
 VITE_FRONTEND_PORT=3102 \
@@ -125,7 +125,7 @@ Open:
 http://localhost:3102/extensions
 ```
 
-Install a fixture path that exists inside that OpenHands checkout, such as:
+Install a fixture path that exists inside that Exelyn checkout, such as:
 
 ```text
 src/fixtures/canvas-extensions/demo-page

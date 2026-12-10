@@ -53,6 +53,7 @@ function copySupport(sourceDir, targetDir) {
     const target = path.join(targetDir, name);
     fs.cpSync(source, target, {
       recursive: true,
+      dereference: true,
       filter: (item) => !path.basename(item).startsWith('.'),
     });
   }
@@ -122,7 +123,7 @@ function main() {
     {
       pack: 'extensions',
       root: process.env.EXELYN_SKILL_EXTENSIONS || '/tmp/skill-src/extensions',
-      url: 'https://github.com/OpenHands/extensions',
+      url: 'https://github.com/EXELYN404/exelyn-skills',
       commit: 'c40a36f',
       license: 'MIT',
     },

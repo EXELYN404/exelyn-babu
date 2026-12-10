@@ -31,19 +31,19 @@ Use `POST /api/automation/v1/plugin-spec` with this plugin source:
 
 ```json
 {
-  "source": "github:OpenHands/extensions",
+  "source": "github:Exelyn/extensions",
   "repo_path": "plugins/github-comment-cleanup",
   "ref": "main"
 }
 ```
 
-`ref` is `main` while this plugin is unreleased. After an `openhands-extensions` release includes it, prefer the matching release tag, for example `v<extensions-version>`.
+`ref` is `main` while this plugin is unreleased. After an `exelyn-extensions` release includes it, prefer the matching release tag, for example `v<extensions-version>`.
 
 For local Agent Canvas development from this checkout, use a local source instead:
 
 ```json
 {
-  "source": "/absolute/path/to/OpenHands/extensions",
+  "source": "/absolute/path/to/Exelyn/extensions",
   "repo_path": "plugins/github-comment-cleanup"
 }
 ```
@@ -54,7 +54,7 @@ For local Agent Canvas development from this checkout, use a local source instea
 {
   "name": "Weekly comment cleanup",
   "plugin": {
-    "source": "github:OpenHands/extensions",
+    "source": "github:Exelyn/extensions",
     "repo_path": "plugins/github-comment-cleanup",
     "ref": "main"
   },
@@ -64,7 +64,7 @@ For local Agent Canvas development from this checkout, use a local source instea
     "exclude": ["docs/legacy/*"],
     "max_files": 50,
     "max_bytes": 1000000,
-    "branch_prefix": "openhands/comment-cleanup",
+    "branch_prefix": "exelyn/comment-cleanup",
     "pull_request_mode": "draft"
   },
   "trigger": {
@@ -79,8 +79,8 @@ The authoritative config schema is in `plugins/github-comment-cleanup/.plugin/pl
 
 ## Requirements
 
-- A `GITHUB_PERSONAL_ACCESS_TOKEN` secret with permission to write contents and pull requests. On OpenHands Cloud and Enterprise a connected GitHub integration is used when the secret is absent.
-- On OpenHands Cloud and Enterprise, the automation KV store. A local Agent Canvas without it keeps state in a file instead.
+- A `GITHUB_PERSONAL_ACCESS_TOKEN` secret with permission to write contents and pull requests. On Exelyn Cloud and Enterprise a connected GitHub integration is used when the secret is absent.
+- On Exelyn Cloud and Enterprise, the automation KV store. A local Agent Canvas without it keeps state in a file instead.
 
 ## Runtime notes
 

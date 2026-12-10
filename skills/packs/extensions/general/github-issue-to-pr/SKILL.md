@@ -3,7 +3,7 @@ name: github-issue-to-pr
 description: >
   Create an automation that implements GitHub issues when a configurable
   trigger label is applied. Polls one or more repositories deterministically,
-  clones the default branch, starts one OpenHands conversation per label event,
+  clones the default branch, starts one Exelyn conversation per label event,
   then commits, pushes, and opens the pull request itself.
 triggers:
   - /issue-to-pr:setup
@@ -19,7 +19,7 @@ stable conversation using the selected agent profile. The manual upload flow
 below remains for existing deployments and is deprecated for new installations.
 
 Create a cron automation that watches one or more GitHub repositories for issues
-with a trigger label, starts an OpenHands conversation once per label event with
+with a trigger label, starts an Exelyn conversation once per label event with
 the repository's default branch already checked out, and opens a pull request
 with whatever the agent produced.
 
@@ -56,7 +56,7 @@ automatically.
 
 ### Required secret
 
-Verify that the following secret is set in **OpenHands Settings -> Secrets**:
+Verify that the following secret is set in **Exelyn Settings -> Secrets**:
 
 | Secret name | Token type | Minimum permissions |
 |---|---|---|
@@ -95,7 +95,7 @@ Follow these steps in order.
 Run the `curl` check above.
 
 - If absent: *"GITHUB_PERSONAL_ACCESS_TOKEN is not set. Please add it in
-  OpenHands Settings -> Secrets."* Stop.
+  Exelyn Settings -> Secrets."* Stop.
 - If the API returns `{"message": "Bad credentials"}`: tell the user the token is
   invalid and ask them to update it. Stop.
 
@@ -132,7 +132,7 @@ shared; a repository needing different settings wants its own automation.
 ### Step 3 - Collect trigger label
 
 Ask: *"Which issue label should trigger an implementation?
-(Press Enter for the default: `openhands`.)"*
+(Press Enter for the default: `exelyn`.)"*
 
 Record the answer as `TRIGGER_LABEL`. If the label does not exist yet, tell the
 user that GitHub will still record the event once the label is created and
@@ -155,8 +155,8 @@ Map the choice to `DRAFT_PULL_REQUEST` (`True` or `False`).
 ### Step 5 - Collect the branch prefix
 
 Ask: *"What branch prefix should the automation use?
-(Press Enter for the default: `openhands/issue`, which produces
-`openhands/issue-42`.)"*
+(Press Enter for the default: `exelyn/issue`, which produces
+`exelyn/issue-42`.)"*
 
 Record as `BRANCH_PREFIX`. Keep it free of spaces and of characters git rejects
 in a ref name.
@@ -201,13 +201,13 @@ substitutions near the top of the file:
 | Placeholder | Replace with |
 |---|---|
 | `REPOS = ["owner/repo"]` | `REPOS = ["{owner_repo}", ...]` - one entry per repository collected in Step 2 |
-| `TRIGGER_LABEL = "openhands"` | `TRIGGER_LABEL = "{trigger_label}"` |
-| `BRANCH_PREFIX = "openhands/issue"` | `BRANCH_PREFIX = "{branch_prefix}"` |
+| `TRIGGER_LABEL = "exelyn"` | `TRIGGER_LABEL = "{trigger_label}"` |
+| `BRANCH_PREFIX = "exelyn/issue"` | `BRANCH_PREFIX = "{branch_prefix}"` |
 | `DRAFT_PULL_REQUEST = True` | `DRAFT_PULL_REQUEST = {True or False}` |
 | `AGENT_SECRET_NAMES: list[str] = []` | `AGENT_SECRET_NAMES: list[str] = ["{name}", ...]` |
 
-Leave `MAX_NEW_PER_RUN` and `DEFAULT_OPENHANDS_URL` alone unless the user asks
-for a different cap or a non-default OpenHands URL.
+Leave `MAX_NEW_PER_RUN` and `DEFAULT_EXELYN_URL` alone unless the user asks
+for a different cap or a non-default Exelyn URL.
 
 A repository may be given as `owner/repo`, as a clone URL, or as an SSH remote;
 the script normalizes each one at startup and names the value it could not read
@@ -236,15 +236,15 @@ Fix any syntax errors before proceeding.
 
 Determine the Automation backend URL and auth from the `<RUNTIME_SERVICES>`
 block in your system context:
-- **OPENHANDS_HOST**: the Automation backend `url_from_agent`
-- **Auth**: `X-Session-API-Key: $OPENHANDS_AUTOMATION_API_KEY`
+- **EXELYN_HOST**: the Automation backend `url_from_agent`
+- **Auth**: `X-Session-API-Key: $EXELYN_AUTOMATION_API_KEY`
 
 ```bash
 tar -czf /tmp/issue-to-pr.tar.gz -C /tmp/issue-to-pr-build .
 
 TARBALL_PATH=$(curl -s -X POST \
-  "${OPENHANDS_HOST}/api/automation/v1/uploads?name=github-issue-to-pr" \
-  -H "X-Session-API-Key: $OPENHANDS_AUTOMATION_API_KEY" \
+  "${EXELYN_HOST}/api/automation/v1/uploads?name=github-issue-to-pr" \
+  -H "X-Session-API-Key: $EXELYN_AUTOMATION_API_KEY" \
   -H "Content-Type: application/gzip" \
   --data-binary @/tmp/issue-to-pr.tar.gz \
   | python3 -c "import json,sys; print(json.load(sys.stdin)['tarball_path'])")
@@ -255,8 +255,8 @@ echo "Uploaded: $TARBALL_PATH"
 ### Step 10 - Register the automation
 
 ```bash
-curl -s -X POST "${OPENHANDS_HOST}/api/automation/v1" \
-  -H "X-Session-API-Key: $OPENHANDS_AUTOMATION_API_KEY" \
+curl -s -X POST "${EXELYN_HOST}/api/automation/v1" \
+  -H "X-Session-API-Key: $EXELYN_AUTOMATION_API_KEY" \
   -H "Content-Type: application/json" \
   -d "{
     \"name\": \"GitHub Issue to PR: {repo_summary} label {trigger_label}\",
@@ -287,7 +287,7 @@ Tell the user:
 > - Pull requests: `{draft or ready for review}`
 > - Polling schedule: `{cron_schedule}`
 > - State file per repository:
->   `~/.openhands/workspaces/automation-state/github_issue_to_pr_{id}_{owner}__{repo}.json`
+>   `~/.exelyn/workspaces/automation-state/github_issue_to_pr_{id}_{owner}__{repo}.json`
 >
 > Apply the `{trigger_label}` label to an issue to queue an implementation. Each
 > label event is processed once. To ask for another attempt, remove and re-apply
@@ -322,7 +322,7 @@ For each repository:
      `{WORKSPACE_BASE}/issue-to-pr/{owner}__{repo}/issue-{number}-{event_id}`,
      sets the commit identity, and creates the branch. `origin` keeps its plain
      HTTPS URL, so the workspace holds no credential.
-   - Starts an OpenHands conversation **whose working directory is that clone**,
+   - Starts an Exelyn conversation **whose working directory is that clone**,
      with the issue title, body, labels, and discussion in the prompt, and only
      the secrets named in `AGENT_SECRET_NAMES` attached.
    - Comments on the issue with the branch, the label event, and the conversation

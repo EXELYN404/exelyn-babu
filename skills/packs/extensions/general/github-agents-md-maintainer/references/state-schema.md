@@ -53,7 +53,7 @@ Value: **TaskRecord**
   "agents_state": "present",
   "base_branch": "main",
   "base_sha": "0123456789abcdef...",
-  "branch": "openhands/agents-md-2026-W34",
+  "branch": "exelyn/agents-md-2026-W34",
   "status": "active",
   "conversation_id": "conv_abc123",
   "workspace_dir": "/workspace/agents-md/owner__repo/2026-W34",
@@ -76,7 +76,7 @@ Value: **TaskRecord**
 | `base_branch` / `base_sha` | claim / start | What the clone starts from; commits are counted against the SHA |
 | `branch` | start | The branch the pull request comes from |
 | `status` | throughout | See the lifecycle below |
-| `conversation_id` | start | The OpenHands conversation doing the work |
+| `conversation_id` | start | The Exelyn conversation doing the work |
 | `workspace_dir` | start | The clone. Removed, and the field dropped, once the task ends |
 | `last_activity` | throughout | Drives the debounce, the two-hour abandonment, and the stalled-claim release |
 | `finalize_attempts` | finalize | How many times pushing and opening the pull request has been tried |

@@ -1,9 +1,9 @@
 ---
 name: runtime-api-configs
 description: >-
-  Manage warm sandbox pools on OpenHands Enterprise by driving the runtime-api
+  Manage warm sandbox pools on Exelyn Enterprise by driving the runtime-api
   admin endpoints (list, save, delete warm runtime configurations) from a
-  Python CLI. Use when an OpenHands Enterprise administrator asks to add,
+  Python CLI. Use when an Exelyn Enterprise administrator asks to add,
   update, delete, or inspect custom sandbox images, warm pools, or
   `warm-runtime-configs`, or when the docs point to
   `enterprise/custom-sandbox-images/multiple-images-warm-pools`.
@@ -18,7 +18,7 @@ triggers:
 
 # Runtime API - Warm Runtime Configurations
 
-This plugin manages the warm sandbox pools used by OpenHands Enterprise. It
+This plugin manages the warm sandbox pools used by Exelyn Enterprise. It
 replaces the ad-hoc `warm-runtime-configs.sh` shell script embedded in the
 docs and gives administrators a single, testable Python CLI for the same
 workflow.
@@ -32,7 +32,7 @@ directly, and it uses only the Python standard library, so it runs anywhere
 Reach for this skill whenever the user wants to:
 
 - **List** the effective warm-runtime configurations on an OHE install.
-- **Add or update** a custom sandbox image (e.g. `openhands-php:8.4-v1`) so
+- **Add or update** a custom sandbox image (e.g. `exelyn-php:8.4-v1`) so
   users can select it from the **Settings → Application → Default Sandbox**
   dropdown.
 - **Delete** a database-managed configuration, restoring an installer-managed
@@ -44,12 +44,12 @@ Reach for this skill whenever the user wants to:
 
 If the user is instead asking how to **build** a custom sandbox image
 (Dockerfile, versioning), point them at
-[Building a Custom Image](https://docs.openhands.dev/enterprise/custom-sandbox-images/building-custom-images)
+[Building a Custom Image](https://docs.exelyn.dev/enterprise/custom-sandbox-images/building-custom-images)
 - image building is out of scope for this skill.
 
 ## Prerequisites
 
-- OpenHands Enterprise **0.64.0 or later**.
+- Exelyn Enterprise **0.64.0 or later**.
 - Python **3.9+** on the machine running the CLI. No third-party packages.
 - The **Runtime API Admin Password**:
   - **VM (Replicated) installs**: set via *Admin Console → Config → Sandbox
@@ -129,7 +129,7 @@ Register a new PHP sandbox image once credentials are in the environment:
 ```bash
 # 1. Derive a config JSON from the current default, changing only the image
 python3 scripts/warm_runtime_configs.py template v1_current \
-  --image ghcr.io/your-org/openhands-php:8.4-v1 --count 1 \
+  --image ghcr.io/your-org/exelyn-php:8.4-v1 --count 1 \
   --output php-web.json
 
 # 2. Save it
@@ -172,9 +172,9 @@ while read -r name image count; do
     --image "$image" --count "$count" \
     | python3 scripts/warm_runtime_configs.py save "$name" --file -
 done <<'EOF'
-php-web        ghcr.io/your-org/openhands-php:8.4-v2    3
-ruby-app       ghcr.io/your-org/openhands-ruby:3.3-v2   2
-node-monorepo  ghcr.io/your-org/openhands-node:24-v2    1
+php-web        ghcr.io/your-org/exelyn-php:8.4-v2    3
+ruby-app       ghcr.io/your-org/exelyn-ruby:3.3-v2   2
+node-monorepo  ghcr.io/your-org/exelyn-node:24-v2    1
 EOF
 ```
 
@@ -197,7 +197,7 @@ Two caveats worth spelling out:
 | `ADMIN_PASSWORD` | `save`, `delete`; also `list`/`template` when `API_KEY` is unset | Runs the PBKDF2 challenge-response handshake. |
 | `ADMIN_TOKEN` | Anywhere `ADMIN_PASSWORD` is used | Pre-obtained admin JWT. When set, it wins over `ADMIN_PASSWORD` and skips the handshake. |
 | `API_KEY` | `list`, `template` (optional) | Sent as `X-API-Key`. Optional: when unset, the CLI fetches the `default` key over HTTPS via admin login. |
-| `NAMESPACE` | `bootstrap` | Defaults to `openhands`. Overridable via `--namespace`. |
+| `NAMESPACE` | `bootstrap` | Defaults to `exelyn`. Overridable via `--namespace`. |
 
 ## Advanced: bootstrap from Kubernetes
 
@@ -210,7 +210,7 @@ workflow above is preferred for interactive admin use.
 The k0s kubeconfig is root-owned, so the invocation runs under sudo:
 
 ```bash
-eval "$(sudo -E python3 scripts/warm_runtime_configs.py bootstrap --namespace openhands)"
+eval "$(sudo -E python3 scripts/warm_runtime_configs.py bootstrap --namespace exelyn)"
 ```
 
 ### Helm install
@@ -222,12 +222,12 @@ via `include "runtime-api.fullname"`, so it is not literally `runtime-api`
 `RUNTIME_API_URL`:
 
 ```bash
-SVC=$(kubectl -n openhands get svc \
+SVC=$(kubectl -n exelyn get svc \
   -l app.kubernetes.io/name=runtime-api \
   -o jsonpath='{.items[0].metadata.name}')
-kubectl -n openhands port-forward "svc/$SVC" 5000:5000 &
+kubectl -n exelyn port-forward "svc/$SVC" 5000:5000 &
 export RUNTIME_API_URL=http://localhost:5000
-eval "$(python3 scripts/warm_runtime_configs.py bootstrap --namespace openhands --skip-url)"
+eval "$(python3 scripts/warm_runtime_configs.py bootstrap --namespace exelyn --skip-url)"
 ```
 
 `--skip-url` leaves `RUNTIME_API_URL` alone. If the operator set
@@ -236,5 +236,5 @@ match.
 
 ## See also
 
-- Docs: [Configuring Custom Sandbox Images](https://docs.openhands.dev/enterprise/custom-sandbox-images/multiple-images-warm-pools)
-- Docs: [Using Custom Images](https://docs.openhands.dev/enterprise/custom-sandbox-images/using-custom-images)
+- Docs: [Configuring Custom Sandbox Images](https://docs.exelyn.dev/enterprise/custom-sandbox-images/multiple-images-warm-pools)
+- Docs: [Using Custom Images](https://docs.exelyn.dev/enterprise/custom-sandbox-images/using-custom-images)

@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 
-# The secret name of the GitHub token an OpenHands Cloud or Enterprise user's
+# The secret name of the GitHub token an Exelyn Cloud or Enterprise user's
 # connected GitHub integration provides: how this run's sandbox serves it, and
 # how a conversation sees it in its environment.
 CLOUD_GITHUB_TOKEN_SECRET = "github_token"
@@ -20,19 +20,19 @@ CLOUD_GITHUB_TOKEN_ENV = "GITHUB_TOKEN"
 
 
 def is_cloud_run() -> bool:
-    """Whether this run is on OpenHands Cloud or Enterprise.
+    """Whether this run is on Exelyn Cloud or Enterprise.
 
     The automation service hands a run the Agent Server URL only on a local
-    Agent Canvas; elsewhere the run talks to the OpenHands API instead.
+    Agent Canvas; elsewhere the run talks to the Exelyn API instead.
     """
-    return bool(os.environ.get("OPENHANDS_CLOUD_API_URL")) and not os.environ.get(
+    return bool(os.environ.get("EXELYN_CLOUD_API_URL")) and not os.environ.get(
         "AGENT_SERVER_URL"
     )
 
 
 def _load_cloud_secret(name: str) -> str | None:
-    """Read one named secret of this run's sandbox from the OpenHands API."""
-    api = os.environ["OPENHANDS_CLOUD_API_URL"].rstrip("/")
+    """Read one named secret of this run's sandbox from the Exelyn API."""
+    api = os.environ["EXELYN_CLOUD_API_URL"].rstrip("/")
     request = Request(
         f"{api}/api/v1/sandboxes/{os.environ['SANDBOX_ID']}/settings/secrets/{name}",
         headers={"X-Session-API-Key": os.environ["SESSION_API_KEY"]},
@@ -48,7 +48,7 @@ def _load_cloud_secret(name: str) -> str | None:
 
 def _load_secret(name: str) -> str:
     """Read one named secret from the environment, or from the configured Agent
-    Server on a local run and the OpenHands API on a cloud one."""
+    Server on a local run and the Exelyn API on a cloud one."""
     value = os.environ.get(name)
     if value:
         return value
@@ -56,7 +56,7 @@ def _load_secret(name: str) -> str:
     if is_cloud_run():
         value = _load_cloud_secret(name)
     else:
-        from openhands.sdk.workspace import RemoteWorkspace
+        from exelyn.sdk.workspace import RemoteWorkspace
 
         workspace = RemoteWorkspace(
             host=os.environ["AGENT_SERVER_URL"],
@@ -202,7 +202,7 @@ class GitHubRepository:
             {
                 "body": text
                 + f"\n\nFactory role: `{self.name}`; conversation: `{self.conversation_id}`."
-                + "\n\n_This comment was posted by an AI agent (OpenHands)._"
+                + "\n\n_This comment was posted by an AI agent (Exelyn)._"
             },
         )
 

@@ -31,6 +31,23 @@ test('TUI startup creates a fresh session and keeps old sessions resumable', () 
   assert.equal(latest.messages.length, 0);
 });
 
+test('forkSession copies messages up to a chosen point and keeps the source intact', () => {
+  const source = sessions.createSession('Fork source');
+  source.messages = [
+    { role: 'user', content: 'one' },
+    { role: 'assistant', content: 'two' },
+    { role: 'user', content: 'three' },
+  ];
+  sessions.saveSession(source);
+  const fork = sessions.forkSession(source.id, 2);
+  assert.ok(fork.id);
+  assert.notEqual(fork.id, source.id);
+  assert.equal(fork.messages.length, 2);
+  assert.equal(fork.messages[1].content, 'two');
+  assert.equal(fork.forkedFrom.id, source.id);
+  assert.equal(sessions.loadSession(source.id).messages.length, 3);
+});
+
 test('legacy autonomy boot messages are removed from a loaded session', () => {
   const session = sessions.createSession('legacy');
   session.messages = [

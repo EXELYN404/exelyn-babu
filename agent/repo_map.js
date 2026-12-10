@@ -18,7 +18,7 @@ const EXTENSIONS = new Set([
 
 const SKIP_DIRS = new Set([
   '.git', 'node_modules', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt',
-  'vendor', 'target', 'memory', 'logs', 'tmp', '.cache', '.exelyn', '.openhands',
+  'vendor', 'target', 'memory', 'logs', 'tmp', '.cache', '.exelyn', '.exelyn-agent',
 ]);
 
 const SYMBOL_PATTERNS = [

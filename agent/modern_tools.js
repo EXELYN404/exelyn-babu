@@ -2029,8 +2029,11 @@ function nativeSchemas(allowed, ctx = {}) {
 async function execute(name, args, ctx = {}) {
   const tool = get(name);
   if (!tool) throw new Error(`Tool tidak dikenal: ${name}`);
+  require('./offline').guard(name);
   if (!isAllowed(tool, ctx)) throw new Error(`Tool ${name} tidak diizinkan pada sesi/toolset ini.`);
   const parsed = typeof args === 'string' ? (args.trim().startsWith('{') ? JSON.parse(args) : { input: args }) : (args || {});
+  const verdict = require('./access_policy').evaluate(name, parsed, ctx);
+  if (verdict.decision === 'deny') throw new Error(verdict.reason);
   const cacheable = tool.cache !== false && tool.risk === 'read';
   if (cacheable) {
     const hit = cache.getTool(name, parsed, ctx);

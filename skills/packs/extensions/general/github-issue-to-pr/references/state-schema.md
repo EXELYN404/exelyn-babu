@@ -18,7 +18,7 @@ is nothing to drift.
 
 **Primary (cloud):** The state is stored in the automation service's built-in KV
 store under the key `state:{owner}__{repo}` - for example
-`state:OpenHands__extensions`. The KV store is available when
+`state:Exelyn__extensions`. The KV store is available when
 `AUTOMATION_KV_TOKEN` is injected into the run environment. Each automation has
 its own isolated namespace.
 
@@ -35,7 +35,7 @@ environment variable, stripping `automation-runs/{run_id}`.
 Example on a local install:
 
 ```
-~/.openhands/workspaces/automation-state/github_issue_to_pr_abc12345-..._myorg__backend.json
+~/.exelyn/workspaces/automation-state/github_issue_to_pr_abc12345-..._myorg__backend.json
 ```
 
 The `automation_id` is read from the `AUTOMATION_EVENT_PAYLOAD` environment
@@ -49,7 +49,7 @@ variable, field `automation_id`.
 {
   "version": 1,
   "repo": "owner/repo",
-  "trigger_label": "openhands",
+  "trigger_label": "exelyn",
   "updated_at": 1717200000.0,
   "tasks": {}
 }
@@ -74,7 +74,7 @@ Value: **TaskRecord**
   "html_url": "https://github.com/owner/repo/issues/42",
   "base_branch": "main",
   "base_sha": "0123456789abcdef...",
-  "branch": "openhands/issue-42",
+  "branch": "exelyn/issue-42",
   "status": "active",
   "conversation_id": "conv_abc123",
   "workspace_dir": "/workspace/issue-to-pr/owner__repo/issue-42-123456789",
@@ -99,7 +99,7 @@ Value: **TaskRecord**
 | `base_sha` | start | The commit the clone starts from; commits are counted against it |
 | `branch` | start | The branch the pull request is opened from |
 | `status` | throughout | See the lifecycle below |
-| `conversation_id` | start | The OpenHands conversation doing the work |
+| `conversation_id` | start | The Exelyn conversation doing the work |
 | `workspace_dir` | start | The clone. Removed, and the field dropped, once the task ends |
 | `last_activity` | throughout | Drives the debounce, the two-hour abandonment, and the stalled-claim release |
 | `finalize_attempts` | finalize | How many times pushing and opening the pull request has been tried |

@@ -61,7 +61,7 @@ Check each one before accepting it, because a URL that returns a web page
 rather than a feed is the most common setup mistake:
 
 ```bash
-curl -sSL --max-time 20 -A "OpenHands-News-Digest/1.0" "{feed_url}" \
+curl -sSL --max-time 20 -A "Exelyn-News-Digest/1.0" "{feed_url}" \
   | python3 -c "
 import sys
 from xml.etree import ElementTree
@@ -154,23 +154,23 @@ python3 -m py_compile /tmp/news-digest-build/main.py && echo "Syntax OK"
 
 ### Step 6 - Package and upload
 
-Set `OPENHANDS_HOST` and `AUTH_HEADER` for the commands below:
-- **OpenHands Cloud or Enterprise** - a `<HOST>` value is in your system prompt:
-  use it as `OPENHANDS_HOST`, with `AUTH_HEADER="Authorization: Bearer $OPENHANDS_API_KEY"`
+Set `EXELYN_HOST` and `AUTH_HEADER` for the commands below:
+- **Exelyn Cloud or Enterprise** - a `<HOST>` value is in your system prompt:
+  use it as `EXELYN_HOST`, with `AUTH_HEADER="Authorization: Bearer $EXELYN_API_KEY"`
 - **Local Agent Canvas** - an **Automation backend** is listed in the
   `<RUNTIME_SERVICES>` block of your system context: use its `url_from_agent` as
-  `OPENHANDS_HOST`, with `AUTH_HEADER="X-Session-API-Key: $OPENHANDS_AUTOMATION_API_KEY"`
+  `EXELYN_HOST`, with `AUTH_HEADER="X-Session-API-Key: $EXELYN_AUTOMATION_API_KEY"`
 
-On OpenHands Cloud or Enterprise each run starts in a fresh sandbox, so the
+On Exelyn Cloud or Enterprise each run starts in a fresh sandbox, so the
 automation keeps its state in the KV store: check that `kvStore` is listed under
-`features` in `GET ${OPENHANDS_HOST}/api/automation/v1/capabilities` before
+`features` in `GET ${EXELYN_HOST}/api/automation/v1/capabilities` before
 deploying.
 
 ```bash
 tar -czf /tmp/news-digest.tar.gz -C /tmp/news-digest-build .
 
 TARBALL_PATH=$(curl -s -X POST \
-  "${OPENHANDS_HOST}/api/automation/v1/uploads?name=news-digest" \
+  "${EXELYN_HOST}/api/automation/v1/uploads?name=news-digest" \
   -H "$AUTH_HEADER" \
   -H "Content-Type: application/gzip" \
   --data-binary @/tmp/news-digest.tar.gz \
@@ -182,7 +182,7 @@ echo "Uploaded: $TARBALL_PATH"
 ### Step 7 - Register the automation
 
 ```bash
-curl -s -X POST "${OPENHANDS_HOST}/api/automation/v1" \
+curl -s -X POST "${EXELYN_HOST}/api/automation/v1" \
   -H "$AUTH_HEADER" \
   -H "Content-Type: application/json" \
   -d "{
@@ -207,7 +207,7 @@ Tell the user:
 > - Topics: `{topics}` (or: no filter - everything the feeds carry)
 > - Schedule: `{cron_schedule}` ({cron_timezone})
 > - Credentials used: **none**
-> - State file: `~/.openhands/workspaces/automation-state/news_digest_{id}.json`
+> - State file: `~/.exelyn/workspaces/automation-state/news_digest_{id}.json`
 >
 > Each day it reads the feeds and writes the digest into the run's conversation
 > and the run log. A day with nothing new produces nothing and costs nothing -
@@ -216,7 +216,7 @@ Tell the user:
 Then offer to dispatch it once so they can read today's digest immediately:
 
 ```bash
-curl -s -X POST "${OPENHANDS_HOST}/api/automation/v1/{id}/dispatch" \
+curl -s -X POST "${EXELYN_HOST}/api/automation/v1/{id}/dispatch" \
   -H "$AUTH_HEADER"
 ```
 
@@ -244,12 +244,12 @@ shipped one and then:
    **leaves the day unclaimed** so a later run can try again. No conversation,
    no tokens.
 6. Otherwise claims the day in state *before* the slow work, so an overlapping
-   run cannot write the digest twice, then starts an OpenHands conversation
+   run cannot write the digest twice, then starts an Exelyn conversation
    with the stories **and the topics** in its prompt, an empty secrets payload
    and no MCP servers, working in `{WORKSPACE_BASE}/news-digest/{date}`. The
    agent decides which stories are relevant before it writes anything.
-   On OpenHands Cloud and Enterprise the conversation is started through
-   the OpenHands API instead, in a sandbox of its own and with the user's own
+   On Exelyn Cloud and Enterprise the conversation is started through
+   the Exelyn API instead, in a sandbox of its own and with the user's own
    settings, so there it does hold the user's secrets and MCP servers.
 7. When the conversation reaches `idle`, `finished`, `error` or `stuck`:
    - reads `digest.md` from the working directory, falling back to the agent's

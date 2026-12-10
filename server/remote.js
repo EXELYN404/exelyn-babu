@@ -3,6 +3,7 @@
 const http = require('http');
 const crypto = require('crypto');
 const trace = require('../agent/trace');
+const sessionService = require('./session_service');
 
 function token() {
   return process.env.EXELYN_SERVER_TOKEN || '';
@@ -91,6 +92,46 @@ function createServer(options = {}) {
         req.exelynPayload = payload;
       }
       if (!authorized(req)) return json(res, 401, { error: 'unauthorized' });
+
+      if (url.pathname === '/api/daemon/sessions' && req.method === 'GET') {
+        return json(res, 200, { sessions: sessionService.list() });
+      }
+      if (url.pathname === '/api/daemon/sessions' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const started = sessionService.start(body);
+        return json(res, started.ok ? 202 : 400, started);
+      }
+      const daemonMatch = url.pathname.match(/^\/api\/daemon\/sessions\/([A-Za-z0-9_.-]+)(?:\/(approve|cancel|steer|events))?$/);
+      if (daemonMatch) {
+        const id = daemonMatch[1];
+        const action = daemonMatch[2] || '';
+        if (!action && req.method === 'GET') {
+          const state = sessionService.get(id);
+          return state ? json(res, 200, state) : json(res, 404, { error: 'Session tidak ditemukan.' });
+        }
+        if (action === 'events' && req.method === 'GET') {
+          const state = sessionService.get(id);
+          if (!state) return json(res, 404, { error: 'Session tidak ditemukan.' });
+          const after = Number(url.searchParams.get('after') || 0);
+          return json(res, 200, {
+            id,
+            status: state.status,
+            events: state.events.filter((event) => Number(event.ts || 0) > after),
+          });
+        }
+        if (action === 'approve' && req.method === 'POST') {
+          const body = JSON.parse((await readBody(req)) || '{}');
+          return json(res, 200, sessionService.approve(id, body.approvalId || body.id, body.decision, body));
+        }
+        if (action === 'cancel' && req.method === 'POST') {
+          return json(res, 200, sessionService.cancel(id));
+        }
+        if (action === 'steer' && req.method === 'POST') {
+          const body = JSON.parse((await readBody(req)) || '{}');
+          return json(res, 200, sessionService.steer(id, body.input));
+        }
+        return json(res, 405, { error: 'method not allowed' });
+      }
 
       if (url.pathname === '/api/sessions' && req.method === 'GET') {
         return json(res, 200, { sessions: trace.list(50) });

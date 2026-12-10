@@ -30,8 +30,8 @@ $tarball = Join-Path $env:TEMP "pr-reviewer.tar.gz"
 tar.exe -czf $tarball -C $buildDir .
 
 $upload = curl.exe -s -X POST `
-  "$env:OPENHANDS_HOST/api/automation/v1/uploads?name=github-pr-reviewer" `
-  -H "X-Session-API-Key: $env:OPENHANDS_AUTOMATION_API_KEY" `
+  "$env:EXELYN_HOST/api/automation/v1/uploads?name=github-pr-reviewer" `
+  -H "X-Session-API-Key: $env:EXELYN_AUTOMATION_API_KEY" `
   -H "Content-Type: application/gzip" `
   --data-binary "@$tarball" | ConvertFrom-Json
 
@@ -54,8 +54,8 @@ $body = @"
 }
 "@
 
-curl.exe -s -X POST "$env:OPENHANDS_HOST/api/automation/v1" `
-  -H "X-Session-API-Key: $env:OPENHANDS_AUTOMATION_API_KEY" `
+curl.exe -s -X POST "$env:EXELYN_HOST/api/automation/v1" `
+  -H "X-Session-API-Key: $env:EXELYN_AUTOMATION_API_KEY" `
   -H "Content-Type: application/json" `
   -d $body
 ```

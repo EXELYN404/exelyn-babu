@@ -6,7 +6,7 @@ const runner = require('./runner');
 const reports = require('./reports');
 const store = require('./store');
 
-const SKIP = new Set(['.git', 'node_modules', 'dist', 'build', 'logs', 'memory', 'coverage', '.cache', '.openhands']);
+const SKIP = new Set(['.git', 'node_modules', 'dist', 'build', 'logs', 'memory', 'coverage', '.cache', '.exelyn-agent']);
 const TEXT_EXT = new Set(['.js', '.cjs', '.mjs', '.ts', '.tsx', '.jsx', '.json', '.md', '.txt', '.yml', '.yaml', '.sh', '.py', '.env', '.example', '.css', '.html']);
 
 function walk(dir, options = {}, result = []) {

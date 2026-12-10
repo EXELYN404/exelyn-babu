@@ -168,7 +168,7 @@ Every review with findings or a non-approval verdict must end with this block:
 > trigger), then re-request review. The reviewer reads the guide from the PR head.
 >
 > **Resolve with AI?** Install the
-> [iterate skill](https://github.com/OpenHands/extensions/tree/main/skills/iterate)
+> [iterate skill](https://github.com/EXELYN404/exelyn-skills/tree/main/skills/iterate)
 > and run `/iterate`.
 >
 > Was this review helpful? React with 👍 or 👎.

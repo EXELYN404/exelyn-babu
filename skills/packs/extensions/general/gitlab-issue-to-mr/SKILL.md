@@ -3,7 +3,7 @@ name: gitlab-issue-to-mr
 description: >
   Create an automation that implements GitLab issues when a configurable
   trigger label is applied. Scans projects or handles a signed GitLab issue webhook,
-  clones the default branch, starts one OpenHands conversation per label event,
+  clones the default branch, starts one Exelyn conversation per label event,
   then commits, pushes, and opens the merge request itself.
 triggers:
   - /issue-to-mr:setup
@@ -13,7 +13,7 @@ triggers:
 
 Create an automation that scans one or more GitLab projects on a schedule or
 handles one issue from a signed webhook event. It watches for a trigger label,
-starts an OpenHands conversation once per label event with the project's default
+starts an Exelyn conversation once per label event with the project's default
 branch already checked out, and opens a merge request with the agent's work.
 The catalog event option needs a GitLab 19.0+ signing token and a pre-registered
 custom webhook source (`event_key_expr: object_kind`,
@@ -36,7 +36,7 @@ prompt goes stale between dispatch and the moment the agent reads it.
 That needs read access, so the conversation is handed one secret, `GITLAB_TOKEN`.
 `AGENT_SECRET_NAMES` stays an allow-list: the rest of the deployment's secret
 store is not reachable from a conversation whose instructions came from an issue.
-On OpenHands Cloud and Enterprise the conversation runs with the user's own
+On Exelyn Cloud and Enterprise the conversation runs with the user's own
 settings instead: the connected GitLab integration's token, or the tools of the
 connected GitLab MCP server.
 
@@ -59,7 +59,7 @@ a command that mentions it, and masks it in the output.
 
 ### GitLab access
 
-On OpenHands Cloud and Enterprise, no secret is needed. A connected GitLab MCP
+On Exelyn Cloud and Enterprise, no secret is needed. A connected GitLab MCP
 server (Settings -> MCP) is used directly, by the poller and by the conversations
 it starts; a connected GitLab integration (Settings -> Integrations, connected by
 signing in with GitLab) serves both with its token. With only the MCP server, the conversation commits through its
@@ -74,7 +74,7 @@ GitLab or connect it under Settings -> Integrations; a `GITLAB_TOKEN` secret is
 only needed when neither is possible.
 
 On a local Agent Canvas, or when neither is connected, verify that the following
-secret is set in **OpenHands Settings -> Secrets**:
+secret is set in **Exelyn Settings -> Secrets**:
 
 | Secret name | Token type | Minimum requirements |
 |---|---|---|
@@ -90,7 +90,7 @@ Two things the role does not cover, and which fail the push rather than the poll
 
 - **Protected branches.** The default branch is usually protected, but the
   automation never pushes to it. Protect the branch prefix as well and the push
-  is rejected; leave `openhands/issue-*` unprotected.
+  is rejected; leave `exelyn/issue-*` unprotected.
 - **CI/CD files.** An issue asking for a pipeline change makes the agent touch
   `.gitlab-ci.yml`. That needs no extra scope, but a project with a protected
   CI/CD configuration path rejects the push.
@@ -114,7 +114,7 @@ Follow these steps in order.
 
 ### Step 1 - Verify GitLab access
 
-On OpenHands Cloud and Enterprise, read `GET ${OPENHANDS_HOST}/api/v1/settings`
+On Exelyn Cloud and Enterprise, read `GET ${EXELYN_HOST}/api/v1/settings`
 first. `gitlab` in `provider_tokens_set` means the user signed in with GitLab or
 connected the integration, and its token is used, with any GitLab version: skip the
 token check and go to Step 2. Otherwise, an entry in `agent_settings.mcp_config`
@@ -129,7 +129,7 @@ secret and run the token check below.
 Otherwise run the `curl` check above, against the user's instance if it is not
 `gitlab.com`.
 
-- If absent: *"GITLAB_TOKEN is not set. Please add it in OpenHands Settings ->
+- If absent: *"GITLAB_TOKEN is not set. Please add it in Exelyn Settings ->
   Secrets."* Stop.
 - If the API returns `{"message": "401 Unauthorized"}`: tell the user the token
   is invalid and ask them to update it. Stop.
@@ -180,7 +180,7 @@ shared; a project needing different settings wants its own automation.
 ### Step 4 - Collect trigger label
 
 Ask: *"Which issue label should trigger an implementation?
-(Press Enter for the default: `openhands`.)"*
+(Press Enter for the default: `exelyn`.)"*
 
 Record the answer as `TRIGGER_LABEL`. If the label does not exist yet, tell the
 user that GitLab will still record the event once the label is created and
@@ -205,8 +205,8 @@ which the script adds.
 ### Step 6 - Collect the branch prefix
 
 Ask: *"What branch prefix should the automation use?
-(Press Enter for the default: `openhands/issue`, which produces
-`openhands/issue-42`.)"*
+(Press Enter for the default: `exelyn/issue`, which produces
+`exelyn/issue-42`.)"*
 
 Record as `BRANCH_PREFIX`. Keep it free of spaces and of characters git rejects
 in a ref name, and make sure the prefix is not covered by a protected-branch
@@ -257,15 +257,15 @@ substitutions below near the top of the file:
 | Placeholder | Replace with |
 |---|---|
 | `PROJECTS = ["group/project"]` | `PROJECTS = ["{group_project}", ...]` - one entry per project collected in Step 3 |
-| `TRIGGER_LABEL = "openhands"` | `TRIGGER_LABEL = "{trigger_label}"` |
-| `BRANCH_PREFIX = "openhands/issue"` | `BRANCH_PREFIX = "{branch_prefix}"` |
+| `TRIGGER_LABEL = "exelyn"` | `TRIGGER_LABEL = "{trigger_label}"` |
+| `BRANCH_PREFIX = "exelyn/issue"` | `BRANCH_PREFIX = "{branch_prefix}"` |
 | `DRAFT_MERGE_REQUEST = True` | `DRAFT_MERGE_REQUEST = {True or False}` |
 | `GITLAB_API_URL = "https://gitlab.com/api/v4"` | `GITLAB_API_URL = "{gitlab_api_url}"` |
-| `GITLAB_MCP_SERVER_NAME = ""` | `GITLAB_MCP_SERVER_NAME = "{settings key}"` - only on OpenHands Cloud and Enterprise, and only when the user named a connected GitLab MCP server in Step 1; left empty, a cloud run finds the server itself |
+| `GITLAB_MCP_SERVER_NAME = ""` | `GITLAB_MCP_SERVER_NAME = "{settings key}"` - only on Exelyn Cloud and Enterprise, and only when the user named a connected GitLab MCP server in Step 1; left empty, a cloud run finds the server itself |
 | `AGENT_SECRET_NAMES: list[str] = ["GITLAB_TOKEN"]` | `AGENT_SECRET_NAMES: list[str] = ["{name}", ...]` |
 
-Leave `MAX_NEW_PER_RUN` and `DEFAULT_OPENHANDS_URL` alone unless the user asks
-for a different cap or a non-default OpenHands URL.
+Leave `MAX_NEW_PER_RUN` and `DEFAULT_EXELYN_URL` alone unless the user asks
+for a different cap or a non-default Exelyn URL.
 
 A project may be given as `group/project`, as a clone URL, or as an SSH remote;
 the script normalizes each one at startup and names the value it could not read
@@ -291,23 +291,23 @@ Fix any syntax errors before proceeding.
 
 ### Step 10 - Package and upload
 
-Set `OPENHANDS_HOST` and `AUTH_HEADER` for the commands below:
-- **OpenHands Cloud or Enterprise** - a `<HOST>` value is in your system prompt:
-  use it as `OPENHANDS_HOST`, with `AUTH_HEADER="Authorization: Bearer $OPENHANDS_API_KEY"`
+Set `EXELYN_HOST` and `AUTH_HEADER` for the commands below:
+- **Exelyn Cloud or Enterprise** - a `<HOST>` value is in your system prompt:
+  use it as `EXELYN_HOST`, with `AUTH_HEADER="Authorization: Bearer $EXELYN_API_KEY"`
 - **Local Agent Canvas** - an **Automation backend** is listed in the
   `<RUNTIME_SERVICES>` block of your system context: use its `url_from_agent` as
-  `OPENHANDS_HOST`, with `AUTH_HEADER="X-Session-API-Key: $OPENHANDS_AUTOMATION_API_KEY"`
+  `EXELYN_HOST`, with `AUTH_HEADER="X-Session-API-Key: $EXELYN_AUTOMATION_API_KEY"`
 
-On OpenHands Cloud or Enterprise each run starts in a fresh sandbox, so the
+On Exelyn Cloud or Enterprise each run starts in a fresh sandbox, so the
 automation keeps its state in the KV store: check that `kvStore` is listed under
-`features` in `GET ${OPENHANDS_HOST}/api/automation/v1/capabilities` before
+`features` in `GET ${EXELYN_HOST}/api/automation/v1/capabilities` before
 deploying.
 
 ```bash
 tar -czf /tmp/issue-to-mr.tar.gz -C /tmp/issue-to-mr-build .
 
 TARBALL_PATH=$(curl -s -X POST \
-  "${OPENHANDS_HOST}/api/automation/v1/uploads?name=gitlab-issue-to-mr" \
+  "${EXELYN_HOST}/api/automation/v1/uploads?name=gitlab-issue-to-mr" \
   -H "$AUTH_HEADER" \
   -H "Content-Type: application/gzip" \
   --data-binary @/tmp/issue-to-mr.tar.gz \
@@ -319,7 +319,7 @@ echo "Uploaded: $TARBALL_PATH"
 ### Step 11 - Register the automation
 
 ```bash
-curl -s -X POST "${OPENHANDS_HOST}/api/automation/v1" \
+curl -s -X POST "${EXELYN_HOST}/api/automation/v1" \
   -H "$AUTH_HEADER" \
   -H "Content-Type: application/json" \
   -d "{
@@ -352,14 +352,14 @@ Tell the user:
 > - Merge requests: `{draft or ready for review}`
 > - Polling schedule: `{cron_schedule}`
 > - State file per project:
->   `~/.openhands/workspaces/automation-state/gitlab_issue_to_mr_{id}_{group}__{project}.json`
+>   `~/.exelyn/workspaces/automation-state/gitlab_issue_to_mr_{id}_{group}__{project}.json`
 >
 > Apply the `{trigger_label}` label to an issue to queue an implementation. Each
 > label event is processed once. To ask for another attempt, remove and re-apply
 > the label - that opens a second branch and merge request.
 >
 > The agent runs without a checkout credential; the automation pushes the branch
-> and opens the merge request once the agent has stopped. On OpenHands Cloud and
+> and opens the merge request once the agent has stopped. On Exelyn Cloud and
 > Enterprise the agent pushes and opens the merge request itself, and the
 > automation reports on the issue when none appears.
 
@@ -389,7 +389,7 @@ For each project:
      `{WORKSPACE_BASE}/issue-to-mr/{group}__{project}/issue-{iid}-{event_id}`,
      sets the commit identity, and creates the branch. `origin` keeps its plain
      HTTPS URL, so the workspace holds no credential.
-   - Starts an OpenHands conversation **whose working directory is that clone**,
+   - Starts an Exelyn conversation **whose working directory is that clone**,
      told which issue to read, with the secrets named in `AGENT_SECRET_NAMES`
      and the deployment's MCP servers attached.
    - Comments on the issue with the branch, the label event, and the conversation

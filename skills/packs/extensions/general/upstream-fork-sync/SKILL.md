@@ -31,7 +31,7 @@ shell snippets are in `references/windows.md`.
 
 ### Required secret
 
-Verify that the following secret is set in **OpenHands Settings -> Secrets**:
+Verify that the following secret is set in **Exelyn Settings -> Secrets**:
 
 | Secret name | Token type | Minimum permissions |
 |---|---|---|
@@ -58,7 +58,7 @@ Follow these steps in order.
 Run the `curl` check above.
 
 - If absent: *"GITHUB_PERSONAL_ACCESS_TOKEN is not set. Please add it in
-  OpenHands Settings -> Secrets."* Stop.
+  Exelyn Settings -> Secrets."* Stop.
 - If the API returns `{"message": "Bad credentials"}`: tell the user the
   token is invalid and ask them to update it. Stop.
 
@@ -82,7 +82,7 @@ Create the automation via the prompt preset:
 
 ```bash
 curl -s -X POST "$AUTOMATION_API_URL/v1/preset/prompt" \
-  -H "Authorization: Bearer $OPENHANDS_AUTOMATION_API_KEY" \
+  -H "Authorization: Bearer $EXELYN_AUTOMATION_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Upstream fork sync - '"$REPO"'",

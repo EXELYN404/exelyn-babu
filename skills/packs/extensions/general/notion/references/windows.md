@@ -22,7 +22,7 @@ $headers = @{
 
 ```powershell
 $body = @{
-  query = "OpenHands Wiki"
+  query = "Exelyn Wiki"
   page_size = 10
 } | ConvertTo-Json -Depth 10
 

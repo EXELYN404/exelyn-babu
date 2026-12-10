@@ -571,14 +571,21 @@ async function finalAnswer(state, ctx, answer, options = {}) {
     diagnostics: state.diagnostics || [],
     judge: state.judgeVerdict || null,
     skill: createdSkill,
-    usage: {
-      steps: state.steps.length,
-      tools: state.observations.length,
-      elapsedMs: Date.now() - state.startedAt,
-      estimatedTokens: estimateTokens(text) + estimateTokens(JSON.stringify(state.observations)),
-      guardrails: state.guard ? guardrails.stats(state.guard) : null,
-      cache: cache.stats(),
-    },
+    usage: (() => {
+      const tokens = estimateTokens(text) + estimateTokens(JSON.stringify(state.observations));
+      const route = ctx.costRoute || null;
+      const estimatedCost = route ? require('./cost_router').estimate(tokens, route.model) : 0;
+      return {
+        steps: state.steps.length,
+        tools: state.observations.length,
+        elapsedMs: Date.now() - state.startedAt,
+        estimatedTokens: tokens,
+        estimatedCost,
+        costRoute: route,
+        guardrails: state.guard ? guardrails.stats(state.guard) : null,
+        cache: cache.stats(),
+      };
+    })(),
     error: null,
   };
 }

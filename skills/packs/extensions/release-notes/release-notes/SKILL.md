@@ -7,7 +7,7 @@ triggers:
 
 # Release Notes Generator Plugin
 
-Automates the generation of standardized release notes for OpenHands repositories using an OpenHands agent. The agent reviews the release range, judges significance, groups related PRs, and produces concise markdown for GitHub releases or changelogs.
+Automates the generation of standardized release notes for Exelyn repositories using an Exelyn agent. The agent reviews the release range, judges significance, groups related PRs, and produces concise markdown for GitHub releases or changelogs.
 
 ## Features
 
@@ -29,7 +29,7 @@ Copy the workflow file to your repository:
 ```bash
 mkdir -p .github/workflows
 curl -o .github/workflows/release-notes.yml \
-  https://raw.githubusercontent.com/OpenHands/extensions/main/plugins/release-notes/workflows/release-notes.yml
+  https://raw.githubusercontent.com/Exelyn/extensions/main/plugins/release-notes/workflows/release-notes.yml
 ```
 
 PowerShell equivalent:
@@ -37,7 +37,7 @@ PowerShell equivalent:
 ```powershell
 New-Item -ItemType Directory -Force .github\workflows | Out-Null
 Invoke-WebRequest `
-  -Uri https://raw.githubusercontent.com/OpenHands/extensions/main/plugins/release-notes/workflows/release-notes.yml `
+  -Uri https://raw.githubusercontent.com/Exelyn/extensions/main/plugins/release-notes/workflows/release-notes.yml `
   -OutFile .github\workflows\release-notes.yml
 ```
 
@@ -45,7 +45,7 @@ Configure required secrets (see the README for details).
 
 ### Manual Invocation
 
-Use the `/release-notes` trigger in an OpenHands conversation to generate release notes for the current repository.
+Use the `/release-notes` trigger in an Exelyn conversation to generate release notes for the current repository.
 
 ## Release Notes Format
 

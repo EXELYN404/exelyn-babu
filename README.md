@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./assets/banner.svg" alt="EXELYN AGENT" width="472">
+<img src="./assets/banner.svg" alt="EXELYN BABU" width="472">
 
 # EXELYN BABU
 
@@ -252,6 +252,7 @@ The preview above is the 160×42 layout: a fixed banner, a two-line status heade
 | `△ approval` | Inline diff/tool approval card; the action dock waits below the transcript |
 | `╭─ message ─╮` | The only input; `Alt+Enter` inserts a newline |
 | Bottom rail | `^K` palette, `^T` mode, `^O` tool, `/help`, live memory/skills/context |
+| Queue | Type while the agent works to queue the next turn; `Ctrl+Enter` interrupts and redirects |
 
 ### The loop behind the frame
 
@@ -577,13 +578,22 @@ Type `/help` for every command and shortcut. The command palette reads from the 
 | `/update` · `/check-update` | Update from Git |
 | `/autonomy` | Autonomous suite: watchdog, supervisor, routines, janitor, incidents, local model |
 | `/jobs` | Autonomy job history and last reports |
-| `/undo` · `/revert` | Restore every file changed in the last turn |
+| `/undo` · `/revert` · `/redo` | Restore a turn, then reapply the undone files |
+| `/fork [n]` | Fork this session at message `n` into a new branch |
 | `/plan-mode` | Read-only planning, then approve before build |
 | `/agents` | List custom agents from `.exelyn/agents` |
 | `/image` | Analyze an image or screenshot |
 | `/schedule` | Natural-language scheduled jobs |
 | `/channels` | Discord/Slack/Telegram webhook status |
-| `/share` · `/trace` | Share or inspect the current trace |
+| `/share` · `/trace` · `/replay` · `/eval` | Share, inspect, replay, or score a trace |
+| `/changes` · `/commit` · `/pr` | Review the diff, commit, and open a pull request |
+| `/init` | Generate `AGENTS.md` from the project layout and scripts |
+| `/worktree` | Create, list, use, or remove a git worktree |
+| `/pr-factory --yes` | Branch, commit, push, and open a draft PR in one run |
+| `/offline` · `/policy` | Local-only mode and the path/tool policy engine |
+| `/evals` | Turn traces into regression cases and run them |
+| `/serve` · `/attach` · `/detach` | Remote daemon server, stream a session, then detach cleanly |
+| `/queue` | Inspect or clear messages queued while the agent is busy |
 
 ## Autonomous mode
 

@@ -1,6 +1,6 @@
 ---
 name: add-skill
-description: Import an existing skill from a GitHub repository URL into the current workspace. Use only when the user provides or references a GitHub URL/repo to fetch from (e.g., `/add-skill https://github.com/OpenHands/extensions/tree/main/skills/codereview` or "add the codereview skill from https://github.com/OpenHands/extensions/"). Handles fetching the skill files and placing them in .agents/skills/. This does not author new skills — to create a new skill from scratch (no source URL), use the skill-creator skill instead.
+description: Import an existing skill from a GitHub repository URL into the current workspace. Use only when the user provides or references a GitHub URL/repo to fetch from (e.g., `/add-skill https://github.com/EXELYN404/exelyn-skills/tree/main/skills/codereview` or "add the codereview skill from https://github.com/EXELYN404/exelyn-skills/"). Handles fetching the skill files and placing them in .agents/skills/. This does not author new skills — to create a new skill from scratch (no source URL), use the skill-creator skill instead.
 ---
 
 # Add Skill
@@ -29,11 +29,11 @@ When a user requests to add a skill from a GitHub URL:
 
 ## Example
 
-User: `/add-skill https://github.com/OpenHands/extensions/tree/main/skills/codereview`
+User: `/add-skill https://github.com/EXELYN404/exelyn-skills/tree/main/skills/codereview`
 
 ```bash
 # Run the fetch script
-python3 scripts/fetch_skill.py "https://github.com/OpenHands/extensions/tree/main/skills/codereview" "/path/to/workspace"
+python3 scripts/fetch_skill.py "https://github.com/EXELYN404/exelyn-skills/tree/main/skills/codereview" "/path/to/workspace"
 
 # Verify installation
 ls /path/to/workspace/.agents/skills/codereview/SKILL.md

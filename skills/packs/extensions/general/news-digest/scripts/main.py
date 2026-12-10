@@ -1,5 +1,5 @@
 """
-News Digest - OpenHands Automation Script
+News Digest - Exelyn Automation Script
 
 Runs on a schedule - daily by default - reads a list of public RSS/Atom feeds,
 keeps only what is new and on-topic, and has an agent write a short digest of it.
@@ -9,8 +9,8 @@ public URLs fetched over plain HTTPS, and the conversation is started with an
 empty secret allow-list and no MCP servers, so there is nothing for it to leak.
 That is deliberate - it is the automation to reach for when you want to see one
 working before you decide which tokens you are willing to hand over. The empty
-allow-list holds on a local Agent Canvas. On OpenHands Cloud and Enterprise the
-OpenHands API starts the conversation in a sandbox of its own, with the user's
+allow-list holds on a local Agent Canvas. On Exelyn Cloud and Enterprise the
+Exelyn API starts the conversation in a sandbox of its own, with the user's
 own model, secrets and MCP servers; the script itself still uses none of them.
 
 The split of duties is the same as the other bundled automations, drawn at what
@@ -78,7 +78,7 @@ MAX_ITEMS = 50
 # already fetched, so the conversation needs no credential of any kind. A name
 # added here is a decision to widen that.
 AGENT_SECRET_NAMES: list[str] = []
-DEFAULT_OPENHANDS_URL = "http://localhost:8000"
+DEFAULT_EXELYN_URL = "http://localhost:8000"
 
 CONFIG_FILENAME = "config.json"
 
@@ -97,7 +97,7 @@ _CONFIG_TYPES: dict[str, tuple[type, ...]] = {
     "lookback_hours": (int,),
     "max_items": (int,),
     "agent_secret_names": (list, str),
-    "openhands_url": (str,),
+    "exelyn_url": (str,),
 }
 _LIST_KEYS = {"feeds", "topics", "agent_secret_names"}
 
@@ -186,7 +186,7 @@ TOPICS = _CONFIG.get("topics", TOPICS)
 LOOKBACK_HOURS = _CONFIG.get("lookback_hours", LOOKBACK_HOURS)
 MAX_ITEMS = _CONFIG.get("max_items", MAX_ITEMS)
 AGENT_SECRET_NAMES = _CONFIG.get("agent_secret_names", AGENT_SECRET_NAMES)
-DEFAULT_OPENHANDS_URL = _CONFIG.get("openhands_url", DEFAULT_OPENHANDS_URL)
+DEFAULT_EXELYN_URL = _CONFIG.get("exelyn_url", DEFAULT_EXELYN_URL)
 
 DONE_DEBOUNCE = 15
 TERMINAL_STATUSES = {"idle", "finished", "error", "stuck"}
@@ -224,13 +224,13 @@ TITLE_CHARS = 200
 # fact all the feed said. Treating it as absent is what makes the agent say so
 # rather than write around it.
 MIN_SUMMARY_CHARS = 30
-USER_AGENT = "OpenHands-News-Digest/1.0 (+https://github.com/OpenHands/extensions)"
+USER_AGENT = "Exelyn-News-Digest/1.0 (+https://github.com/EXELYN404/exelyn-skills)"
 DIGEST_FILENAME = "digest.md"
 
 
-# A local Agent Canvas run is handed the Agent Server URL. A run on OpenHands
-# Cloud or Enterprise is handed the OpenHands API instead.
-_CLOUD_API_URL = os.environ.get("OPENHANDS_CLOUD_API_URL", "").rstrip("/")
+# A local Agent Canvas run is handed the Agent Server URL. A run on Exelyn
+# Cloud or Enterprise is handed the Exelyn API instead.
+_CLOUD_API_URL = os.environ.get("EXELYN_CLOUD_API_URL", "").rstrip("/")
 IS_CLOUD = bool(_CLOUD_API_URL) and not os.environ.get("AGENT_SERVER_URL")
 
 
@@ -241,7 +241,7 @@ def _get_env_key() -> str:
 def get_secret(name: str) -> str:
     key = _get_env_key()
     if IS_CLOUD:
-        # The OpenHands API serves the secrets of this run's sandbox.
+        # The Exelyn API serves the secrets of this run's sandbox.
         url = f"{_CLOUD_API_URL}/api/v1/sandboxes/{os.environ['SANDBOX_ID']}/settings/secrets/{name}"
     else:
         url = f"{os.environ.get('AGENT_SERVER_URL', '').rstrip('/')}/api/settings/secrets/{name}"
@@ -264,7 +264,7 @@ def fire_callback(
     if conversation_id:
         body["conversation_id"] = conversation_id
     # A cloud run is not given a callback key; it authenticates with its API key.
-    api_key = os.environ.get("AUTOMATION_CALLBACK_API_KEY") or os.environ.get("OPENHANDS_API_KEY", "")
+    api_key = os.environ.get("AUTOMATION_CALLBACK_API_KEY") or os.environ.get("EXELYN_API_KEY", "")
     req = urllib.request.Request(
         url,
         data=json.dumps(body).encode(),
@@ -323,7 +323,7 @@ def _state_dir() -> Path:
     if workspace_base:
         root = Path(workspace_base).resolve().parent.parent
     else:
-        root = Path.home() / ".openhands" / "workspaces"
+        root = Path.home() / ".exelyn" / "workspaces"
     state_dir = root / "automation-state"
     state_dir.mkdir(parents=True, exist_ok=True)
     return state_dir
@@ -763,12 +763,12 @@ def _build_secrets_payload(agent_url: str, api_key: str) -> dict:
 
 
 def _cloud_request(method: str, path: str, body: dict | None = None):
-    """Call the OpenHands API with the API key this cloud run was given."""
+    """Call the Exelyn API with the API key this cloud run was given."""
     req = urllib.request.Request(
         f"{_CLOUD_API_URL}{path}",
         data=json.dumps(body).encode() if body is not None else None,
         headers={
-            "Authorization": f"Bearer {os.environ.get('OPENHANDS_API_KEY', '')}",
+            "Authorization": f"Bearer {os.environ.get('EXELYN_API_KEY', '')}",
             "Content-Type": "application/json",
         },
         method=method,
@@ -779,13 +779,13 @@ def _cloud_request(method: str, path: str, body: dict | None = None):
             return json.loads(raw) if raw.strip() else {}
     except urllib.error.HTTPError as exc:
         body_text = exc.read().decode()
-        raise RuntimeError(f"OpenHands API {method} {path} → {exc.code}: {body_text}") from exc
+        raise RuntimeError(f"Exelyn API {method} {path} → {exc.code}: {body_text}") from exc
 
 
 def _create_cloud_conversation(initial_message: str, title: str) -> str:
-    """Start a conversation through the OpenHands API and return its id.
+    """Start a conversation through the Exelyn API and return its id.
 
-    OpenHands runs it in a sandbox of its own, which outlives this run's, with
+    Exelyn runs it in a sandbox of its own, which outlives this run's, with
     the user's own model, MCP servers and secrets: unlike a local run, the
     conversation is not held to the empty secrets payload below.
     """
@@ -811,7 +811,7 @@ def _cloud_conversation_status(conv_id: str) -> str:
     found = _cloud_request("GET", f"/api/v1/app-conversations?ids={conv_id}")
     conversation = found[0] if found else None
     if conversation is None:
-        # OpenHands is still bringing the conversation up.
+        # Exelyn is still bringing the conversation up.
         return "starting"
     if conversation.get("execution_status"):
         return conversation["execution_status"]
@@ -1187,7 +1187,7 @@ def _finalize_task(
     state: dict,
     agent_url: str,
     api_key: str,
-    openhands_url: str,
+    exelyn_url: str,
 ) -> None:
     """Turn a stopped conversation into a digest, or record why there is none.
 
@@ -1219,7 +1219,7 @@ def _finalize_task(
             _release_workspace(rec, agent_url, api_key)
         return
 
-    rec["conversation_url"] = f"{openhands_url}/conversations/{conv_id}"
+    rec["conversation_url"] = f"{exelyn_url}/conversations/{conv_id}"
     rec["completed_at"] = time.time()
 
     if status in {"error", "stuck"}:
@@ -1272,18 +1272,18 @@ def main() -> str | None:
         # A cloud run starts in a fresh sandbox, so a state file would not
         # survive it and every run would write today's digest again.
         raise RuntimeError(
-            "The automation KV store is required on OpenHands Cloud and Enterprise, "
+            "The automation KV store is required on Exelyn Cloud and Enterprise, "
             "but AUTOMATION_KV_TOKEN is not set for this run."
         )
 
     if IS_CLOUD:
         # Conversations are opened in the Canvas of the deployment itself.
-        openhands_url = f"{_CLOUD_API_URL}/canvas"
+        exelyn_url = f"{_CLOUD_API_URL}/canvas"
     else:
         try:
-            openhands_url = get_secret("OPENHANDS_URL").rstrip("/") or DEFAULT_OPENHANDS_URL
+            exelyn_url = get_secret("EXELYN_URL").rstrip("/") or DEFAULT_EXELYN_URL
         except Exception:
-            openhands_url = DEFAULT_OPENHANDS_URL
+            exelyn_url = DEFAULT_EXELYN_URL
 
     state = load_state()
     tasks: dict = state.setdefault("tasks", {})
@@ -1348,7 +1348,7 @@ def main() -> str | None:
                 tasks.pop(task_key, None)
             continue
         if rec.get("status") == "active":
-            _finalize_task(rec, state, agent_url, api_key, openhands_url)
+            _finalize_task(rec, state, agent_url, api_key, exelyn_url)
         elif rec.get("workspace_dir"):
             # A workspace whose removal could not be confirmed on an earlier run.
             _release_workspace(rec, agent_url, api_key)

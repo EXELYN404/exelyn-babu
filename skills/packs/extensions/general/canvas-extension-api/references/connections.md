@@ -1,10 +1,10 @@
-# Connecting an OpenHands App
+# Connecting an Exelyn App
 
 Use the narrowest supported connection surface. Treat backend URLs, session keys, and automation credentials as capabilities supplied by Agent Canvas or a backend, not values to discover from browser globals or guessed ports.
 
 ## Prefer the TypeScript client
 
-Prefer [`@openhands/typescript-client`](https://github.com/OpenHands/software-agent-sdk/tree/main/clients/typescript) whenever a bundled TypeScript app has the connection inputs required by the client and the client covers the needed Agent Server API. It provides maintained request models, typed clients, event types, compatibility checks, and WebSocket lifecycle code that track the canonical Agent Server contract.
+Prefer [`@exelyn/typescript-client`](https://github.com/EXELYN404/exelyn-sdk/tree/main/clients/typescript) whenever a bundled TypeScript app has the connection inputs required by the client and the client covers the needed Agent Server API. It provides maintained request models, typed clients, event types, compatibility checks, and WebSocket lifecycle code that track the canonical Agent Server contract.
 
 Use direct `fetch` or raw `WebSocket` only when:
 
@@ -13,7 +13,7 @@ Use direct `fetch` or raw `WebSocket` only when:
 - a small dependency-free app does not justify bundling the client; or
 - an integration targets the separate Automation service, which the Agent Server client does not model.
 
-Pin a compatible client version, bundle it into the app's self-contained ESM entrypoint, and test the built bundle. Do not leave `@openhands/typescript-client` as a browser bare import or external chunk. Check the current package exports before selecting a client class; the repository evolves with the Agent Server API.
+Pin a compatible client version, bundle it into the app's self-contained ESM entrypoint, and test the built bundle. Do not leave `@exelyn/typescript-client` as a browser bare import or external chunk. Check the current package exports before selecting a client class; the repository evolves with the Agent Server API.
 
 ## Agent Server HTTP
 
@@ -34,7 +34,7 @@ Do not construct an `HttpClient` from `host.backend`: host API 1 exposes backend
 When developing a trusted standalone browser client outside Agent Canvas, prefer the TypeScript client:
 
 ```ts
-import { HttpClient } from "@openhands/typescript-client";
+import { HttpClient } from "@exelyn/typescript-client";
 
 const client = new HttpClient({
   baseUrl: agentServerOrigin,
@@ -50,7 +50,7 @@ If typed high-level clients cover the operation, prefer those over the generic `
 
 ## Managed App backend views
 
-The managed-backend bridge requires the stacked, unreleased Agent Server changes in [software-agent-sdk PR #5270](https://github.com/OpenHands/software-agent-sdk/pull/5270) at `ac7b322ddf7d2e0e90a3643c5e26d848236af9a3` and [PR #5272](https://github.com/OpenHands/software-agent-sdk/pull/5272) at `6d9c82973e765cce4843d6a2fb52f634efa64293`. Until a release containing both lands, those exact revisions are the minimum Agent Server implementation. Read `GET /server_info`: support is present only when `capabilities` contains `canvas_app_backend_bridge_v1` and `app_backend_ingress_url` supplies the separately configured browser origin. If either is absent, render an actionable unsupported state. Never guess localhost, derive an origin from `window.location`, or read Canvas credentials.
+The managed-backend bridge requires the stacked, unreleased Agent Server changes in [software-agent-sdk PR #5270](https://github.com/EXELYN404/exelyn-sdk/pull/5270) at `ac7b322ddf7d2e0e90a3643c5e26d848236af9a3` and [PR #5272](https://github.com/EXELYN404/exelyn-sdk/pull/5272) at `6d9c82973e765cce4843d6a2fb52f634efa64293`. Until a release containing both lands, those exact revisions are the minimum Agent Server implementation. Read `GET /server_info`: support is present only when `capabilities` contains `canvas_app_backend_bridge_v1` and `app_backend_ingress_url` supplies the separately configured browser origin. If either is absent, render an actionable unsupported state. Never guess localhost, derive an origin from `window.location`, or read Canvas credentials.
 
 The typed `CanvasExtensionsClient`, constructed with the normal Agent Server host and API key plus `appBackendIngressUrl`, exposes `createAppBackendSession(name)` and `revokeAppBackendSession(name)`. Session creation returns `ingress_url`, `expires_at`, and `iframe_sandbox`. The app-scoped credential is an HttpOnly, Secure, SameSite=None, Partitioned cookie; it is not returned to browser JavaScript or placed in a URL.
 
@@ -89,7 +89,7 @@ Choose one explicit architecture:
 2. Target a future or deployment-specific Canvas host capability that deliberately supplies an authenticated automation request adapter. Feature-detect it and document the required host version.
 3. For a separately deployed trusted application, receive the Automation base URL and credential from deployment configuration and call `${automationBaseUrl}/api/automation/v1/...` using that deployment's documented authentication.
 
-Do not use `@openhands/typescript-client` for Automation service routes unless that repository explicitly adds Automation support. The client currently targets Agent Server APIs.
+Do not use `@exelyn/typescript-client` for Automation service routes unless that repository explicitly adds Automation support. The client currently targets Agent Server APIs.
 
 ## Agent Server WebSocket
 
@@ -98,7 +98,7 @@ Use WebSocket for live Agent Server events and REST for initial state and writes
 For trusted standalone TypeScript clients, prefer the maintained client:
 
 ```ts
-import { WebSocketCallbackClient } from "@openhands/typescript-client";
+import { WebSocketCallbackClient } from "@exelyn/typescript-client";
 
 const events = new WebSocketCallbackClient({
   host: agentServerOrigin,

@@ -42,7 +42,7 @@ class DeliveryWatchdog(GitHubRepository):
 
     def merge(self, number, sha):
         pr = self.gh("GET", f"/pulls/{number}")
-        prefix = re.escape(self.config.get("branch_prefix", "openhands/issue"))
+        prefix = re.escape(self.config.get("branch_prefix", "exelyn/issue"))
         if not (
             pr["state"] == "open"
             and pr["head"]["sha"] == sha
@@ -67,7 +67,7 @@ class DeliveryWatchdog(GitHubRepository):
             self.gh(
                 "POST",
                 f"/issues/{number}/labels",
-                {"labels": [self.config.get("trigger_label", "openhands-review")]},
+                {"labels": [self.config.get("trigger_label", "exelyn-review")]},
             )
             return self.gh(
                 "PUT", f"/pulls/{number}/update-branch", {"expected_head_sha": sha}

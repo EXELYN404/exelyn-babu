@@ -1,5 +1,5 @@
 """
-GitHub PR Reviewer - OpenHands Automation Script
+GitHub PR Reviewer - Exelyn Automation Script
 
 Cron-polls one or more GitHub repositories for open pull requests carrying the
 configured trigger label. A review is queued only when the latest matching
@@ -44,7 +44,7 @@ from github_client import github_paginate as _github_paginate
 # not code - so the constants stay as the defaults and config.json is the
 # override, rather than one path being expressed in terms of the other.
 REPOS = ["owner/repo"]
-TRIGGER_LABEL = "openhands-review"
+TRIGGER_LABEL = "exelyn-review"
 REVIEW_TONE = "thorough"
 REVIEW_STYLE_INSTRUCTIONS = ""
 # Path within the repository to a repo-specific review guide (e.g. the repo's
@@ -53,7 +53,7 @@ REVIEW_STYLE_INSTRUCTIONS = ""
 # review prompt so the guide is always applied deterministically, rather than
 # relying on the spawned agent's skill activation. Set to "" to disable.
 REPO_REVIEW_GUIDE_PATH = ".agents/skills/custom-codereview-guide.md"
-DEFAULT_OPENHANDS_URL = "http://localhost:8000"
+DEFAULT_EXELYN_URL = "http://localhost:8000"
 # The most new review conversations one scheduled scan may start, counted across
 # every configured repository rather than per repository. The scheduled scan
 # drains outstanding reviewer requests in oldest-request order, so a small bound
@@ -93,7 +93,7 @@ _CONFIG_TYPES: dict[str, type] = {
     "review_style_instructions": str,
     "repo_review_guide_path": str,
     "max_new_per_run": int,
-    "openhands_url": str,
+    "exelyn_url": str,
 }
 
 
@@ -182,7 +182,7 @@ def normalize_repo(value: str) -> str:
     if not _REPO_NAME_RE.match(repo):
         raise ValueError(
             f"{value!r} is not a repository. Use owner/repo, for example "
-            "OpenHands/automation."
+            "Exelyn/automation."
         )
     return repo
 
@@ -194,7 +194,7 @@ REVIEW_TONE = _CONFIG.get("review_tone", REVIEW_TONE)
 REVIEW_STYLE_INSTRUCTIONS = _CONFIG.get("review_style_instructions", REVIEW_STYLE_INSTRUCTIONS)
 REPO_REVIEW_GUIDE_PATH = _CONFIG.get("repo_review_guide_path", REPO_REVIEW_GUIDE_PATH)
 MAX_NEW_PER_RUN = _CONFIG.get("max_new_per_run", MAX_NEW_PER_RUN)
-DEFAULT_OPENHANDS_URL = _CONFIG.get("openhands_url", DEFAULT_OPENHANDS_URL)
+DEFAULT_EXELYN_URL = _CONFIG.get("exelyn_url", DEFAULT_EXELYN_URL)
 
 DONE_DEBOUNCE = 15
 TERMINAL_STATUSES = {"idle", "finished", "error", "stuck"}
@@ -311,7 +311,7 @@ def _state_dir() -> Path:
     if workspace_base:
         root = Path(workspace_base).resolve().parent.parent
     else:
-        root = Path.home() / ".openhands" / "workspaces"
+        root = Path.home() / ".exelyn" / "workspaces"
     state_dir = root / "automation-state"
     state_dir.mkdir(parents=True, exist_ok=True)
     return state_dir
@@ -398,7 +398,7 @@ def _resolve_github_token() -> str:
         pass
     raise RuntimeError(
         "GITHUB_PERSONAL_ACCESS_TOKEN secret is not set. "
-        "Go to OpenHands Settings → Secrets and add your GitHub Personal Access Token."
+        "Go to Exelyn Settings → Secrets and add your GitHub Personal Access Token."
     )
 
 
@@ -780,7 +780,7 @@ def _review_key(pr_number: int, label_event_id: int | str) -> str:
 
 
 def _with_ai_disclosure(body: str) -> str:
-    disclosure = "_This comment was posted by an AI agent (OpenHands)._"
+    disclosure = "_This comment was posted by an AI agent (Exelyn)._"
     body = (body or "").strip()
     if disclosure.lower() in body.lower():
         return body
@@ -811,11 +811,11 @@ def _with_llm_provenance(body: str, profile: str, model: str) -> str:
 # The review agent copies this hidden marker, naming its own conversation, into
 # the review body; the deterministic script then annotates only the reviews
 # that carry exactly one marker, and only that conversation's own.
-_REVIEW_RUN_MARKER_RE = re.compile(r"<!-- openhands-review-run: ([0-9A-Za-z-]+) -->")
+_REVIEW_RUN_MARKER_RE = re.compile(r"<!-- exelyn-review-run: ([0-9A-Za-z-]+) -->")
 
 
 def _review_run_marker(conversation_id: str) -> str:
-    return f"<!-- openhands-review-run: {conversation_id} -->"
+    return f"<!-- exelyn-review-run: {conversation_id} -->"
 
 
 def _own_reviews(reviews: list[dict], conversation_id: str) -> list[dict]:
@@ -1032,7 +1032,7 @@ def _build_review_prompt(
         "If GitHub forbids the configured bot from approving its own PR, retry the clean review with "
         "`event: COMMENT` and keep the approved verdict.\n"
         "10. Begin the review body with this disclosure: "
-        f"`_This review was posted by an AI agent (OpenHands)._`{run_marker}\n"
+        f"`_This review was posted by an AI agent (Exelyn)._`{run_marker}\n"
         "11. Separate code correctness from merge readiness. Never end with APPROVED while "
         "material findings or required checks/evidence remain unresolved. Missing evidence "
         "is not itself a code defect. "
@@ -1051,7 +1051,7 @@ def _process_review_request(
     github_token: str,
     agent_url: str,
     api_key: str,
-    openhands_url: str,
+    exelyn_url: str,
     repo: str,
     pr: dict,
     label_event: dict,
@@ -1135,13 +1135,13 @@ def _process_review_request(
     persist()
     print(f"  Created review conversation {conv_id}")
 
-    conv_url = f"{openhands_url}/conversations/{conv_id}"
+    conv_url = f"{exelyn_url}/conversations/{conv_id}"
     _post_github_comment(
         github_token,
         repo,
         number,
         _with_ai_disclosure(
-            "🤖 **OpenHands is reviewing this PR.**\n\n"
+            "🤖 **Exelyn is reviewing this PR.**\n\n"
             f"Trigger label: `{TRIGGER_LABEL}`\n"
             f"Label event: `{label_event_id}` at `{label_event.get('created_at', '?')}`\n"
             f"Head commit: `{head_sha}`\n"
@@ -1212,7 +1212,7 @@ def _check_conversation_completion(
             pr_number,
             _with_llm_provenance(
                 _with_ai_disclosure(
-                    f"⚠️ **OpenHands PR Reviewer encountered a problem** at commit `{reviewed_sha[:12]}` "
+                    f"⚠️ **Exelyn PR Reviewer encountered a problem** at commit `{reviewed_sha[:12]}` "
                     f"(status: `{status}`).\n\n{final}".strip()
                 ),
                 llm_profile,
@@ -1252,7 +1252,7 @@ def _check_conversation_completion(
                 _with_llm_provenance(
                     _with_ai_disclosure(
                         final
-                        or f"✅ **OpenHands completed the review for commit `{reviewed_sha[:12]}`.** No review text was produced."
+                        or f"✅ **Exelyn completed the review for commit `{reviewed_sha[:12]}`.** No review text was produced."
                     ),
                     llm_profile,
                     llm_model,
@@ -1272,7 +1272,7 @@ def _process_repo(
     github_token: str,
     agent_url: str,
     api_key: str,
-    openhands_url: str,
+    exelyn_url: str,
 ) -> str | None:
     """Poll one repository end to end. Its state is loaded and saved here, so a
     failure in another repository cannot discard this one's progress."""
@@ -1332,7 +1332,7 @@ def _process_repo(
             continue
 
         conv_id = _process_review_request(
-            github_token, agent_url, api_key, openhands_url, repo, fresh_pr, label_event, reviews, persist
+            github_token, agent_url, api_key, exelyn_url, repo, fresh_pr, label_event, reviews, persist
         )
         if conv_id:
             last_conversation_id = conv_id
@@ -1368,9 +1368,9 @@ def main() -> str | None:
     _verify_token(github_token)
 
     try:
-        openhands_url = get_secret("OPENHANDS_URL").rstrip("/") or DEFAULT_OPENHANDS_URL
+        exelyn_url = get_secret("EXELYN_URL").rstrip("/") or DEFAULT_EXELYN_URL
     except Exception:
-        openhands_url = DEFAULT_OPENHANDS_URL
+        exelyn_url = DEFAULT_EXELYN_URL
 
     last_conversation_id = None
     failures = []
@@ -1378,7 +1378,7 @@ def main() -> str | None:
         # One repository failing must not stop the others from being polled.
         try:
             repo = normalize_repo(configured)
-            conv_id = _process_repo(repo, github_token, agent_url, api_key, openhands_url)
+            conv_id = _process_repo(repo, github_token, agent_url, api_key, exelyn_url)
             if conv_id:
                 last_conversation_id = conv_id
         except Exception as exc:

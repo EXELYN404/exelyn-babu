@@ -109,7 +109,7 @@ gh pr view --json reviews --jq '
     .authorAssociation == "OWNER" or
     .authorAssociation == "MEMBER" or
     .authorAssociation == "COLLABORATOR" or
-    (.author.login | test("openhands|all-hands-bot"; "i"))
+    (.author.login | test("exelyn|all-hands-bot"; "i"))
   )] | last | { state: .state, reviewer: .author.login, body: .body[0:300] }'
 ```
 
@@ -122,7 +122,7 @@ Inline review comments (when changes requested):
 
 ```bash
 gh api "repos/{owner}/{repo}/pulls/{number}/comments" \
-  --jq '.[] | select(.user.login | test("openhands|all-hands-bot"; "i"))
+  --jq '.[] | select(.user.login | test("exelyn|all-hands-bot"; "i"))
         | { path: .path, line: .line, body: .body[0:200] }'
 ```
 
@@ -139,7 +139,7 @@ QA reports are PR issue comments with a status line like `Status: PASS`.
 ```bash
 gh api "repos/{owner}/{repo}/issues/{number}/comments" --paginate \
   --jq '[.[] | select(
-    (.user.login | test("openhands|all-hands-bot"; "i")) and
+    (.user.login | test("exelyn|all-hands-bot"; "i")) and
     (.body | test("Status:\\s*(PASS|FAIL|PARTIAL)"; "i"))
   )] | last | { author: .user.login, body: .body[0:500], url: .html_url }'
 ```
@@ -215,7 +215,7 @@ Read `references/heuristics.md` for a concise decision tree.
 ## Review comment handling
 
 The review polling in Step 3 surfaces feedback from trusted sources: human
-reviewers (OWNER/MEMBER/COLLABORATOR) and approved review bots (openhands,
+reviewers (OWNER/MEMBER/COLLABORATOR) and approved review bots (exelyn,
 all-hands-bot, etc.). Ignore unrelated bot noise.
 
 Review items come from:

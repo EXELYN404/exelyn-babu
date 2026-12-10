@@ -4,8 +4,11 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const DIR = path.join(ROOT, 'memory', 'checkpoints');
+const DIR = process.env.EXELYN_CHECKPOINTS_DIR
+  ? path.resolve(process.env.EXELYN_CHECKPOINTS_DIR)
+  : path.join(ROOT, 'memory', 'checkpoints');
 const INDEX = path.join(DIR, 'index.json');
+const REDO = path.join(DIR, 'redo.json');
 
 function readIndex() {
   try {
@@ -92,4 +95,65 @@ function restoreTurn(turnId) {
   return { ok: true, turnId, restored: Array.from(new Set(restored)) };
 }
 
-module.exports = { create, list, restore, latest, listTurn, lastTurn, restoreTurn, DIR };
+function readRedo() {
+  try {
+    if (!fs.existsSync(REDO)) return [];
+    const data = JSON.parse(fs.readFileSync(REDO, 'utf8'));
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeRedo(items) {
+  fs.mkdirSync(DIR, { recursive: true });
+  fs.writeFileSync(REDO, JSON.stringify(items.slice(-100), null, 2));
+}
+
+function undoTurn(turnId) {
+  const items = listTurn(turnId);
+  if (!items.length) return { ok: false, error: `Turn ${turnId} tidak punya checkpoint.` };
+  const redoId = `redo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const redoItems = [];
+  const seen = new Set();
+  for (const item of items) {
+    if (seen.has(item.path)) continue;
+    seen.add(item.path);
+    redoItems.push(create(item.path, `redo ${item.label}`, { turnId: redoId }));
+  }
+  const result = restoreTurn(turnId);
+  if (!result.ok) return result;
+  const batches = readRedo();
+  batches.push({ id: redoId, turnId, items: redoItems.map((item) => item.id), ts: Date.now() });
+  writeRedo(batches);
+  return { ...result, redoId };
+}
+
+function redoBatch(id) {
+  const batches = readRedo();
+  const batch = id
+    ? batches.find((item) => item.id === id)
+    : batches[batches.length - 1];
+  if (!batch) return { ok: false, error: 'Tidak ada redo yang tersedia.' };
+  const restored = [];
+  const errors = [];
+  for (const checkpointId of (batch.items || []).slice().reverse()) {
+    const result = restore(checkpointId);
+    if (result.ok) restored.push(result.path);
+    else errors.push(result.error);
+  }
+  if (!restored.length) {
+    return { ok: false, error: errors[0] || 'Redo gagal.' };
+  }
+  writeRedo(batches.filter((item) => item.id !== batch.id));
+  return { ok: true, redoId: batch.id, turnId: batch.turnId, restored: Array.from(new Set(restored)) };
+}
+
+function lastRedo() {
+  return readRedo().slice(-1)[0] || null;
+}
+
+module.exports = {
+  create, list, restore, latest, listTurn, lastTurn, restoreTurn,
+  undoTurn, redoBatch, lastRedo, DIR,
+};

@@ -29,7 +29,7 @@ from maintainer_handoff import (
 # never approval. When the required set cannot be read, the gate falls back to
 # every current-head check and workflow run, so a red head still blocks.
 SCAN_WINDOW = 10
-CHECK_GATE_MARKER = "<!-- openhands-review-gate:"
+CHECK_GATE_MARKER = "<!-- exelyn-review-gate:"
 NON_BLOCKING_CHECK_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
 # GitHub parks a fork head's workflow runs at this conclusion until a maintainer
 # approves them. Such a run is waiting on a person, not failing, so the gate

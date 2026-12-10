@@ -3,12 +3,12 @@ Jira issue-to-PR poller — reads all configuration from config.json in the same
 
 config.json fields:
   jira_mcp_server        Settings name of the connected Atlassian Rovo MCP server. When set,
-                         Jira is reached through it (OpenHands Cloud and Enterprise only)
+                         Jira is reached through it (Exelyn Cloud and Enterprise only)
                          and no Jira credential is configured here
   jira_cloud_id          Atlassian cloud id of the Jira site; required with jira_mcp_server
   jira_base_url          e.g. "https://yourcompany.atlassian.net"; without jira_mcp_server
   jira_email             Atlassian account email used for Basic auth; without jira_mcp_server
-  jira_token_secret      Name of the OpenHands secret holding the Jira API token
+  jira_token_secret      Name of the Exelyn secret holding the Jira API token
   jira_label             Label to watch for (default: "create-pr")
   max_new_per_run        Max conversations dispatched per run (default: 5)
   git_provider           Where the ticket's repository lives: "github" (default), "gitlab"
@@ -18,8 +18,8 @@ The target repository is NOT configured here. Each Jira ticket body must name it
 (owner/repo on GitHub, group/project or a URL on GitLab, workspace/repo on Bitbucket);
 the spawned agent extracts it from the ticket text.
 
-Runs against a local agent server (AGENT_SERVER_URL is injected) or on OpenHands Cloud
-(OPENHANDS_CLOUD_API_URL / OPENHANDS_API_KEY / SANDBOX_ID are injected instead).
+Runs against a local agent server (AGENT_SERVER_URL is injected) or on Exelyn Cloud
+(EXELYN_CLOUD_API_URL / EXELYN_API_KEY / SANDBOX_ID are injected instead).
 """
 import base64, json, os, re, sys, tempfile, urllib.error, urllib.parse, urllib.request, uuid
 from datetime import datetime, timezone
@@ -91,7 +91,7 @@ Delivering through Bitbucket:
 """,
     },
 }
-# How often a conversation that OpenHands Cloud failed to start is started again.
+# How often a conversation that Exelyn Cloud failed to start is started again.
 MAX_START_ATTEMPTS = 3
 
 # Only a local run is handed the agent server's URL.
@@ -138,7 +138,7 @@ def kv_set(key, value):
 def _state_file_path():
     workspace_base = os.environ.get("WORKSPACE_BASE", "")
     root = (Path(workspace_base).resolve().parent.parent if workspace_base
-            else Path.home() / ".openhands" / "workspaces")
+            else Path.home() / ".exelyn" / "workspaces")
     state_dir = root / "automation-state"
     state_dir.mkdir(parents=True, exist_ok=True)
     payload       = json.loads(os.environ.get("AUTOMATION_EVENT_PAYLOAD", "{}"))
@@ -180,8 +180,8 @@ def get_secret(name):
     if IS_LOCAL:
         url = f"{os.environ['AGENT_SERVER_URL'].rstrip('/')}/api/settings/secrets/{name}"
     else:
-        # Cloud: the OpenHands Cloud API serves the secrets of this run's sandbox.
-        cloud_url = os.environ.get("OPENHANDS_CLOUD_API_URL", "").rstrip("/")
+        # Cloud: the Exelyn Cloud API serves the secrets of this run's sandbox.
+        cloud_url = os.environ.get("EXELYN_CLOUD_API_URL", "").rstrip("/")
         sandbox_id = os.environ.get("SANDBOX_ID", "")
         url = f"{cloud_url}/api/v1/sandboxes/{sandbox_id}/settings/secrets/{name}"
     with urllib.request.urlopen(urllib.request.Request(
@@ -199,7 +199,7 @@ def fire_callback(status="COMPLETED", error=None):
         body["error"] = error
     # Cloud runs are not given a callback key; they authenticate with their API key.
     api_key = (os.environ.get("AUTOMATION_CALLBACK_API_KEY")
-               or os.environ.get("OPENHANDS_API_KEY", ""))
+               or os.environ.get("EXELYN_API_KEY", ""))
     try:
         urllib.request.urlopen(urllib.request.Request(
             url, data=json.dumps(body).encode(),
@@ -229,7 +229,7 @@ def extract_adf_text(adf):
 def call_mcp_tool(name, arguments):
     """Call a tool on the connected MCP server and return its text output.
 
-    OpenHands makes the call with the credentials the user stored when connecting
+    Exelyn makes the call with the credentials the user stored when connecting
     the server, so this run holds no Jira credential of its own.
     """
     server = urllib.parse.quote(JIRA_MCP_SERVER, safe="")
@@ -317,13 +317,13 @@ def post_jira_comment(issue_key, auth_header, text):
 
 
 def _cloud_request(method, path, body=None):
-    """Call the OpenHands Cloud API with the API key this run was given."""
-    cloud_url = os.environ.get("OPENHANDS_CLOUD_API_URL", "").rstrip("/")
+    """Call the Exelyn Cloud API with the API key this run was given."""
+    cloud_url = os.environ.get("EXELYN_CLOUD_API_URL", "").rstrip("/")
     req = urllib.request.Request(
         f"{cloud_url}{path}",
         data=json.dumps(body).encode() if body is not None else None,
         headers={
-            "Authorization": f"Bearer {os.environ.get('OPENHANDS_API_KEY', '')}",
+            "Authorization": f"Bearer {os.environ.get('EXELYN_API_KEY', '')}",
             "Content-Type":  "application/json",
         },
         method=method,
@@ -333,21 +333,21 @@ def _cloud_request(method, path, body=None):
             raw = r.read()
     except urllib.error.HTTPError as exc:
         body_text = exc.read().decode(errors="replace")
-        raise RuntimeError(f"OpenHands API {method} {path} failed {exc.code}: {body_text[:500]}") from exc
+        raise RuntimeError(f"Exelyn API {method} {path} failed {exc.code}: {body_text[:500]}") from exc
     return json.loads(raw) if raw.strip() else {}
 
 
 def start_cloud_conversation(title, prompt):
-    """Ask the OpenHands Cloud API to start a conversation.
+    """Ask the Exelyn Cloud API to start a conversation.
 
-    OpenHands Cloud runs it in its own sandbox with the user's LLM, MCP servers,
+    Exelyn Cloud runs it in its own sandbox with the user's LLM, MCP servers,
     secrets and connected git provider (e.g. the native GitHub integration).
 
     The API answers with the task that starts the conversation, not with a
     started conversation, so this returns the conversation's URL and that task's
     id for a later run to confirm (settle_cloud_starts).
     """
-    cloud_url       = os.environ.get("OPENHANDS_CLOUD_API_URL", "").rstrip("/")
+    cloud_url       = os.environ.get("EXELYN_CLOUD_API_URL", "").rstrip("/")
     conversation_id = uuid.uuid4().hex
     body = {
         "conversation_id": conversation_id,
@@ -366,7 +366,7 @@ def start_cloud_conversation(title, prompt):
 
 
 def settle_cloud_starts(state, processed_keys, auth_header):
-    """Confirm the conversations earlier runs asked OpenHands Cloud to start.
+    """Confirm the conversations earlier runs asked Exelyn Cloud to start.
 
     A start can still fail after the API accepted it, for instance when its
     sandbox does not come up. Such an issue is released so the next poll starts
@@ -389,7 +389,7 @@ def settle_cloud_starts(state, processed_keys, auth_header):
 
     for key, entry in list(pending.items()):
         task = by_id.get(entry["task_id"])
-        # A task OpenHands no longer has says nothing about a failure, so it is
+        # A task Exelyn no longer has says nothing about a failure, so it is
         # settled like a started one rather than risk a second conversation.
         status = task["status"] if task else "READY"
         if status not in ("READY", "ERROR"):
@@ -406,7 +406,7 @@ def settle_cloud_starts(state, processed_keys, auth_header):
             print(f"Conversation for {key} did not start ({detail}); giving up")
             post_jira_comment(
                 key, auth_header,
-                f"OpenHands could not start a conversation for this issue: {detail}",
+                f"Exelyn could not start a conversation for this issue: {detail}",
             )
     state["pending_starts"]  = pending
     state["processed_keys"] = list(processed_keys)
@@ -424,7 +424,7 @@ try:
     # A cloud run starts in a fresh sandbox, so without the KV store the processed
     # issues (and the first-run baseline) would be forgotten after every run.
     if not IS_LOCAL and not kv_available():
-        raise RuntimeError("The automation KV store is required on OpenHands Cloud, "
+        raise RuntimeError("The automation KV store is required on Exelyn Cloud, "
                            "but AUTOMATION_KV_TOKEN is not set for this run.")
 
     if GIT_PROVIDER not in GIT_PROVIDERS:
@@ -439,8 +439,8 @@ try:
             f"{JIRA_EMAIL}:{jira_token}".encode()
         ).decode()
     elif IS_LOCAL:
-        # Only OpenHands Cloud and Enterprise call a connected MCP server for a run.
-        raise RuntimeError("jira_mcp_server needs OpenHands Cloud or Enterprise; "
+        # Only Exelyn Cloud and Enterprise call a connected MCP server for a run.
+        raise RuntimeError("jira_mcp_server needs Exelyn Cloud or Enterprise; "
                            "a local run reaches Jira with jira_token_secret.")
 
     state          = load_state()
@@ -482,7 +482,7 @@ try:
         sys.exit(0)
 
     # Start one agent conversation per new issue: via the agent server HTTP API on a
-    # local run, via the OpenHands Cloud API (start_cloud_conversation) on a cloud run.
+    # local run, via the Exelyn Cloud API (start_cloud_conversation) on a cloud run.
     if IS_LOCAL:
         agent_url   = os.environ.get("AGENT_SERVER_URL", "").rstrip("/")
         session_key = os.environ.get("SESSION_API_KEY") or os.environ.get("OH_SESSION_API_KEYS_0", "")

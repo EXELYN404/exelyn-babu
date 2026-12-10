@@ -9,7 +9,7 @@ Atlassian Rovo MCP server (see Step 1 in `SKILL.md`).
 
 1. Log in to [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens).
 2. Click **Create API token**.
-3. Give it a label (e.g., `openhands-create-pr`) and click **Create**.
+3. Give it a label (e.g., `exelyn-create-pr`) and click **Create**.
 4. Copy the token value - it is shown only once.
 
 ### Token for the event-based webhook setup
@@ -20,9 +20,9 @@ logged in as such an account - a classic API token, not one restricted to scopes
 store it under its own name, for example `JIRA_ADMIN_TOKEN`. It is needed only while the
 webhook is set up, changed or deleted, and can be removed from the secrets afterwards.
 
-### Store the token as an OpenHands secret
+### Store the token as an Exelyn secret
 
-Navigate to **Settings → Secrets** in the OpenHands UI and add a new secret:
+Navigate to **Settings → Secrets** in the Exelyn UI and add a new secret:
 
 | Field | Value |
 |---|---|
@@ -44,12 +44,12 @@ The Jira Cloud REST API v3 requires this for all authenticated requests.
 ## Git Provider Access
 
 The spawned agent conversation clones the target repository, pushes a new branch, and
-opens the pull or merge request. On OpenHands Cloud and Enterprise it uses the connected
+opens the pull or merge request. On Exelyn Cloud and Enterprise it uses the connected
 integration for the provider named by `git_provider` (GitHub, GitLab or Bitbucket). With
 only an MCP connection (GitHub's with its saved token, GitLab's, or Atlassian Rovo for
 Bitbucket) it commits through the tools instead, and reads a private repository through
 them rather than cloning it. On a local Agent Canvas a token for the provider must be
-stored as an OpenHands secret.
+stored as an Exelyn secret.
 
 ### GitHub
 
@@ -74,7 +74,7 @@ Store a personal access token with the `api` scope and at least the Developer ro
 target projects under the name `GITLAB_TOKEN`.
 
 Calling GitLab MCP directly, to commit without a token, needs GitLab 19.4 or later, where its
-branch, commit and repository tools first appear. On OpenHands Cloud and Enterprise the token
+branch, commit and repository tools first appear. On Exelyn Cloud and Enterprise the token
 of the user's GitLab sign-in or connected integration reaches the conversation as
 `GITLAB_TOKEN`, so on an older GitLab sign in with GitLab or connect it under Settings ->
 Integrations, and store this secret only if neither is possible.
@@ -90,11 +90,11 @@ type and permissions.
 
 | Field | Required | Default | Description |
 |---|---|---|---|
-| `jira_mcp_server` | ❌ | - | Name the connected Atlassian Rovo MCP server is stored under. When set, the poller reaches Jira through it (OpenHands Cloud and Enterprise only) and the three fields after `jira_cloud_id` are not used |
+| `jira_mcp_server` | ❌ | - | Name the connected Atlassian Rovo MCP server is stored under. When set, the poller reaches Jira through it (Exelyn Cloud and Enterprise only) and the three fields after `jira_cloud_id` are not used |
 | `jira_cloud_id` | with `jira_mcp_server` | - | Atlassian cloud id of the Jira site |
 | `jira_base_url` | without `jira_mcp_server` | - | Full URL of your Atlassian instance, e.g. `https://acme.atlassian.net` |
 | `jira_email` | without `jira_mcp_server` | - | Email address of the Atlassian account that owns the API token |
-| `jira_token_secret` | ❌ | `"JIRA_CLOUD_KEY"` | Name of the OpenHands secret holding the Jira API token |
+| `jira_token_secret` | ❌ | `"JIRA_CLOUD_KEY"` | Name of the Exelyn secret holding the Jira API token |
 | `jira_label` | ❌ | `"create-pr"` | Jira issue label to watch for |
 | `git_provider` | ❌ | `"github"` | `github`, `gitlab` or `bitbucket` - the provider the ticket names its repository on; changes only the prompt |
 
@@ -175,7 +175,7 @@ The response is `SearchAndReconcileResults`; the script reads the `issues` array
 ### Conversation started but no PR or MR appears
 
 - The spawned conversation inherits the user's agent/LLM settings. Check the conversation
-  in the OpenHands UI (it appears in the conversations list under the automation run).
+  in the Exelyn UI (it appears in the conversations list under the automation run).
 - The connected integration or token may lack the scope to push or open the request
   (GitHub `repo`, GitLab `api` with the Developer role).
 - The target repo's default branch may be protected; the token must have bypass permission,

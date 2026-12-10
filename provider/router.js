@@ -6,6 +6,7 @@ const { redactSecrets, safeErrorMessage } = require('../utils/redact');
 const SUPPORTED = ['gemini', 'nvidia', 'groq', 'openrouter', 'ollama', 'openai'];
 
 function currentProvider() {
+  if (require('../agent/offline').isEnabled()) return 'ollama';
   return process.env.AI_PROVIDER || 'nvidia';
 }
 
@@ -119,7 +120,9 @@ async function call(prompt, options = {}) {
     return await p.call(prompt, opts);
   };
 
-  const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])].filter(hasKey);
+  const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])]
+    .filter(hasKey)
+    .filter((name) => require('../agent/offline').providerAllowed(name));
   if (candidates.length === 0) {
     throw new Error('Tidak ada provider dengan API key. Isi .env atau jalankan /setup.');
   }
@@ -149,7 +152,9 @@ async function stream(prompt, options = {}, onToken) {
     throw new Error(`Provider "${provider}" tidak dikenal. Pilih: ${SUPPORTED.join(', ')}`);
   }
 
-  const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])].filter(hasKey);
+  const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])]
+    .filter(hasKey)
+    .filter((name) => require('../agent/offline').providerAllowed(name));
   if (candidates.length === 0) {
     throw new Error('Tidak ada provider dengan API key. Isi .env atau jalankan /setup.');
   }
@@ -214,6 +219,7 @@ async function chat(messages, options = {}) {
   const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])]
     .filter((name) => name !== provider || hasKey(provider))
     .filter(hasKey)
+    .filter((name) => require('../agent/offline').providerAllowed(name))
     .filter(providerHasNative);
   if (!candidates.length) {
     const error = new Error('Provider ini belum mendukung native tool calls.');

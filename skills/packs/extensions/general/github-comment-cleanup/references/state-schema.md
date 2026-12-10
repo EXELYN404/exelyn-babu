@@ -77,7 +77,7 @@ the clone, while a blob SHA changes exactly when the content does.
 ```jsonc
 {
   "conversation_id": "...",
-  "branch": "openhands/comment-cleanup/2026-10-28-a1b2c3",
+  "branch": "exelyn/comment-cleanup/2026-10-28-a1b2c3",
   "started_at": "2026-10-28T09:00:05+00:00",
   "started_ts": 1793178005.0,
   "files": {"src/app.py": "<original sha>"},   // exactly what the agent was given

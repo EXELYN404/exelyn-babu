@@ -2,11 +2,11 @@
 name: github-repo-monitor
 description: >
   This skill should be used when the user asks to "monitor a GitHub repository",
-  "watch GitHub for issues or PRs", "respond to @OpenHands mentions on GitHub",
-  "set up an OpenHands GitHub integration", "trigger OpenHands from a GitHub
+  "watch GitHub for issues or PRs", "respond to @Exelyn mentions on GitHub",
+  "set up an Exelyn GitHub integration", "trigger Exelyn from a GitHub
   comment", or "poll a GitHub repo for a trigger phrase". Guides the user
   through creating a cron automation that polls a single repository and starts
-  an OpenHands conversation whenever a configurable trigger phrase is detected
+  an Exelyn conversation whenever a configurable trigger phrase is detected
   in an issue or PR comment.
 triggers:
   - /github-monitor:poll
@@ -19,10 +19,10 @@ configurable schedule (default: every minute).
 Windows PowerShell equivalents for the setup, packaging, upload, and API-check shell snippets are in `references/windows.md`.
 
 When a comment on an issue or PR contains the **trigger phrase**
-(default: `@OpenHands`), and its author is allowed to trigger work, it:
+(default: `@Exelyn`), and its author is allowed to trigger work, it:
 
 1. Posts a GitHub comment acknowledging the request with a conversation link.
-2. Creates an OpenHands conversation pre-loaded with the issue/PR title, body,
+2. Creates an Exelyn conversation pre-loaded with the issue/PR title, body,
    labels, and recent comment history for full context.
 3. Lets the agent answer the request, and - when asked to change something and
    `WORK_MODE` is `implement` - do the work on a branch, push it, and update an
@@ -40,7 +40,7 @@ On every subsequent run:
 - When a conversation goes idle/finished/error the agent's final response
   is posted back as a GitHub comment.
 
-> **Local mode only.** This automation targets the local OpenHands setup
+> **Local mode only.** This automation targets the local Exelyn setup
 > (`dev:automation` stack). A cloud/webhook variant is out of scope here.
 
 ---
@@ -53,7 +53,7 @@ The script imports shared GitHub transport from
 
 ### Required secret
 
-Verify that the following secret is set in **OpenHands Settings → Secrets**
+Verify that the following secret is set in **Exelyn Settings → Secrets**
 before proceeding:
 
 | Secret name | Token type | Minimum permissions |
@@ -76,7 +76,7 @@ function without GitHub credentials.
 
 | Secret name | Default | Purpose |
 |---|---|---|
-| `OPENHANDS_URL` | `http://localhost:8000` | Base URL used to build conversation links in GitHub comments |
+| `EXELYN_URL` | `http://localhost:8000` | Base URL used to build conversation links in GitHub comments |
 
 ---
 
@@ -89,7 +89,7 @@ Follow these steps in order.
 Fetch the secret and run the `curl` check above.
 
 - If the secret is absent: tell the user
-  *"GITHUB_PERSONAL_ACCESS_TOKEN is not set. Please add it in OpenHands Settings → Secrets
+  *"GITHUB_PERSONAL_ACCESS_TOKEN is not set. Please add it in Exelyn Settings → Secrets
   (classic PAT with `repo` or `public_repo` scope, or a fine-grained PAT
   with Issues: Read and Write, plus Contents: Read and Write when the agent
   is allowed to implement)."* Then stop.
@@ -127,16 +127,16 @@ else:
 
 ### Step 3  -  Collect trigger phrase
 
-Ask the user: *"What trigger phrase should OpenHands respond to?
-(Press Enter to use the default: `@OpenHands`)"*
+Ask the user: *"What trigger phrase should Exelyn respond to?
+(Press Enter to use the default: `@Exelyn`)"*
 
 Accepted values: any non-empty string unlikely to appear by accident. The alias
-is plain text: it does not have to be `@openhands` and needs no GitHub account
+is plain text: it does not have to be `@exelyn` and needs no GitHub account
 of its own, so a repo can use its own handle (for example `@my-bot`) to keep
 this automation apart from the hosted mention bot. Matching is case-insensitive
 and ends on a word boundary, so `@my-bot` does not fire on `@my-bot-extra`.
 
-Record as `TRIGGER_PHRASE`. Default: `"@openhands"`. Mention that the alias can
+Record as `TRIGGER_PHRASE`. Default: `"@exelyn"`. Mention that the alias can
 also be changed later without a code edit by setting `GITHUB_TRIGGER_PHRASE` in
 the automation's environment.
 
@@ -213,12 +213,12 @@ constant substitutions near the top of the file:
 | Placeholder | Replace with |
 |---|---|
 | `REPO = "owner/repo"` | `REPO = "{owner_repo}"` |
-| `TRIGGER_PHRASE = "@openhands"` | `TRIGGER_PHRASE = "{trigger_phrase_lower}"` |
+| `TRIGGER_PHRASE = "@exelyn"` | `TRIGGER_PHRASE = "{trigger_phrase_lower}"` |
 | `EVENT_TYPES = ["issue_comment"]` | `EVENT_TYPES = {event_types_list}` |
 | `ALLOWED_GITHUB_LOGINS = ["<TOKEN_OWNER>"]` | `ALLOWED_GITHUB_LOGINS = {allowed_logins_list}` |
 | `AUTHORIZATION = "repo_write"` | `AUTHORIZATION = "{authorization}"` |
 | `WORK_MODE = "implement"` | `WORK_MODE = "{work_mode}"` |
-| `DEFAULT_OPENHANDS_URL = "http://localhost:8000"` | `DEFAULT_OPENHANDS_URL = "{url}"` (keep default if the user has no preference) |
+| `DEFAULT_EXELYN_URL = "http://localhost:8000"` | `DEFAULT_EXELYN_URL = "{url}"` (keep default if the user has no preference) |
 
 Run these commands from this skill's directory and write the customised script
 to a temporary build directory:
@@ -239,8 +239,8 @@ Fix any syntax errors before proceeding.
 
 Determine the Automation backend URL and auth from the `<RUNTIME_SERVICES>`
 block in your system context:
-- Use the **Automation backend** `url_from_agent` as `OPENHANDS_HOST`
-- Auth: `X-Session-API-Key: $OPENHANDS_AUTOMATION_API_KEY`
+- Use the **Automation backend** `url_from_agent` as `EXELYN_HOST`
+- Auth: `X-Session-API-Key: $EXELYN_AUTOMATION_API_KEY`
 
 If no Automation backend is listed in `<RUNTIME_SERVICES>`, stop and tell
 the user to start the full automation stack.
@@ -248,12 +248,12 @@ the user to start the full automation stack.
 ```bash
 tar -czf /tmp/github-monitor.tar.gz -C /tmp/github-monitor-build .
 
-# OPENHANDS_HOST: read from <RUNTIME_SERVICES> Automation backend url_from_agent
-OPENHANDS_HOST="<automation-url-from-runtime-services>"
+# EXELYN_HOST: read from <RUNTIME_SERVICES> Automation backend url_from_agent
+EXELYN_HOST="<automation-url-from-runtime-services>"
 
 TARBALL_PATH=$(curl -s -X POST \
-  "${OPENHANDS_HOST}/api/automation/v1/uploads?name=github-repo-monitor" \
-  -H "X-Session-API-Key: $OPENHANDS_AUTOMATION_API_KEY" \
+  "${EXELYN_HOST}/api/automation/v1/uploads?name=github-repo-monitor" \
+  -H "X-Session-API-Key: $EXELYN_AUTOMATION_API_KEY" \
   -H "Content-Type: application/gzip" \
   --data-binary @/tmp/github-monitor.tar.gz \
   | python3 -c "import json,sys; print(json.load(sys.stdin)['tarball_path'])")
@@ -264,8 +264,8 @@ echo "Uploaded: $TARBALL_PATH"
 ### Step 10  -  Create the automation
 
 ```bash
-curl -s -X POST "${OPENHANDS_HOST}/api/automation/v1" \
-  -H "X-Session-API-Key: $OPENHANDS_AUTOMATION_API_KEY" \
+curl -s -X POST "${EXELYN_HOST}/api/automation/v1" \
+  -H "X-Session-API-Key: $EXELYN_AUTOMATION_API_KEY" \
   -H "Content-Type: application/json" \
   -d "{
     \"name\": \"GitHub Monitor: {owner}/{repo}\",
@@ -292,10 +292,10 @@ Tell the user:
 > - Who may trigger work: `{authorization}`
 > - What the agent may do: `{work_mode}`
 > - Polling schedule: `{cron_schedule}`
-> - State file: `~/.openhands/workspaces/automation-state/github_poller_{id}.json`
+> - State file: `~/.exelyn/workspaces/automation-state/github_poller_{id}.json`
 >
 > From a GitHub login that is allowed to trigger work, post a comment containing `{phrase}` on any
-> issue or PR in `{owner}/{repo}` to test it. OpenHands will acknowledge with
+> issue or PR in `{owner}/{repo}` to test it. Exelyn will acknowledge with
 > a comment and a link to the new conversation.
 
 ---
@@ -325,7 +325,7 @@ Each cron run executes `main.py`, which:
      a new conversation if the old one is unreachable.
    - **No conversation** → fetches full context (title, body, labels, last
      10 comments) and creates a new conversation with a detailed prompt.
-   - Posts a GitHub comment: *"🤖 OpenHands is on it! View progress: {url}"*
+   - Posts a GitHub comment: *"🤖 Exelyn is on it! View progress: {url}"*
 6. **Checks active conversations** for completion:
    - If `status ∈ {idle, finished, error, stuck}` and enough time has passed
      since creation (debounce), fetches the agent's final response and posts
@@ -348,7 +348,7 @@ Each cron run executes `main.py`, which:
 - **`scripts/main.py`**  -  The complete automation script. Customise the seven
   constants at the top (`REPO`, `TRIGGER_PHRASE`, `EVENT_TYPES`,
   `ALLOWED_GITHUB_LOGINS`, `AUTHORIZATION`, `WORK_MODE`,
-  `DEFAULT_OPENHANDS_URL`) before packaging.
+  `DEFAULT_EXELYN_URL`) before packaging.
 
 ---
 
@@ -359,9 +359,9 @@ Each cron run executes `main.py`, which:
 | Bot doesn't respond to comments | `GITHUB_PERSONAL_ACCESS_TOKEN` missing or wrong scopes | Verify token with `curl /user`; check scopes in Step 1 |
 | "Bad credentials" in run logs | Token expired | Rotate token and update the secret in Settings |
 | 404 on repo access | Repo name wrong or token has no access | Re-check `owner/repo` spelling; add token as collaborator |
-| Comments posted but no conversation created | Agent server URL wrong | Check `OPENHANDS_URL` secret and `AGENT_SERVER_URL` env var |
+| Comments posted but no conversation created | Agent server URL wrong | Check `EXELYN_URL` secret and `AGENT_SERVER_URL` env var |
 | Same comment processed twice | `processed_comment_ids` cleared | State file was deleted; harmless but duplicate comment may appear |
-| Summary never posted | Conversation stuck in `running` | Open the conversation in the OpenHands UI; agent may need input |
+| Summary never posted | Conversation stuck in `running` | Open the conversation in the Exelyn UI; agent may need input |
 | No events detected after first run | `last_poll` in the future | Delete the state file to reset; it will be recreated on next run |
 | Comment has the trigger phrase but nothing happens | Its author lacks write permission on the repository | Expected with `AUTHORIZATION = "repo_write"`; make the author a collaborator, add their login to `ALLOWED_GITHUB_LOGINS`, or switch to `"anyone"` |
 | Agent replies but never changes code | `WORK_MODE` is `"reply"` | Re-create the automation with `WORK_MODE = "implement"` |

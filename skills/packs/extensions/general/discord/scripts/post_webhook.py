@@ -30,7 +30,7 @@ def _request_json(url: str, payload: dict[str, object], *, wait: bool, max_retri
 
     headers = {
         "Content-Type": "application/json",
-        "User-Agent": "OpenHands-DiscordSkill/1.0 (+https://github.com/OpenHands/skills)",
+        "User-Agent": "Exelyn-DiscordSkill/1.0 (+https://github.com/EXELYN404/exelyn-skills)",
     }
 
     return post_json(

@@ -1,5 +1,5 @@
 """
-GitHub Issue to PR - OpenHands Automation Script
+GitHub Issue to PR - Exelyn Automation Script
 
 Cron-polls one or more GitHub repositories for open issues carrying the
 configured trigger label. Work is queued only when the latest matching GitHub
@@ -48,8 +48,8 @@ from github_client import github_paginate as _github_paginate
 # not code - so the constants stay as the defaults and config.json is the
 # override, rather than one path being expressed in terms of the other.
 REPOS = ["owner/repo"]
-TRIGGER_LABEL = "openhands"
-BRANCH_PREFIX = "openhands/issue"
+TRIGGER_LABEL = "exelyn"
+BRANCH_PREFIX = "exelyn/issue"
 DRAFT_PULL_REQUEST = True
 MAX_NEW_PER_RUN = 3
 # Secrets forwarded to the agent conversation, by name. The GitHub token is
@@ -60,10 +60,10 @@ MAX_NEW_PER_RUN = 3
 # can reach. Add another name only when the repository's own build needs it,
 # such as a package registry token.
 AGENT_SECRET_NAMES: list[str] = ["GITHUB_PERSONAL_ACCESS_TOKEN"]
-DEFAULT_OPENHANDS_URL = "http://localhost:8000"
+DEFAULT_EXELYN_URL = "http://localhost:8000"
 
-COMMIT_AUTHOR_NAME = "OpenHands"
-COMMIT_AUTHOR_EMAIL = "openhands@all-hands.dev"
+COMMIT_AUTHOR_NAME = "Exelyn"
+COMMIT_AUTHOR_EMAIL = "exelyn@all-hands.dev"
 
 CONFIG_FILENAME = "config.json"
 
@@ -77,7 +77,7 @@ _CONFIG_TYPES: dict[str, type] = {
     "pull_request_mode": str,
     "max_new_per_run": int,
     "agent_secret_names": list,
-    "openhands_url": str,
+    "exelyn_url": str,
 }
 
 _PULL_REQUEST_MODES = {"draft": True, "ready": False}
@@ -163,7 +163,7 @@ def normalize_repo(value: str) -> str:
     if not _REPO_NAME_RE.match(repo):
         raise ValueError(
             f"{value!r} is not a repository. Use owner/repo, for example "
-            "OpenHands/automation."
+            "Exelyn/automation."
         )
     return repo
 
@@ -176,7 +176,7 @@ if "pull_request_mode" in _CONFIG:
     DRAFT_PULL_REQUEST = _PULL_REQUEST_MODES[_CONFIG["pull_request_mode"]]
 MAX_NEW_PER_RUN = _CONFIG.get("max_new_per_run", MAX_NEW_PER_RUN)
 AGENT_SECRET_NAMES = _CONFIG.get("agent_secret_names", AGENT_SECRET_NAMES)
-DEFAULT_OPENHANDS_URL = _CONFIG.get("openhands_url", DEFAULT_OPENHANDS_URL)
+DEFAULT_EXELYN_URL = _CONFIG.get("exelyn_url", DEFAULT_EXELYN_URL)
 
 DONE_DEBOUNCE = 15
 TERMINAL_STATUSES = {"idle", "finished", "error", "stuck"}
@@ -292,7 +292,7 @@ def _state_dir() -> Path:
     if workspace_base:
         root = Path(workspace_base).resolve().parent.parent
     else:
-        root = Path.home() / ".openhands" / "workspaces"
+        root = Path.home() / ".exelyn" / "workspaces"
     state_dir = root / "automation-state"
     state_dir.mkdir(parents=True, exist_ok=True)
     return state_dir
@@ -362,7 +362,7 @@ def _resolve_github_token() -> str:
         pass
     raise RuntimeError(
         "GITHUB_PERSONAL_ACCESS_TOKEN secret is not set. "
-        "Go to OpenHands Settings → Secrets and add your GitHub Personal Access Token."
+        "Go to Exelyn Settings → Secrets and add your GitHub Personal Access Token."
     )
 
 
@@ -447,7 +447,7 @@ def _has_trigger_label(item: dict) -> bool:
 
 
 def _branch_name(token: str, repo: str, number: int) -> str:
-    """`openhands/issue-42`, or the first free numbered variant of it.
+    """`exelyn/issue-42`, or the first free numbered variant of it.
 
     Re-applying the label after a pull request was already opened should produce
     a second branch rather than force-pushing over the first one.
@@ -768,7 +768,7 @@ def conversation_final_response(agent_url: str, api_key: str, conv_id: str) -> s
 
 
 def _with_ai_disclosure(body: str, subject: str = "comment was posted") -> str:
-    disclosure = f"_This {subject} by an AI agent (OpenHands)._"
+    disclosure = f"_This {subject} by an AI agent (Exelyn)._"
     body = (body or "").strip()
     if disclosure.lower() in body.lower():
         return body
@@ -841,7 +841,7 @@ def _build_implementation_prompt(
         "--body-file <file>`\n"
         "   The body is your pull request description - what changed, why, and what a "
         f"reviewer should check - and must end with `Closes #{number}` on its own line "
-        "and the disclosure `_This pull request was opened by an AI agent (OpenHands)._`\n"
+        "and the disclosure `_This pull request was opened by an AI agent (Exelyn)._`\n"
         "   Output `GITHUB_PR_OPENED` once GitHub has accepted it.\n"
         "9. If pushing or opening the pull request fails, stop and say so, leaving your "
         "work committed on the branch. The automation checks GitHub for the pull request "
@@ -879,7 +879,7 @@ def _start_task(
     github_token: str,
     agent_url: str,
     api_key: str,
-    openhands_url: str,
+    exelyn_url: str,
     repo: str,
     issue: dict,
     label_event: dict,
@@ -946,13 +946,13 @@ def _start_task(
     persist()
     print(f"  Created conversation {conv_id} on branch {branch}")
 
-    conv_url = f"{openhands_url}/conversations/{conv_id}"
+    conv_url = f"{exelyn_url}/conversations/{conv_id}"
     _post_github_comment(
         github_token,
         repo,
         number,
         _with_ai_disclosure(
-            "🤖 **OpenHands is working on this issue.**\n\n"
+            "🤖 **Exelyn is working on this issue.**\n\n"
             f"Trigger label: `{TRIGGER_LABEL}`\n"
             f"Label event: `{label_event_id}` at `{label_event.get('created_at', '?')}`\n"
             f"Branch: `{branch}` from `{base_branch}` at `{base_sha[:12]}`\n"
@@ -967,7 +967,7 @@ def _finalize_task(
     github_token: str,
     agent_url: str,
     api_key: str,
-    openhands_url: str,
+    exelyn_url: str,
     repo: str,
 ) -> None:
     """Turn a stopped conversation into a pull request, or explain why not."""
@@ -995,9 +995,9 @@ def _finalize_task(
                 repo,
                 number,
                 _with_ai_disclosure(
-                    f"⚠️ **OpenHands gave up on this issue** after {int(age / 60)} minutes "
+                    f"⚠️ **Exelyn gave up on this issue** after {int(age / 60)} minutes "
                     f"without finishing (status: `{status}`). No pull request was opened.\n\n"
-                    f"Conversation: {openhands_url}/conversations/{conv_id}"
+                    f"Conversation: {exelyn_url}/conversations/{conv_id}"
                 ),
             )
             _release_checkout(rec, agent_url, api_key)
@@ -1019,7 +1019,7 @@ def _finalize_task(
     except Exception:
         final = ""
 
-    conv_url = f"{openhands_url}/conversations/{conv_id}"
+    conv_url = f"{exelyn_url}/conversations/{conv_id}"
 
     if status in {"error", "stuck"}:
         rec["status"] = "failed"
@@ -1029,7 +1029,7 @@ def _finalize_task(
             repo,
             number,
             _with_ai_disclosure(
-                f"⚠️ **OpenHands could not finish this issue** (status: `{status}`). "
+                f"⚠️ **Exelyn could not finish this issue** (status: `{status}`). "
                 f"No pull request was opened.\n\nConversation: {conv_url}\n\n{final}".strip()
             ),
         )
@@ -1063,7 +1063,7 @@ def _finalize_task(
             repo,
             number,
             _with_ai_disclosure(
-                f"✅ **OpenHands opened a pull request for this issue:** "
+                f"✅ **Exelyn opened a pull request for this issue:** "
                 f"{opened_by_agent.get('html_url')}\n\n"
                 f"Branch: `{branch}`\n"
                 f"Conversation: {conv_url}"
@@ -1083,7 +1083,7 @@ def _finalize_task(
                 repo,
                 number,
                 _with_ai_disclosure(
-                    "ℹ️ **OpenHands did not change any code for this issue.**\n\n"
+                    "ℹ️ **Exelyn did not change any code for this issue.**\n\n"
                     f"Conversation: {conv_url}\n\n{final}".strip()
                 ),
             )
@@ -1116,7 +1116,7 @@ def _finalize_task(
             repo,
             number,
             _with_ai_disclosure(
-                f"⚠️ **OpenHands finished the work but could not open the pull request** "
+                f"⚠️ **Exelyn finished the work but could not open the pull request** "
                 f"after {attempts} attempts.\n\n`{reason}`\n\nConversation: {conv_url}"
             ),
         )
@@ -1136,7 +1136,7 @@ def _finalize_task(
         repo,
         number,
         _with_ai_disclosure(
-            f"✅ **OpenHands opened {'a draft ' if DRAFT_PULL_REQUEST else 'a '}pull request "
+            f"✅ **Exelyn opened {'a draft ' if DRAFT_PULL_REQUEST else 'a '}pull request "
             f"for this issue:** {pr_url}\n\n"
             f"Branch: `{branch}` ({commits} commit(s))\n"
             f"Conversation: {conv_url}"
@@ -1150,7 +1150,7 @@ def _process_repo(
     github_token: str,
     agent_url: str,
     api_key: str,
-    openhands_url: str,
+    exelyn_url: str,
 ) -> str | None:
     """Poll one repository end to end. Its state is loaded and saved here, so a
     failure in another repository cannot discard this one's progress."""
@@ -1199,7 +1199,7 @@ def _process_repo(
             continue
 
         conv_id = _start_task(
-            github_token, agent_url, api_key, openhands_url, repo,
+            github_token, agent_url, api_key, exelyn_url, repo,
             fresh_issue, label_event, base_branch, tasks, persist,
         )
         if conv_id:
@@ -1219,7 +1219,7 @@ def _process_repo(
                 tasks.pop(task_key, None)
             continue
         if rec.get("status") == "active":
-            _finalize_task(rec, github_token, agent_url, api_key, openhands_url, repo)
+            _finalize_task(rec, github_token, agent_url, api_key, exelyn_url, repo)
         elif rec.get("workspace_dir"):
             # A clone whose removal could not be confirmed on an earlier poll,
             # e.g. the agent was still running when its issue was closed.
@@ -1238,9 +1238,9 @@ def main() -> str | None:
     _verify_token(github_token)
 
     try:
-        openhands_url = get_secret("OPENHANDS_URL").rstrip("/") or DEFAULT_OPENHANDS_URL
+        exelyn_url = get_secret("EXELYN_URL").rstrip("/") or DEFAULT_EXELYN_URL
     except Exception:
-        openhands_url = DEFAULT_OPENHANDS_URL
+        exelyn_url = DEFAULT_EXELYN_URL
 
     last_conversation_id = None
     failures = []
@@ -1248,7 +1248,7 @@ def main() -> str | None:
         # One repository failing must not stop the others from being polled.
         try:
             repo = normalize_repo(configured)
-            conv_id = _process_repo(repo, github_token, agent_url, api_key, openhands_url)
+            conv_id = _process_repo(repo, github_token, agent_url, api_key, exelyn_url)
             if conv_id:
                 last_conversation_id = conv_id
         except Exception as exc:

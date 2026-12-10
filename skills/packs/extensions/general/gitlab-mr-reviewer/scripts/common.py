@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlencode
 
 TERMINAL = {"idle", "finished", "error", "stuck"}
-MARKER = "<!-- openhands-gitlab-{mode}:{key} -->"
+MARKER = "<!-- exelyn-gitlab-{mode}:{key} -->"
 MAX_ATTEMPTS = 2
 
 
@@ -48,7 +48,7 @@ def load_config():
 
 
 def _cloud():
-    return bool(os.environ.get("OPENHANDS_CLOUD_API_URL") and not os.environ.get("AGENT_SERVER_URL"))
+    return bool(os.environ.get("EXELYN_CLOUD_API_URL") and not os.environ.get("AGENT_SERVER_URL"))
 
 
 def _request(url, method="GET", body=None, headers=None):
@@ -65,16 +65,16 @@ def _session_key():
     return os.environ.get("SESSION_API_KEY") or os.environ.get("OH_SESSION_API_KEYS_0", "")
 
 
-def _openhands(method, path, body=None, extra_headers=None):
-    base = (os.environ["OPENHANDS_CLOUD_API_URL"] if _cloud() else os.environ["AGENT_SERVER_URL"]).rstrip("/")
-    auth = ({"Authorization": f"Bearer {os.environ.get('OPENHANDS_API_KEY', '')}"} if _cloud()
+def _exelyn(method, path, body=None, extra_headers=None):
+    base = (os.environ["EXELYN_CLOUD_API_URL"] if _cloud() else os.environ["AGENT_SERVER_URL"]).rstrip("/")
+    auth = ({"Authorization": f"Bearer {os.environ.get('EXELYN_API_KEY', '')}"} if _cloud()
             else {"X-Session-API-Key": _session_key()})
     return _request(base + path, method, body, {**auth, **(extra_headers or {})})
 
 
 def _secret(name):
     if _cloud():
-        url = f"{os.environ['OPENHANDS_CLOUD_API_URL'].rstrip('/')}/api/v1/sandboxes/{os.environ['SANDBOX_ID']}/settings/secrets/{name}"
+        url = f"{os.environ['EXELYN_CLOUD_API_URL'].rstrip('/')}/api/v1/sandboxes/{os.environ['SANDBOX_ID']}/settings/secrets/{name}"
     else:
         url = f"{os.environ['AGENT_SERVER_URL'].rstrip('/')}/api/settings/secrets/{name}"
     req = urllib.request.Request(url, headers={"X-Session-API-Key": _session_key()})
@@ -127,7 +127,7 @@ class GitLab:
 
     def publish(self, project, resource, iid, marker, message):
         if not self.published(project, resource, iid, marker):
-            body = f"{message.strip()[:12000]}\n\n{marker}\n\n_This comment was created by an AI agent (OpenHands) on behalf of the automation owner._"
+            body = f"{message.strip()[:12000]}\n\n{marker}\n\n_This comment was created by an AI agent (Exelyn) on behalf of the automation owner._"
             self.request("POST", self.notes(project, resource, iid), body={"body": body})
 
     def checkout(self, project, iid, sha):
@@ -181,7 +181,7 @@ class State:
         if not (self.base and self.token):
             if _cloud():
                 raise RuntimeError("Automation KV store required on Cloud/Enterprise")
-            self.file = Path.home() / ".openhands" / "automation-state" / f"{self.key.replace(':', '_')}.json"
+            self.file = Path.home() / ".exelyn" / "automation-state" / f"{self.key.replace(':', '_')}.json"
         else:
             self.file = None
 
@@ -214,29 +214,29 @@ def _start_conversation(title, prompt, workspace_dir=None):
                 "initial_message": {"role": "user", "content": [{"type": "text", "text": prompt}]}}
         if os.environ.get("AUTOMATION_AGENT_PROFILE_ID"):
             body["agent_profile_id"] = os.environ["AUTOMATION_AGENT_PROFILE_ID"]
-        _openhands("POST", "/api/v1/app-conversations", body)
+        _exelyn("POST", "/api/v1/app-conversations", body)
         return conversation_id
-    settings = _openhands("GET", "/api/settings", extra_headers={"X-Expose-Secrets": "plaintext"})
+    settings = _exelyn("GET", "/api/settings", extra_headers={"X-Expose-Secrets": "plaintext"})
     body = {"agent": {"kind": "Agent", "llm": settings["agent_settings"]["llm"],
                       "tools": [{"name": "terminal"}, {"name": "file_editor"}]},
             "workspace": {"kind": "LocalWorkspace", "working_dir": str(workspace_dir or os.environ.get("WORKSPACE_BASE", "/workspace"))},
             "initial_message": {"content": [{"text": prompt}]}}
-    return _openhands("POST", "/api/conversations", body)["id"]
+    return _exelyn("POST", "/api/conversations", body)["id"]
 
 
 def _conversation_result(conversation_id):
     if _cloud():
-        found = _openhands("GET", f"/api/v1/app-conversations?ids={conversation_id}")
+        found = _exelyn("GET", f"/api/v1/app-conversations?ids={conversation_id}")
         if not found:
             return "running", ""
         status = found[0].get("execution_status")
         if not status:
-            updates = _openhands("GET", f"/api/v1/conversation/{conversation_id}/events/search?kind__eq=ConversationStateUpdateEvent&sort_order=TIMESTAMP_DESC&limit=100")
+            updates = _exelyn("GET", f"/api/v1/conversation/{conversation_id}/events/search?kind__eq=ConversationStateUpdateEvent&sort_order=TIMESTAMP_DESC&limit=100")
             status = next((e.get("value") for e in updates.get("items", [])
                            if e.get("key") == "execution_status"), "running")
         if status not in TERMINAL or status in {"error", "stuck"}:
             return status, ""
-        events = _openhands("GET", f"/api/v1/conversation/{conversation_id}/events/search?sort_order=TIMESTAMP_DESC&limit=100")
+        events = _exelyn("GET", f"/api/v1/conversation/{conversation_id}/events/search?sort_order=TIMESTAMP_DESC&limit=100")
         for event in events.get("items", []):
             if event.get("source") != "agent":
                 continue
@@ -246,11 +246,11 @@ def _conversation_result(conversation_id):
                 parts = (event.get("llm_message") or {}).get("content") or []
                 return status, "".join(part.get("text", "") for part in parts)
         return status, ""
-    data = _openhands("GET", f"/api/conversations/{conversation_id}")
+    data = _exelyn("GET", f"/api/conversations/{conversation_id}")
     status = data.get("execution_status", "running")
     if status not in TERMINAL or status in {"error", "stuck"}:
         return status, ""
-    response = _openhands("GET", f"/api/conversations/{conversation_id}/agent_final_response")
+    response = _exelyn("GET", f"/api/conversations/{conversation_id}/agent_final_response")
     return status, response.get("response", "")
 
 
@@ -337,7 +337,7 @@ def _prompt(api, project, candidate, mode):
     else:
         notes = api.pages(api.notes(project, "issues", candidate["iid"]))
         discussion = [n.get("body", "") for n in notes
-                      if not n.get("system") and "<!-- openhands-gitlab-" not in (n.get("body") or "")]
+                      if not n.get("system") and "<!-- exelyn-gitlab-" not in (n.get("body") or "")]
         context = ("Description:\n" + (item.get("description") or "") +
                    "\n\nDiscussion:\n" + "\n\n".join(discussion))[:45000]
         instruction = ("Refine this GitLab issue as a product requirements draft. Return concise Markdown with "
@@ -476,7 +476,7 @@ def process_project(api, project, mode, config, only=None):
                     continue
             retry = "push a new MR head" if mode == "review" else "remove and reapply the label"
             api.publish(project, resource, iid, marker,
-                        f"OpenHands {mode} could not complete after {MAX_ATTEMPTS} attempts. "
+                        f"Exelyn {mode} could not complete after {MAX_ATTEMPTS} attempts. "
                         f"{failure} Check the automation, then {retry} to retry.")
             tasks[key] = {"status": "done", "stale": record.get("stale", [])}
         state.write(tasks)
@@ -524,7 +524,7 @@ def _callback(status, error=None):
     if error:
         body["error"] = error
     try:
-        _request(url, "POST", body, {"Authorization": f"Bearer {os.environ.get('AUTOMATION_CALLBACK_API_KEY') or os.environ.get('OPENHANDS_API_KEY', '')}"})
+        _request(url, "POST", body, {"Authorization": f"Bearer {os.environ.get('AUTOMATION_CALLBACK_API_KEY') or os.environ.get('EXELYN_API_KEY', '')}"})
     except Exception as exc:
         print(f"Callback failed: {exc}", file=sys.stderr)
 
