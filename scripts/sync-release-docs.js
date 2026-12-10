@@ -23,6 +23,13 @@ rewrite('README.md', (text) =>
     .replace(/\(example: v\d+\.\d+\.\d+\)/g, `(example: ${version})`)
 );
 
+const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+for (const required of ['## Update', 'releases/latest/download/install.sh', versionedInstaller]) {
+  if (!readme.includes(required)) {
+    throw new Error(`README.md is missing required update command: ${required}`);
+  }
+}
+
 rewrite('scripts/install.sh', (text) =>
   text.replace(/VERSION="\$\{EXELYN_VERSION:-v\d+\.\d+\.\d+\}"/, `VERSION="\${EXELYN_VERSION:-${version}}"`)
 );

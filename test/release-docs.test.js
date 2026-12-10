@@ -13,7 +13,11 @@ test('README exposes the stable latest installer and the current pinned installe
   const readme = read('README.md');
   assert.ok(readme.includes('releases/latest/download/install.sh'));
   assert.ok(readme.includes(`releases/download/${version}/install-${version}.sh`));
-  assert.ok(readme.includes('### Update'));
+  assert.ok(readme.includes('## Update'));
+  const update = readme.split('## Update')[1].split('## Uninstall')[0];
+  assert.match(update, /releases\/latest\/download\/install\.sh/);
+  assert.match(update, new RegExp(`releases/download/${version}/install-${version}\\.sh`));
+  assert.match(update, /npm run update/);
 });
 
 test('installer default and .version match package.json', () => {
