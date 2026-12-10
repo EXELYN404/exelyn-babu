@@ -31,6 +31,7 @@ function readSettings() {
     if (!fs.existsSync(FILE)) return { enabled: DEFAULT_ENABLED.slice() };
     const data = JSON.parse(fs.readFileSync(FILE, 'utf8'));
     const enabled = Array.isArray(data.enabled) ? data.enabled.filter((name) => TOOLSETS[name]) : DEFAULT_ENABLED.slice();
+    if (!enabled.includes('mcp')) enabled.push('mcp');
     return { enabled: enabled.length ? enabled : DEFAULT_ENABLED.slice() };
   } catch {
     return { enabled: DEFAULT_ENABLED.slice() };

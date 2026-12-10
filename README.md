@@ -42,7 +42,7 @@ npm start       # full-screen TUI
 Works on Linux, ChromeOS Linux, and Termux. The installer detects Termux and downloads the Termux package; otherwise it uses the Linux package.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.13/install-v1.2.13.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.0/install-v1.3.0.sh | bash
 ```
 
 Then continue setup:
@@ -69,7 +69,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.13/install-v1.2.13.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.0/install-v1.3.0.sh | bash
 exelyn-babu --plain
 ```
 
@@ -124,7 +124,7 @@ The original TUI shell stays intact: ASCII banner, `EXELYN BABU` header, sidebar
                  ░█▀▀░▄▀▄░█▀▀░█░░░░█░░█░█░░░█▀█░█░█░█▀▀░█░█░░█░
                  ░▀▀▀░▀░▀░▀▀▀░▀▀▀░░▀░░▀░▀░░░▀░▀░▀▀▀░▀▀▀░▀░▀░░▀░
 ────────────────────────────────────────────────────────────────────────────────
-◈ EXELYN BABU v1.2.13 ● online nvidia · 06.35 · ctx 12%
+◈ EXELYN BABU v1.3.0 ● online nvidia · 06.35 · ctx 12%
 CHAT · Sesi baru · exelyn-auto/free mem 3 · skills 2
 ────────────────────────────────────────────────────────────────────────────────
 
@@ -166,6 +166,30 @@ The agent preloads the two most relevant skills plus `verification-before-comple
 
 Only `SKILL.md` instructions are vendored. Bundled scripts from the source repositories are not executed. Attribution and license metadata live in each skill and in `skills/README.md`.
 
+## Automatic agent capabilities
+
+These run by default; no feature flag is needed to turn them on.
+
+- **Native tool calls.** Every supported provider adapter exposes `chat()` with native tools: OpenAI, Groq, OpenRouter, Gemini, NVIDIA, and Ollama. EXELYN tries native first and falls back to the JSON action protocol when a provider rejects tools.
+- **LSP diagnostics.** After a successful file edit, EXELYN detects an installed language server (`typescript-language-server`, `pyright-langserver`/`pylsp`, `gopls`, `rust-analyzer`, `clangd`, `lua-language-server`), asks for diagnostics, and blocks a final answer while severity-1 errors remain. Missing servers are skipped automatically.
+- **Judge model.** A checker role reviews the task, tool steps, observations, and final answer. A rejected answer goes back to the worker with the missing evidence. Chat-only turns skip the judge.
+- **Sandbox.** `run_command` and `run_script` automatically use Docker when the daemon is reachable and fall back to a scrubbed process environment otherwise. The host workspace is mounted at `/workspace` in Docker mode.
+- **Parallel worktree subagents.** `delegate_parallel` (or `delegate_task` with a `tasks` array) creates one git worktree per independent task, runs the subagents concurrently, commits each worktree, merges successful branches, and cleans the worktrees. Non-git workspaces fall back to sequential execution.
+- **Dynamic MCP tools.** Once `mcp.json` exists, each MCP tool is registered as `mcp__<server>__<tool>` and appears directly in the agent tool list. `mcp_list` and `mcp_call` remain as manual escape hatches.
+
+### Escape hatches
+
+```text
+EXELYN_NATIVE_TOOLS=0     # force the JSON action protocol
+EXELYN_LSP=0              # disable language servers
+EXELYN_LSP_GATE=0         # report diagnostics without blocking final
+EXELYN_JUDGE=0            # disable the checker
+EXELYN_JUDGE_MODEL=...    # separate checker model
+EXELYN_SANDBOX=off        # force host process execution
+EXELYN_SANDBOX_IMAGE=...  # Docker image for command execution
+EXELYN_MCP_CONFIG=...     # alternate mcp.json
+```
+
 ## MCP
 
 Exelyn can connect to MCP servers over stdio:
@@ -176,7 +200,7 @@ cp mcp.json.example mcp.json
 /mcp                 # list tools exposed by configured servers
 ```
 
-The agent gets two tools:
+MCP tools are registered automatically as `mcp__<server>__<tool>` after the config is loaded. The agent also keeps two fallback tools:
 
 - `mcp_list` — list every configured server and tool
 - `mcp_call` — call `{server, tool, args}`; this needs approval because it can execute external actions

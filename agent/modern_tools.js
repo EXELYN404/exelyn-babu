@@ -13,6 +13,7 @@ const memory = require('../utils/memory_engine');
 const projects = require('../utils/projects');
 const skills = require('./skills');
 const mcp = require('./mcp');
+const sandbox = require('./sandbox');
 const toolsets = require('./toolsets');
 const cache = require('./cache');
 const { redactSecrets } = require('../utils/redact');
@@ -148,57 +149,20 @@ function editFile(args, ctx) {
   return `File diedit: ${rel(file, ctx)} (${count} kecocokan) · checkpoint ${checkpoint.id}`;
 }
 
-function runCommand(args, ctx) {
+async function runCommand(args, ctx) {
   const command = String(args.command || '').trim();
   if (!command) throw new Error('command wajib diisi.');
   const cwd = safePath(args.cwd || '.', ctx);
   const timeout = Math.max(1000, Math.min(120000, Number(args.timeout) || 60000));
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.env.SHELL || '/bin/bash', ['-lc', command], {
-      cwd,
-      env: { ...process.env, EXELYN_AGENT: '1' },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let stdout = '';
-    let stderr = '';
-    let killed = false;
-    const append = (current, chunk) => (current.length < 20000 ? current + chunk.toString() : current);
-    child.stdout.on('data', (chunk) => {
-      stdout = append(stdout, chunk);
-    });
-    child.stderr.on('data', (chunk) => {
-      stderr = append(stderr, chunk);
-    });
-    const timer = setTimeout(() => {
-      killed = true;
-      child.kill('SIGTERM');
-      setTimeout(() => child.kill('SIGKILL'), 1500).unref();
-    }, timeout);
-    const cancelTimer = setInterval(() => {
-      if (ctx.isCancelled && ctx.isCancelled()) {
-        killed = true;
-        child.kill('SIGTERM');
-      }
-    }, 250);
-    child.on('error', (err) => {
-      clearTimeout(timer);
-      clearInterval(cancelTimer);
-      reject(err);
-    });
-    child.on('close', (code, signal) => {
-      clearTimeout(timer);
-      clearInterval(cancelTimer);
-      const body = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n');
-      const summary = `exit=${code == null ? 'signal' : code}${signal ? ` signal=${signal}` : ''}${killed ? ' (timeout/cancel)' : ''}\n${cap(body || '(tidak ada output)', 10000)}`;
-      if (killed || code !== 0) {
-        const error = new Error(summary);
-        error.exitCode = code;
-        reject(error);
-        return;
-      }
-      resolve(summary);
-    });
-  });
+  const result = await sandbox.run(command, { cwd, timeout, ctx });
+  const body = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
+  const summary = `exit=${result.code == null ? 'signal' : result.code}${result.signal ? ` signal=${result.signal}` : ''}${result.killed ? ' (timeout/cancel)' : ''} [${result.backend}]\n${cap(body || '(tidak ada output)', 10000)}`;
+  if (result.killed || result.code !== 0) {
+    const error = new Error(summary);
+    error.exitCode = result.code;
+    throw error;
+  }
+  return summary;
 }
 
 async function gitCommand(args, ctx, extra = []) {
@@ -345,6 +309,9 @@ function skillSave(args) {
 }
 
 async function delegateTask(args, ctx) {
+  if (Array.isArray(args.tasks) && args.tasks.length > 1) {
+    return delegateParallel(args, ctx);
+  }
   const task = String(args.task || args.prompt || '').trim();
   if (!task) throw new Error('task wajib diisi.');
   const loop = require('./modern_loop');
@@ -357,6 +324,20 @@ async function delegateTask(args, ctx) {
     onEvent: (event) => ctx.onEvent && ctx.onEvent({ ...event, subagent: true }),
   });
   return result.output || result.error || 'Subagent tidak menghasilkan output.';
+}
+
+async function delegateParallel(args, ctx) {
+  const tasks = Array.isArray(args.tasks)
+    ? args.tasks
+    : String(args.task || '').split(/\n+/).map((line) => line.replace(/^[-*\d.\s]+/, '').trim()).filter(Boolean);
+  if (tasks.length < 2) throw new Error('Minimal dua task untuk delegasi paralel.');
+  const parallel = require('./parallel');
+  const result = await parallel.runTasks(tasks, {
+    ...ctx,
+    maxSteps: Math.max(1, Math.min(5, Number(args.max_steps) || 3)),
+    tools: Array.isArray(args.tools) ? args.tools : undefined,
+  });
+  return `${result.mode === 'worktree' ? 'Parallel worktree' : 'Parallel fallback'}: ${result.results.length} task\n\n${result.summary || ''}`;
 }
 
 function calculator(args) {
@@ -510,29 +491,21 @@ async function runScript(args, ctx) {
   };
   const command = commands[ext];
   if (!command) throw new Error(`Ekstensi script tidak didukung: ${ext}`);
-  return new Promise((resolve, reject) => {
-    const child = spawn(command[0], command[1], {
-      cwd: path.dirname(file),
-      env: { ...process.env, EXELYN_AGENT: '1' },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let output = '';
-    child.stdout.on('data', (chunk) => { output += chunk.toString(); });
-    child.stderr.on('data', (chunk) => { output += chunk.toString(); });
-    const timer = setTimeout(() => child.kill('SIGTERM'), Math.max(1000, Number(args.timeout) || 60000));
-    child.on('error', reject);
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      const summary = `exit=${code}\n${cap(output || '(tidak ada output)', 12000)}`;
-      if (code !== 0) {
-        const error = new Error(summary);
-        error.exitCode = code;
-        reject(error);
-        return;
-      }
-      resolve(summary);
-    });
-  });
+  const timeout = Math.max(1000, Number(args.timeout) || 60000);
+  const docker = sandbox.backend() === 'docker';
+  const scriptPath = docker ? path.basename(file) : file;
+  const executable = docker && command[0] === process.execPath ? 'node' : command[0];
+  const scriptArgs = command[1].map((item) => (item === file ? scriptPath : item));
+  const shellCommand = [executable, ...scriptArgs].map(sandbox.quote).join(' ');
+  const result = await sandbox.run(shellCommand, { cwd: path.dirname(file), timeout, ctx });
+  const output = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
+  const summary = `exit=${result.code == null ? 'signal' : result.code} [${result.backend}]\n${cap(output || '(tidak ada output)', 12000)}`;
+  if (result.killed || result.code !== 0) {
+    const error = new Error(summary);
+    error.exitCode = result.code;
+    throw error;
+  }
+  return summary;
 }
 
 async function which(args) {
@@ -913,7 +886,7 @@ function countTokens(args) {
 }
 
 function toolList(args, ctx) {
-  return TOOLS.filter((tool) => isAllowed(tool, ctx))
+  return allTools().filter((tool) => isAllowed(tool, ctx))
     .map((tool) => `- [${tool.toolset}] ${tool.name}: ${tool.description}`)
     .join('\n');
 }
@@ -1175,6 +1148,14 @@ const BASE_TOOLS = [
     run: delegateTask,
   },
   {
+    name: 'delegate_parallel',
+    description: 'Jalankan beberapa subtask independen secara paralel memakai git worktree; hasil digabung otomatis.',
+    args: '{"tasks":["subtask 1","subtask 2"],"max_steps":3}',
+    risk: 'exec',
+    approval: true,
+    run: delegateParallel,
+  },
+  {
     name: 'calculator',
     description: 'Hitung ekspresi matematika.',
     args: '{"expression":"2+2*3"}',
@@ -1210,6 +1191,7 @@ const BASE_META = {
   skill_view: { toolset: 'skills', cache: false },
   skill_save: { toolset: 'skills', risk: 'write', approval: true },
   delegate_task: { toolset: 'agent' },
+  delegate_parallel: { toolset: 'agent', cache: false },
   calculator: { toolset: 'agent' },
   time: { toolset: 'agent', cache: false },
 };
@@ -1325,9 +1307,85 @@ const BASE = BASE_TOOLS.map((item) => ({ ...item, ...(BASE_META[item.name] || { 
 const TOOLS = [...BASE, ...EXTRA_TOOLS];
 
 const MAP = new Map(TOOLS.map((item) => [item.name, item]));
+const dynamicTools = new Map();
+let mcpRefresh = { at: 0, fingerprint: '', promise: null };
+
+function allTools() {
+  return [...TOOLS, ...dynamicTools.values()];
+}
+
+function mcpSlug(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48) || 'tool';
+}
+
+function dynamicToolName(server, tool) {
+  const base = `mcp__${mcpSlug(server)}__${mcpSlug(tool)}`;
+  let name = base;
+  let suffix = 2;
+  while (MAP.has(name) || dynamicTools.has(name)) {
+    name = `${base}_${suffix}`;
+    suffix += 1;
+  }
+  return name;
+}
+
+async function refreshMcp(options = {}) {
+  const force = Boolean(options.force);
+  let config;
+  try {
+    config = mcp.loadConfig();
+  } catch {
+    return [];
+  }
+  if (config.missing) {
+    if (dynamicTools.size) dynamicTools.clear();
+    mcpRefresh = { at: Date.now(), fingerprint: 'missing', promise: null };
+    return [];
+  }
+  let fingerprint = 'present';
+  try {
+    fingerprint = `${config.file}:${fs.statSync(config.file).mtimeMs}`;
+  } catch {}
+  if (!force && mcpRefresh.fingerprint === fingerprint && dynamicTools.size && Date.now() - mcpRefresh.at < 60000) {
+    return Array.from(dynamicTools.values());
+  }
+  if (mcpRefresh.promise) return mcpRefresh.promise;
+  mcpRefresh.promise = (async () => {
+    const result = await mcp.listTools();
+    const next = new Map();
+    for (const tool of result.tools) {
+      if (!tool.name || tool.error) continue;
+      const name = dynamicToolName(tool.server, tool.name);
+      next.set(name, {
+        name,
+        toolset: 'mcp',
+        description: tool.description || `MCP ${tool.server}/${tool.name}`,
+        args: '{}',
+        risk: 'exec',
+        approval: true,
+        cache: false,
+        inputSchema: tool.inputSchema || null,
+        mcp: { server: tool.server, tool: tool.name },
+        run: async (args) => mcp.callTool(tool.server, tool.name, args || {}),
+      });
+    }
+    dynamicTools.clear();
+    for (const [name, tool] of next) dynamicTools.set(name, tool);
+    mcpRefresh = { at: Date.now(), fingerprint, promise: null };
+    return Array.from(dynamicTools.values());
+  })().catch((err) => {
+    mcpRefresh = { at: Date.now(), fingerprint, promise: null };
+    return Array.from(dynamicTools.values());
+  });
+  return mcpRefresh.promise;
+}
 
 function get(name) {
-  return MAP.get(String(name || '')) || null;
+  return MAP.get(String(name || '')) || dynamicTools.get(String(name || '')) || null;
 }
 
 function isAllowed(tool, ctx = {}) {
@@ -1338,7 +1396,7 @@ function isAllowed(tool, ctx = {}) {
 
 function describe(allowed, ctx = {}) {
   const names = Array.isArray(allowed) ? new Set(allowed) : null;
-  return TOOLS.filter((tool) => isAllowed(tool, ctx) && (!names || names.has(tool.name)))
+  return allTools().filter((tool) => isAllowed(tool, ctx) && (!names || names.has(tool.name)))
     .map((tool) => `- ${tool.name} [${tool.toolset}] ${tool.args} — ${tool.description}`)
     .join('\n');
 }
@@ -1369,6 +1427,7 @@ const NATIVE_PROPERTIES = {
   staged: { type: 'boolean', description: 'Diff staged git.' },
   tags: { type: 'array', items: { type: 'string' }, description: 'Tag.' },
   tools: { type: 'array', items: { type: 'string' }, description: 'Tool yang diizinkan untuk subagent.' },
+  tasks: { type: 'array', items: { type: 'string' }, description: 'Daftar subtask paralel.' },
   todos: {
     type: 'array',
     items: {
@@ -1438,16 +1497,14 @@ function toolProperties(tool) {
 
 function nativeSchemas(allowed, ctx = {}) {
   const names = Array.isArray(allowed) ? new Set(allowed) : null;
-  return TOOLS.filter((tool) => isAllowed(tool, ctx) && (!names || names.has(tool.name))).map((tool) => ({
+  return allTools().filter((tool) => isAllowed(tool, ctx) && (!names || names.has(tool.name))).map((tool) => ({
     type: 'function',
     function: {
       name: tool.name,
       description: `${tool.description} Argumen: ${tool.args}`,
-      parameters: {
-        type: 'object',
-        properties: toolProperties(tool),
-        additionalProperties: true,
-      },
+      parameters: tool.inputSchema && typeof tool.inputSchema === 'object'
+        ? { ...tool.inputSchema, type: tool.inputSchema.type || 'object' }
+        : { type: 'object', properties: toolProperties(tool), additionalProperties: true },
     },
   }));
 }
@@ -1474,6 +1531,8 @@ async function execute(name, args, ctx = {}) {
 
 module.exports = {
   TOOLS,
+  allTools,
+  refreshMcp,
   get,
   isAllowed,
   describe,

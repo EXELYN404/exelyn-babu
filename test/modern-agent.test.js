@@ -283,3 +283,34 @@ test('reasoningText handles native and array reasoning payloads', () => {
   assert.equal(loop.reasoningText({ message: { reasoning: [{ text: 'a' }, { text: 'b' }] } }), 'a\nb');
   assert.equal(loop.reasoningText({ message: { reasoning_content: '[REDACTED]' } }), '');
 });
+
+test('native tool loop is automatic when the provider supports it', async () => {
+  const provider = require('../provider/router');
+  const originalChat = provider.chat;
+  const originalSupports = provider.supportsNativeTools;
+  const events = [];
+  provider.supportsNativeTools = () => true;
+  provider.chat = async () => ({ content: 'Sudah dicek.', tool_calls: [], message: {} });
+  try {
+    const result = await loop.run('cek file package.json', { onEvent: (event) => events.push(event) });
+    assert.equal(result.success, true);
+    assert.equal(result.output, 'Sudah dicek.');
+    assert.ok(events.some((event) => event.type === 'start' && event.native === true));
+  } finally {
+    provider.chat = originalChat;
+    provider.supportsNativeTools = originalSupports;
+  }
+});
+
+test('provider router advertises native chat for every keyed provider adapter', () => {
+  const provider = require('../provider/router');
+  const previous = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = 'test-key';
+  try {
+    assert.equal(provider.supportsNativeTools('openai'), true);
+    assert.equal(provider.supportsNativeTools('gemini'), false);
+  } finally {
+    if (previous == null) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = previous;
+  }
+});

@@ -10,6 +10,8 @@ const { buildSystemPrompt } = require('./system_prompt');
 const tools = require('./modern_tools');
 const guardrails = require('./guardrails');
 const cache = require('./cache');
+const judge = require('./judge');
+const lsp = require('./lsp');
 const skills = require('./skills');
 const projects = require('../utils/projects');
 const { redactSecrets } = require('../utils/redact');
@@ -139,14 +141,20 @@ async function completionGate(state, ctx, step) {
   if (pending.length && ctx.todoGate !== false && process.env.EXELYN_TODO_GATE !== '0') {
     return { ok: false, kind: 'todo', message: todoGateMessage(pending) };
   }
+  const errors = (state.diagnostics || []).filter((item) => item.severity === 'error');
+  if (errors.length && ctx.lspGate !== false && process.env.EXELYN_LSP_GATE !== '0') {
+    return { ok: false, kind: 'lsp', message: `LSP masih menemukan error. Perbaiki sebelum final:\n${diagnosticText(errors)}` };
+  }
   return runVerification(state, ctx, step);
 }
 
 function recordGate(state, ctx, step, gate) {
-  if (gate.kind !== 'todo') return;
-  state.observations.push({ step, tool: 'todo_gate', args: {}, result: gate.message });
-  if (ctx.onEvent) {
-    ctx.onEvent({ type: 'todo_gate', message: gate.message, step, ok: false });
+  if (gate.kind === 'todo') {
+    state.observations.push({ step, tool: 'todo_gate', args: {}, result: gate.message });
+    if (ctx.onEvent) ctx.onEvent({ type: 'todo_gate', message: gate.message, step, ok: false });
+  } else if (gate.kind === 'lsp') {
+    state.observations.push({ step, tool: 'lsp_gate', args: {}, result: gate.message });
+    if (ctx.onEvent) ctx.onEvent({ type: 'diagnostics', ok: false, message: gate.message, step });
   }
 }
 
@@ -321,9 +329,22 @@ async function approve(spec, args, ctx) {
   }
 }
 
-async function finalAnswer(state, ctx, answer) {
+async function finalAnswer(state, ctx, answer, options = {}) {
   const text = stripSystemPromptLeak(redactSecrets(String(answer == null ? '' : answer))).trim();
   if (!text) return null;
+  if (!options.skipJudge && !ctx.planOnly) {
+    const verdict = await judge.evaluate(state, text, ctx);
+    if (!verdict.ok) {
+      state.judgeFeedback = [verdict.reason, ...(verdict.missing || []).map((item) => `- ${item}`)].filter(Boolean).join('\n');
+      state.observations.push({ step: 'judge', tool: 'judge', args: {}, result: `JUDGE FAIL: ${state.judgeFeedback}` });
+      if (ctx.onEvent) ctx.onEvent({ type: 'judge', ok: false, reason: verdict.reason, missing: verdict.missing || [] });
+      return null;
+    }
+    if (verdict.verdict === 'pass') {
+      state.judgeVerdict = verdict;
+      if (ctx.onEvent) ctx.onEvent({ type: 'judge', ok: true, reason: verdict.reason || '' });
+    }
+  }
   memory.saveShortTerm(state.input, text);
   const failed = (state.steps || []).filter((step) => step.status === 'failed');
   for (const key of state.loadedSkills || []) {
@@ -357,6 +378,8 @@ async function finalAnswer(state, ctx, answer) {
     todos: state.todos,
     savedFiles: state.savedFiles || [],
     observations: state.observations,
+    diagnostics: state.diagnostics || [],
+    judge: state.judgeVerdict || null,
     skill: createdSkill,
     usage: {
       steps: state.steps.length,
@@ -389,7 +412,7 @@ function blockerReport(state, reason) {
 }
 
 async function finishBlocked(state, ctx, reason) {
-  const result = await finalAnswer(state, ctx, blockerReport(state, reason));
+  const result = await finalAnswer(state, ctx, blockerReport(state, reason), { skipJudge: true });
   if (result) {
     result.blocked = true;
     result.error = reason;
@@ -414,6 +437,33 @@ async function executeWithTimeout(name, args, ctx) {
   }
 }
 
+const EDIT_TOOLS = new Set(['write_file', 'edit_file', 'append_file', 'prepend_file', 'write_json', 'replace_in_files']);
+
+function diagnosticText(diagnostics) {
+  return diagnostics
+    .map((item) => `${item.file}:${item.line}:${item.column} ${item.severity}: ${item.message}`)
+    .join('\n');
+}
+
+async function diagnoseEdits(state, ctx, step, file, displayPath) {
+  if (!file || ctx.lsp === false || process.env.EXELYN_LSP === '0') return;
+  const result = await lsp.diagnoseFile(file, { workspace: ctx.workspace });
+  if (result.skipped) return;
+  const diagnostics = result.diagnostics.map((item) => ({ ...item, file: displayPath || result.file }));
+  state.diagnostics = (state.diagnostics || []).filter((item) => item.file !== (displayPath || result.file));
+  state.diagnostics.push(...diagnostics);
+  if (!diagnostics.length) return;
+  const text = diagnosticText(diagnostics);
+  state.observations.push({ step, tool: 'lsp', args: { path: displayPath }, result: text });
+  if (ctx.onEvent) ctx.onEvent({
+    type: 'diagnostics',
+    ok: !diagnostics.some((item) => item.severity === 'error'),
+    file: displayPath || result.file,
+    diagnostics,
+    step,
+  });
+}
+
 async function runJson(input, ctx = {}) {
   const startedAt = Date.now();
   const state = {
@@ -423,6 +473,7 @@ async function runJson(input, ctx = {}) {
     todos: Array.isArray(ctx.todos) ? ctx.todos : [],
     steps: [],
     savedFiles: [],
+    diagnostics: [],
     calls: new Map(),
     callResults: new Map(),
     loadedSkills: new Set(),
@@ -431,6 +482,7 @@ async function runJson(input, ctx = {}) {
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
+  await tools.refreshMcp();
 
   const maxSteps = ctx.planOnly
     ? 1
@@ -477,7 +529,7 @@ async function runJson(input, ctx = {}) {
       }
       const result = await finalAnswer(state, ctx, decision.answer);
       if (result) return result;
-      state.observations.push({ step, tool: 'protocol', args: {}, result: 'Jawaban final kosong. Tulis jawaban final yang berisi hasil untuk user.' });
+      state.observations.push({ step, tool: 'protocol', args: {}, result: state.judgeFeedback ? `Judge menolak jawaban final. Perbaiki ini sebelum final:\n${state.judgeFeedback}` : 'Jawaban final kosong. Tulis jawaban final yang berisi hasil untuk user.' });
       continue;
     }
 
@@ -570,8 +622,11 @@ async function runJson(input, ctx = {}) {
     const durationMs = Date.now() - toolStarted;
     state.callResults.set(signature, result);
     const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
-    if (ok && ['write_file', 'edit_file', 'append_file', 'write_json', 'replace_in_files'].includes(spec.name) && args.path) {
+    if (ok && EDIT_TOOLS.has(spec.name) && args.path) {
       state.savedFiles.push(String(args.path));
+      let absolute = null;
+      try { absolute = tools.safePath(args.path, ctx); } catch {}
+      await diagnoseEdits(state, ctx, step, absolute, String(args.path));
     }
     state.steps.push({
       role: spec.name,
@@ -695,6 +750,7 @@ async function runNative(input, ctx = {}) {
     todos: Array.isArray(ctx.todos) ? ctx.todos : [],
     steps: [],
     savedFiles: [],
+    diagnostics: [],
     calls: new Map(),
     callResults: new Map(),
     loadedSkills: new Set(),
@@ -703,6 +759,7 @@ async function runNative(input, ctx = {}) {
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
+  await tools.refreshMcp();
 
   const maxSteps = ctx.planOnly
     ? 1
@@ -764,7 +821,12 @@ async function runNative(input, ctx = {}) {
         messages.push({ role: 'user', content: gate.message });
         continue;
       }
-      if (content) return finalAnswer(state, ctx, content);
+      if (content) {
+        const result = await finalAnswer(state, ctx, content);
+        if (result) return result;
+        messages.push({ role: 'user', content: `Judge menolak jawaban final. Perbaiki ini sebelum final:\n${state.judgeFeedback || 'Bukti belum cukup.'}` });
+        continue;
+      }
       return { success: false, error: 'Model tidak menghasilkan jawaban atau tool call.', steps: state.steps, output: null };
     }
 
@@ -834,8 +896,11 @@ async function runNative(input, ctx = {}) {
       const durationMs = Date.now() - toolStarted;
       state.callResults.set(signature, result);
       const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
-      if (ok && ['write_file', 'edit_file', 'append_file', 'write_json', 'replace_in_files'].includes(spec.name) && args.path) {
+      if (ok && EDIT_TOOLS.has(spec.name) && args.path) {
         state.savedFiles.push(String(args.path));
+        let absolute = null;
+        try { absolute = tools.safePath(args.path, ctx); } catch {}
+        await diagnoseEdits(state, ctx, step, absolute, String(args.path));
       }
       state.steps.push({ role: spec.name, status: ok ? 'done' : 'failed', ok, summary: cap(result, 160), durationMs });
       state.observations.push({ step, tool: spec.name, args, result: cap(result, 5000) });
@@ -872,6 +937,7 @@ async function runNative(input, ctx = {}) {
     if (answer) {
       const result = await finalAnswer(state, ctx, answer);
       if (result) return result;
+      return finishBlocked(state, ctx, `judge menolak jawaban akhir: ${state.judgeFeedback || 'bukti belum cukup'}`);
     }
   } catch (err) {
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: `Model final error: ${redactSecrets(err.message)}`, step: maxSteps });
@@ -939,7 +1005,7 @@ async function runSimpleChat(input, ctx = {}) {
 
 async function run(input, ctx = {}) {
   if (isSimpleChat(input, ctx)) return runSimpleChat(input, ctx);
-  const nativeEnabled = ctx.nativeTools === true || process.env.EXELYN_NATIVE_TOOLS === '1';
+  const nativeEnabled = ctx.nativeTools !== false && process.env.EXELYN_NATIVE_TOOLS !== '0';
   if (
     nativeEnabled &&
     typeof ctx.callModel !== 'function' &&
