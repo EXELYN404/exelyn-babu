@@ -81,6 +81,8 @@ test('arrow keys scroll the transcript after chat messages exist', () => {
   app.state.scroll = 0;
   app.handleData('\u001b[A');
   assert.equal(app.state.scroll, 3);
+  app.handleData('\u001b[A\u001b[A');
+  assert.equal(app.state.scroll, 9);
   app.handleData('\u001b[B');
-  assert.equal(app.state.scroll, 0);
+  assert.equal(app.state.scroll, 6);
 });
