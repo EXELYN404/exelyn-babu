@@ -444,7 +444,7 @@ function renderDiffCard(message) {
     }
     lines.push('');
   }
-  if (status === 'pending') lines.push(c.faint('pilih hunk di dock bawah · Enter terapkan · r tolak'));
+  if (status === 'pending') lines.push(c.faint('pilih hunk di popup · Enter terapkan · r tolak'));
   return lines;
 }
 
@@ -457,7 +457,7 @@ function renderPlanReviewCard(message) {
     '',
     ...steps.map((step, index) => `${c.brand(String(index + 1).padStart(2, '0'))} ${c.text(step)}`),
     '',
-    c.faint(status === 'pending' ? 'setujui di dock bawah · a build · r tolak' : status === 'approved' ? 'disetujui · build dimulai' : 'rencana ditolak'),
+    c.faint(status === 'pending' ? 'setujui di popup · a build · r tolak' : status === 'approved' ? 'disetujui · build dimulai' : 'rencana ditolak'),
   ];
 }
 
@@ -467,7 +467,7 @@ function renderApprovalCard(message) {
   const lines = [`${approvalBadge(status, 'menunggu izin', 'diizinkan', 'ditolak')} ${c.faint(message.risk || 'write')}`];
   if (message.content) lines.push(c.faint(String(message.content)));
   if (message.description) lines.push(c.muted(String(message.description)));
-  if (status === 'pending') lines.push(c.faint('pilih di dock bawah · y izinkan · a selalu · n tolak'));
+  if (status === 'pending') lines.push(c.faint('pilih di popup · y izinkan · a selalu · n tolak'));
   return lines;
 }
 
@@ -888,27 +888,96 @@ function renderPersistentBanner(state, width, height) {
   return lines.map((line) => centerLine(line, width));
 }
 
-function renderApprovalDock(state, width) {
+function approvalActions(pending) {
+  if (!pending) return [];
+  if (pending.kind === 'plan') {
+    return [
+      { id: 'approve', label: 'Setujui rencana', hint: 'mulai build' },
+      { id: 'reject', label: 'Tolak', hint: 'batalkan' },
+    ];
+  }
+  if (pending.kind === 'diff') {
+    const hunks = pending.request?.diff?.hunks || [];
+    const selected = pending.message?.approval?.selected || [];
+    return [
+      { id: 'apply', label: 'Terapkan', hint: `${selected.length}/${hunks.length} hunk` },
+      { id: 'all', label: 'Pilih semua', hint: 'tandai semua hunk' },
+      { id: 'reject', label: 'Tolak', hint: 'batalkan' },
+    ];
+  }
+  return [
+    { id: 'approve', label: 'Izinkan', hint: 'jalankan tool' },
+    { id: 'always', label: 'Selalu izinkan', hint: 'mode otomatis' },
+    { id: 'reject', label: 'Tolak', hint: 'batalkan' },
+  ];
+}
+
+function renderApprovalPopup(state, width, bodyHeight) {
   const pending = state.approvalDock;
   if (!pending) return [];
-  const diff = pending.kind === 'diff';
+  const actions = approvalActions(pending);
+  if (!actions.length) return [];
+  if (bodyHeight < 5) {
+    const line = `${c.warn('△')} ${c.strong('Persetujuan')} ${c.faint('y/a/n')}`;
+    return [' '.repeat(Math.max(0, Math.floor((width - visibleWidth(line)) / 2))) + line];
+  }
+  const compact = width < 58 || bodyHeight < 11;
+  const boxWidth = Math.max(18, Math.min(width - 2, compact ? 46 : 58));
+  const innerWidth = boxWidth - 4;
+  const selectedIndex = clamp(Number(pending.actionIndex) || 0, 0, actions.length - 1);
   const plan = pending.kind === 'plan';
+  const diff = pending.kind === 'diff';
   const request = pending.request || {};
-  const title = plan ? 'Rencana siap' : diff ? `Review ${request.display || 'perubahan'}` : `Izin ${request.tool || 'tool'}`;
-  const detail = plan
+  const hunks = request.diff?.hunks || [];
+  const selected = pending.message?.approval?.selected || [];
+  const title = plan ? 'Rencana siap' : diff ? 'Review perubahan' : 'Persetujuan tool';
+  const badge = plan
     ? `${(pending.pending?.steps || []).length} langkah`
-    : diff && request.diff
-      ? `+${request.diff.added} · -${request.diff.removed}`
-      : request.risk || 'write';
-  const keys = plan
-    ? 'a build · r tolak · esc batal'
     : diff
-      ? width < 72 ? '↑↓ hunk · space · a semua · r tolak · ⏎ terapkan' : '↑↓ hunk · space toggle · a semua · r tolak · ⏎ terapkan'
-      : width < 72 ? 'y izinkan · a selalu · n tolak · esc batal' : 'y izinkan · a selalu izinkan · n tolak · esc batal';
-  return [
-    lineWithBg(compose(`${c.warn('△')} ${c.strong(title)}`, c.faint(detail), width), width, palette.surfaceRaised),
-    lineWithBg(`  ${c.faint(keys)}`, width, palette.surfaceAlt),
-  ];
+      ? `+${request.diff?.added || 0} · -${request.diff?.removed || 0}`
+      : `${request.tool || 'tool'} · ${request.risk || 'write'}`;
+
+  const rows = [];
+  rows.push(`${plan ? c.brandAlt('◇') : diff ? c.info('◆') : c.warn('△')} ${c.strong(badge)}`);
+
+  if (!compact) {
+    const detail = plan
+      ? pending.pending?.task || 'Rencana siap dijalankan.'
+      : diff
+        ? `hunk ${clamp((pending.message?.approval?.index || 0) + 1, 1, Math.max(1, hunks.length))}/${Math.max(1, hunks.length)} · ${selected.length} dipilih`
+        : pending.message?.description || request.description || 'Tool ini bisa mengubah file atau menjalankan perintah.';
+    for (const line of wrapText(detail, innerWidth).slice(0, 2)) rows.push(c.muted(line));
+    if (!plan && !diff && pending.message?.content) {
+      rows.push(c.faint(truncateAnsi(String(pending.message.content).replace(/\s+/g, ' '), innerWidth)));
+    }
+  }
+
+  rows.push('');
+  const labelWidth = Math.max(...actions.map((action) => visibleWidth(action.label)));
+  actions.forEach((action, index) => {
+    const active = index === selectedIndex;
+    const marker = active ? c.brand('›') : ' ';
+    const padding = ' '.repeat(Math.max(0, labelWidth - visibleWidth(action.label)));
+    const label = active ? c.inverseText(` ${action.label}${padding} `) : c.text(action.label + padding);
+    const hintWidth = Math.max(0, innerWidth - labelWidth - 7);
+    const hint = hintWidth > 2 ? c.faint(`· ${truncateAnsi(action.hint, hintWidth)}`) : '';
+    rows.push(`${marker} ${label}${hint ? ` ${hint}` : ''}`);
+  });
+  if (!compact) rows.push('', c.faint('↑↓ pilih · Enter konfirmasi · Esc batal'));
+
+  const maxRows = Math.max(1, bodyHeight - 3);
+  if (rows.length > maxRows) rows.length = maxRows;
+
+  const titleText = ` ${title} `;
+  const top = `${c.border(glyphs.top)}${c.border(glyphs.line)}${c.brandBold(titleText)}${c.border(glyphs.line.repeat(Math.max(0, boxWidth - visibleWidth(titleText) - 3)))}${c.border(glyphs.cornerTopRight)}`;
+  const box = [top];
+  for (const row of rows) {
+    box.push(`${c.border(glyphs.bar)} ${padAnsi(fit(row, innerWidth), innerWidth)} ${c.border(glyphs.bar)}`);
+  }
+  box.push(`${c.border(glyphs.bottom)}${c.border(glyphs.line.repeat(Math.max(0, boxWidth - 2)))}${c.border(glyphs.cornerBottomRight)}`);
+
+  const left = Math.max(0, Math.floor((width - boxWidth) / 2));
+  return box.map((line) => ' '.repeat(left) + lineWithBg(line, boxWidth, palette.surfaceRaised));
 }
 
 function renderFrame(state, size) {
@@ -920,9 +989,8 @@ function renderFrame(state, size) {
   const top = banner.length + (bannerRule ? 1 : 0);
   const header = renderHeader(state, width, compact);
   const input = renderInput(state, width);
-  const dock = renderApprovalDock(state, width);
   const status = renderStatus(state, width);
-  const inputHeight = input.lines.length + dock.length;
+  const inputHeight = input.lines.length;
   const bodyTop = top + header.length + 1; // banner + header + rule
   const bodyBottom = height - 1 - inputHeight; // exclusive
   const bodyHeight = Math.max(1, bodyBottom - bodyTop);
@@ -961,10 +1029,14 @@ function renderFrame(state, size) {
     }
   }
 
-  for (let i = 0; i < dock.length; i++) {
-    if (bodyBottom + i < height - 1) lines[bodyBottom + i] = dock[i];
+  if (state.approvalDock) {
+    const popup = renderApprovalPopup(state, width, bodyHeight);
+    const popupTop = bodyTop + Math.max(0, bodyHeight - popup.length - 1);
+    for (let i = 0; i < popup.length; i++) {
+      if (popupTop + i < bodyBottom) lines[popupTop + i] = fit(popup[i], width);
+    }
   }
-  const inputTop = bodyBottom + dock.length;
+  const inputTop = bodyBottom;
   for (let i = 0; i < input.lines.length; i++) {
     if (inputTop + i < height - 1) lines[inputTop + i] = input.lines[i];
   }
@@ -996,7 +1068,8 @@ module.exports = {
   renderWelcome,
   renderHeader,
   renderInput,
-  renderApprovalDock,
+  approvalActions,
+  renderApprovalPopup,
   renderStatus,
   layoutInput,
   compose,

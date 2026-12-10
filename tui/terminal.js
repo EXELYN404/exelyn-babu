@@ -31,6 +31,10 @@ class Terminal {
     this._exitHandler = null;
     this.cols = this.stdout.columns || 80;
     this.rows = this.stdout.rows || 24;
+    this._lastLines = [];
+    this._lastSize = '';
+    this._cursorVisible = false;
+    this._cursorKey = '';
   }
 
   size() {
@@ -72,6 +76,7 @@ class Terminal {
     }
     this.write('\u001b[?7l');
     this.write('\u001b[2J\u001b[H');
+    this.resetPaint();
 
     this.debug = process.env.EXELYN_TUI_DEBUG === '1';
     this.rawMode = false;
@@ -153,6 +158,7 @@ class Terminal {
     }
     this.write('\u001b[?7l');
     this.write('\u001b[2J\u001b[H');
+    this.resetPaint();
     this.rawMode = false;
     try {
       this.stdin.setRawMode(true);
@@ -164,28 +170,52 @@ class Terminal {
     this.stdin.resume();
   }
 
+  resetPaint() {
+    this._lastLines = [];
+    this._lastSize = '';
+    this._cursorVisible = false;
+    this._cursorKey = '';
+  }
+
   render(lines, cursor) {
     if (!this.active || this.suspended) {
       this.write(lines.join('\n') + '\n');
       return;
     }
     const { cols, rows } = this.size();
-    const out = ['\u001b[?2026h'];
-    for (let row = 0; row < rows; row++) {
-      out.push(`\u001b[${row + 1};1H`);
-      out.push('\u001b[2K');
-      out.push(lines[row] || '');
-      out.push('\u001b[0m');
+    const sizeKey = `${cols}x${rows}`;
+    if (sizeKey !== this._lastSize) {
+      this.resetPaint();
+      this._lastSize = sizeKey;
     }
+    const out = [];
+    let changed = false;
+    for (let row = 0; row < rows; row++) {
+      const line = lines[row] || '';
+      if (this._lastLines[row] === line) continue;
+      out.push(`\u001b[${row + 1};1H\u001b[2K${line}\u001b[0m`);
+      this._lastLines[row] = line;
+      changed = true;
+    }
+    this._lastLines.length = rows;
     if (cursor && cursor.visible) {
       const row = Math.max(1, Math.min(rows, (cursor.row || 0) + 1));
       const col = Math.max(1, Math.min(cols, (cursor.col || 0) + 1));
-      out.push(`\u001b[${row};${col}H\u001b[?25h`);
-    } else {
+      const cursorKey = `${row}:${col}`;
+      if (!this._cursorVisible || this._cursorKey !== cursorKey) {
+        out.push(`\u001b[${row};${col}H\u001b[?25h`);
+        this._cursorVisible = true;
+        this._cursorKey = cursorKey;
+        changed = true;
+      }
+    } else if (this._cursorVisible) {
       out.push('\u001b[?25l');
+      this._cursorVisible = false;
+      this._cursorKey = '';
+      changed = true;
     }
-    out.push('\u001b[?2026l');
-    this.write(out.join(''));
+    if (!changed) return;
+    this.write(`\u001b[?2026h${out.join('')}\u001b[?2026l`);
   }
 
   bell() {
@@ -197,6 +227,7 @@ class Terminal {
   }
 
   clear() {
+    this.resetPaint();
     this.write('\u001b[2J\u001b[H');
   }
 }
