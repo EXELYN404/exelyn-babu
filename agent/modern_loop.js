@@ -657,6 +657,24 @@ function nativeSystemPrompt(ctx) {
   }), MAX_CONTEXT_CHARS);
 }
 
+function reasoningText(response) {
+  const message = response && response.message && typeof response.message === 'object' ? response.message : {};
+  const value =
+    message.reasoning_content ||
+    message.reasoning ||
+    message.thinking ||
+    (response && (response.reasoning_content || response.reasoning)) ||
+    '';
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => (typeof item === 'string' ? item : item && (item.text || item.content) || ''))
+      .join('\n')
+      .trim();
+  }
+  if (value && typeof value === 'object') return String(value.text || value.content || '').trim();
+  return String(value || '').replace(/\[REDACTED\]/g, '').trim();
+}
+
 function parseToolArguments(raw) {
   if (raw == null) return {};
   if (typeof raw === 'object') return raw;
@@ -733,6 +751,9 @@ async function runNative(input, ctx = {}) {
       if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: reason, step });
       return finishBlocked(state, ctx, reason);
     }
+
+    const reasoning = reasoningText(response);
+    if (reasoning && ctx.onEvent) ctx.onEvent({ type: 'thinking', text: reasoning, step, done: false });
 
     const calls = Array.isArray(response.tool_calls) ? response.tool_calls.filter((call) => call?.function?.name) : [];
     const content = String(response.content || '').trim();
@@ -845,6 +866,8 @@ async function runNative(input, ctx = {}) {
       ],
       { maxTokens: 1800, temperature: 0.2, model: ctx.model }
     );
+    const reasoning = reasoningText(final);
+    if (reasoning && ctx.onEvent) ctx.onEvent({ type: 'thinking', text: reasoning, step: maxSteps, done: true });
     const answer = String(final.content || '').trim();
     if (answer) {
       const result = await finalAnswer(state, ctx, answer);
@@ -933,4 +956,4 @@ async function run(input, ctx = {}) {
   return runJson(input, ctx);
 }
 
-module.exports = { run, runJson, runNative, runSimpleChat, isSimpleChat, buildPrompt, normalizeDecision, estimateTokens };
+module.exports = { run, runJson, runNative, runSimpleChat, isSimpleChat, buildPrompt, normalizeDecision, estimateTokens, reasoningText };

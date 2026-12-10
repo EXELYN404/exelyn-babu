@@ -174,6 +174,9 @@ class App {
     this.turnEndedAt = null;
     this.todos = [];
     this.plan = [];
+    this.showThinking = process.env.EXELYN_THINKING !== '0';
+    this.thinkingMessage = null;
+    this.thinkingStartedAt = 0;
     this.toolMessages = new Map();
     this.approvalResolver = null;
     this.lastUsage = null;
@@ -196,6 +199,7 @@ class App {
       steps: [],
       todos: [],
       plan: [],
+      showThinking: this.showThinking,
       elapsed: 0,
       autoApprove: this.autoApprove,
     };
@@ -299,6 +303,7 @@ class App {
     this.state.steps = this.steps;
     this.state.todos = this.todos;
     this.state.plan = this.plan;
+    this.state.showThinking = this.showThinking;
     this.state.autoApprove = this.autoApprove;
     this.state.elapsed = this.turnStartedAt
       ? Math.max(0, Math.floor(((this.turnEndedAt || Date.now()) - this.turnStartedAt) / 1000))
@@ -467,8 +472,24 @@ class App {
     sessions.saveSession(this.session);
     this.state.status.sessionMessages = this.session.messages.length;
     this.state.session = this.session;
+    if (this.busy && entry.role !== 'assistant' && this.assistantMessage && this.assistantMessage !== entry) {
+      this.moveAssistantToEnd();
+    }
     this.dirty = true;
     return entry;
+  }
+
+  moveAssistantToEnd() {
+    if (!this.assistantMessage) return;
+    for (const list of [this.session.messages, this.state.messages]) {
+      const index = list.indexOf(this.assistantMessage);
+      if (index !== -1) {
+        list.splice(index, 1);
+        list.push(this.assistantMessage);
+      }
+    }
+    sessions.saveSession(this.session);
+    this.state.session = this.session;
   }
 
   saveSession() {
@@ -524,10 +545,13 @@ class App {
     this.busy = true;
     this.cancelRequested = false;
     this.turnStartedAt = Date.now();
+    this.autoCompactIfNeeded();
     this.turnEndedAt = null;
     this.steps = [];
     this.todos = [];
     this.plan = [];
+    this.thinkingMessage = null;
+    this.thinkingStartedAt = 0;
     this.toolMessages.clear();
     this.state.busyLabel = `menghubungi ${features.currentProvider()}`;
     this.assistantMessage = this.addMessage({
@@ -586,6 +610,7 @@ class App {
       this.assistantMessage.role = 'error';
       this.assistantMessage.content = `Terjadi error: ${redactSecrets(err.message)}`;
     } finally {
+      this.finishThinking();
       const logs = this.capture.stop();
       this.mergeActivity(logs);
       this.assistantMessage.streaming = false;
@@ -598,6 +623,53 @@ class App {
     }
   }
 
+  autoCompactIfNeeded() {
+    const info = contextInfo(this.session.messages);
+    if (info.percent < 80) return false;
+    const compacted = compactMessages(this.session.messages, 16);
+    this.session.messages = compacted;
+    this.state.messages = compacted.slice();
+    this.state.status.sessionMessages = compacted.length;
+    sessions.saveSession(this.session);
+    this.showToast(`Context ${info.percent}% · riwayat diringkas otomatis`, 'info', 3500);
+    return true;
+  }
+
+  updateThinking(text) {
+    if (!this.showThinking || !text) return;
+    if (!this.thinkingMessage || !this.thinkingMessage.streaming) {
+      this.thinkingMessage = this.addMessage({
+        role: 'thinking',
+        content: '',
+        streaming: true,
+        startedAt: Date.now(),
+      });
+      this.thinkingStartedAt = Date.now();
+    }
+    this.thinkingMessage.content = String(text || '').trim();
+    this.thinkingMessage.streaming = true;
+    this.dirty = true;
+  }
+
+  finishThinking() {
+    if (!this.thinkingMessage) return;
+    this.thinkingMessage.streaming = false;
+    this.thinkingMessage.durationMs = Math.max(0, Date.now() - (this.thinkingStartedAt || Date.now()));
+    this.thinkingMessage = null;
+    this.thinkingStartedAt = 0;
+    this.dirty = true;
+  }
+
+  runThinking(args) {
+    const value = String(args || '').trim().toLowerCase();
+    if (value === 'on' || value === 'show') this.showThinking = true;
+    else if (value === 'off' || value === 'hide') this.showThinking = false;
+    else this.showThinking = !this.showThinking;
+    this.state.showThinking = this.showThinking;
+    this.showToast(this.showThinking ? 'Thinking ditampilkan' : 'Thinking disembunyikan', 'info', 2500);
+    this.render();
+  }
+
   formatToolArgs(args) {
     if (!args || typeof args !== 'object') return String(args || '');
     const text = JSON.stringify(args);
@@ -607,10 +679,16 @@ class App {
   handleAgentEvent(event) {
     if (!event || !event.type) return;
     if (event.type === 'start') {
+      this.thinkingMessage = null;
+      this.thinkingStartedAt = 0;
       this.state.busyLabel = event.direct ? 'menjawab langsung' : `merencanakan · max ${event.maxSteps} langkah`;
-    } else if (event.type === 'thought') {
-      const thought = stripSystemPromptLeak(String(event.text || '').replace(/\s+/g, ' ').trim());
-      if (thought) this.state.busyLabel = truncateAnsi(thought, 72);
+    } else if (event.type === 'thinking' || event.type === 'thought') {
+      const thought = stripSystemPromptLeak(String(event.text || '').trim());
+      if (thought) {
+        this.updateThinking(thought);
+        this.state.busyLabel = truncateAnsi(thought.replace(/\s+/g, ' '), 72);
+        if (event.done) this.finishThinking();
+      }
     } else if (event.type === 'plan') {
       this.plan = Array.isArray(event.steps) ? event.steps : [];
       this.addMessage({
@@ -618,6 +696,7 @@ class App {
         content: stripSystemPromptLeak(this.plan.map((step, index) => `${index + 1}. ${step}`).join('\n')),
       });
     } else if (event.type === 'tool_start') {
+      this.finishThinking();
       const message = this.addMessage({
         role: 'tool',
         name: event.tool,
@@ -1134,6 +1213,8 @@ class App {
         return this.openContext();
       case 'compact':
         return this.compactContext();
+      case 'thinking':
+        return this.runThinking(args);
       case 'rollback':
         return this.runRollback(args);
       case 'approvals':

@@ -288,3 +288,43 @@ test('block transcript stays within a 20-column terminal', () => {
   assert.match(plain, /EXELYN BABU/);
   assert.match(plain, /list_files/);
 });
+
+test('thinking blocks and fenced code render as a muted, readable transcript', () => {
+  const state = baseState({
+    busy: true,
+    showThinking: true,
+    messages: [
+      { role: 'user', content: 'cek package.json', ts: Date.now() },
+      {
+        role: 'thinking',
+        content: 'Saya perlu membaca **package.json** lalu menjalankan test.',
+        streaming: true,
+        ts: Date.now(),
+      },
+      {
+        role: 'assistant',
+        name: 'Exelyn Babu',
+        content: 'Selesai.\n\n```js\nconst x = 1;\n```',
+        streaming: false,
+        ts: Date.now(),
+      },
+    ],
+  });
+  const frame = renderFrame(state, { cols: 80, rows: 32 });
+  assertFrame(frame, 80, 32);
+  const plain = stripAnsi(frame.lines.join('\n'));
+  assert.match(plain, /Thinking/);
+  assert.match(plain, /package\.json/);
+  assert.match(plain, /┌ js/);
+  assert.match(plain, /const x = 1/);
+});
+
+test('markdown tables and task lists stay inside the transcript width', () => {
+  const lines = renderMarkdown('| Tool | Status |\n|---|---|\n| read_file | ok |\n\n- [x] selesai\n- [ ] lanjut', 40);
+  const plain = stripAnsi(lines.join('\n'));
+  assert.match(plain, /┌/);
+  assert.match(plain, /read_file/);
+  assert.match(plain, /☑ selesai/);
+  assert.match(plain, /☐ lanjut/);
+  for (const line of lines) assert.ok(visibleWidth(line) <= 40);
+});
