@@ -136,17 +136,6 @@
       "tokenCost": "low"
     },
     {
-      "id": "openhands-extensions",
-      "name": "OpenHands Extensions",
-      "repo": "https://github.com/OpenHands/extensions",
-      "transport": "skill-pack",
-      "function": "Skills, plugins, automations, integrations",
-      "auth": null,
-      "priority": 0,
-      "readOnly": true,
-      "tokenCost": "low"
-    },
-    {
       "id": "anthropic-skills",
       "name": "Anthropic Skills",
       "repo": "https://github.com/anthropics/skills",

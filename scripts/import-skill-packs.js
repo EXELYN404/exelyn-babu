@@ -120,8 +120,8 @@ function main() {
       license: 'MIT',
     },
     {
-      pack: 'openhands',
-      root: process.env.EXELYN_SKILL_OPENHANDS || '/tmp/skill-src/OpenHands_extensions',
+      pack: 'extensions',
+      root: process.env.EXELYN_SKILL_EXTENSIONS || '/tmp/skill-src/extensions',
       url: 'https://github.com/OpenHands/extensions',
       commit: 'c40a36f',
       license: 'MIT',
