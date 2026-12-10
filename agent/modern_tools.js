@@ -10,6 +10,7 @@ const { promisify } = require('util');
 
 const checkpoints = require('./checkpoints');
 const memory = require('../utils/memory_engine');
+const durableMemory = require('../utils/durable_memory');
 const projects = require('../utils/projects');
 const skills = require('./skills');
 const mcp = require('./mcp');
@@ -357,8 +358,16 @@ async function fetchUrl(args) {
 }
 
 function memorySave(args) {
-  const content = String(args.content || '').trim();
+  const content = redactSecrets(String(args.content || '').trim());
   if (!content) throw new Error('content wajib diisi.');
+  const target = String(args.target || '').toLowerCase();
+  if (target === 'memory' || target === 'user') {
+    const mode = String(args.mode || 'append').toLowerCase();
+    const saved = mode === 'replace'
+      ? durableMemory.write(target, content)
+      : durableMemory.append(target, content);
+    return `${saved.duplicate ? 'Sudah ada di' : 'Disimpan ke'} ${target === 'user' ? 'USER.md' : 'MEMORY.md'} (${saved.length}/${saved.limit}).`;
+  }
   memory.saveLongTerm({
     type: args.type || 'fact',
     content,
@@ -366,6 +375,13 @@ function memorySave(args) {
     source: 'agent',
   });
   return `Disimpan ke memory: ${content.slice(0, 160)}`;
+}
+
+function memoryRead(args = {}) {
+  const target = String(args.target || 'memory').toLowerCase();
+  if (target !== 'memory' && target !== 'user') throw new Error('target harus "memory" atau "user".');
+  const content = durableMemory.read(target);
+  return content || `${target === 'user' ? 'USER.md' : 'MEMORY.md'} masih kosong.`;
 }
 
 function memorySearch(args) {
@@ -1384,10 +1400,17 @@ const BASE_TOOLS = [
   },
   {
     name: 'memory_save',
-    description: 'Simpan fakta/preferensi penting ke memory jangka panjang.',
-    args: '{"content":"...","type":"fact","tags":["..."]}',
+    description: 'Simpan fakta/preferensi. target=memory untuk catatan agent, target=user untuk profil user; tanpa target masuk memory jangka panjang.',
+    args: '{"content":"...","target":"memory|user","mode":"append|replace","type":"fact","tags":["..."]}',
     risk: 'read',
     run: memorySave,
+  },
+  {
+    name: 'memory_read',
+    description: 'Baca MEMORY.md atau USER.md yang persisten.',
+    args: '{"target":"memory|user"}',
+    risk: 'read',
+    run: memoryRead,
   },
   {
     name: 'memory_search',
@@ -1665,6 +1688,7 @@ const BASE_META = {
   web_search: { toolset: 'web' },
   fetch_url: { toolset: 'web' },
   memory_save: { toolset: 'memory', cache: false },
+  memory_read: { toolset: 'memory', cache: false },
   memory_search: { toolset: 'memory', cache: false },
   session_search: { toolset: 'memory', cache: false },
   todo_write: { toolset: 'todo', cache: false },
@@ -1928,6 +1952,7 @@ const NATIVE_PROPERTIES = {
   question: { type: 'string', description: 'Pertanyaan klarifikasi.' },
   expression: { type: 'string', description: 'Ekspresi matematika.' },
   type: { type: 'string', description: 'Jenis memory/SMS.' },
+  target: { type: 'string', description: 'Target memory: memory atau user.' },
   start: { type: 'number', description: 'Baris awal.' },
   end: { type: 'number', description: 'Baris akhir.' },
   depth: { type: 'number', description: 'Kedalaman folder.' },
@@ -1989,7 +2014,7 @@ const NATIVE_PROPERTIES = {
   algorithm: { type: 'string', description: 'Algoritma hash.' },
   decode: { type: 'boolean', description: 'Decode base64.' },
   indent: { type: 'number', description: 'Indentasi JSON.' },
-  mode: { type: 'string', description: 'Mode operasi.' },
+  mode: { type: 'string', description: 'Mode operasi atau mode tulis memory: append/replace.' },
   flags: { type: 'string', description: 'Flag regex.' },
   before: { type: 'string', description: 'Teks sebelum.' },
   after: { type: 'string', description: 'Teks sesudah.' },

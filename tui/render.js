@@ -380,14 +380,25 @@ function renderThinking(message, width, state) {
   const titleMatch = raw.match(/^\*\*([^*\n]+)\*\*(?:\r?\n\r?\n|$)/);
   const title = titleMatch ? titleMatch[1].trim() : '';
   const content = titleMatch ? raw.slice(titleMatch[0].length).trim() : raw;
-  const duration = message.durationMs != null ? ` · ${(message.durationMs / 1000).toFixed(1)}s` : '';
+  const duration = message.durationMs != null ? `${(message.durationMs / 1000).toFixed(1)}s` : '';
   const spinner = glyphs.spinner[(state.spinner || 0) % glyphs.spinner.length];
-  const heading = `${title ? `: ${title}` : ''}${duration}`;
-  const header = message.streaming
-    ? `${c.warn(spinner)} ${c.warn('Thinking')}${title ? c.warn(`: ${title}`) : ''}`
-    : `${c.faint('Thought')}${heading ? c.faint(heading) : ''}`;
-  const body = content ? renderMarkdown(content, Math.max(1, width - 2)).map((line) => c.faint(stripAnsi(line))) : [];
-  return [`${c.faint(glyphs.bar)} ${header}`, ...body.map((line) => `${c.faint(glyphs.bar)} ${line}`)];
+  const marker = message.streaming ? spinner : '✦';
+  const name = message.streaming ? 'Thinking' : 'Thought';
+  const label = `${c.accent(marker)} ${c.accent(name)}${title ? c.muted(` · ${title}`) : ''}`;
+  const meta = duration ? c.faint(duration) : (message.streaming ? c.faint('live') : '');
+  const inner = TuiRenderer.blockInnerWidth(width);
+  const body = content
+    ? renderMarkdown(content, Math.max(1, inner)).map((line) => c.muted(stripAnsi(line)))
+    : [c.faint(message.streaming ? 'menyusun langkah…' : '(tidak ada ringkasan)')];
+  if (body.length) body.unshift('');
+  return TuiRenderer.renderBlock({
+    width,
+    accent: palette.accent,
+    bg: TuiRenderer.colors.blockAlt,
+    label,
+    meta,
+    bodyLines: body,
+  });
 }
 
 function approvalBadge(status, pending = 'menunggu persetujuan', approved = 'diterapkan', denied = 'ditolak') {

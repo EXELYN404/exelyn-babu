@@ -21,6 +21,7 @@ const { truncateAnsi, formatRelative, wrapText } = require('./text');
 const { redactSecrets } = require('../utils/redact');
 const { containsSystemPrompt, stripSystemPromptLeak } = require('../utils/prompt_leak');
 const { contextInfo, compactMessages } = require('../utils/context');
+const workingMemory = require('../utils/working_memory');
 
 const ROOT = path.resolve(__dirname, '..');
 const INTERNAL_EVENT_TYPES = new Set(['guardrail', 'judge', 'todo_gate', 'verification', 'diagnostics', 'skill_created', 'skill_updated']);
@@ -704,7 +705,9 @@ class App {
         forceIntent: options.forceIntent,
         planOnly: Boolean(options.planOnly) || (this.planMode && !options.planApproved),
         plan: options.plan || null,
-        history: this.session.messages.slice(0, -2).slice(-12),
+        history: this.session.messages.slice(0, -2).slice(-16),
+        sessionMessages: this.session.messages.slice(0, -2),
+        workingMemory: workingMemory.derive(this.session.messages.slice(0, -2), input, this.session.workingMemory || null),
         autoApprove: this.autoApprove,
         fullAccess: this.fullAccess,
         approvalMode: this.approvalMode,
@@ -756,6 +759,7 @@ class App {
 
       if (this.turnId !== turnId) return;
       this.lastUsage = result?.usage || this.lastUsage;
+      if (result?.workingMemory) this.session.workingMemory = result.workingMemory;
       if (result?.skill?.created) this.showToast(`Skill baru: ${result.skill.name}`, 'success', 4000);
       if (!result || result.success === false) {
         assistant.role = 'error';
@@ -806,6 +810,10 @@ class App {
         }
         this.turnEndedAt = Date.now();
         try { this.refreshStatus(); } catch {}
+        try {
+          this.session.workingMemory = this.session.workingMemory || workingMemory.derive(this.session.messages, '', null);
+          workingMemory.save(this.session.workingMemory, this.workspace || projects.primary(projects.active()));
+        } catch {}
         try { this.saveSession(); } catch {}
         try { this.render(); } catch (err) { this.logError(err); }
         if (process.env.EXELYN_TERMUX_NOTIFY === '1') {

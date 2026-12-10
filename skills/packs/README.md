@@ -23,7 +23,7 @@ Exelyn ships **528 imported skills** from four public Agent Skills repositories.
 
 ```text
 /skills                         # list installed skills
-/capabilities                   # 660 capabilities, profiles, counts
+/capabilities                   # 661 capabilities, profiles, counts
 /capabilities search docker     # search tools and skills
 /toolsearch kubernetes deploy   # search executable tools only
 /hub install <id|url>           # install another skill

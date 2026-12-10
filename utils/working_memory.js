@@ -1,0 +1,286 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const ROOT = path.resolve(__dirname, '..');
+const STATE_DIR = process.env.EXELYN_WORKING_MEMORY_DIR
+  ? path.resolve(process.env.EXELYN_WORKING_MEMORY_DIR)
+  : path.join(ROOT, 'memory', 'working');
+
+const MAX_MESSAGES = 120;
+const MAX_REQUESTS = 6;
+const MAX_ARTIFACTS = 12;
+const MAX_COMMANDS = 8;
+const MAX_DECISIONS = 4;
+const MAX_TEXT = 320;
+
+const FILE_TOOLS = new Set([
+  'write_file', 'write_json', 'edit_file', 'append_file', 'prepend_file',
+  'delete_file', 'remove_dir', 'copy_file', 'move_file', 'make_dir',
+  'read_file', 'read_json', 'list_dir', 'search_files', 'replace_in_files',
+]);
+const SHELL_TOOLS = new Set(['run_command', 'bash', 'terminal', 'shell', 'exec', 'execute']);
+
+const CONTINUATION = /^(bisa|bisakah|dapat|boleh|tolong|mohon|ubah|ubahkan|ganti|gantikan|tambah|tambahkan|kurangi|hapus|hapuskan|jadikan|lanjut|lanjutkan|terus|teruskan|sekarang|tadi|yang tadi|itu|ini|file|program|game|aplikasi|kode|script|versi|animasi|interaktif|tampilan|ui)\b/i;
+const CONTINUATION_BUAT = /^buat(?:kan)?\b.*\b(jadi|menjadi|versi|animasi|interaktif|3d|ulang|lagi|tambahan|modifikasi)\b/i;
+const QUESTION = /^(apa|apakah|bagaimana|gimana|kenapa|mengapa|jelaskan|ceritakan|what|how|why|explain|tell me)\b/i;
+const ARTIFACT = /(?:^|[\s`"'(])([\w./-]+\.(?:py|js|mjs|cjs|ts|tsx|jsx|html|css|json|md|sh|go|rs|java|c|h|cpp|rb|php|lua|sql|yml|yaml|toml|txt))(?=$|[\s`"')])/gi;
+
+function isContinuation(text) {
+  const value = String(text || '').trim();
+  return Boolean(value && (CONTINUATION.test(value) || CONTINUATION_BUAT.test(value)));
+}
+
+function clean(text, max = MAX_TEXT) {
+  const value = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+function parseArgs(message) {
+  const raw = message && message.content;
+  if (!raw) return {};
+  if (typeof raw === 'object') return raw;
+  try {
+    const parsed = JSON.parse(String(raw));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function firstString(...values) {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
+function fileFromArgs(args = {}) {
+  return firstString(args.path, args.file, args.target, args.dest, args.destination, args.to, args.source);
+}
+
+function commandFromArgs(args = {}) {
+  return firstString(args.command, args.cmd, args.script, args.shell);
+}
+
+function extractFiles(text) {
+  const found = [];
+  const value = String(text || '');
+  let match;
+  ARTIFACT.lastIndex = 0;
+  while ((match = ARTIFACT.exec(value)) && found.length < 12) {
+    const file = match[1].replace(/^\.\//, '');
+    if (file.startsWith('http') || file.includes('node_modules/')) continue;
+    if (!found.includes(file)) found.push(file);
+  }
+  return found;
+}
+
+function actionFor(tool) {
+  if (/^write_|^append_|^prepend_|^make_dir$|^copy_|^move_/.test(tool)) return 'ditulis';
+  if (/^edit_|^replace_/.test(tool)) return 'diedit';
+  if (/^delete_|^remove_/.test(tool)) return 'dihapus';
+  if (/^read_|^list_|^search_/.test(tool)) return 'dibaca';
+  return 'disebut';
+}
+
+function priority(action) {
+  return { dihapus: 5, diedit: 4, ditulis: 3, dibaca: 2, disebut: 1 }[action] || 0;
+}
+
+function addArtifact(map, file, action, tool, ts) {
+  if (!file || file === '.' || file.startsWith('http')) return;
+  const key = file.replace(/^\.\//, '');
+  const previous = map.get(key);
+  const nextAction = previous && priority(previous.action) > priority(action) ? previous.action : action;
+  map.set(key, {
+    path: key,
+    action: nextAction,
+    tool: previous && priority(previous.action) > priority(action) ? previous.tool : (tool || previous?.tool || ''),
+    ts: ts || previous?.ts || Date.now(),
+  });
+}
+
+function uniquePush(list, value, max) {
+  if (!value) return;
+  const index = list.findIndex((item) => item.toLowerCase() === value.toLowerCase());
+  if (index !== -1) list.splice(index, 1);
+  list.push(value);
+  while (list.length > max) list.shift();
+}
+
+function create() {
+  return {
+    version: 1,
+    goal: '',
+    latest: '',
+    continuation: false,
+    requests: [],
+    artifacts: [],
+    commands: [],
+    decisions: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function derive(messages = [], currentInput = '', previous = null) {
+  const state = previous && typeof previous === 'object'
+    ? { ...create(), ...previous }
+    : create();
+  const artifacts = new Map((state.artifacts || []).map((item) => [item.path, item]));
+  const requests = Array.isArray(state.requests) ? [...state.requests] : [];
+  const commands = Array.isArray(state.commands) ? [...state.commands] : [];
+  const decisions = Array.isArray(state.decisions) ? [...state.decisions] : [];
+  const list = (Array.isArray(messages) ? messages : []).filter(Boolean).slice(-MAX_MESSAGES);
+
+  for (const message of list) {
+    const role = message.role;
+    const text = clean(message.content, 700);
+    if (role === 'user' && text) uniquePush(requests, text, MAX_REQUESTS);
+    if (role === 'assistant' && text) {
+      uniquePush(decisions, text, MAX_DECISIONS);
+      for (const file of extractFiles(message.content)) addArtifact(artifacts, file, 'disebut', 'assistant', message.ts);
+    }
+    if (role === 'tool') {
+      const args = parseArgs(message);
+      const tool = String(message.name || 'tool');
+      const file = fileFromArgs(args);
+      if (file && FILE_TOOLS.has(tool)) addArtifact(artifacts, file, actionFor(tool), tool, message.ts);
+      for (const found of extractFiles(message.content)) addArtifact(artifacts, found, actionFor(tool), tool, message.ts);
+      if (SHELL_TOOLS.has(tool)) {
+        const command = commandFromArgs(args);
+        if (command) uniquePush(commands, clean(command, 240), MAX_COMMANDS);
+      }
+      if (message.result) {
+        for (const found of extractFiles(message.result)) addArtifact(artifacts, found, actionFor(tool), tool, message.ts);
+      }
+    }
+  }
+
+  const latest = clean(currentInput, 700) || requests.at(-1) || '';
+  if (latest) uniquePush(requests, latest, MAX_REQUESTS);
+  const continuation = isContinuation(latest);
+  let goal = latest;
+  if (continuation) {
+    goal = [...requests].reverse().find((item) => item !== latest && !isContinuation(item) && !QUESTION.test(item))
+      || state.goal
+      || latest;
+  }
+
+  state.goal = clean(goal, 700);
+  state.latest = latest;
+  state.continuation = continuation;
+  state.requests = requests.slice(-MAX_REQUESTS);
+  state.artifacts = [...artifacts.values()]
+    .sort((a, b) => (a.ts || 0) - (b.ts || 0))
+    .slice(-MAX_ARTIFACTS);
+  state.commands = commands.slice(-MAX_COMMANDS);
+  state.decisions = decisions.slice(-MAX_DECISIONS);
+  state.updatedAt = new Date().toISOString();
+  return state;
+}
+
+function mergeObservations(state, observations = []) {
+  const next = state && typeof state === 'object' ? state : create();
+  const artifacts = new Map((next.artifacts || []).map((item) => [item.path, item]));
+  const commands = Array.isArray(next.commands) ? [...next.commands] : [];
+  for (const item of observations) {
+    if (!item || !item.tool) continue;
+    const tool = String(item.tool);
+    const args = item.args && typeof item.args === 'object' ? item.args : {};
+    const file = fileFromArgs(args);
+    if (file && FILE_TOOLS.has(tool)) addArtifact(artifacts, file, actionFor(tool), tool, Date.now());
+    for (const found of extractFiles(JSON.stringify(args))) addArtifact(artifacts, found, actionFor(tool), tool, Date.now());
+    if (SHELL_TOOLS.has(tool)) {
+      const command = commandFromArgs(args);
+      if (command) uniquePush(commands, clean(command, 240), MAX_COMMANDS);
+    }
+  }
+  next.artifacts = [...artifacts.values()]
+    .sort((a, b) => (a.ts || 0) - (b.ts || 0))
+    .slice(-MAX_ARTIFACTS);
+  next.commands = commands.slice(-MAX_COMMANDS);
+  next.updatedAt = new Date().toISOString();
+  return next;
+}
+
+function addAssistant(state, text) {
+  const next = state && typeof state === 'object' ? state : create();
+  const value = clean(text, 700);
+  if (!value) return next;
+  const decisions = Array.isArray(next.decisions) ? [...next.decisions] : [];
+  uniquePush(decisions, value, MAX_DECISIONS);
+  next.decisions = decisions;
+  next.updatedAt = new Date().toISOString();
+  return next;
+}
+
+function render(state) {
+  if (!state || (!state.goal && !state.artifacts?.length && !state.commands?.length)) return '';
+  const lines = ['## WORKING MEMORY — TASK AKTIF'];
+  if (state.goal) lines.push(`Tujuan: ${state.goal}`);
+  if (state.latest && state.latest !== state.goal) lines.push(`Permintaan terbaru: ${state.latest}`);
+  if (state.continuation) lines.push('Status: LANJUTAN dari tugas/artefak sebelumnya.');
+  const artifacts = (state.artifacts || []).filter((item) => item.path);
+  if (artifacts.length) {
+    lines.push('File/artefak aktif:');
+    for (const item of artifacts.slice(-8)) lines.push(`- ${item.path} (${item.action}${item.tool ? ` · ${item.tool}` : ''})`);
+  }
+  if (state.commands?.length) {
+    lines.push('Perintah terakhir:');
+    for (const command of state.commands.slice(-4)) lines.push(`- ${command}`);
+  }
+  if (state.decisions?.length) {
+    lines.push('Keputusan/hasil terakhir:');
+    for (const decision of state.decisions.slice(-2)) lines.push(`- ${decision}`);
+  }
+  lines.push(
+    'ATURAN KONTINUITAS:',
+    '- Permintaan terbaru adalah perubahan pada artefak di atas, bukan izin mengganti topik.',
+    '- Baca file aktif sebelum mengubahnya; pertahankan fitur lama yang tidak diminta berubah.',
+    '- Jangan membuat file/proyek/objek baru kalau user hanya meminta variasi, perbaikan, atau mode tambahan.',
+    '- Kalau niat user ambigu, sebut file target yang kamu pilih dan lanjutkan pada file itu.'
+  );
+  return lines.join('\n');
+}
+
+function keyFor(workspace) {
+  const base = path.resolve(workspace || ROOT);
+  return crypto.createHash('sha1').update(base).digest('hex').slice(0, 12);
+}
+
+function load(workspace) {
+  try {
+    const file = path.join(STATE_DIR, `${keyFor(workspace)}.json`);
+    if (!fs.existsSync(file)) return null;
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function save(state, workspace) {
+  if (!state || typeof state !== 'object') return false;
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true });
+    const file = path.join(STATE_DIR, `${keyFor(workspace)}.json`);
+    fs.writeFileSync(file, JSON.stringify(state, null, 2));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+module.exports = {
+  STATE_DIR,
+  create,
+  derive,
+  mergeObservations,
+  addAssistant,
+  render,
+  load,
+  save,
+  isContinuation,
+};

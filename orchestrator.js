@@ -6,6 +6,7 @@ const stop = require('./utils/stop');
 const modernLoop = require('./agent/modern_loop');
 const legacy = require('./agent/legacy_orchestrator');
 const projects = require('./utils/projects');
+const workingMemory = require('./utils/working_memory');
 
 async function run(input, ctx = {}) {
   logger.track('requests');
@@ -33,16 +34,22 @@ async function run(input, ctx = {}) {
       model: ctx.model,
     });
     if (costRoute.enabled && !ctx.model) ctx.model = costRoute.model;
-    return await modernLoop.run(input, {
+    const workspace = ctx.workspace || projects.primary(project);
+    const priorWorking = ctx.workingMemory || workingMemory.load(workspace);
+    const working = workingMemory.derive(ctx.sessionMessages || history, input, priorWorking);
+    const result = await modernLoop.run(input, {
       ...ctx,
       history,
       memoryRelevant: relevant,
       tone: mem.profile?.tone || 'santai',
       project,
-      workspace: ctx.workspace || projects.primary(project),
+      workspace,
+      workingMemory: working,
       autoSkills: ctx.autoSkills !== false,
       costRoute,
     });
+    if (result?.workingMemory) workingMemory.save(result.workingMemory, workspace);
+    return result;
   } catch (err) {
     logger.error?.(`[agent] ${err.message}`);
     return {

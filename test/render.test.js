@@ -347,6 +347,28 @@ test('thinking blocks and fenced code render as a muted, readable transcript', (
   assert.match(plain, /const x = 1/);
 });
 
+test('finished thoughts render as a compact card with duration', () => {
+  const state = baseState({
+    messages: [
+      { role: 'user', content: 'lanjutkan file mahjong.py', ts: Date.now() },
+      {
+        role: 'thinking',
+        content: 'Membaca mahjong.py, lalu menambahkan render 3D pixel tanpa menghapus aturan kasino.',
+        streaming: false,
+        durationMs: 2400,
+        ts: Date.now() - 2400,
+      },
+    ],
+  });
+  const frame = renderFrame(state, { cols: 80, rows: 24 });
+  assertFrame(frame, 80, 24);
+  const plain = stripAnsi(frame.lines.join('\n'));
+  assert.match(plain, /Thought/);
+  assert.match(plain, /2\.4s/);
+  assert.match(plain, /mahjong\.py/);
+  assert.match(plain, /3D pixel/);
+});
+
 test('markdown tables and task lists stay inside the transcript width', () => {
   const lines = renderMarkdown('| Tool | Status |\n|---|---|\n| read_file | ok |\n\n- [x] selesai\n- [ ] lanjut', 40);
   const plain = stripAnsi(lines.join('\n'));
