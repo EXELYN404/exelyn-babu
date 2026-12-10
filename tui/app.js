@@ -607,7 +607,7 @@ class App {
   handleAgentEvent(event) {
     if (!event || !event.type) return;
     if (event.type === 'start') {
-      this.state.busyLabel = `merencanakan · max ${event.maxSteps} langkah`;
+      this.state.busyLabel = event.direct ? 'menjawab langsung' : `merencanakan · max ${event.maxSteps} langkah`;
     } else if (event.type === 'thought') {
       const thought = stripSystemPromptLeak(String(event.text || '').replace(/\s+/g, ' ').trim());
       if (thought) this.state.busyLabel = truncateAnsi(thought, 72);

@@ -42,8 +42,18 @@ function create(ctx = {}) {
   };
 }
 
+function stable(value) {
+  if (Array.isArray(value)) return value.map(stable);
+  if (value && typeof value === 'object') {
+    const result = {};
+    for (const key of Object.keys(value).sort()) result[key] = stable(value[key]);
+    return result;
+  }
+  return value;
+}
+
 function signature(name, args) {
-  return `${name}:${JSON.stringify(args || {})}`;
+  return `${name}:${JSON.stringify(stable(args || {}))}`;
 }
 
 function checkRepeat(state, name, args) {
