@@ -150,9 +150,13 @@ function updateJob(id, patch = {}) {
   return list[index];
 }
 
+function isNoiseReport(report) {
+  return Boolean(report && report.feature === 'autonomy' && report.status === 'success' && /^Autonomy aktif:/i.test(String(report.summary || '')));
+}
+
 function listReports(limit = 30) {
   const items = readJson('reports', []);
-  return (Array.isArray(items) ? items : []).slice(-limit).reverse();
+  return (Array.isArray(items) ? items : []).filter((report) => !isNoiseReport(report)).slice(-limit).reverse();
 }
 
 function addReport(report) {
@@ -226,6 +230,7 @@ module.exports = {
   addJob,
   updateJob,
   listReports,
+  isNoiseReport,
   addReport,
   listIncidents,
   writeIncidents,

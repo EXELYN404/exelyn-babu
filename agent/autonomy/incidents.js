@@ -88,6 +88,7 @@ Use when the autonomy feature \`${incident.feature}\` fails with the same signat
 ## Notes
 Dibuat otomatis oleh Exelyn Babu dari incident miner.
 `;
+    if (skills.find(slug)) continue;
     const result = skills.save({
       name,
       slug,

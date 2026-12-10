@@ -58,10 +58,27 @@ function createSession(title = 'Sesi baru') {
   return session;
 }
 
+function isLegacyAutonomyBoot(message) {
+  if (!message || message.role !== 'assistant') return false;
+  if (message.name !== 'Exelyn Autonomy' && !message.autonomyReport) return false;
+  const text = String(message.content || '');
+  return /^EXELYN BABU · SUKSES\s*\nautonomy · /m.test(text)
+    && /Autonomy aktif: watchdog, supervisor, janitor, routines, incidents\./.test(text);
+}
+
+function stripLegacyAutonomyBoots(messages) {
+  return (Array.isArray(messages) ? messages : []).filter((message) => !isLegacyAutonomyBoot(message));
+}
+
 function loadSession(id) {
   if (!id) return null;
   const session = readJson(path.join(SESSION_DIR, `${id}.json`), null);
   if (!session || !Array.isArray(session.messages)) return null;
+  const messages = stripLegacyAutonomyBoots(session.messages);
+  if (messages.length !== session.messages.length) {
+    session.messages = messages;
+    saveSession(session);
+  }
   return session;
 }
 
@@ -123,4 +140,6 @@ module.exports = {
   latestSession,
   deleteSession,
   deriveTitle,
+  isLegacyAutonomyBoot,
+  stripLegacyAutonomyBoots,
 };
