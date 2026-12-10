@@ -1,5 +1,17 @@
 'use strict';
 
+// Read-only calls can be retried after the agent edits a file; a cached result
+// would otherwise be stale. The loop grants that exception explicitly.
+const READ_ONLY_TOOLS = new Set([
+  'read_file', 'read_json', 'list_files', 'list_dir', 'search_files', 'git_status',
+  'git_diff', 'system_info', 'time', 'todo_read', 'memory_read', 'memory_search',
+  'session_search', 'capability_list', 'tool_search', 'skill_list', 'skill_view',
+]);
+
+function isReadOnly(name) {
+  return READ_ONLY_TOOLS.has(name);
+}
+
 function number(value, fallback) {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -152,4 +164,4 @@ function stats(state) {
   };
 }
 
-module.exports = { resolveConfig, create, checkRepeat, recordResult, previous, signature, stats };
+module.exports = { resolveConfig, create, checkRepeat, recordResult, previous, signature, stats, isReadOnly };

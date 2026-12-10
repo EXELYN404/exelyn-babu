@@ -194,7 +194,7 @@ class App {
     const configuredTimeout = options.turnTimeoutMs ?? process.env.EXELYN_TURN_TIMEOUT_MS;
     const timeoutValue = Number(configuredTimeout);
     this.turnTimeoutMs = configuredTimeout == null || configuredTimeout === '' || !Number.isFinite(timeoutValue) || timeoutValue < 0
-      ? 120000
+      ? 900000
       : timeoutValue;
     this.planMode = false;
     this.traceId = null;
@@ -303,6 +303,8 @@ class App {
 
   loadSession() {
     this.session = sessions.startupSession(this.resume);
+    const workspace = this.workspace || projects.primary(projects.active());
+    this.session.workingMemory = workingMemory.hydrate(this.session, workspace);
     this.state.session = this.session;
     this.state.messages = this.session.messages.slice();
     this.state.sessions = sessions.listSessions();
@@ -816,7 +818,9 @@ class App {
         this.turnEndedAt = Date.now();
         try { this.refreshStatus(); } catch {}
         try {
-          this.session.workingMemory = this.session.workingMemory || workingMemory.derive(this.session.messages, '', null);
+          if (!this.session.workingMemory?.goal) {
+            this.session.workingMemory = workingMemory.derive(this.session.messages, '', this.session.workingMemory || null);
+          }
           workingMemory.save(this.session.workingMemory, this.workspace || projects.primary(projects.active()));
         } catch {}
         try { this.saveSession(); } catch {}
@@ -1824,6 +1828,7 @@ class App {
   newSession() {
     this.saveSession();
     this.session = sessions.createSession('Sesi baru');
+    this.session.workingMemory = workingMemory.hydrate(this.session, this.workspace || projects.primary(projects.active()));
     this.state.session = this.session;
     this.state.messages = [];
     this.state.scroll = 0;
@@ -1838,6 +1843,7 @@ class App {
       this.showToast('Sesi tidak ditemukan', 'error');
       return;
     }
+    next.workingMemory = workingMemory.hydrate(next, this.workspace || projects.primary(projects.active()));
     this.session = next;
     this.state.session = next;
     this.state.messages = next.messages.slice();
@@ -2727,6 +2733,22 @@ class App {
       else for (const item of items) lines.push(`  ${formatter(item)}`);
       lines.push('');
     };
+    let durable = '';
+    try { durable = require('../utils/durable_memory').promptBlock(); } catch {}
+    if (durable) {
+      lines.push(c.brandBold('MEMORY.md / USER.md'));
+      for (const line of durable.split('\n').slice(0, 18)) lines.push(`  ${c.muted(line)}`);
+      lines.push('');
+    }
+    const active = this.session?.workingMemory;
+    if (active?.goal) {
+      lines.push(c.brandBold('WORKING MEMORY'));
+      lines.push(`  ${c.faint('tujuan')} ${c.text(truncateAnsi(active.goal, 80))}`);
+      if (active.artifacts?.length) {
+        lines.push(`  ${c.faint('file')} ${c.text(active.artifacts.slice(-6).map((item) => item.path).join(', '))}`);
+      }
+      lines.push('');
+    }
     section('SHORT-TERM', memory.short.slice(-10), (item) => `${c.muted('›')} ${c.text(truncateAnsi(item.input, 60))} ${c.faint(formatRelative(item.ts))}`);
     section('LONG-TERM', memory.long.slice(-10), (item) => `${c.muted('·')} ${c.text(truncateAnsi(item.content, 70))}`);
     section('SKILLS', memory.skills.slice(-10), (item) => `${c.muted('◆')} ${c.text(truncateAnsi(item.pattern, 60))} ${c.faint((item.roles || []).join(' → '))}`);

@@ -37,7 +37,7 @@ async function run(input, ctx = {}) {
     const workspace = ctx.workspace || projects.primary(project);
     const priorWorking = ctx.workingMemory || workingMemory.load(workspace);
     const working = workingMemory.derive(ctx.sessionMessages || history, input, priorWorking);
-    const result = await modernLoop.run(input, {
+    let result = await modernLoop.run(input, {
       ...ctx,
       history,
       memoryRelevant: relevant,
@@ -48,6 +48,37 @@ async function run(input, ctx = {}) {
       autoSkills: ctx.autoSkills !== false,
       costRoute,
     });
+
+    const configuredAutoRounds = ctx.autoContinueRounds ?? process.env.EXELYN_AUTO_CONTINUE_ROUNDS;
+    const autoRounds = Number.isFinite(Number(configuredAutoRounds)) ? Math.max(0, Number(configuredAutoRounds)) : 2;
+    for (let round = 1; result?.blocked && round <= autoRounds; round++) {
+      if (ctx.autoContinue === false || (typeof ctx.isCancelled === 'function' && ctx.isCancelled())) break;
+      if (ctx.onEvent) {
+        ctx.onEvent({
+          type: 'guardrail',
+          kind: 'auto_continue',
+          message: `Task belum final; melanjutkan otomatis (ronde ${round}/${autoRounds}).`,
+        });
+      }
+      const previous = {
+        role: 'assistant',
+        content: `[STATUS TURN SEBELUMNYA — LANJUTKAN, JANGAN ULANG]\n${String(result.output || result.error || '').slice(0, 4000)}`,
+      };
+      const nextHistory = [...history, previous];
+      result = await modernLoop.run(input, {
+        ...ctx,
+        history: nextHistory,
+        sessionMessages: [...(Array.isArray(ctx.sessionMessages) ? ctx.sessionMessages : []), previous],
+        memoryRelevant: relevant,
+        tone: mem.profile?.tone || 'santai',
+        project,
+        workspace,
+        workingMemory: result.workingMemory || working,
+        autoSkills: ctx.autoSkills !== false,
+        costRoute,
+      });
+    }
+
     if (result?.workingMemory) workingMemory.save(result.workingMemory, workspace);
     return result;
   } catch (err) {

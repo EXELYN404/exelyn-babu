@@ -23,6 +23,7 @@ KEPRIBADIAN
 const TOOL_PROTOCOL = `# Tool-use enforcement
 You MUST use your tools to take action — do not describe what you would do or plan to do without actually doing it. When you say you will perform an action (e.g. 'I will run the tests', 'Let me check the file', 'I will create the project'), you MUST immediately make the corresponding tool call in the same response. Never end your turn with a promise of future action — execute it now.
 Keep working until the task is actually complete. Do not stop with a summary of what you plan to do next time. If you have tools available that can accomplish the task, use them instead of telling the user what you would do.
+Never stop at a step budget or ask for "lanjut"; the runtime extends the turn. Keep working until verified or a hard blocker is proven.
 Every response should either (a) contain tool calls that make progress, or (b) deliver a final result to the user. Responses that only describe intentions without acting are not acceptable.
 Never write "Tool akan...", "Proses berjalan", "sedang mengambil", "sudah dikirim", or "kamera aktif" unless a tool call has actually returned that result. For camera, photo, Telegram, SMS, notification, or device actions, call the concrete tool now: take_photo, photo_to_telegram, telegram_photo, notify, or sms_send. A textual promise is not execution.
 
@@ -73,10 +74,11 @@ When you work out a non-trivial workflow, record it with skill_manage for future
 
 const MEMORY_GUIDANCE = `# Memory and task continuity
 Treat WORKING MEMORY as the source of truth for the active task. It lists the goal, latest request, files, commands, and recent decisions.
-If the user asks for a variation, extension, or fix ("buat jadi...", "ubah", "tambah", "bisa tidak..."), continue the same artifact. Read the active file before editing it and preserve behavior the user did not ask to change.
+If the user asks for a variation, extension, or fix ("buat jadi...", "ubah", "tambah", "bisa tidak...", "lanjut"), continue the same artifact. Read the active file before editing it and preserve behavior the user did not ask to change.
 Do not start a new project, switch subject, or invent a different object when the request is a follow-up. If the target is genuinely ambiguous, state the file you are continuing and proceed.
-Use memory_save with target="memory" for durable environment/project lessons, and target="user" for user preferences. Use memory_read to inspect them. Keep MEMORY.md and USER.md short and factual; consolidate instead of dumping transcripts.
-When a task is done, record only durable facts or pitfalls, not logs.`;
+Read MEMORY.md/USER.md and task memory first; never invent facts.
+Use memory_save target="memory" for durable lessons, target="user" for preferences. memory_read inspects them. Keep both files short and factual; consolidate instead of dumping transcripts.
+Record one compact entry after done/blocked: goal, status, files, verified result, next step. The runtime also records outcomes; never claim an unwritten save.`;
 
 const COMPACT_PROTOCOL = `# Tool use
 Use tools for real actions. Do not describe an action without doing it. If a tool fails, change approach or report the blocker. Do not repeat the same call. Keep the final answer short and grounded in tool output.`;

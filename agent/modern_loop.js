@@ -225,32 +225,33 @@ function isFollowUpText(text) {
   return Boolean(value && (FOLLOW_UP.test(value) || FOLLOW_UP_BUAT.test(value)));
 }
 
-function lastActionRequest(history = []) {
+function lastActionRequest(history = [], workingMemoryState = null) {
   const users = (history || [])
     .filter((message) => message && message.role === 'user' && String(message.content || '').trim())
-    .slice(-6)
+    .slice(-12)
     .reverse();
   for (const message of users) {
     const text = String(message.content || '').trim();
     if (/^(apa|apakah|bagaimana|gimana|kenapa|mengapa|jelaskan|ceritakan|what|how|why|explain|tell me)\b/i.test(text)) continue;
     if (TASK_WORDS.test(text)) return text;
   }
-  return '';
+  const goal = String(workingMemoryState?.goal || '').trim();
+  return goal && !isFollowUpText(goal) ? goal : '';
 }
 
-function effectiveInput(input, history = []) {
+function effectiveInput(input, history = [], workingMemoryState = null) {
   const current = String(input || '').trim();
   if (current.length > 180 || !isFollowUpText(current)) return current;
-  const previous = lastActionRequest(history);
+  const previous = lastActionRequest(history, workingMemoryState);
   return previous ? `${previous}\n${current}` : current;
 }
 
 function effectiveRequest(state) {
-  return effectiveInput(state.input, state.history);
+  return effectiveInput(state.input, state.history, state.workingMemory);
 }
 
-function historyHasAction(history = []) {
-  return Boolean(lastActionRequest(history));
+function historyHasAction(history = [], workingMemoryState = null) {
+  return Boolean(lastActionRequest(history, workingMemoryState));
 }
 
 function isActionRequest(state) {
@@ -328,7 +329,7 @@ function actionGate(state, ctx, answer = '') {
 function lastToolFailure(state) {
   const attempts = attemptedToolSteps(state);
   const last = attempts[attempts.length - 1];
-  if (!last || last.status !== 'failed') return null;
+  if (!last || (last.status !== 'failed' && last.status !== 'blocked')) return null;
   const observation = [...(state.observations || [])]
     .reverse()
     .find((item) => item && item.tool === last.role);
@@ -336,7 +337,7 @@ function lastToolFailure(state) {
   return { step: last, observation };
 }
 
-const MUTATION_WORDS = /\b(perbaiki|fix|buat|buatkan|bikin|tulis|tuliskan|ubah|ganti|tambah|hapus|jalankan|run|build|test|uji|debug|install|pasang|deploy|commit|push|refactor|migrate|implement|selesaikan|lanjutkan)\b/i;
+const MUTATION_WORDS = /\b(perbaiki|fix|buat|buatkan|bikin|tulis|tuliskan|ubah|ganti|tambah|hapus|jalankan|run|build|test|uji|debug|install|pasang|deploy|commit|push|refactor|migrate|implement|selesaikan|lanjut|lanjutkan|teruskan)\b/i;
 
 function expectsRepair(state) {
   const text = [state.input, ...(state.history || []).slice(-4).map((item) => item && item.role === 'user' ? item.content : '')].filter(Boolean).join('\n');
@@ -374,24 +375,37 @@ function failureRecoveryHint(tool, result) {
   ].join('\n');
 }
 
+function allowFreshRead(state, name, args, repeat) {
+  if (!repeat.steer || repeat.hardStop || !guardrails.isReadOnly(name)) return false;
+  const target = args && args.path ? String(args.path) : '';
+  return Boolean(target && (state.savedFiles || []).some((file) => String(file) === target));
+}
+
 function canRecover(state, ctx) {
-  if (ctx.planOnly || ctx.maxSteps) return false;
-  if (!isActionRequest(state) || !expectsRepair(state)) return false;
-  return Boolean(state.mustAct || lastToolFailure(state));
+  if (ctx.planOnly || ctx.autoContinue === false || ctx.maxSteps) return false;
+  if (!isActionRequest(state)) return false;
+  if (pendingTodos(state).length) return true;
+  if (state.mustAct || lastToolFailure(state)) return true;
+  // A task that has already produced tool work is not finished just because the
+  // first budget ran out. Continue it instead of asking the user to type "lanjut".
+  return attemptedToolSteps(state).length > 0;
 }
 
 function extendBudget(state, ctx, maxSteps) {
-  const rounds = Math.max(0, Number(process.env.EXELYN_RECOVERY_ROUNDS) || 2);
+  const configuredRounds = ctx.autoContinueRounds ?? process.env.EXELYN_RECOVERY_ROUNDS;
+  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : 4;
   if ((state.recoveryRounds || 0) >= rounds) return maxSteps;
   if (!canRecover(state, ctx)) return maxSteps;
   state.recoveryRounds = (state.recoveryRounds || 0) + 1;
-  const extra = Math.max(1, Number(process.env.EXELYN_RECOVERY_STEPS) || 12);
-  const next = maxSteps + extra;
+  const configuredSteps = ctx.autoContinueSteps ?? process.env.EXELYN_RECOVERY_STEPS;
+  const extra = Number.isFinite(Number(configuredSteps)) ? Math.max(1, Number(configuredSteps)) : 24;
+  const next = Math.min(200, maxSteps + extra);
+  if (next <= maxSteps) return maxSteps;
   if (ctx.onEvent) {
     ctx.onEvent({
       type: 'guardrail',
       kind: 'recovery',
-      message: `Task belum selesai; menambah ${extra} langkah untuk perbaikan (ronde ${state.recoveryRounds}).`,
+      message: `Task belum selesai; melanjutkan otomatis ${next - maxSteps} langkah (ronde ${state.recoveryRounds}/${rounds}).`,
       step: maxSteps,
     });
   }
@@ -531,7 +545,7 @@ OBSERVASI TOOL
 ${observationText(state.observations, ctx.fast ? 4 : 8, ctx.fast ? 1400 : 3500)}
 
 TASK USER
-${state.input}
+${effectiveRequest(state)}
 
 ${ctx.planOnly ? 'MODE PLAN ONLY: jangan memanggil tool. Balas final berisi rencana langkah yang konkret, urut, dan bisa diverifikasi.' : ''}
 ${ctx.agentPrompt ? `INSTRUKSI AGENT KHUSUS:\n${ctx.agentPrompt}` : ''}
@@ -657,6 +671,17 @@ async function finalAnswer(state, ctx, answer, options = {}) {
     }
   }
   memory.saveShortTerm(state.input, text);
+  if (!ctx.isSubagent) {
+    memory.recordTask({
+      input: effectiveRequest(state),
+      output: text,
+      status: 'done',
+      files: state.savedFiles || [],
+      commands: (state.observations || [])
+        .filter((item) => /^(run_command|bash|terminal|shell|exec|execute)$/.test(String(item.tool || '')))
+        .map((item) => JSON.stringify(item.args || {})),
+    });
+  }
   state.workingMemory = workingMemory.addAssistant(
     workingMemory.mergeObservations(state.workingMemory, state.observations || []),
     text
@@ -725,12 +750,24 @@ function blockerReport(state, reason) {
     `Saya menghentikan loop karena ${headline}${budget && !headline.includes(budget) ? ` (${budget})` : ''}.`,
     last ? `Langkah terakhir: ${last.role} ${last.ok === false ? 'gagal' : 'selesai'}${last.summary ? ` — ${cap(last.summary, 180)}` : ''}` : '',
     files.length ? `File yang sudah disentuh: ${files.join(', ')}` : '',
-    'Task belum selesai. Kirim "lanjut" untuk melanjutkan dari langkah ini; agent tidak akan mengulang tool yang sama tanpa perubahan strategi.',
+    'Batas otonomi tercapai. Status task, file aktif, dan langkah terakhir sudah disimpan; turn berikutnya melanjutkan dari titik ini tanpa mengulang pekerjaan yang selesai.',
   ].filter(Boolean).join('\n');
 }
 
 async function finishBlocked(state, ctx, reason) {
   const output = blockerReport(state, reason);
+  if (!ctx.isSubagent) {
+    memory.recordTask({
+      input: effectiveRequest(state),
+      output,
+      status: 'blocked',
+      error: reason,
+      files: state.savedFiles || [],
+      commands: (state.observations || [])
+        .filter((item) => /^(run_command|bash|terminal|shell|exec|execute)$/.test(String(item.tool || '')))
+        .map((item) => JSON.stringify(item.args || {})),
+    });
+  }
   if (ctx.onEvent) ctx.onEvent({ type: 'blocked', reason, output, steps: state.steps });
   return {
     success: true,
@@ -944,7 +981,7 @@ async function runJson(input, ctx = {}) {
 
     const args = decision.args && typeof decision.args === 'object' ? decision.args : {};
     const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
-    if (repeat.steer) {
+    if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
       const previous = guardrails.previous(state.guard, spec.name, args) || '(hasil sebelumnya tidak tersedia)';
       state.observations.push({
         step,
@@ -1272,7 +1309,7 @@ async function runNative(input, ctx = {}) {
         const spec = tools.get(call.function.name);
         const args = parseToolArguments(call.function.arguments);
         const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
-        if (repeat.steer) {
+        if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
           const previous = guardrails.previous(state.guard, spec.name, args) || '(tidak tersedia)';
           messages.push({ role: 'tool', tool_call_id: call.id, name: spec.name, tool_name: spec.name, content: `${repeat.message}\n${cap(previous, 2500)}` });
           if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
@@ -1334,7 +1371,7 @@ async function runNative(input, ctx = {}) {
         continue;
       }
       const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
-      if (repeat.steer) {
+      if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
         const previous = guardrails.previous(state.guard, spec.name, args) || '(tidak tersedia)';
         messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: `${repeat.message}\n${cap(previous, 2500)}` });
         if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
@@ -1436,7 +1473,8 @@ function isSimpleChat(input, ctx = {}) {
   const text = String(input || '').trim().toLowerCase();
   if (!text || text.length > 140) return false;
   if (/^(bisa apa|kamu bisa apa|bisa bantu apa|apa yang bisa)\b/.test(text)) return true;
-  if (isFollowUpText(text) && historyHasAction(ctx.history)) return false;
+  if (isFollowUpText(text) && historyHasAction(ctx.history, ctx.workingMemory)) return false;
+  if (isFollowUpText(text) && ctx.workingMemory?.goal) return false;
   if (TASK_WORDS.test(text)) return false;
   if (/^(halo|hai|hi|hello|hey|pagi|siang|malam|selamat|assalam|salam|apa kabar|kabar|thanks|makasih|terima kasih|oke|ok|siap|siapa kamu|kamu siapa|bisa apa|kamu bisa apa|lagi apa)\b/i.test(text)) return true;
   return text.split(/\s+/).filter(Boolean).length <= 8;

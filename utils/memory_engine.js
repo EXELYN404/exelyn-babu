@@ -3,7 +3,10 @@
 const fs = require('fs');
 const path = require('path');
 
-const MEM_DIR = path.resolve(__dirname, '../memory');
+const MEM_DIR = process.env.EXELYN_MEMORY_DIR
+  ? path.resolve(process.env.EXELYN_MEMORY_DIR)
+  : path.resolve(__dirname, '../memory');
+const TEST_MODE = Boolean(process.env.NODE_TEST_CONTEXT) && process.env.EXELYN_MEMORY_TEST_WRITES !== '1';
 
 const FILES = {
   short: path.join(MEM_DIR, 'short_term.json'),
@@ -26,7 +29,9 @@ function readJSON(filePath, fallback) {
 }
 
 function writeJSON(filePath, data) {
+  if (TEST_MODE) return;
   try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
   } catch (err) {
     console.error(
@@ -208,6 +213,34 @@ function saveLongTerm(data) {
   writeJSON(FILES.long, items.slice(-LIMITS.long));
 }
 
+function compact(text, max) {
+  const value = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+function recordTask({ input, output, status = 'done', files = [], commands = [], error = '' } = {}) {
+  if (TEST_MODE) return null;
+  const goal = compact(input, 240);
+  const result = compact(output || error, 600);
+  if (!goal && !result) return null;
+  const content = [
+    `Task: ${goal || '(tanpa deskripsi)'}`,
+    `Status: ${status}`,
+    files.length ? `File: ${Array.from(new Set(files)).slice(-8).join(', ')}` : '',
+    commands.length ? `Perintah: ${Array.from(new Set(commands)).slice(-4).join(' | ')}` : '',
+    `Hasil: ${result || '(belum ada hasil)'}`,
+  ].filter(Boolean).join('\n');
+  saveLongTerm({ type: 'task', content, tags: ['task', status], source: 'auto' });
+  return content;
+}
+
+function recentTasks(limit = 8) {
+  return readJSON(FILES.long, [])
+    .filter((item) => item && item.type === 'task')
+    .slice(-Math.max(1, limit))
+    .reverse();
+}
+
 function updateUserProfile(input) {
   const profile = readJSON(FILES.profile, {
     tone: 'santai',
@@ -290,6 +323,8 @@ module.exports = {
   loadMemory,
   saveShortTerm,
   saveLongTerm,
+  recordTask,
+  recentTasks,
   updateUserProfile,
   saveSkill,
   retrieveRelevant,
