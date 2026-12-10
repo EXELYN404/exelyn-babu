@@ -9,6 +9,7 @@ const HOST = 'integrate.api.nvidia.com';
 const CHAT_PATH = '/v1/chat/completions';
 const RETRY_DELAY_MS = 1750;
 const TIMEOUT_MS = 45000;
+const TOTAL_TIMEOUT_MS = 75000;
 const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 
 // Logical model names are kept in the order requested by the product spec.
@@ -241,12 +242,29 @@ function request(entry, prompt, options, stream, onChunk) {
 async function run(prompt, options = {}, stream = false, onToken = null) {
   let lastError = null;
   const requestImpl = options.request || request;
+  const startedAt = Date.now();
+  const totalTimeoutMs = Number(options.totalTimeoutMs) > 0 ? Number(options.totalTimeoutMs) : TOTAL_TIMEOUT_MS;
 
   for (let index = 0; index < MODEL_CHAIN.length; index++) {
     const entry = MODEL_CHAIN[index];
     const isLast = index === MODEL_CHAIN.length - 1;
+    const remaining = totalTimeoutMs - (Date.now() - startedAt);
+    if (remaining <= 0) {
+      lastError = lastError || new Error(`timeout total ${Math.round(totalTimeoutMs / 1000)}s`);
+      break;
+    }
+    const attemptOptions = {
+      ...options,
+      timeoutMs: Math.min(Number(options.timeoutMs) || TIMEOUT_MS, remaining),
+    };
+    let attemptTimer = null;
     try {
-      const result = await requestImpl(entry, prompt, options, stream);
+      const result = await Promise.race([
+        requestImpl(entry, prompt, attemptOptions, stream),
+        new Promise((_, reject) => {
+          attemptTimer = setTimeout(() => reject(new Error(`NVIDIA: timeout (${Math.round(attemptOptions.timeoutMs / 1000)}s)`)), attemptOptions.timeoutMs);
+        }),
+      ]);
       // Buffer stream chunks until a model succeeds, so a failed model cannot
       // leave duplicate partial output in the transcript before fallback.
       if (stream && onToken) {
@@ -260,6 +278,8 @@ async function run(prompt, options = {}, stream = false, onToken = null) {
     } catch (err) {
       lastError = err;
       if (!isLast) await sleep(options.retryDelayMs ?? RETRY_DELAY_MS);
+    } finally {
+      if (attemptTimer) clearTimeout(attemptTimer);
     }
   }
 
@@ -300,6 +320,7 @@ module.exports = {
   RETRYABLE_STATUS,
   RETRY_DELAY_MS,
   TIMEOUT_MS,
+  TOTAL_TIMEOUT_MS,
   isAutoModel,
   buildMessages,
   buildPayload,

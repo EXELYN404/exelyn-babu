@@ -116,3 +116,17 @@ test('stream chunks are emitted only after the successful model', async () => {
   );
   assert.deepEqual(chunks, ['halo ', 'dunia']);
 });
+
+test('total timeout stops a stalled fallback chain', async () => {
+  const started = Date.now();
+  await assert.rejects(
+    () =>
+      auto.run('test', {
+        totalTimeoutMs: 25,
+        retryDelayMs: 0,
+        request: () => new Promise(() => {}),
+      }),
+    /Semua model exelyn-auto\/free gagal.*timeout/i
+  );
+  assert.ok(Date.now() - started < 1000);
+});
