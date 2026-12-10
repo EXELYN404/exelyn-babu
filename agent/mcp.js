@@ -1,3 +1,4 @@
+/* global fetch, AbortController */
 'use strict';
 
 const fs = require('fs');
@@ -7,6 +8,7 @@ const { spawn } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_CONFIG = path.join(ROOT, 'mcp.json');
 const clients = new Map();
+const healthCache = new Map();
 
 function configPath() {
   return process.env.EXELYN_MCP_CONFIG || DEFAULT_CONFIG;
@@ -23,14 +25,160 @@ function loadConfig() {
   return { servers, file, missing: false };
 }
 
+function expandEnv(value) {
+  if (typeof value === 'string') {
+    return value.replace(/\$\{([A-Z0-9_]+)\}/g, (_, key) => process.env[key] || '');
+  }
+  if (Array.isArray(value)) return value.map(expandEnv);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, expandEnv(item)]));
+  }
+  return value;
+}
+
 function serverConfig(name) {
   const { servers } = loadConfig();
   const value = servers[name];
   if (!value) throw new Error(`MCP server tidak dikenal: ${name}`);
-  return value;
+  if (value.enabled === false) throw new Error(`MCP server ${name} dinonaktifkan.`);
+  return expandEnv(value);
 }
 
-class Client {
+function catalog() {
+  const file = path.join(ROOT, 'mcp.catalog.json');
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return Array.isArray(data.servers) ? data.servers : [];
+  } catch {
+    return [];
+  }
+}
+
+function transportOf(config) {
+  if (config.url || config.transport === 'http' || config.transport === 'sse' || config.type === 'http') return 'http';
+  return 'stdio';
+}
+
+function allowedTools(config) {
+  if (!Array.isArray(config.allowTools) || !config.allowTools.length) return null;
+  return new Set(config.allowTools.map(String));
+}
+
+function isReadOnlyName(name) {
+  return /^(get|list|read|search|fetch|query|describe|inspect|status|whoami|me|resolve|lookup|check|find|view)(?:_|$)/i.test(String(name || ''));
+}
+
+function timeoutOf(config, fallback = 20000) {
+  const value = Number(config.timeout || config.timeoutMs);
+  return Number.isFinite(value) && value > 0 ? Math.max(1000, Math.min(300000, value)) : fallback;
+}
+
+function parseSse(text) {
+  const messages = [];
+  for (const block of String(text || '').split(/\n\n+/)) {
+    const data = block.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n');
+    if (!data) continue;
+    try { messages.push(JSON.parse(data)); } catch {}
+  }
+  return messages;
+}
+
+class HttpClient {
+  constructor(name, config) {
+    this.name = name;
+    this.config = config;
+    this.url = config.url;
+    this.sessionId = '';
+    this.nextId = 1;
+    this.ready = null;
+    this.lastError = '';
+  }
+
+  async start() {
+    if (this.ready) return this.ready;
+    if (!this.url) throw new Error(`MCP ${this.name} tidak punya url.`);
+    this.ready = this.request('initialize', {
+      protocolVersion: '2024-11-05',
+      capabilities: {},
+      clientInfo: { name: 'exelyn-babu', version: '1.0.0' },
+    }, timeoutOf(this.config)).then(async () => {
+      await this.notify('notifications/initialized', {});
+      return this;
+    });
+    return this.ready;
+  }
+
+  headers() {
+    return {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      ...(this.config.headers && typeof this.config.headers === 'object' ? this.config.headers : {}),
+      ...(this.sessionId ? { 'Mcp-Session-Id': this.sessionId } : {}),
+    };
+  }
+
+  async post(message, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs || timeoutOf(this.config));
+    try {
+      const response = await fetch(this.url, {
+        method: 'POST',
+        headers: this.headers(),
+        body: JSON.stringify(message),
+        signal: controller.signal,
+      });
+      const sessionId = response.headers.get('mcp-session-id');
+      if (sessionId) this.sessionId = sessionId;
+      const text = await response.text();
+      if (!response.ok) throw new Error(`HTTP ${response.status}: ${text.slice(0, 500)}`);
+      if (!text.trim()) return null;
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('text/event-stream') || /^\s*(event|data):/m.test(text)) return parseSse(text);
+      const parsed = JSON.parse(text);
+      return Array.isArray(parsed) ? parsed : [parsed];
+    } catch (err) {
+      if (err.name === 'AbortError') throw new Error(`MCP ${this.name} timeout: ${message.method || 'request'}`, { cause: err });
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async notify(method, params) {
+    try {
+      await this.post({ jsonrpc: '2.0', method, params }, timeoutOf(this.config));
+    } catch (err) {
+      this.lastError = err.message;
+    }
+  }
+
+  async request(method, params, timeoutMs = timeoutOf(this.config)) {
+    const id = this.nextId++;
+    const messages = await this.post({ jsonrpc: '2.0', id, method, params }, timeoutMs);
+    const message = (messages || []).find((item) => item && item.id === id) || (messages || [])[0];
+    if (!message) throw new Error(`MCP ${this.name} tidak mengembalikan respons untuk ${method}.`);
+    if (message.error) throw new Error(message.error.message || JSON.stringify(message.error));
+    return message.result || {};
+  }
+
+  async listTools() {
+    await this.start();
+    const result = await this.request('tools/list', {});
+    return Array.isArray(result.tools) ? result.tools : [];
+  }
+
+  async callTool(tool, args = {}) {
+    await this.start();
+    const result = await this.request('tools/call', { name: tool, arguments: args }, 60000);
+    return contentText(result);
+  }
+
+  close() {
+    this.ready = null;
+  }
+}
+
+class StdioClient {
   constructor(name, config) {
     this.name = name;
     this.config = config;
@@ -39,6 +187,7 @@ class Client {
     this.nextId = 1;
     this.pending = new Map();
     this.ready = null;
+    this.lastError = '';
   }
 
   start() {
@@ -65,7 +214,7 @@ class Client {
       protocolVersion: '2024-11-05',
       capabilities: {},
       clientInfo: { name: 'exelyn-babu', version: '1.0.0' },
-    }).then(() => {
+    }, timeoutOf(this.config)).then(() => {
       this.notify('notifications/initialized', {});
       return this;
     });
@@ -81,7 +230,7 @@ class Client {
     this.write({ jsonrpc: '2.0', method, params });
   }
 
-  request(method, params, timeoutMs = 20000) {
+  request(method, params, timeoutMs = timeoutOf(this.config)) {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -160,12 +309,7 @@ class Client {
   async callTool(tool, args = {}) {
     await this.start();
     const result = await this.request('tools/call', { name: tool, arguments: args }, 60000);
-    const parts = Array.isArray(result.content) ? result.content : [];
-    const text = parts
-      .map((part) => (part && part.type === 'text' ? part.text : part && part.type === 'image' ? '[image]' : ''))
-      .filter(Boolean)
-      .join('\n');
-    return text || JSON.stringify(result);
+    return contentText(result);
   }
 
   close() {
@@ -178,8 +322,20 @@ class Client {
   }
 }
 
+function contentText(result) {
+  const parts = Array.isArray(result && result.content) ? result.content : [];
+  const text = parts
+    .map((part) => (part && part.type === 'text' ? part.text : part && part.type === 'image' ? '[image]' : ''))
+    .filter(Boolean)
+    .join('\n');
+  return text || JSON.stringify(result);
+}
+
 function clientFor(name) {
-  if (!clients.has(name)) clients.set(name, new Client(name, serverConfig(name)));
+  if (!clients.has(name)) {
+    const config = serverConfig(name);
+    clients.set(name, transportOf(config) === 'http' ? new HttpClient(name, config) : new StdioClient(name, config));
+  }
   return clients.get(name);
 }
 
@@ -188,14 +344,23 @@ async function listTools() {
   if (missing) return { file, servers: [], tools: [], missing: true };
   const result = [];
   for (const name of Object.keys(servers)) {
+    const config = servers[name];
+    if (config && config.enabled === false) {
+      result.push({ server: name, name: '', disabled: true, error: 'disabled' });
+      continue;
+    }
     try {
       const tools = await clientFor(name).listTools();
+      const allow = allowedTools(config || {});
       for (const tool of tools) {
+        if (allow && !allow.has(tool.name)) continue;
         result.push({
           server: name,
           name: tool.name,
           description: tool.description || '',
           inputSchema: tool.inputSchema || null,
+          annotations: tool.annotations || null,
+          readOnly: Boolean(tool.annotations && tool.annotations.readOnlyHint),
         });
       }
     } catch (err) {
@@ -207,12 +372,84 @@ async function listTools() {
 
 async function callTool(server, tool, args = {}) {
   if (!server || !tool) throw new Error('server dan tool wajib diisi.');
+  const config = serverConfig(server);
+  const allow = allowedTools(config);
+  if (allow && !allow.has(tool)) throw new Error(`Tool ${server}/${tool} tidak ada di allowTools.`);
+  if (config.readOnly === true) {
+    const explicit = Array.isArray(config.readOnlyTools) ? config.readOnlyTools : [];
+    let readOnlyHint = false;
+    if (!explicit.includes(tool) && !isReadOnlyName(tool)) {
+      try {
+        const tools = await clientFor(server).listTools();
+        const meta = tools.find((item) => item.name === tool);
+        readOnlyHint = Boolean(meta && meta.annotations && meta.annotations.readOnlyHint);
+      } catch {}
+    }
+    if (!explicit.includes(tool) && !readOnlyHint && !isReadOnlyName(tool)) {
+      throw new Error(`MCP ${server} mode read-only; tool ${tool} bukan read-only.`);
+    }
+  }
   return clientFor(server).callTool(tool, args);
+}
+
+async function health(options = {}) {
+  const { servers, file, missing } = loadConfig();
+  if (missing) return { file, missing: true, servers: [] };
+  const result = [];
+  for (const [name, config] of Object.entries(servers)) {
+    const started = Date.now();
+    if (config && config.enabled === false) {
+      result.push({ server: name, transport: transportOf(config || {}), enabled: false, ok: false, error: 'disabled', tools: 0, latencyMs: 0 });
+      continue;
+    }
+    try {
+      const tools = await clientFor(name).listTools();
+      const allow = allowedTools(config || {});
+      const visible = allow ? tools.filter((tool) => allow.has(tool.name)) : tools;
+      result.push({
+        server: name,
+        transport: transportOf(config || {}),
+        enabled: true,
+        ok: true,
+        tools: visible.length,
+        totalTools: tools.length,
+        latencyMs: Date.now() - started,
+        readOnly: config.readOnly === true,
+      });
+    } catch (err) {
+      result.push({
+        server: name,
+        transport: transportOf(config || {}),
+        enabled: true,
+        ok: false,
+        tools: 0,
+        latencyMs: Date.now() - started,
+        error: err.message,
+      });
+    }
+  }
+  if (options.cache !== false) healthCache.set('last', { at: Date.now(), result });
+  return { file, missing: false, servers: result, at: Date.now() };
 }
 
 function closeAll() {
   for (const client of clients.values()) client.close();
   clients.clear();
+  healthCache.clear();
 }
 
-module.exports = { ROOT, DEFAULT_CONFIG, configPath, loadConfig, listTools, callTool, closeAll, Client };
+module.exports = {
+  ROOT,
+  DEFAULT_CONFIG,
+  configPath,
+  loadConfig,
+  transportOf,
+  listTools,
+  callTool,
+  health,
+  catalog,
+  closeAll,
+  Client: StdioClient,
+  StdioClient,
+  HttpClient,
+};

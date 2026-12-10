@@ -13,6 +13,7 @@ const cache = require('./cache');
 const judge = require('./judge');
 const lsp = require('./lsp');
 const skills = require('./skills');
+const toolRouter = require('./tool_router');
 const projects = require('../utils/projects');
 const { redactSecrets } = require('../utils/redact');
 const { stripSystemPromptLeak } = require('../utils/prompt_leak');
@@ -23,7 +24,7 @@ const SMALL_TASK_MAX_STEPS = 12;
 const FAST_TOOLS = [
   'read_file', 'write_file', 'edit_file', 'list_files', 'search_files',
   'run_command', 'run_script', 'todo_write', 'todo_read', 'web_search',
-  'fetch_url', 'skill_list', 'skill_view', 'calculator', 'time',
+  'fetch_url', 'skill_list', 'skill_view', 'tool_search', 'capability_list', 'calculator', 'time',
 ];
 
 // Fast turns still need the tools the request actually asks for. Restricting a
@@ -62,6 +63,22 @@ function fastContext(input, ctx = {}) {
     tools: FAST_TOOLS,
   };
 }
+function mergeDiscovered(state, ctx) {
+  if (!state.discoveredTools || !state.discoveredTools.size) return false;
+  const current = new Set(Array.isArray(ctx.tools) ? ctx.tools : []);
+  const before = current.size;
+  for (const name of state.discoveredTools) current.add(name);
+  ctx.tools = [...current];
+  return current.size !== before;
+}
+
+function routeTools(state, ctx) {
+  const routing = toolRouter.route(state.input, { ...ctx, state });
+  ctx.tools = routing.tools;
+  ctx.capabilityRouting = routing;
+  return routing;
+}
+
 const MAX_CONTEXT_CHARS = Math.max(4000, Number(process.env.EXELYN_MAX_CONTEXT_CHARS) || 22000);
 
 function estimateTokens(text) {
@@ -312,11 +329,13 @@ function recordGate(state, ctx, step, gate) {
 
 function preloadSkills(query) {
   const picked = skills.recommend(query, 2);
-  if (!picked.length) return '(tidak ada skill yang cocok)';
   const verify = skills.find('verification-before-completion');
-  if (verify && !picked.some((skill) => skill.slug === verify.slug)) picked.push(verify);
-  return picked
-    .map((skill) => `### ${skill.slug}\n${cap(skill.body, 4200)}`)
+  const ordered = [];
+  if (verify) ordered.push(verify);
+  for (const skill of picked) if (!ordered.some((item) => item.slug === skill.slug)) ordered.push(skill);
+  if (!ordered.length) return '(tidak ada skill yang cocok)';
+  return ordered
+    .map((skill) => `### ${skill.slug}\n${cap(skill.body, 2200)}`)
     .join('\n\n');
 }
 
@@ -325,7 +344,7 @@ function buildPrompt(state, ctx) {
   const project = resolveProject(ctx);
   const contextFiles = ctx.fast ? '' : loadContextFiles(project ? projects.primary(project) : ROOT);
   const allowed = Array.isArray(ctx.tools) ? ctx.tools : null;
-  const skillIndex = ctx.fast ? skills.indexText(10) : skills.indexText(40);
+  const skillIndex = ctx.fast ? skills.indexText(10) : skills.indexText(25);
   const recommendedSkills = ctx.fast ? skills.recommendText(state.input, 3) : skills.recommendText(state.input, 8);
   let repoMapText = '';
   if (!ctx.fast) {
@@ -669,6 +688,7 @@ async function runJson(input, ctx = {}) {
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
   ctx = fastContext(state.input, ctx);
   await tools.refreshMcp();
+  routeTools(state, ctx);
 
   const maxSteps = ctx.planOnly
     ? 1
@@ -825,6 +845,7 @@ async function runJson(input, ctx = {}) {
       durationMs,
     });
     state.observations.push({ step, tool: spec.name, args, result: cap(result, 5000) });
+    mergeDiscovered(state, ctx);
     if (ctx.onEvent) {
       ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok, result, args, durationMs, step });
       if (failure.hardStop) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: failure.message, tool: spec.name, step });
@@ -877,7 +898,7 @@ function nativeSystemPrompt(ctx) {
     `PROJECT: ${project ? `${project.id} · ${project.name}` : '(default)'}`,
     project ? (project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n') : '',
     ctx.fast ? '' : (loadContextFiles(project ? projects.primary(project) : ROOT) || ''),
-    `SKILLS TERSEDIA (progressive disclosure):\n${ctx.fast ? skills.indexText(10) : skills.indexText(40)}`,
+    `SKILLS TERSEDIA (progressive disclosure):\n${ctx.fast ? skills.indexText(10) : skills.indexText(25)}`,
     `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${ctx.fast ? skills.recommendText(ctx.input || '', 3) : skills.recommendText(ctx.input || '', 8)}`,
     `SKILL PRELOAD (WAJIB diikuti):\n${ctx.fast ? '(task kecil; skill tidak di-preload)' : preloadSkills(ctx.input || '')}`,
     !ctx.fast ? (() => { try { const map = require('./repo_map').summary(ctx, 20); return `REPO MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
@@ -894,6 +915,7 @@ function nativeSystemPrompt(ctx) {
       'Kalau user menyebut file, folder, perintah, repo, atau data yang harus dicek, WAJIB panggil tool yang relevan dulu. Jangan menjawab seolah sudah membaca atau menjalankan sesuatu.',
       'Jangan menulis "Tool akan...", "Proses berjalan", "sudah dikirim", atau "kamera aktif" sebelum tool benar-benar dipanggil. Untuk kamera/foto/Telegram, panggil take_photo, photo_to_telegram, atau telegram_photo sekarang.',
       'Jangan mengulang tool dengan argumen yang sama; pakai hasil sebelumnya.',
+      'Kalau tool yang dibutuhkan tidak terlihat, panggil tool_search dengan deskripsi tugas. Setelah itu tool yang ditemukan akan muncul di langkah berikutnya.',
       'Kalau task panjang, buat todo dulu dan perbarui statusnya.',
       'Kamu bekerja sampai selesai. Jangan menjawab final selama masih ada todo pending atau in_progress. Setelah setiap tool, perbarui todo_write.',
       'TODO di bagian TODO adalah satu-satunya todo aktif untuk turn ini. Jangan menyalin todo dari riwayat percakapan.',
@@ -971,6 +993,7 @@ async function runNative(input, ctx = {}) {
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
   ctx = fastContext(state.input, ctx);
   await tools.refreshMcp();
+  routeTools(state, ctx);
 
   const maxSteps = ctx.planOnly
     ? 1
@@ -985,7 +1008,6 @@ async function runNative(input, ctx = {}) {
       .map((message) => ({ role: message.role, content: String(message.content) })),
     { role: 'user', content: state.input },
   ];
-  const nativeTools = tools.nativeSchemas(ctx.tools, ctx);
   cache.warm({ ctx, systemPrompt, toolsDescription: tools.describe(ctx.tools, ctx), contextFiles: loadContextFiles(project ? projects.primary(project) : ROOT) });
 
   if (ctx.onEvent) ctx.onEvent({ type: 'start', input: state.input, maxSteps, native: true });
@@ -996,6 +1018,7 @@ async function runNative(input, ctx = {}) {
     }
 
     if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: step === 1 ? 'Menganalisis permintaan...' : 'Meninjau hasil tool dan menentukan langkah...', step, done: false });
+    const nativeTools = tools.nativeSchemas(ctx.tools, ctx);
     let response;
     let modelError = null;
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -1105,6 +1128,7 @@ async function runNative(input, ctx = {}) {
         }
         if (failure.hardStop) hardStop = failure.message;
       }
+      mergeDiscovered(state, ctx);
       if (hardStop) return finishBlocked(state, ctx, hardStop);
       continue;
     }
@@ -1167,6 +1191,7 @@ async function runNative(input, ctx = {}) {
       }
       state.steps.push({ role: spec.name, status: ok ? 'done' : 'failed', ok, summary: cap(result, 160), durationMs });
       state.observations.push({ step, tool: spec.name, args, result: cap(result, 5000) });
+      mergeDiscovered(state, ctx);
       messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: cap(result, 10000) });
       if (ctx.onEvent) ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok, result, args, durationMs, step });
       if (failure.hardStop) {

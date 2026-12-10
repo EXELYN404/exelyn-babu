@@ -1,0 +1,1 @@
+/tmp/skill-src/OpenHands_extensions/plugins/onboarding/references/criteria.md

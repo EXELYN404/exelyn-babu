@@ -96,11 +96,16 @@ function toolInfo() {
   const termux = termuxTools();
   let modern = [];
   let toolsetCount = 0;
+  let capabilityCount = 0;
+  let skillCount = 0;
   try {
     modern = require('../agent/modern_tools').TOOLS || [];
     toolsetCount = require('../agent/toolsets').summary().length;
+    const stats = require('../agent/capabilities').stats();
+    capabilityCount = stats.total;
+    skillCount = stats.byKind.skill || 0;
   } catch {}
-  return { plugins, termux, modern, toolsetCount, count: plugins.length + termux.length + modern.length };
+  return { plugins, termux, modern, toolsetCount, capabilityCount, skillCount, count: plugins.length + termux.length + modern.length };
 }
 
 function pidRunning(pidFile) {
@@ -157,6 +162,8 @@ function getStatus(extra = {}) {
     project: projects.summary(),
     toolCount: tools.count,
     toolsetCount: tools.toolsetCount,
+    capabilityCount: tools.capabilityCount,
+    skillCount: tools.skillCount,
     pluginCount: tools.plugins.length,
     termuxCount: tools.termux.length,
     daemon: daemon.running,

@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawn, execFile } = require('child_process');
+const { execFile } = require('child_process');
 const { promisify } = require('util');
 
 const checkpoints = require('./checkpoints');
@@ -1233,12 +1233,79 @@ async function mcpList() {
   return cap(lines.join('\n'), 12000);
 }
 
+async function mcpHealth() {
+  const result = await mcp.health();
+  if (result.missing) return `MCP belum dikonfigurasi. Buat ${result.file}.`;
+  const lines = [`MCP health: ${result.servers.length} server`];
+  for (const server of result.servers) {
+    lines.push(`- ${server.server} [${server.transport}] ${server.ok ? 'OK' : 'ERROR'} · ${server.tools} tool · ${server.latencyMs}ms${server.readOnly ? ' · read-only' : ''}${server.error ? ` · ${server.error}` : ''}`);
+  }
+  return cap(lines.join('\n'), 12000);
+}
+
 async function mcpCall(args) {
   const server = String(args.server || '').trim();
   const name = String(args.tool || args.name || '').trim();
   const input = args.args && typeof args.args === 'object' ? args.args : {};
   if (!server || !name) throw new Error('server dan tool wajib diisi.');
   return cap(await mcp.callTool(server, name, input), 12000);
+}
+
+function toolSearch(args, ctx = {}) {
+  const capabilities = require('./capabilities');
+  const query = String(args.query || args.q || '').trim();
+  if (!query) throw new Error('query wajib diisi.');
+  const limit = Math.max(1, Math.min(30, Number(args.limit) || 10));
+  const entries = capabilities.search(query, {
+    limit,
+    kinds: args.kind ? [String(args.kind)] : ['tool', 'mcp'],
+    includeSkills: false,
+  });
+  if (ctx.state && entries.length) {
+    if (!ctx.state.discoveredTools) ctx.state.discoveredTools = new Set();
+    for (const entry of entries) ctx.state.discoveredTools.add(entry.name);
+  }
+  if (!entries.length) return `Tidak ada tool yang cocok untuk: ${query}`;
+  return [
+    `Tool untuk "${query}" (${entries.length}):`,
+    ...entries.map((entry) => `- ${entry.name} [${entry.toolset}/${entry.risk}] ${entry.description} Argumen: ${entry.args}`),
+    '',
+    'Panggil salah satu tool di atas sekarang. Tool yang dipilih akan tersedia di langkah berikutnya.',
+  ].join('\n');
+}
+
+function capabilityList(args = {}) {
+  const capabilities = require('./capabilities');
+  const stats = capabilities.stats();
+  const kind = String(args.kind || '').trim().toLowerCase();
+  const domain = String(args.domain || args.toolset || '').trim().toLowerCase();
+  const limit = Math.max(1, Math.min(100, Number(args.limit) || 30));
+  let entries = capabilities.list({ includeMcp: true });
+  if (kind) entries = entries.filter((entry) => entry.kind === kind);
+  if (domain) entries = entries.filter((entry) => `${entry.toolset} ${entry.category || ''} ${entry.source}`.toLowerCase().includes(domain));
+  const lines = [
+    `Capabilities: ${stats.total}/${stats.target} (${Object.entries(stats.byKind).map(([key, value]) => `${key}=${value}`).join(', ')})`,
+    `Profile: ${capabilities.activeProfile()}`,
+  ];
+  for (const entry of entries.slice(0, limit)) {
+    lines.push(`- ${entry.kind} ${entry.name} [${entry.toolset}] ${entry.description}`);
+  }
+  if (entries.length > limit) lines.push(`… ${entries.length - limit} lagi`);
+  return cap(lines.join('\n'), 12000);
+}
+
+function capabilityProfile(args = {}) {
+  const capabilities = require('./capabilities');
+  const name = String(args.name || args.profile || '').trim();
+  if (name) {
+    const result = capabilities.setProfile(name);
+    if (!result.ok) throw new Error(result.error);
+    return `Profile capability aktif: ${result.profile}`;
+  }
+  return [
+    `Profile aktif: ${capabilities.activeProfile()}`,
+    ...capabilities.profiles().map((item) => `- ${item.id}: ${item.description}`),
+  ].join('\n');
 }
 
 const BASE_TOOLS = [
@@ -1720,8 +1787,12 @@ const EXTRA_TOOLS = [
   tool('sort_lines', 'utility', 'Urutkan baris teks.', '{"text":"...","reverse":false}', 'read', sortLines),
   tool('count_tokens', 'utility', 'Estimasi token teks.', '{"text":"..."}', 'read', countTokens),
   tool('tool_list', 'utility', 'Daftar tool yang aktif di sesi ini.', '{}', 'read', toolList, { cache: false }),
+  tool('tool_search', 'utility', 'Cari tool yang tepat dari katalog kapabilitas. Gunakan ini jika tool yang dibutuhkan tidak terlihat.', '{"query":"...","limit":10}', 'read', toolSearch, { cache: false }),
+  tool('capability_list', 'utility', 'Daftar dan hitung seluruh tool, skill, dan MCP capability.', '{"kind":"tool","domain":"media","limit":30}', 'read', capabilityList, { cache: false }),
+  tool('capability_profile', 'utility', 'Lihat atau ganti profile kapabilitas: full, coder, reviewer, researcher, data, ops, creator.', '{"name":"coder"}', 'write', capabilityProfile, { cache: false }),
 
   tool('mcp_list', 'mcp', 'Daftar tool dari MCP server yang dikonfigurasi di mcp.json.', '{}', 'read', mcpList, { cache: false }),
+  tool('mcp_health', 'mcp', 'Cek kesehatan, transport, latency, dan jumlah tool setiap MCP server.', '{}', 'read', mcpHealth, { cache: false }),
   tool('mcp_call', 'mcp', 'Panggil tool MCP. Butuh approval.', '{"server":"...","tool":"...","args":{}}', 'exec', mcpCall, { cache: false }),
 
   tool('toolset_list', 'utility', 'Daftar toolset dinamis dan status aktif.', '{}', 'read', toolsetList, { cache: false }),
@@ -1818,7 +1889,7 @@ async function refreshMcp(options = {}) {
     for (const [name, tool] of next) dynamicTools.set(name, tool);
     mcpRefresh = { at: Date.now(), fingerprint, promise: null };
     return Array.from(dynamicTools.values());
-  })().catch((err) => {
+  })().catch(() => {
     mcpRefresh = { at: Date.now(), fingerprint, promise: null };
     return Array.from(dynamicTools.values());
   });
@@ -1925,6 +1996,9 @@ const NATIVE_PROPERTIES = {
   reverse: { type: 'boolean', description: 'Urutan terbalik.' },
   names: { type: 'array', items: { type: 'string' }, description: 'Daftar nama.' },
   lines: { type: 'number', description: 'Jumlah baris.' },
+  kind: { type: 'string', description: 'Jenis capability: tool, mcp, atau skill.' },
+  domain: { type: 'string', description: 'Domain atau toolset capability.' },
+  profile: { type: 'string', description: 'Nama profile kapabilitas.' },
 };
 
 function toolProperties(tool) {

@@ -1,21 +1,30 @@
 # Exelyn Skills
 
-Skill disimpan sebagai `skills/<slug>/SKILL.md` dengan frontmatter YAML.
+Skill disimpan sebagai `SKILL.md` dengan frontmatter YAML. Ada dua lokasi:
+
+- `skills/<slug>/SKILL.md` — skill inti Exelyn
+- `skills/packs/<pack>/<category>/<slug>/SKILL.md` — paket skill impor
+
 Katalog hub ada di `skills/hub.json`; bundle ada di `skills/bundles/`.
 
-Perintah TUI: `/skills`, `/skill <nama>`, `/hub`, `/hub install <id|url>`.
+Perintah TUI: `/skills`, `/skill <nama>`, `/hub`, `/hub install <id|url>`, `/capabilities`, `/toolsearch <query>`.
 Tool agent: `skill_list`, `skill_view`, `skill_save`, `skill_install`, `skill_search`.
 
-## Imported famous skills
+## Imported packs
 
-These skills were imported from public GitHub skill repositories. Only the `SKILL.md` instructions were copied; bundled scripts were not executed.
+Exelyn mengimpor **528 skill** dari empat repo publik. Detail, lisensi, dan commit ada di [`packs/ATTRIBUTION.md`](packs/ATTRIBUTION.md) dan [`packs/README.md`](packs/README.md).
 
-| Skill | Source | License |
-| --- | --- | --- |
-| systematic-debugging | [obra/superpowers](https://github.com/obra/superpowers) | MIT |
-| verification-before-completion | [obra/superpowers](https://github.com/obra/superpowers) | MIT |
-| writing-plans | [obra/superpowers](https://github.com/obra/superpowers) | MIT |
-| executing-plans | [obra/superpowers](https://github.com/obra/superpowers) | MIT |
-| test-driven-development | [obra/superpowers](https://github.com/obra/superpowers) | MIT |
-| requesting-code-review | [obra/superpowers](https://github.com/obra/superpowers) | MIT |
-| frontend-design | [anthropics/skills](https://github.com/anthropics/skills) | Apache-2.0 |
+| Pack | Skills | Source | License |
+| --- | ---: | --- | --- |
+| `alirezarezvani` | 406 | [alirezarezvani/claude-skills](https://github.com/alirezarezvani/claude-skills) | MIT |
+| `openhands` | 93 | [OpenHands/extensions](https://github.com/OpenHands/extensions) | MIT |
+| `anthropic` | 14 | [anthropics/skills](https://github.com/anthropics/skills) | Apache-2.0 |
+| `superpowers` | 15 | [obra/superpowers](https://github.com/obra/superpowers) | MIT |
+
+Skill inti Exelyn tetap di root `skills/`, termasuk `systematic-debugging`, `verification-before-completion`, `writing-plans`, `executing-plans`, `test-driven-development`, `requesting-code-review`, dan `frontend-design`.
+
+## Loading model
+
+Hanya index ringkas yang masuk prompt. Skill yang relevan dipilih oleh capability router; isi lengkap dimuat lewat `skill_view`. Ini yang membuat 500+ skill tetap murah dan tidak membanjiri context window.
+
+Script pendukung hanya berjalan jika agent memanggil tool dengan approval. Tidak ada hook upstream yang dieksekusi otomatis.

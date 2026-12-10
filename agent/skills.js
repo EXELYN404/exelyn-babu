@@ -50,10 +50,22 @@ function parseFrontmatter(text) {
   const header = source.slice(3, end).trim();
   const body = source.slice(end + 4).replace(/^\n+/, '').trim();
   const meta = {};
-  for (const line of header.split('\n')) {
-    const match = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+  const lines = header.split('\n');
+  for (let index = 0; index < lines.length; index += 1) {
+    const match = lines[index].match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
     if (!match) continue;
-    meta[match[1]] = parseValue(match[2]);
+    const key = match[1];
+    let value = match[2].trim();
+    if (['>', '>-', '>+', '|', '|-', '|+'].includes(value)) {
+      const folded = value.startsWith('>');
+      const collected = [];
+      while (index + 1 < lines.length && /^\s+/.test(lines[index + 1])) {
+        index += 1;
+        collected.push(lines[index].trim());
+      }
+      value = folded ? collected.join(' ') : collected.join('\n');
+    }
+    meta[key] = parseValue(value);
   }
   return { meta, body };
 }
@@ -77,11 +89,20 @@ function readSkillFile(file) {
       : path.basename(path.dirname(file));
     const name = String(meta.name || fallback || 'skill');
     const relativeDir = path.relative(DIR, path.dirname(file));
-    const parts = relativeDir === '.' ? [] : relativeDir.split(path.sep);
+    let parts = relativeDir === '.' ? [] : relativeDir.split(path.sep);
+    let pack = '';
+    if (parts[0] === 'packs' && parts[1]) {
+      pack = parts[1];
+      parts = parts.slice(2);
+    }
+    const category = parts.length > 1 ? parts.slice(0, -1).join('/') : '';
     return {
       name,
       slug: slugify(meta.slug || name),
-      category: parts.length > 1 ? parts.slice(0, -1).join('/') : '',
+      category,
+      pack,
+      source: String(meta.source || ''),
+      license: String(meta.license || ''),
       description: String(meta.description || body.split('\n').find(Boolean) || '').slice(0, 500),
       tags: Array.isArray(meta.tags) ? meta.tags : String(meta.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean),
       version: meta.version || '1.0.0',
@@ -99,6 +120,7 @@ function readSkillFile(file) {
       content,
       file,
       legacy: false,
+      searchText: `${name} ${meta.description || ''} ${parts.join(' ')} ${meta.tags || ''}`.toLowerCase(),
     };
   } catch {
     return null;
@@ -108,7 +130,7 @@ function readSkillFile(file) {
 function installedFiles() {
   ensureDirs();
   const files = [];
-  const skip = new Set(['catalog', 'bundles', '.archive', '.locks']);
+  const skip = new Set(['catalog', 'bundles', '.archive', '.locks', 'references', 'templates', 'scripts', 'assets']);
   function walk(dir, depth, root) {
     let entries;
     try {
@@ -129,8 +151,12 @@ function installedFiles() {
       }
     }
   }
-  walk(DIR, 3, true);
-  return files;
+  walk(DIR, 8, true);
+  return files.sort((a, b) => {
+    const packA = a.includes(`${path.sep}packs${path.sep}`) ? 1 : 0;
+    const packB = b.includes(`${path.sep}packs${path.sep}`) ? 1 : 0;
+    return packA - packB || a.length - b.length;
+  });
 }
 
 function legacySkills() {
@@ -160,8 +186,13 @@ function legacySkills() {
 }
 
 function list() {
-  const items = installedFiles().map(readSkillFile).filter(Boolean);
-  const seen = new Set(items.map((item) => item.slug));
+  const items = [];
+  const seen = new Set();
+  for (const item of installedFiles().map(readSkillFile).filter(Boolean)) {
+    if (seen.has(item.slug)) continue;
+    seen.add(item.slug);
+    items.push(item);
+  }
   for (const legacy of legacySkills()) {
     if (!seen.has(legacy.slug)) {
       items.push(legacy);
@@ -261,10 +292,32 @@ function search(query, limit = 20) {
   ).slice(0, limit);
 }
 
+const CORE_SKILLS = [
+  'verification-before-completion',
+  'systematic-debugging',
+  'test-driven-development',
+  'writing-plans',
+  'executing-plans',
+  'code-review',
+  'requesting-code-review',
+  'frontend-quality',
+  'frontend-design',
+];
+
 function indexText(limit = 30) {
   const items = list();
   if (!items.length) return '(belum ada skill)';
-  return items.slice(0, limit).map((skill) => `- ${skill.slug}: ${skill.description || skill.name}`).join('\n');
+  const bySlug = new Map(items.map((skill) => [skill.slug, skill]));
+  const ordered = [];
+  for (const slug of CORE_SKILLS) {
+    const skill = bySlug.get(slug);
+    if (skill) {
+      ordered.push(skill);
+      bySlug.delete(slug);
+    }
+  }
+  ordered.push(...bySlug.values());
+  return ordered.slice(0, limit).map((skill) => `- ${skill.slug}: ${String(skill.description || skill.name).slice(0, 180)}`).join('\n');
 }
 
 function terms(query) {
