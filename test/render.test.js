@@ -264,7 +264,7 @@ test('guardrail notices stay hidden from the user transcript', () => {
   assert.doesNotMatch(stripAnsi(frame.lines.join('\n')), /GUARDRAIL|Guardrail/);
 });
 
-test('inline approval dock renders above the composer without a modal', () => {
+test('approval popup floats over the transcript and keeps chat visible', () => {
   const review = require('../agent/diff').unified('a\n', 'b\n', { file: 'x.txt', context: 0 });
   const state = baseState({
     busy: true,
@@ -282,6 +282,12 @@ test('inline approval dock renders above the composer without a modal', () => {
     approvalDock: {
       kind: 'diff',
       request: { display: 'x.txt', diff: review },
+      message: {
+        role: 'diff',
+        name: 'x.txt',
+        diff: review,
+        approval: { status: 'pending', selected: [0], index: 0 },
+      },
     },
   });
   const frame = renderFrame(state, { cols: 100, rows: 32 });
@@ -289,9 +295,10 @@ test('inline approval dock renders above the composer without a modal', () => {
   const plain = stripAnsi(frame.lines.join('\n'));
   assert.match(plain, /hunk 1/);
   assert.match(plain, /menunggu persetujuan/);
-  assert.match(plain, /Review x\.txt/);
-  assert.match(plain, /terapkan/);
-  assert.doesNotMatch(plain, /Review perubahan/);
+  assert.match(plain, /Review perubahan/);
+  assert.match(plain, /Terapkan/);
+  assert.match(plain, /Tolak/);
+  assert.match(plain, /pilih hunk di popup/);
 });
 
 test('status bar keeps the original shortcut hints', () => {

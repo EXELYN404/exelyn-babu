@@ -14,7 +14,7 @@ function createApp() {
   return app;
 }
 
-test('manual tool approval renders inline and resolves from the dock', async () => {
+test('manual tool approval opens the popup and resolves', async () => {
   const app = createApp();
   const pending = app.requestApproval({
     tool: 'write_file',
@@ -53,6 +53,21 @@ test('always allow resolves inline and switches to auto approval', async () => {
   assert.equal(app.state.messages.at(-1).approval.status, 'approved');
 });
 
+test('arrow keys choose a different approval action', async () => {
+  const app = createApp();
+  const pending = app.requestApproval({ tool: 'run_command', args: { command: 'ls' } });
+
+  assert.equal(app.pendingApproval.actionIndex, 0);
+  app.handlePendingApprovalData('\u001b[B');
+  assert.equal(app.pendingApproval.actionIndex, 1);
+  app.handlePendingApprovalData('\r');
+  const result = await pending;
+
+  assert.equal(result.approved, true);
+  assert.equal(result.always, true);
+  assert.equal(app.approvalMode, 'auto');
+});
+
 test('rejecting inline approval keeps the card in chat as denied', async () => {
   const app = createApp();
   const pending = app.requestApproval({ tool: 'write_file', args: { path: 'x.txt' } });
@@ -77,7 +92,7 @@ test('guardrail and other agent-only events never reach the transcript', () => {
 });
 
 
-test('plan review stays inline and starts the build from the dock', async () => {
+test('plan review opens the popup and starts the build', async () => {
   const app = createApp();
   let started = null;
   app.runAgent = async (task, options) => { started = { task, options }; };

@@ -7,7 +7,7 @@ const path = require('path');
 
 const { Terminal } = require('./terminal');
 const { Editor } = require('./input');
-const { renderFrame } = require('./render');
+const { renderFrame, approvalActions: getApprovalActions } = require('./render');
 const { Capture } = require('./capture');
 const commands = require('./commands');
 const features = require('./features');
@@ -108,6 +108,7 @@ function overlayKey(data) {
   if (data === '\u0003') return 'ctrl-c';
   if (data === '\u000b') return 'ctrl-k';
   if (data === '\u0004') return 'ctrl-d';
+  if (data === '\t') return 'tab';
   if (data === '\u001b[Z') return 'shift-tab';
   if (data && data.length === 1 && data.charCodeAt(0) >= 32) return `char:${data}`;
   if (data && !data.startsWith('\u001b') && data.charCodeAt(0) >= 32) return `char:${data}`;
@@ -995,7 +996,7 @@ class App {
     this.waitingForUser = true;
     this.state.busyLabel = `menunggu persetujuan ${request.display}`;
     return new Promise((resolve) => {
-      this.pendingApproval = { kind: 'diff', request, message, resolve };
+      this.pendingApproval = { kind: 'diff', request, message, resolve, actionIndex: 0 };
       this.state.approvalDock = this.pendingApproval;
       this.diffRequest = request;
       this.diffSelected = new Set(selected);
@@ -1005,26 +1006,83 @@ class App {
     });
   }
 
+  moveApprovalAction(pending, delta) {
+    const actions = getApprovalActions(pending);
+    if (!actions.length) return;
+    const current = Number.isInteger(pending.actionIndex) ? pending.actionIndex : 0;
+    pending.actionIndex = (current + delta + actions.length) % actions.length;
+    this.dirty = true;
+    this.render();
+  }
+
+  runApprovalAction(pending) {
+    const actions = getApprovalActions(pending);
+    const action = actions[pending.actionIndex || 0] || actions[0];
+    if (!action) return;
+    if (action.id === 'approve') {
+      this.finishPendingApproval(true);
+      return;
+    }
+    if (action.id === 'always') {
+      this.finishPendingApproval(true, { always: true });
+      return;
+    }
+    if (action.id === 'reject') {
+      this.finishPendingApproval(false);
+      return;
+    }
+    if (action.id === 'all') {
+      const approval = pending.message?.approval;
+      const hunks = pending.request?.diff?.hunks || [];
+      if (approval) {
+        approval.selected = hunks.map((hunk) => hunk.index);
+        this.diffSelected = new Set(approval.selected);
+        this.dirty = true;
+        this.render();
+      }
+      return;
+    }
+    if (action.id === 'apply') {
+      const selected = pending.message?.approval?.selected || [];
+      if (!selected.length) {
+        this.showToast('Pilih minimal satu hunk atau pilih Tolak', 'warn');
+        return;
+      }
+      this.finishPendingApproval(true);
+    }
+  }
+
   handlePendingApprovalData(data) {
     const pending = this.pendingApproval;
     if (!pending) return;
     const key = String(overlayKeys(data)[0] || '').toLowerCase();
+    if (!Number.isInteger(pending.actionIndex)) pending.actionIndex = 0;
     if (key === 'page-up' || key === 'page-down') {
       this.scrollBy(key === 'page-up' ? 10 : -10);
       this.render();
       return;
     }
 
+    const diff = pending.kind === 'diff';
+    const actionKeys = diff
+      ? new Set(['left', 'right', 'tab', 'shift-tab'])
+      : new Set(['up', 'down', 'left', 'right', 'tab', 'shift-tab']);
+    if (actionKeys.has(key)) {
+      this.moveApprovalAction(pending, key === 'up' || key === 'left' || key === 'shift-tab' ? -1 : 1);
+      return;
+    }
+
     if (pending.kind === 'plan') {
-      if (key === 'char:a' || key === 'enter') this.finishPendingApproval(true);
+      if (key === 'char:a' || key === 'enter') this.runApprovalAction(pending);
       else if (key === 'char:r' || key === 'escape' || key === 'ctrl-c') this.finishPendingApproval(false);
       return;
     }
 
     if (pending.kind === 'approval') {
-      if (key === 'char:y' || key === 'enter') this.finishPendingApproval(true);
+      if (key === 'char:y') this.finishPendingApproval(true);
       else if (key === 'char:a') this.finishPendingApproval(true, { always: true });
       else if (key === 'char:n' || key === 'escape' || key === 'ctrl-c') this.finishPendingApproval(false);
+      else if (key === 'enter') this.runApprovalAction(pending);
       return;
     }
 
@@ -1045,11 +1103,7 @@ class App {
       this.finishPendingApproval(false);
       return;
     } else if (key === 'enter') {
-      if (!approval.selected.length) {
-        this.showToast('Pilih minimal satu hunk atau tekan r untuk menolak', 'warn');
-        return;
-      }
-      this.finishPendingApproval(true);
+      this.runApprovalAction(pending);
       return;
     } else {
       return;
@@ -1120,7 +1174,7 @@ class App {
       steps: pending.steps,
       approval: { status: 'pending' },
     });
-    this.pendingApproval = { kind: 'plan', pending, message, resolve: null };
+    this.pendingApproval = { kind: 'plan', pending, message, resolve: null, actionIndex: 0 };
     this.state.approvalDock = this.pendingApproval;
     this.dirty = true;
     this.render();
@@ -1625,6 +1679,7 @@ class App {
         message,
         remoteId: remotePromise?.id || null,
         resolve: finish,
+        actionIndex: 0,
       };
       this.state.approvalDock = this.pendingApproval;
       if (remotePromise) {
