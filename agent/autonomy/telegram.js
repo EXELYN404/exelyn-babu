@@ -83,6 +83,51 @@ function request(method, payload = {}, timeoutMs = 10000) {
   });
 }
 
+function multipartBody(fields, file) {
+  const boundary = `----Exelyn${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+  const chunks = [];
+  for (const [name, value] of Object.entries(fields)) {
+    if (value == null || value === '') continue;
+    chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`));
+  }
+  chunks.push(Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="${file.field}"; filename="${file.name}"\r\nContent-Type: ${file.type}\r\n\r\n`
+  ));
+  chunks.push(file.data);
+  chunks.push(Buffer.from(`\r\n--${boundary}--\r\n`));
+  return { boundary, body: Buffer.concat(chunks) };
+}
+
+function requestMultipart(method, fields, file, timeoutMs = 30000) {
+  const botToken = token();
+  if (!botToken) return Promise.resolve({ ok: false, error: 'TELEGRAM_BOT_TOKEN belum di-set.' });
+  const { boundary, body } = multipartBody(fields, file);
+  return new Promise((resolve) => {
+    const req = https.request({
+      hostname: 'api.telegram.org',
+      path: `/bot${botToken}/${method}`,
+      method: 'POST',
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}`, 'content-length': body.length },
+      timeout: timeoutMs,
+    }, (res) => {
+      let data = '';
+      res.on('data', (chunk) => { data += chunk; });
+      res.on('end', () => {
+        try {
+          const parsed = JSON.parse(data);
+          resolve(parsed.ok ? { ok: true, result: parsed.result } : { ok: false, error: parsed.description || `HTTP ${res.statusCode}` });
+        } catch {
+          resolve({ ok: false, error: `HTTP ${res.statusCode}` });
+        }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', (err) => resolve({ ok: false, error: err.message }));
+    req.write(body);
+    req.end();
+  });
+}
+
 async function detect(options = {}) {
   const botToken = token();
   const config = options.config || {};
@@ -152,6 +197,31 @@ async function sendText(text, config = {}) {
   return { ok: results.every((item) => item.ok), results };
 }
 
+async function sendPhoto(filePath, options = {}) {
+  const file = path.resolve(String(filePath || ''));
+  if (!fs.existsSync(file)) return { ok: false, error: `File foto tidak ditemukan: ${file}` };
+  const stat = fs.statSync(file);
+  if (!stat.isFile() || stat.size === 0) return { ok: false, error: `File foto kosong: ${file}` };
+  const info = await detect({ config: options.config || {}, validate: false, discover: true });
+  if (!info.token) return { ok: false, error: info.reason };
+  const ids = options.chatId ? [String(options.chatId)] : chatIds((options.config || {}).telegram || {});
+  const targets = ids.length ? ids : info.chatIds;
+  if (!targets.length) return { ok: false, error: info.reason || 'chat ID belum ada' };
+  if (!ids.length && targets.length) {
+    try { store.updateConfig({ telegram: { chatIds: targets } }); } catch {}
+  }
+  const ext = path.extname(file).toLowerCase();
+  const type = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+  const payload = { field: 'photo', name: path.basename(file), type, data: fs.readFileSync(file) };
+  const caption = String(options.caption || '').slice(0, 1024);
+  const results = [];
+  for (const chatId of targets) {
+    const result = await requestMultipart('sendPhoto', { chat_id: chatId, caption }, payload);
+    results.push({ chatId, ...result });
+  }
+  return { ok: results.every((item) => item.ok), results };
+}
+
 async function sendReport(report, options = {}) {
   const text = options.text || require('./reports').render(report);
   return sendText(text, options.config || {});
@@ -161,4 +231,4 @@ async function sendTest(config = {}) {
   return sendText('EXELYN BABU · test report\nAutonomy Telegram channel aktif.', config);
 }
 
-module.exports = { detect, sendText, sendReport, sendTest, chatIds, token, request, chunks, gatewayRunning };
+module.exports = { detect, sendText, sendPhoto, sendReport, sendTest, chatIds, token, request, chunks, gatewayRunning };

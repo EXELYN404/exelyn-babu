@@ -187,6 +187,7 @@ test('modern loop turns a model error into a blocker report instead of an empty 
 
 test('modern loop refuses a final answer while todos are still pending', async () => {
   const workspace = tempWorkspace();
+  fs.writeFileSync(path.join(workspace, 'langkah.txt'), 'ok\n');
   const events = [];
   const result = await loop.run('Selesaikan dua langkah.', {
     workspace,
@@ -196,6 +197,7 @@ test('modern loop refuses a final answer while todos are still pending', async (
       '{"action":"todo_write","args":{"todos":[{"content":"baca file","status":"pending"}]}}',
       '{"action":"final","answer":"Selesai."}',
       '{"action":"todo_write","args":{"todos":[{"content":"baca file","status":"done"}]}}',
+      '{"action":"read_file","args":{"path":"langkah.txt"}}',
       '{"action":"final","answer":"Selesai dengan todo lengkap."}',
     ]),
   });
@@ -207,6 +209,7 @@ test('modern loop refuses a final answer while todos are still pending', async (
 
 test('modern loop runs the verification command before accepting a final answer', async () => {
   const workspace = tempWorkspace();
+  fs.writeFileSync(path.join(workspace, 'cek.txt'), 'ok\n');
   const events = [];
   const result = await loop.run('Selesaikan task ini.', {
     workspace,
@@ -214,7 +217,7 @@ test('modern loop runs the verification command before accepting a final answer'
     verifyCommand: 'test -f belum-ada.txt',
     onEvent: (event) => events.push(event),
     callModel: fakeModel([
-      '{"action":"final","answer":"Selesai."}',
+      '{"action":"read_file","args":{"path":"cek.txt"}}',
       '{"action":"final","answer":"Selesai."}',
     ]),
   });
@@ -289,8 +292,19 @@ test('native tool loop is automatic when the provider supports it', async () => 
   const originalChat = provider.chat;
   const originalSupports = provider.supportsNativeTools;
   const events = [];
+  let turn = 0;
   provider.supportsNativeTools = () => true;
-  provider.chat = async () => ({ content: 'Sudah dicek.', tool_calls: [], message: {} });
+  provider.chat = async () => {
+    turn += 1;
+    if (turn === 1) {
+      return {
+        content: null,
+        message: {},
+        tool_calls: [{ id: 'pkg', type: 'function', function: { name: 'read_file', arguments: '{"path":"package.json"}' } }],
+      };
+    }
+    return { content: 'Sudah dicek.', tool_calls: [], message: {} };
+  };
   try {
     const result = await loop.run('cek file package.json', { onEvent: (event) => events.push(event) });
     assert.equal(result.success, true);
@@ -385,7 +399,7 @@ test('native loop emits a visible thinking event even when the provider has no r
   provider.supportsNativeTools = () => true;
   provider.chat = async () => ({ content: 'Saya cek dulu.', tool_calls: [], message: {} });
   try {
-    await loop.run('cek status project', { onEvent: (event) => events.push(event) });
+    await loop.run('jelaskan status project', { onEvent: (event) => events.push(event) });
     assert.ok(events.some((event) => event.type === 'thinking' && /Menganalisis|Meninjau/.test(event.text)));
   } finally {
     provider.chat = originalChat;
@@ -411,4 +425,90 @@ test('native tools stay enabled even when EXELYN_NATIVE_TOOLS=0 is set', async (
     if (previous == null) delete process.env.EXELYN_NATIVE_TOOLS;
     else process.env.EXELYN_NATIVE_TOOLS = previous;
   }
+});
+
+test('action requests keep media and channel tools available in fast context', () => {
+  const camera = loop.fastContext('jalankan kamera belakang lalu potret kirim hasilnya ke telegram', {});
+  assert.equal(Array.isArray(camera.tools), false);
+  assert.equal(loop.needsActionTools('jalankan kamera belakang lalu potret kirim hasilnya ke telegram'), true);
+  const tools = require('../agent/modern_tools');
+  assert.ok(tools.get('take_photo'));
+  assert.ok(tools.get('photo_to_telegram'));
+  assert.ok(tools.get('telegram_photo'));
+});
+
+test('action request cannot be finalized with a promise and no tool call', async () => {
+  const events = [];
+  const result = await loop.runJson('jalankan kamera belakang lalu potret kirim hasilnya ke telegram', {
+    maxSteps: 2,
+    onEvent: (event) => events.push(event),
+    callModel: async () => '{"action":"final","answer":"Tool akan mengambil foto dan mengirim ke Telegram. Proses berjalan."}',
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.blocked, true);
+  assert.match(result.error, /belum menjalankannya/);
+  assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'action'));
+});
+
+test('camera plus telegram task requires both tool families before final', async () => {
+  const workspace = tempWorkspace();
+  fs.writeFileSync(path.join(workspace, 'catatan.txt'), 'ok\n');
+  const result = await loop.runJson('ambil foto kamera lalu kirim ke telegram', {
+    workspace,
+    maxSteps: 3,
+    callModel: fakeModel([
+      '{"action":"read_file","args":{"path":"catatan.txt"}}',
+      '{"action":"final","answer":"Foto sudah dikirim ke Telegram."}',
+      '{"action":"final","answer":"Foto sudah dikirim ke Telegram."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.blocked, true);
+  assert.match(result.error, /ambil foto|Telegram/);
+});
+
+test('follow-up after an action task stays in the agent loop', () => {
+  const history = [{ role: 'user', content: 'jalankan kamera belakang lalu kirim ke telegram' }];
+  assert.equal(loop.isSimpleChat('ya', { history }), false);
+  assert.equal(loop.isSimpleChat('iya mana', { history }), false);
+  assert.equal(loop.isSimpleChat('halo', { history: [] }), true);
+});
+
+test('action gate forces a real tool call after a promise-only reply', async () => {
+  const workspace = tempWorkspace();
+  fs.writeFileSync(path.join(workspace, 'catatan.txt'), 'isi 42\n');
+  const events = [];
+  const result = await loop.runJson('baca catatan.txt lalu sebutkan angkanya', {
+    workspace,
+    maxSteps: 4,
+    onEvent: (event) => events.push(event),
+    callModel: fakeModel([
+      '{"action":"final","answer":"Saya akan membaca catatan.txt sekarang."}',
+      '{"action":"read_file","args":{"path":"catatan.txt"}}',
+      '{"action":"final","answer":"Angkanya 42."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.output, 'Angkanya 42.');
+  assert.equal(result.steps[0].role, 'read_file');
+  assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'action'));
+});
+
+test('action gate rejects a final that only promises ongoing work', async () => {
+  const workspace = tempWorkspace();
+  fs.writeFileSync(path.join(workspace, 'catatan.txt'), 'isi 42\n');
+  const events = [];
+  const result = await loop.runJson('baca catatan.txt lalu sebutkan angkanya', {
+    workspace,
+    maxSteps: 4,
+    onEvent: (event) => events.push(event),
+    callModel: fakeModel([
+      '{"action":"read_file","args":{"path":"catatan.txt"}}',
+      '{"action":"final","answer":"Saya akan membaca catatan.txt sekarang."}',
+      '{"action":"final","answer":"Angkanya 42."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.output, 'Angkanya 42.');
+  assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'action' && /rencana atau proses/.test(event.message)));
 });

@@ -162,3 +162,9 @@ test('scheduler can start and stop without running a job immediately', () => {
   const status = autonomy.status();
   return status.then((value) => assert.deepEqual(value.features, []));
 });
+
+test('telegram photo sender rejects a missing file before any network call', async () => {
+  const result = await telegram.sendPhoto(path.join(tmp, 'missing.jpg'));
+  assert.equal(result.ok, false);
+  assert.match(result.error, /tidak ditemukan|kosong/);
+});

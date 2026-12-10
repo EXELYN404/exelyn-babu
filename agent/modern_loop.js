@@ -26,6 +26,15 @@ const FAST_TOOLS = [
   'fetch_url', 'skill_list', 'skill_view', 'calculator', 'time',
 ];
 
+// Fast turns still need the tools the request actually asks for. Restricting a
+// camera/Telegram/SMS turn to file tools made the model narrate an action it
+// could not call, so those domains keep the full registry.
+const ACTION_TOOL_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device)\b/i;
+
+function needsActionTools(input) {
+  return ACTION_TOOL_HINTS.test(String(input || ''));
+}
+
 function isSmallTask(input, ctx = {}) {
   if (ctx.planOnly || ctx.goal || ctx.verifyCommand) return false;
   const text = String(input || '').trim();
@@ -45,10 +54,12 @@ function fastContext(input, ctx = {}) {
   if (ctx.fast === false) return { ...ctx, fast: false };
   const fast = ctx.fast === true || isSmallTask(input, ctx);
   if (!fast) return { ...ctx, fast: false };
+  if (Array.isArray(ctx.tools)) return { ...ctx, fast: true, tools: ctx.tools };
+  if (needsActionTools(effectiveInput(input, ctx.history))) return { ...ctx, fast: true };
   return {
     ...ctx,
     fast: true,
-    tools: Array.isArray(ctx.tools) ? ctx.tools : FAST_TOOLS,
+    tools: FAST_TOOLS,
   };
 }
 const MAX_CONTEXT_CHARS = Math.max(4000, Number(process.env.EXELYN_MAX_CONTEXT_CHARS) || 22000);
@@ -167,7 +178,110 @@ function runVerification(state, ctx, step) {
   return { ok, message, kind: 'verify' };
 }
 
-async function completionGate(state, ctx, step) {
+const NON_PROGRESS_TOOLS = new Set(['todo_write', 'todo_read', 'todo_update', 'todo_clear', 'clarify', 'plan', 'protocol', 'judge', 'lsp', 'todo_gate', 'action_gate', 'verify']);
+const FOLLOW_UP = /^(ya|iya|yup|lanjut|terus|teruskan|gimana|bagaimana|mana|hasilnya|udah|sudah|selesai|kok|kenapa|masih)\b/i;
+
+function lastActionRequest(history = []) {
+  const users = (history || [])
+    .filter((message) => message && message.role === 'user' && String(message.content || '').trim())
+    .slice(-6)
+    .reverse();
+  for (const message of users) {
+    const text = String(message.content || '').trim();
+    if (/^(apa|apakah|bagaimana|gimana|kenapa|mengapa|jelaskan|ceritakan|what|how|why|explain|tell me)\b/i.test(text)) continue;
+    if (TASK_WORDS.test(text)) return text;
+  }
+  return '';
+}
+
+function effectiveInput(input, history = []) {
+  const current = String(input || '').trim();
+  if (current.length > 80 || !FOLLOW_UP.test(current)) return current;
+  const previous = lastActionRequest(history);
+  return previous ? `${previous}\n${current}` : current;
+}
+
+function effectiveRequest(state) {
+  return effectiveInput(state.input, state.history);
+}
+
+function historyHasAction(history = []) {
+  return Boolean(lastActionRequest(history));
+}
+
+function isActionRequest(state) {
+  const text = effectiveRequest(state);
+  if (!text) return false;
+  if (/^(apa|apakah|bagaimana|gimana|kenapa|mengapa|jelaskan|ceritakan|what|how|why|explain|tell me)\b/i.test(text)) return false;
+  if (/^(bisa|bisakah|dapat|boleh)\b[^?]*\?/i.test(text)) return false;
+  return TASK_WORDS.test(text);
+}
+
+function attemptedToolSteps(state) {
+  return (state.steps || []).filter((step) => step && step.role && !NON_PROGRESS_TOOLS.has(step.role));
+}
+
+function missingRequiredActions(state) {
+  const text = effectiveRequest(state);
+  const evidence = [
+    ...(state.observations || [])
+      .filter((item) => item && !NON_PROGRESS_TOOLS.has(item.tool))
+      .map((item) => `${item.tool || ''} ${JSON.stringify(item.args || {})} ${item.result || ''}`),
+    ...(state.steps || [])
+      .filter((step) => step && !NON_PROGRESS_TOOLS.has(step.role))
+      .map((step) => `${step.role || ''} ${step.summary || ''}`),
+  ].join('\n');
+  const missing = [];
+  if (/\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie)\b/i.test(text) && !/\b(take_photo|photo_to_telegram)\b|termux-camera-photo/i.test(evidence)) {
+    missing.push('ambil foto kamera (take_photo/photo_to_telegram)');
+  }
+  if (/\btelegram\b/i.test(text) && !/\b(telegram_photo|photo_to_telegram|telegram_send|channel_send)\b|api\.telegram\.org|sendPhoto/i.test(evidence)) {
+    missing.push('kirim ke Telegram (telegram_photo/photo_to_telegram)');
+  }
+  return missing;
+}
+
+const PENDING_CLAIM = /\b(akan|sedang|masih proses|proses berjalan|mencari|mencoba|menunggu)\b/i;
+const BLOCKER_CLAIM = /\b(gagal|tidak bisa|tidak dapat|blocker|error|butuh persetujuan|menunggu persetujuan)\b/i;
+
+function actionGateMessage(state, missing, pending = false) {
+  if (missing.length) {
+    return [
+      'Aksi wajib belum dijalankan. Jangan menjawab final atau mengaku selesai.',
+      `Yang belum ada buktinya: ${missing.join('; ')}.`,
+      'Panggil tool yang benar sekarang. Setelah tool selesai, baru laporkan hasil nyata dari output tool.',
+    ].join('\n');
+  }
+  if (pending) {
+    return [
+      'Jawaban masih berupa rencana atau proses, bukan hasil.',
+      'Jangan menjawab final dengan "akan", "sedang", atau "proses berjalan". Selesaikan tool yang sedang dibutuhkan, lalu laporkan hasil nyata.',
+    ].join('\n');
+  }
+  return [
+    'Kamu hanya menjelaskan aksi, belum menjalankannya. Jangan menjawab final sebelum memanggil tool yang benar-benar melakukan aksi.',
+    'Pilih tool yang relevan sekarang, jalankan, lalu lanjut sampai task selesai atau ada blocker nyata dari tool.',
+  ].join('\n');
+}
+
+function actionGate(state, ctx, answer = '') {
+  if (ctx.planOnly || ctx.actionGate === false) return { ok: true };
+  if (!isActionRequest(state)) return { ok: true };
+  const attempts = attemptedToolSteps(state);
+  if (!attempts.length) {
+    return { ok: false, kind: 'action', message: actionGateMessage(state, []) };
+  }
+  const missing = missingRequiredActions(state);
+  if (missing.length) {
+    return { ok: false, kind: 'action', message: actionGateMessage(state, missing) };
+  }
+  if (answer && PENDING_CLAIM.test(answer) && !BLOCKER_CLAIM.test(answer)) {
+    return { ok: false, kind: 'action', message: actionGateMessage(state, [], true) };
+  }
+  return { ok: true };
+}
+
+async function completionGate(state, ctx, step, answer = '') {
   if (ctx.planOnly) return { ok: true };
   await flushDiagnostics(state, ctx, step);
   const pending = pendingTodos(state);
@@ -178,7 +292,9 @@ async function completionGate(state, ctx, step) {
   if (errors.length && ctx.lspGate !== false) {
     return { ok: false, kind: 'lsp', message: `LSP masih menemukan error. Perbaiki sebelum final:\n${diagnosticText(errors)}` };
   }
-  return runVerification(state, ctx, step);
+  const verification = runVerification(state, ctx, step);
+  if (!verification.ok) return verification;
+  return actionGate(state, ctx, answer);
 }
 
 function recordGate(state, ctx, step, gate) {
@@ -188,6 +304,9 @@ function recordGate(state, ctx, step, gate) {
   } else if (gate.kind === 'lsp') {
     state.observations.push({ step, tool: 'lsp_gate', args: {}, result: gate.message });
     if (ctx.onEvent) ctx.onEvent({ type: 'diagnostics', ok: false, message: gate.message, step });
+  } else if (gate.kind === 'action') {
+    state.observations.push({ step, tool: 'action_gate', args: {}, result: gate.message });
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'action', message: gate.message, step });
   }
 }
 
@@ -223,6 +342,7 @@ PROTOKOL
 - Untuk menjawab user:
   {"thought":"alasan singkat","action":"final","answer":"jawaban lengkap"}
 - Jangan mengarang hasil tool. Tunggu observasi.
+- Jangan menulis "Tool akan...", "Proses berjalan", "sudah dikirim", atau "kamera aktif" sebelum tool benar-benar dipanggil dan mengembalikan hasil. Untuk kamera/foto/Telegram, panggil take_photo, photo_to_telegram, atau telegram_photo sekarang.
 - Jangan memanggil tool yang sama dengan argumen yang sama dua kali. Kalau hasilnya sudah ada, pakai hasil itu.
 - Kalau task butuh lebih dari satu langkah, tulis todo dulu dengan todo_write, lalu kerjakan satu tool per turn.
 - Kalau sudah cukup, jawab final. Jangan memanggil tool yang tidak perlu.
@@ -591,7 +711,7 @@ async function runJson(input, ctx = {}) {
     if (decision.thought && ctx.onEvent) ctx.onEvent({ type: 'thought', text: decision.thought, step });
 
     if (decision.action === 'final') {
-      const gate = await completionGate(state, ctx, step);
+      const gate = await completionGate(state, ctx, step, decision.answer);
       if (!gate.ok) {
         recordGate(state, ctx, step, gate);
         continue;
@@ -772,6 +892,7 @@ function nativeSystemPrompt(ctx) {
     extra: [
       'Gunakan native tool calls. Jangan menampilkan JSON action ke user.',
       'Kalau user menyebut file, folder, perintah, repo, atau data yang harus dicek, WAJIB panggil tool yang relevan dulu. Jangan menjawab seolah sudah membaca atau menjalankan sesuatu.',
+      'Jangan menulis "Tool akan...", "Proses berjalan", "sudah dikirim", atau "kamera aktif" sebelum tool benar-benar dipanggil. Untuk kamera/foto/Telegram, panggil take_photo, photo_to_telegram, atau telegram_photo sekarang.',
       'Jangan mengulang tool dengan argumen yang sama; pakai hasil sebelumnya.',
       'Kalau task panjang, buat todo dulu dan perbarui statusnya.',
       'Kamu bekerja sampai selesai. Jangan menjawab final selama masih ada todo pending atau in_progress. Setelah setiap tool, perbarui todo_write.',
@@ -909,7 +1030,7 @@ async function runNative(input, ctx = {}) {
       ctx.onEvent({ type: 'thinking', text: cap(content, 4000), step, done: false });
     }
     if (!calls.length) {
-      const gate = await completionGate(state, ctx, step);
+      const gate = await completionGate(state, ctx, step, content);
       if (!gate.ok) {
         recordGate(state, ctx, step, gate);
         messages.push({ role: 'user', content: gate.message });
@@ -1096,6 +1217,7 @@ function isSimpleChat(input, ctx = {}) {
   if (ctx.forceIntent === 'chat') return true;
   const text = String(input || '').trim().toLowerCase();
   if (!text || text.length > 140) return false;
+  if (FOLLOW_UP.test(text) && historyHasAction(ctx.history)) return false;
   if (TASK_WORDS.test(text)) return false;
   if (/^(halo|hai|hi|hello|hey|pagi|siang|malam|selamat|assalam|salam|apa kabar|kabar|thanks|makasih|terima kasih|oke|ok|siap|siapa kamu|kamu siapa|bisa apa|kamu bisa apa|lagi apa)\b/i.test(text)) return true;
   return text.split(/\s+/).filter(Boolean).length <= 8;
@@ -1164,4 +1286,9 @@ async function run(input, ctx = {}) {
   return runJson(input, ctx);
 }
 
-module.exports = { run, runJson, runNative, runSimpleChat, isSimpleChat, isSmallTask, maxStepsFor, buildPrompt, normalizeDecision, estimateTokens, reasoningText };
+module.exports = {
+  run, runJson, runNative, runSimpleChat,
+  isSimpleChat, isSmallTask, maxStepsFor, fastContext, needsActionTools,
+  effectiveRequest, isActionRequest, actionGate,
+  buildPrompt, normalizeDecision, estimateTokens, reasoningText,
+};

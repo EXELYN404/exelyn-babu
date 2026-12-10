@@ -8,7 +8,7 @@
 
 A full-screen AI coding agent for Termux, Linux, macOS, Windows, and any box you can SSH into.
 
-**126 tools · 20 toolsets · browser automation · vision · checkpoints · skills that compound · zero Electron**
+**128 tools · 20 toolsets · browser automation · vision · checkpoints · skills that compound · zero Electron**
 
 [![Release](https://img.shields.io/github/v/release/EXELYN404/exelyn-babu?style=for-the-badge&logo=github&label=release&color=111111)](https://github.com/EXELYN404/exelyn-babu/releases)
 [![Stars](https://img.shields.io/github/stars/EXELYN404/exelyn-babu?style=for-the-badge&logo=github&label=stars&color=111111)](https://github.com/EXELYN404/exelyn-babu/stargazers)
@@ -49,7 +49,7 @@ Every capability is reachable from the TUI: chat, build, fix, research, automati
 The installer detects Termux, downloads the matching tarball, installs into `~/.local/share/exelyn-babu`, adds an `exelyn-babu` command to your PATH, and reuses an existing `.env` when it finds one.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.0/install-v1.4.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.1/install-v1.4.1.sh | bash
 exelyn-babu --plain   # type: setup
 exelyn-babu           # full-screen TUI
 ```
@@ -84,7 +84,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts git curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.0/install-v1.4.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.1/install-v1.4.1.sh | bash
 exelyn-babu --plain   # type: setup
 exelyn-babu
 ```
@@ -198,7 +198,7 @@ exelyn-babu --help
 
 ```bash
 # one-line install
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.0/install-v1.4.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.1/install-v1.4.1.sh | bash
 
 # source install
 git pull --ff-only
@@ -314,6 +314,7 @@ exelyn share <trace-id>
 - **Browser automation.** `browser_open`, `browser_click`, `browser_type`, `browser_press`, `browser_wait`, `browser_screenshot`, `browser_console`, `browser_network`, `browser_assert`, and `browser_close` drive Chromium through `playwright-core`. Set `EXELYN_CHROMIUM` if Chromium is not in a standard path.
 - **Vision.** `/image <path> [prompt]` or the `read_image` tool sends a screenshot to a vision-capable provider and returns a description or OCR.
 - **Channels.** Discord, Slack, and Telegram webhooks can receive results with `channel_send` or scheduled jobs. Inbound messages are accepted at `POST /api/channels/:channel` on the remote server.
+- **Phone camera to Telegram.** `photo_to_telegram` captures from the rear/front camera and sends the photo through the configured Telegram bot in one call. `telegram_photo` sends an existing local file. Both report the real path and delivery result, or fail with the actual Termux/Telegram error.
 
 ### Custom agents
 
@@ -347,7 +348,7 @@ Schedules persist in `memory/schedule.json`. The TUI starts the scheduler automa
 
 ### Global speed
 
-- Task kecil memakai **15 tool inti** dan prompt system ringkas, bukan 126 tool + system prompt penuh.
+- Task kecil memakai **15 tool inti** dan prompt system ringkas, bukan 128 tool + system prompt penuh.
 - Tool read-only yang independen dalam satu respons native dijalankan **paralel**, bukan satu per satu.
 - Riwayat native dipangkas dan output tool dibatasi supaya context tidak membengkak di task panjang.
 - LSP dijalankan sekali saat gate final, bukan setelah setiap edit.
@@ -662,7 +663,7 @@ If the terminal is narrower than 60 columns, the layout drops the sidebar and ke
 flowchart LR
   TUI[TUI<br/>render · input · sessions] --> O[Orchestrator]
   O --> L[Modern agent loop]
-  L --> T[126 tools / 20 toolsets]
+  L --> T[128 tools / 20 toolsets]
   L --> M[Memory · RAG · profile]
   L --> S[Skills Hub]
   T --> G[Guardrails]
