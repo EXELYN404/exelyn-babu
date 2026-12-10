@@ -558,6 +558,7 @@ async function runJson(input, ctx = {}) {
       return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
     }
 
+    if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: step === 1 ? 'Menganalisis permintaan...' : 'Meninjau hasil tool dan menentukan langkah...', step, done: false });
     let raw;
     try {
       raw = await callModel(buildPrompt(state, ctx), systemPrompt, ctx);
@@ -851,6 +852,7 @@ async function runNative(input, ctx = {}) {
       return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
     }
 
+    if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: step === 1 ? 'Menganalisis permintaan...' : 'Meninjau hasil tool dan menentukan langkah...', step, done: false });
     let response;
     let modelError = null;
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -881,6 +883,9 @@ async function runNative(input, ctx = {}) {
 
     const calls = Array.isArray(response.tool_calls) ? response.tool_calls.filter((call) => call?.function?.name) : [];
     const content = String(response.content || '').trim();
+    if (calls.length && content && !reasoning && ctx.onEvent) {
+      ctx.onEvent({ type: 'thinking', text: cap(content, 4000), step, done: false });
+    }
     if (!calls.length) {
       const gate = await completionGate(state, ctx, step);
       if (!gate.ok) {
