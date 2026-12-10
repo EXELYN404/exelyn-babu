@@ -61,13 +61,14 @@ function parseVerdict(raw) {
 
 async function evaluate(state, answer, ctx = {}) {
   if (!enabled(ctx) || ctx.isSubagent) return { ok: true, skipped: true };
-  if (!state.steps || state.steps.length === 0) return { ok: true, skipped: true };
+  const minSteps = Math.max(1, Number(process.env.EXELYN_JUDGE_MIN_STEPS) || 2);
+  if (!state.steps || state.steps.length < minSteps) return { ok: true, skipped: true };
   const prompt = buildPrompt(state, answer);
   let raw;
   let timer;
   try {
     const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Judge timeout')), 45000);
+      timer = setTimeout(() => reject(new Error('Judge timeout')), Number(process.env.EXELYN_JUDGE_TIMEOUT_MS) || 20000);
     });
     raw = await Promise.race([
       provider.call(prompt, {
@@ -75,7 +76,7 @@ async function evaluate(state, answer, ctx = {}) {
         model: judgeModel(),
         role: 'checker',
         provider: process.env.EXELYN_JUDGE_PROVIDER || undefined,
-        maxTokens: 900,
+        maxTokens: 600,
         temperature: 0,
       }),
       timeout,

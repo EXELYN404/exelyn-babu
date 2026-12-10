@@ -37,6 +37,7 @@ function run(command, options = {}) {
   const cwd = options.cwd || process.cwd();
   const timeout = Math.max(1000, Number(options.timeout) || 60000);
   const selected = options.backend || backend();
+  const detached = process.platform !== 'win32';
   const child = selected === 'docker'
     ? spawn('docker', [
       'run', '--rm', '--init',
@@ -46,11 +47,12 @@ function run(command, options = {}) {
       '--network', process.env.EXELYN_SANDBOX_NETWORK || 'bridge',
       process.env.EXELYN_SANDBOX_IMAGE || 'node:20-alpine',
       'sh', '-lc', command,
-    ], { stdio: ['ignore', 'pipe', 'pipe'] })
+    ], { stdio: ['ignore', 'pipe', 'pipe'], detached })
     : spawn(process.env.SHELL || '/bin/bash', ['-lc', command], {
       cwd,
       env: safeEnv(options.env),
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached,
     });
 
   return new Promise((resolve, reject) => {
@@ -60,15 +62,22 @@ function run(command, options = {}) {
     const append = (current, chunk) => (current.length < 20000 ? current + chunk.toString() : current);
     child.stdout.on('data', (chunk) => { stdout = append(stdout, chunk); });
     child.stderr.on('data', (chunk) => { stderr = append(stderr, chunk); });
+    const killTree = (signal) => {
+      if (!child.pid) return;
+      try {
+        if (detached) process.kill(-child.pid, signal);
+        else child.kill(signal);
+      } catch {}
+    };
     const timer = setTimeout(() => {
       killed = true;
-      child.kill('SIGTERM');
-      setTimeout(() => child.kill('SIGKILL'), 1500).unref();
+      killTree('SIGTERM');
+      setTimeout(() => killTree('SIGKILL'), 1500).unref();
     }, timeout);
     const cancelTimer = setInterval(() => {
       if (options.ctx && options.ctx.isCancelled && options.ctx.isCancelled()) {
         killed = true;
-        child.kill('SIGTERM');
+        killTree('SIGTERM');
       }
     }, 250);
     child.on('error', (err) => {

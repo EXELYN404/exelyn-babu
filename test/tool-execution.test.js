@@ -56,3 +56,10 @@ test('git_commit rejects when git itself fails', async () => {
     /git gagal/
   );
 });
+
+test('run_command timeout is capped for hanging Termux API commands', () => {
+  const tools = require('../agent/modern_tools');
+  assert.equal(tools.commandTimeoutMs('termux-battery-status', 120000), 8000);
+  assert.equal(tools.commandTimeoutMs('python app.py', 120000), 30000);
+  assert.equal(tools.commandTimeoutMs('npm run build', 120000), 120000);
+});

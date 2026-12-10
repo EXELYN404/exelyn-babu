@@ -314,3 +314,12 @@ test('provider router advertises native chat for every keyed provider adapter', 
     else process.env.OPENAI_API_KEY = previous;
   }
 });
+
+test('two command timeouts hard-stop the loop instead of waiting again', () => {
+  const guardrails = require('../agent/guardrails');
+  const guard = guardrails.create({});
+  const first = guardrails.recordResult(guard, 'run_command', { command: 'a' }, false, 'ERROR: timeout setelah 8000 ms');
+  const second = guardrails.recordResult(guard, 'run_command', { command: 'b' }, false, 'ERROR: timeout setelah 8000 ms');
+  assert.equal(first.hardStop, false);
+  assert.equal(second.hardStop, true);
+});

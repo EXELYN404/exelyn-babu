@@ -107,6 +107,18 @@ function recordResult(state, name, args, ok, result) {
     entry.signatures.add(key);
   }
   state.failures.set(name, entry);
+  const timedOut = /(timeout|timed out|ETIMEDOUT|\(timeout\/cancel\))/i.test(String(result || ''));
+  if (timedOut && (name === 'run_command' || name === 'run_script')) {
+    entry.timeouts = (entry.timeouts || 0) + 1;
+    if (entry.timeouts >= 2) {
+      state.stops += 1;
+      return {
+        hardStop: true,
+        count: entry.count,
+        message: `Hard stop: ${name} timeout dua kali. Perintah menggantung; jangan ulangi perintah yang sama. Gunakan alternatif atau laporkan blocker.`,
+      };
+    }
+  }
   const hardStop = state.config.failureHardStop && state.config.hardStop && entry.count >= state.config.failureHardStopAfter;
   if (hardStop) state.stops += 1;
   return {

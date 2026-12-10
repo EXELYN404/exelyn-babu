@@ -7,6 +7,7 @@ const { pathToFileURL } = require('url');
 
 const ROOT = path.resolve(__dirname, '..');
 const sessions = new Map();
+const commandCache = new Map();
 
 const SERVERS = {
   typescript: [
@@ -58,12 +59,14 @@ function enabled(ctx = {}) {
 }
 
 function commandExists(command) {
+  if (commandCache.has(command)) return commandCache.get(command);
+  let exists = false;
   try {
     execFileSync('which', [command], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
+    exists = true;
+  } catch {}
+  commandCache.set(command, exists);
+  return exists;
 }
 
 function languageFor(file) {
@@ -281,6 +284,8 @@ async function diagnoseFile(file, ctx = {}) {
         })),
     };
   } catch (err) {
+    sessions.delete(key);
+    session.close();
     return { skipped: true, diagnostics: [], file: resolved, reason: err.message };
   }
 }

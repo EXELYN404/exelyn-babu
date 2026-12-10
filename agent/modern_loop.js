@@ -19,6 +19,22 @@ const { stripSystemPromptLeak } = require('../utils/prompt_leak');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_MAX_STEPS = 32;
+const SMALL_TASK_MAX_STEPS = 12;
+
+function isSmallTask(input, ctx = {}) {
+  if (ctx.planOnly || ctx.goal || ctx.verifyCommand) return false;
+  const text = String(input || '').trim();
+  if (!text || text.length > 320) return false;
+  if (/\b(refactor|migrasi|migrate|seluruh|semua file|multi-file|arsitektur|deploy|debug|test suite|perbaiki bug|implementasi fitur|project ini|repo ini)\b/i.test(text)) return false;
+  const files = text.match(/\.(?:js|jsx|ts|tsx|py|go|rs|java|php|rb|sh|md|json|ya?ml)\b/gi) || [];
+  return files.length <= 1;
+}
+
+function maxStepsFor(input, ctx = {}) {
+  const configured = Number(ctx.maxSteps) || Number(process.env.EXELYN_MAX_STEPS);
+  if (configured) return Math.max(1, Math.min(80, configured));
+  return isSmallTask(input, ctx) ? SMALL_TASK_MAX_STEPS : DEFAULT_MAX_STEPS;
+}
 const MAX_CONTEXT_CHARS = Math.max(4000, Number(process.env.EXELYN_MAX_CONTEXT_CHARS) || 22000);
 
 function estimateTokens(text) {
@@ -486,7 +502,7 @@ async function runJson(input, ctx = {}) {
 
   const maxSteps = ctx.planOnly
     ? 1
-    : Math.max(1, Math.min(80, Number(ctx.maxSteps) || Number(process.env.EXELYN_MAX_STEPS) || DEFAULT_MAX_STEPS));
+    : maxStepsFor(state.input, ctx);
   const project = resolveProject(ctx);
   const systemPrompt = buildSystemPrompt({
     role: 'agent',
@@ -763,7 +779,7 @@ async function runNative(input, ctx = {}) {
 
   const maxSteps = ctx.planOnly
     ? 1
-    : Math.max(1, Math.min(80, Number(ctx.maxSteps) || Number(process.env.EXELYN_MAX_STEPS) || DEFAULT_MAX_STEPS));
+    : maxStepsFor(state.input, ctx);
   const project = resolveProject(ctx);
   const systemPrompt = nativeSystemPrompt(ctx);
   const messages = [
@@ -1022,4 +1038,4 @@ async function run(input, ctx = {}) {
   return runJson(input, ctx);
 }
 
-module.exports = { run, runJson, runNative, runSimpleChat, isSimpleChat, buildPrompt, normalizeDecision, estimateTokens, reasoningText };
+module.exports = { run, runJson, runNative, runSimpleChat, isSimpleChat, isSmallTask, maxStepsFor, buildPrompt, normalizeDecision, estimateTokens, reasoningText };
