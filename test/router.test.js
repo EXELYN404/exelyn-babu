@@ -78,3 +78,18 @@ test('resolveModel accepts exelyn-auto/free for NVIDIA only', () => {
     else process.env.EXELYN_MODEL = previous;
   }
 });
+test('fallback providers do not receive the active provider model id', () => {
+  const prevModel = process.env.EXELYN_MODEL;
+  const prevProvider = process.env.AI_PROVIDER;
+  process.env.AI_PROVIDER = 'openrouter';
+  process.env.EXELYN_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
+  try {
+    assert.equal(router.resolveModel('openrouter', 'chatter'), 'nvidia/nemotron-3-ultra-550b-a55b:free');
+    assert.equal(router.resolveModel('groq', 'chatter'), 'llama-3.3-70b-versatile');
+  } finally {
+    if (prevModel === undefined) delete process.env.EXELYN_MODEL;
+    else process.env.EXELYN_MODEL = prevModel;
+    if (prevProvider === undefined) delete process.env.AI_PROVIDER;
+    else process.env.AI_PROVIDER = prevProvider;
+  }
+});

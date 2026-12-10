@@ -2,7 +2,7 @@
 
 const https = require('https');
 
-const MODEL      = 'meta-llama/llama-3.3-70b-instruct:free';
+const MODEL      = 'nvidia/nemotron-3-ultra-550b-a55b:free';
 const MAX_TOKENS = 2048;
 const MAX_RETRY  = 3;
 const RETRY_DELAY = 2000;

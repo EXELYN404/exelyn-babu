@@ -328,6 +328,8 @@ class App {
     status.offline = require('../agent/offline').isEnabled();
     status.policy = require('../agent/access_policy').status(this.workspace || process.cwd());
     status.usage = this.lastUsage;
+    status.model = this.session.model || status.model;
+    status.freeProfile = Boolean(this.session.model && require('../provider/router').isFreeModel(this.session.model));
     status.attached = this.attachedSession ? this.attachedSession.id : null;
     this.state.status = status;
     this.state.sessions = sessions.listSessions();
@@ -701,6 +703,10 @@ class App {
 
       const orchestrator = require('../orchestrator');
       const project = (process.env.EXELYN_PROJECT && projects.get(process.env.EXELYN_PROJECT)) || projects.active();
+      if (!this.session.model) {
+        this.session.model = features.resolveModel('default');
+        try { sessions.saveSession(this.session); } catch {}
+      }
       const run = orchestrator.run(input, {
         stream: true,
         mode: this.mode,
@@ -716,7 +722,7 @@ class App {
         turnId,
         reviewDiff: (request) => this.reviewDiff(request),
         agentPrompt: customAgent?.body,
-        model: customAgent?.model || undefined,
+        model: customAgent?.model || this.session.model || undefined,
         tools: customAgent?.tools || undefined,
         project,
         workspace: this.workspace || projects.primary(project),
@@ -2121,8 +2127,17 @@ class App {
       this.switchSession(item.value);
       return;
     }
+    if (item.action === 'setup-provider') {
+      this.closeOverlay();
+      this.openSetup(item.value);
+      return;
+    }
     if (item.action === 'set-provider') {
       const result = features.setProvider(item.value);
+      if (result.ok && this.session) {
+        delete this.session.model;
+        try { sessions.saveSession(this.session); } catch {}
+      }
       this.closeOverlay();
       this.refreshStatus();
       this.showToast(result.ok ? `Provider: ${result.provider}${result.warning ? ` · ${result.warning}` : ''}` : result.error, result.ok ? (result.warning ? 'warn' : 'success') : 'error', 6000);
@@ -2130,6 +2145,10 @@ class App {
     }
     if (item.action === 'set-model-all') {
       const result = features.setGlobalModel(item.value);
+      if (result.ok && this.session) {
+        this.session.model = result.model;
+        try { sessions.saveSession(this.session); } catch {}
+      }
       this.closeOverlay();
       this.refreshStatus();
       this.showToast(result.ok ? `Model global: ${result.model}` : result.error, result.ok ? 'success' : 'error', 5000);
@@ -2326,6 +2345,8 @@ class App {
         return this.openBody('Guardrails', this.guardrailsBody());
       case 'stats':
         return this.openBody('Statistik', this.statsBody());
+      case 'quota':
+        return this.openBody('Kuota provider', this.quotaBody());
       case 'tasks':
         return this.openBody('Task queue', this.tasksBody());
       case 'task-add':
@@ -2804,6 +2825,26 @@ class App {
     return lines;
   }
 
+  quotaBody() {
+    const rows = features.quotaInfo();
+    const lines = [
+      c.brandBold('KUOTA HARIAN'),
+      c.faint('Reset otomatis tiap hari. Limit 0 berarti tidak dibatasi.'),
+      '',
+    ];
+    for (const row of rows) {
+      const used = `${row.used}${row.limit > 0 ? `/${row.limit}` : ''}`;
+      const status = row.limit <= 0
+        ? c.faint('unlimited')
+        : row.exhausted
+          ? c.error('HABIS')
+          : c.success(`${row.remaining} sisa`);
+      lines.push(`${c.brand(row.provider.padEnd(12))} ${c.text(used.padStart(8))} ${status}`);
+    }
+    lines.push('', c.faint('Atur limit: EXELYN_QUOTA_OPENROUTER=50, EXELYN_QUOTA_GROQ=1000, ...'));
+    return lines;
+  }
+
   statsBody() {
     const s = features.stats();
     const uptime = Math.floor(s.uptime);
@@ -3148,6 +3189,10 @@ class App {
       return;
     }
     const result = features.setProvider(id);
+    if (result.ok && this.session) {
+      delete this.session.model;
+      try { sessions.saveSession(this.session); } catch {}
+    }
     this.refreshStatus();
     this.showToast(result.ok ? `Provider: ${result.provider}${result.warning ? ` · ${result.warning}` : ''}` : result.error, result.ok ? (result.warning ? 'warn' : 'success') : 'error', 6000);
   }
@@ -3158,8 +3203,18 @@ class App {
       const models = features.listModels();
       const choices = features.listModelChoices();
       const items = [];
-      if (choices.length) {
-        items.push({ label: 'pilihan model', description: 'exelyn-auto/free · fallback NVIDIA', action: 'set-model-all', value: 'exelyn-auto/free' });
+      const catalog = require('../provider/catalog');
+      const provider = features.currentProvider();
+      const current = features.resolveModel('default');
+      for (const model of choices) {
+        const free = provider === 'groq' || catalog.isFreeModelId(model);
+        items.push({
+          label: model,
+          description: free ? 'GRATIS · tools' : 'model berbayar',
+          active: current === model,
+          action: 'set-model-all',
+          value: model,
+        });
       }
       items.push(...Object.keys(models).map((role) => ({
         label: role,
@@ -3173,6 +3228,10 @@ class App {
     }
     if (parts.length < 2) return this.showToast('Pakai: /model <role> <model>', 'warn');
     const result = features.setModel(parts[0], parts.slice(1).join(' '));
+    if (result.ok && String(parts[0]).toLowerCase() === 'default' && this.session) {
+      this.session.model = result.model;
+      try { sessions.saveSession(this.session); } catch {}
+    }
     this.refreshStatus();
     this.showToast(result.ok ? `Model ${result.role}: ${result.model}` : result.error, result.ok ? 'success' : 'error');
   }
@@ -3247,33 +3306,140 @@ class App {
     this.openSetup();
   }
 
-  openSetup() {
-    const current = features.currentProvider();
-    this.setup = { step: 'key', value: '', existing: features.hasProviderKey(current) };
+  openSetup(providerId = null) {
+    if (!providerId) {
+      const current = features.currentProvider();
+      const items = features.PROVIDER_IDS.map((id) => {
+        const key = features.PROVIDER_KEYS[id];
+        const hasKey = key ? Boolean(process.env[key]) : true;
+        return {
+          label: id,
+          description: `${key || 'lokal'} ${hasKey ? '✓ tersimpan' : '— belum'}`,
+          active: id === current,
+          action: 'setup-provider',
+          value: id,
+        };
+      });
+      this.openItems('Setup · pilih provider', items, '↑↓ pilih · ⏎ lanjut · esc tutup');
+      const active = items.findIndex((item) => item.active);
+      if (active >= 0) this.overlay.index = active;
+      return;
+    }
+    const provider = String(providerId).toLowerCase();
+    const keyName = features.PROVIDER_KEYS[provider] || null;
+    this.setup = {
+      step: keyName ? 'key' : 'loading',
+      provider,
+      keyName,
+      value: '',
+      query: '',
+      existing: features.hasProviderKey(provider),
+      models: [],
+      index: 0,
+      error: '',
+    };
     this.openOverlay({
       type: 'setup',
-      title: 'Setup Exelyn Babu',
+      title: `Setup · ${provider}`,
       body: this.setupBody(),
-      footer: 'ketik API key NVIDIA · Enter simpan · Esc nanti',
+      footer: keyName ? 'paste API key · Enter lanjut · Esc batal' : 'ambil daftar model · Esc batal',
     });
+    if (!keyName) this.loadSetupModels();
   }
 
   setupBody() {
-    const current = features.currentProvider();
-    const existing = this.setup && this.setup.existing;
-    const value = this.setup && this.setup.value ? this.setup.value : '';
-    const masked = value ? '•'.repeat(Math.min(24, Math.max(8, value.length))) : '';
-    return [
-      `${c.faint('provider')} ${c.text(current)} ${c.faint('·')} ${c.faint('model')} ${c.brand('exelyn-auto/free')}`,
+    const s = this.setup;
+    if (!s) return [];
+    const lines = [
+      `${c.faint('provider')} ${c.brand(s.provider)} ${c.faint('·')} ${c.faint('key')} ${c.text(s.keyName || 'lokal')}`,
       '',
-      `${c.faint('1')} ${c.text('API key NVIDIA NIM')} ${existing ? c.success('(sudah tersimpan)') : c.warn('(belum ada)')}`,
-      `${c.brand(glyphs.user)} ${masked || c.faint('paste API key di sini, lalu Enter')}`,
-      '',
-      `${c.faint('2')} ${c.text('Model')} ${c.brand('exelyn-auto/free')}`,
-      `${c.faint('3')} ${c.text('Fallback otomatis')} ${c.faint('NVIDIA NIM · 4 model + emergency')}`,
-      '',
-      c.faint('Key disimpan ke .env yang sudah di-ignore Git.'),
     ];
+    if (s.step === 'key') {
+      const masked = s.value ? '•'.repeat(Math.min(24, Math.max(8, s.value.length))) : '';
+      lines.push(
+        `${c.faint('1')} ${c.text('API key')} ${s.existing ? c.success('(sudah tersimpan)') : c.warn('(belum ada)')}`,
+        `${c.brand(glyphs.user)} ${masked || c.faint('paste API key di sini, lalu Enter')}`,
+        '',
+        c.faint('Key disimpan ke .env yang sudah di-ignore Git.'),
+        c.faint('Setelah key valid, daftar model muncul otomatis. Model gratis di urutan atas.')
+      );
+      return lines;
+    }
+    if (s.step === 'loading') {
+      lines.push(c.warn('Mengambil daftar model dari provider...'), c.faint('Tunggu sebentar.'));
+      if (s.error) lines.push('', c.error(s.error));
+      return lines;
+    }
+    const shown = s.models.slice(0, 30);
+    lines.push(
+      `${c.faint('2')} ${c.text('Pilih model')} ${c.faint(`(${s.models.length} tersedia, gratis di atas)`)}`,
+      ''
+    );
+    shown.forEach((model, index) => {
+      const active = index === s.index;
+      const free = model.free ? c.success('GRATIS') : c.warn('PAID');
+      const tools = model.tools === false ? c.error('NO-TOOLS') : c.info('TOOLS');
+      const context = model.context ? c.faint(`${Math.round(model.context / 1000)}k`) : '';
+      const cursor = active ? c.brand('›') : ' ';
+      lines.push(`${cursor} ${String(index + 1).padStart(2)}. ${active ? c.brand(model.id) : c.text(model.id)} ${free} ${tools}${context ? ` ${context}` : ''}`);
+    });
+    if (s.models.length > shown.length) lines.push(c.faint(`… ${s.models.length - shown.length} model lainnya tidak ditampilkan`));
+    lines.push('', c.faint('↑↓ pilih · angka untuk lompat · Enter pakai · Esc batal'));
+    if (s.error) lines.push('', c.error(s.error));
+    return lines;
+  }
+
+  async loadSetupModels() {
+    const s = this.setup;
+    if (!s) return;
+    s.step = 'loading';
+    s.error = '';
+    if (this.overlay) this.overlay.body = this.setupBody();
+    this.dirty = true;
+    const key = s.keyName ? (s.value || process.env[s.keyName] || '') : (process.env.OLLAMA_HOST || 'localhost');
+    let models = [];
+    try {
+      models = await features.fetchProviderModels(s.provider, key);
+    } catch (err) {
+      s.error = err.message;
+    }
+    if (!this.setup || this.setup !== s) return;
+    if (!models.length) {
+      const router = require('../provider/router');
+      const catalog = require('../provider/catalog');
+      models = (router.MODEL_CHOICES[s.provider] || []).map((id) => ({
+        id,
+        free: s.provider === 'groq' || catalog.isFreeModelId(id),
+        tools: true,
+        context: 0,
+      }));
+    }
+    const catalog = require('../provider/catalog');
+    s.models = catalog.sortModels(models);
+    s.index = 0;
+    s.step = s.models.length ? 'model' : 'key';
+    if (!s.models.length) s.error = s.error || 'Tidak ada model yang bisa dipilih.';
+    if (this.overlay) this.overlay.body = this.setupBody();
+    this.dirty = true;
+  }
+
+  chooseSetupModel() {
+    const s = this.setup;
+    const model = s && s.models[s.index];
+    if (!model) return;
+    const updates = { AI_PROVIDER: s.provider, EXELYN_MODEL: model.id };
+    if (s.provider === 'ollama') updates.OLLAMA_MODEL = model.id;
+    features.writeEnv(updates);
+    this.reloadEnv();
+    if (this.session) {
+      this.session.model = model.id;
+      try { sessions.saveSession(this.session); } catch {}
+    }
+    this.setup = null;
+    this.closeOverlay();
+    this.refreshStatus();
+    const warning = model.tools === false ? ' · model tidak melaporkan tools' : '';
+    this.showToast(`Model ${s.provider}: ${model.id}${warning}`, model.tools === false ? 'warn' : 'success', 6000);
   }
 
   handleSetupData(data) {
@@ -3284,32 +3450,46 @@ class App {
         this.closeOverlay();
         return;
       }
-      if (key === 'enter') {
-        const value = this.setup.value.trim();
-        const existing = this.setup.existing;
-        if (!value && !existing) {
-          this.showToast('API key masih kosong. Paste key NVIDIA dulu.', 'warn', 5000);
+      const s = this.setup;
+      if (!s) return;
+      if (s.step === 'key') {
+        if (key === 'enter') {
+          const value = s.value.trim();
+          if (!value && !s.existing) {
+            this.showToast(`API key ${s.keyName} masih kosong.`, 'warn', 5000);
+            continue;
+          }
+          const updates = { AI_PROVIDER: s.provider };
+          if (value) updates[s.keyName] = value;
+          features.writeEnv(updates);
+          this.reloadEnv();
+          s.value = '';
+          s.existing = true;
+          this.loadSetupModels();
           continue;
         }
-        const updates = {
-          AI_PROVIDER: 'nvidia',
-          EXELYN_MODEL: 'exelyn-auto/free',
-        };
-        if (value) updates.NVIDIA_API_KEY = value;
-        features.writeEnv(updates);
-        this.reloadEnv();
-        this.setup = null;
-        this.closeOverlay();
-        this.refreshStatus();
-        this.showToast('Setup selesai · exelyn-auto/free aktif', 'success', 5000);
-        continue;
+        if (key === 'backspace') s.value = s.value.slice(0, -1);
+        else if (key.startsWith('char:')) s.value += key.slice(5).replace(/[\r\n]/g, '');
+      } else if (s.step === 'model') {
+        if (key === 'up') s.index = Math.max(0, s.index - 1);
+        else if (key === 'down') s.index = Math.min(s.models.length - 1, s.index + 1);
+        else if (key === 'page-up') s.index = Math.max(0, s.index - 10);
+        else if (key === 'page-down') s.index = Math.min(s.models.length - 1, s.index + 10);
+        else if (key === 'enter') {
+          this.chooseSetupModel();
+          return;
+        } else if (key === 'backspace') {
+          s.query = String(s.query || '').slice(0, -1);
+        } else if (key.startsWith('char:')) {
+          const digits = key.slice(5).replace(/\D/g, '');
+          if (digits) {
+            s.query = String(s.query || '') + digits;
+            const number = parseInt(s.query, 10);
+            if (number >= 1 && number <= s.models.length) s.index = number - 1;
+          }
+        }
       }
-      if (key === 'backspace') {
-        this.setup.value = this.setup.value.slice(0, -1);
-      } else if (key.startsWith('char:')) {
-        this.setup.value += key.slice(5).replace(/[\r\n]/g, '');
-      }
-      this.overlay.body = this.setupBody();
+      if (this.overlay) this.overlay.body = this.setupBody();
       this.dirty = true;
     }
   }

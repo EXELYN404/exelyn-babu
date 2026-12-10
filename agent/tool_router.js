@@ -25,6 +25,7 @@ function profileFor(input, ctx = {}) {
   if (ctx.profile) return capabilities.profile(ctx.profile);
   const domains = detectDomains(input);
   if (domains.includes('media') || domains.includes('channel')) return capabilities.profile('full');
+  if (ctx.freeProfile) return capabilities.profile('free');
   if (domains.includes('data')) return capabilities.profile('data');
   if (domains.includes('ops')) return capabilities.profile('ops');
   if (domains.includes('creator')) return capabilities.profile('creator');

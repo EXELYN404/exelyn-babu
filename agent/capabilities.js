@@ -50,6 +50,12 @@ const PROFILES = {
     toolsets: ['core', 'file', 'search', 'web', 'vision', 'media', 'channel', 'skills', 'todo', 'utility', 'mcp'],
     skills: ['design', 'marketing-skill', 'marketing', 'video', 'writing', 'product-team', 'general'],
   },
+  free: {
+    label: 'Free',
+    description: 'Toolset ringkas untuk model gratis: file, terminal, kode, git, todo, dan skill inti.',
+    toolsets: ['core', 'file', 'search', 'code', 'terminal', 'git', 'todo', 'skills', 'web', 'utility', 'mcp'],
+    skills: ['engineering', 'code-quality', 'testing', 'general'],
+  },
 };
 
 function readProfile() {

@@ -9,6 +9,13 @@ const PRICES = {
   'gemini-2.5-flash': 0.0003,
   'gpt-4o-mini': 0.00015,
   'deepseek/deepseek-r1:free': 0,
+  'nvidia/nemotron-3-ultra-550b-a55b:free': 0,
+  'meta/muse-ember-1.1:free': 0,
+  'scaledown/toolcall:free': 0,
+  'nvidia/nemotron-3.5-lightning:free': 0,
+  'google/gemma-4-31b-it:free': 0,
+  'openrouter/free': 0,
+  'exelyn-auto/free': 0,
   'llama3.2': 0,
 };
 

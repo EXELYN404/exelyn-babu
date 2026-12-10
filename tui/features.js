@@ -51,6 +51,14 @@ function resolveModel(role = 'default') {
   }
 }
 
+function quotaInfo() {
+  try {
+    return require('../provider/quota').snapshot(PROVIDER_IDS);
+  } catch {
+    return [];
+  }
+}
+
 function memoryInfo() {
   try {
     const memory = require('../utils/memory_engine').loadMemory();
@@ -202,15 +210,22 @@ function writeEnv(updates) {
   for (const [key, value] of Object.entries(updates)) process.env[key] = value == null ? '' : String(value);
 }
 
+const PROVIDER_DEFAULT_MODELS = {
+  groq: 'llama-3.3-70b-versatile',
+  nvidia: 'exelyn-auto/free',
+  openrouter: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+  gemini: 'gemini-2.5-flash',
+  openai: 'gpt-4o-mini',
+  ollama: process.env.OLLAMA_MODEL || 'llama3.2',
+};
+
 function setProvider(id) {
   const provider = String(id || '').toLowerCase();
   if (!PROVIDER_IDS.includes(provider)) {
     return { ok: false, error: `Provider tidak dikenal. Pilih: ${PROVIDER_IDS.join(', ')}` };
   }
   const updates = { AI_PROVIDER: provider };
-  if (provider === 'nvidia' && !process.env.EXELYN_MODEL) {
-    updates.EXELYN_MODEL = 'exelyn-auto/free';
-  }
+  if (PROVIDER_DEFAULT_MODELS[provider]) updates.EXELYN_MODEL = PROVIDER_DEFAULT_MODELS[provider];
   writeEnv(updates);
   const key = providerKeyName(provider);
   return {
@@ -248,8 +263,17 @@ function listModelChoices() {
 
 function setGlobalModel(model) {
   if (!model) return { ok: false, error: 'Model tidak boleh kosong' };
-  writeEnv({ AI_PROVIDER: 'nvidia', EXELYN_MODEL: model });
-  return { ok: true, model };
+  const provider = currentProvider();
+  writeEnv({ EXELYN_MODEL: model });
+  return { ok: true, provider, model };
+}
+
+async function fetchProviderModels(provider, apiKey) {
+  try {
+    return await require('../provider/catalog').fetchModels(provider, apiKey);
+  } catch {
+    return [];
+  }
 }
 
 async function ingestDocument(filePath) {
@@ -563,12 +587,14 @@ module.exports = {
   ENV_FILE,
   PROVIDER_IDS,
   PROVIDER_KEYS,
+  PROVIDER_DEFAULT_MODELS,
   readVersion,
   currentProvider,
   providerKeyName,
   hasProviderKey,
   resolveModel,
   memoryInfo,
+  quotaInfo,
   loadPluginsSilent,
   termuxTools,
   toolInfo,
@@ -583,6 +609,7 @@ module.exports = {
   listModels,
   listModelChoices,
   setGlobalModel,
+  fetchProviderModels,
   ingestDocument,
   listDocuments,
   resolvePath,
