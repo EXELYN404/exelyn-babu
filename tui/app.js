@@ -23,6 +23,7 @@ const { containsSystemPrompt, stripSystemPromptLeak } = require('../utils/prompt
 const { contextInfo, compactMessages } = require('../utils/context');
 
 const ROOT = path.resolve(__dirname, '..');
+const INTERNAL_EVENT_TYPES = new Set(['guardrail', 'judge', 'todo_gate', 'verification', 'diagnostics']);
 const HISTORY_FILE = path.join(ROOT, 'memory', 'tui_history.json');
 
 const SHORTCUTS = [
@@ -181,8 +182,7 @@ class App {
     this.thinkingMessage = null;
     this.thinkingStartedAt = 0;
     this.toolMessages = new Map();
-    this.approvalResolver = null;
-    this.diffResolver = null;
+    this.pendingApproval = null;
     this.waitingForUser = false;
     this.turnId = null;
     this.lastTurnId = null;
@@ -210,6 +210,7 @@ class App {
       status: {},
       commandList: this.commandList,
       overlay: null,
+      approvalDock: null,
       activity: this.activity,
       steps: [],
       todos: [],
@@ -322,6 +323,7 @@ class App {
     this.state.input = { text: this.editor.text, cursor: this.editor.cursor };
     this.state.mode = this.mode;
     this.state.overlay = this.overlay;
+    this.state.approvalDock = this.pendingApproval;
     this.state.toast = this.toast;
     this.state.activity = this.activity;
     this.state.steps = this.steps;
@@ -374,10 +376,12 @@ class App {
     }
     if (this.overlay) {
       if (this.overlay.type === 'setup') this.handleSetupData(data);
-      else if (this.overlay.type === 'approval') this.handleApprovalData(data);
-      else if (this.overlay.type === 'diff') this.handleDiffData(data);
       else if (this.overlay.type === 'plan-review') this.handlePlanReviewData(data);
       else this.handleOverlayData(data);
+      return;
+    }
+    if (this.pendingApproval) {
+      this.handlePendingApprovalData(data);
       return;
     }
 
@@ -739,6 +743,13 @@ class App {
         try { logs = this.capture.stop(); } catch {}
         try { this.mergeActivity(logs); } catch {}
         if (assistant) assistant.streaming = false;
+        if (this.pendingApproval) {
+          const pending = this.pendingApproval;
+          this.pendingApproval = null;
+          this.waitingForUser = false;
+          if (pending.message?.approval) pending.message.approval.status = 'denied';
+          if (pending.resolve) pending.resolve({ approved: false, reason: 'Turn selesai.' });
+        }
         this.turnEndedAt = Date.now();
         try { this.refreshStatus(); } catch {}
         try { this.saveSession(); } catch {}
@@ -805,6 +816,13 @@ class App {
 
   handleAgentEvent(event) {
     if (!event || !event.type) return;
+    if (INTERNAL_EVENT_TYPES.has(event.type)) {
+      if (this.traceId) {
+        try { require('../agent/trace').append(this.traceId, event); } catch {}
+      }
+      this.dirty = true;
+      return;
+    }
     if (event.type === 'start') {
       this.thinkingMessage = null;
       this.thinkingStartedAt = 0;
@@ -851,42 +869,13 @@ class App {
     } else if (event.type === 'parallel_done') {
       const results = Array.isArray(event.results) ? event.results : [];
       this.showToast(`Parallel selesai: ${results.filter((item) => item.ok).length}/${results.length}`, 'success', 3500);
-    } else if (event.type === 'diagnostics') {
-      const items = Array.isArray(event.diagnostics) ? event.diagnostics : [];
-      const text = items.length
-        ? items.map((item) => `${item.file}:${item.line}:${item.column} ${item.severity}: ${item.message}`).join('\n')
-        : String(event.message || 'Diagnostics tidak tersedia.');
-      this.addMessage({ role: 'system', content: `LSP diagnostics\n${text}` });
-      this.showToast(event.ok ? 'LSP bersih' : 'LSP menemukan error', event.ok ? 'success' : 'warn', 3500);
-    } else if (event.type === 'judge') {
-      if (event.ok) this.showToast('Judge: pass', 'success', 2500);
-      else {
-        const missing = Array.isArray(event.missing) && event.missing.length ? `\n- ${event.missing.join('\n- ')}` : '';
-        this.addMessage({ role: 'system', content: `Judge menolak jawaban\n${event.reason || 'Bukti belum cukup.'}${missing}` });
-        this.showToast('Judge: perbaiki dulu', 'warn', 3500);
-      }
     } else if (event.type === 'todo') {
       this.todos = Array.isArray(event.todos) ? event.todos : [];
       this.refreshStatus();
-    } else if (event.type === 'todo_gate') {
-      this.state.busyLabel = 'todo belum selesai · lanjut';
-    } else if (event.type === 'verification') {
-      this.showToast(event.ok ? 'Verifikasi lulus' : 'Verifikasi gagal · lanjut', event.ok ? 'success' : 'warn', 3500);
     } else if (event.type === 'skill_created') {
       this.showToast(`Skill baru: ${event.name}`, 'success', 4000);
     } else if (event.type === 'skill_updated') {
       this.showToast(`Skill diperbarui: ${event.name}`, 'success', 4000);
-    } else if (event.type === 'guardrail') {
-      const base = event.kind === 'hard_stop' ? `Guardrail hard stop: ${event.message}` : `Guardrail: ${event.message}`;
-      const last = this.state.messages[this.state.messages.length - 1];
-      if (last && last.role === 'system' && last.guardrailBase === base) {
-        last.guardrailCount = (last.guardrailCount || 1) + 1;
-        last.content = `${base} (x${last.guardrailCount})`;
-        this.saveSession();
-      } else {
-        this.addMessage({ role: 'system', content: base, guardrailBase: base, guardrailCount: 1 });
-      }
-      this.showToast(event.kind === 'hard_stop' ? 'Guardrail hard stop' : 'Guardrail steer', 'warn', 3000);
     }
     if (this.traceId) {
       try { require('../agent/trace').append(this.traceId, event); } catch {}
@@ -896,124 +885,145 @@ class App {
 
   reviewDiff(request) {
     const diff = request.diff;
-    if (this.autoApprove) {
-      this.addMessage({
-        role: 'diff',
-        name: request.display,
-        content: diff.text,
-        summary: `${diff.added} tambah · ${diff.removed} hapus`,
-      });
-      return Promise.resolve({ approved: true, hunks: diff.hunks.map((hunk) => hunk.index) });
-    }
+    const selected = diff.hunks.map((hunk) => hunk.index);
+    const message = this.addMessage({
+      role: 'diff',
+      name: request.display,
+      content: diff.text,
+      summary: `${diff.added} tambah · ${diff.removed} hapus`,
+      diff,
+      approval: { status: this.autoApprove ? 'approved' : 'pending', selected, index: 0 },
+    });
+    if (this.autoApprove) return Promise.resolve({ approved: true, hunks: selected });
     this.waitingForUser = true;
+    this.state.busyLabel = `menunggu persetujuan ${request.display}`;
     return new Promise((resolve) => {
-      this.diffResolver = (value) => {
-        this.waitingForUser = false;
-        resolve(value);
-      };
+      this.pendingApproval = { kind: 'diff', request, message, resolve };
+      this.state.approvalDock = this.pendingApproval;
       this.diffRequest = request;
-      this.diffSelected = new Set(diff.hunks.map((hunk) => hunk.index));
+      this.diffSelected = new Set(selected);
       this.diffIndex = 0;
-      this.openDiffOverlay();
+      this.dirty = true;
+      this.render();
     });
   }
 
-  diffBody() {
-    const request = this.diffRequest;
-    const diff = request.diff;
-    const lines = [
-      `${c.brandBold(request.display)} ${c.muted(`· ${request.label || 'perubahan'}`)}`,
-      `${c.success(`+${diff.added}`)} ${c.faint('·')} ${c.error(`-${diff.removed}`)} ${c.faint('·')} ${c.muted('space toggle hunk · a semua · r tolak · enter terapkan')}`,
-      '',
-    ];
-    for (const hunk of diff.hunks) {
-      const selected = this.diffSelected.has(hunk.index);
-      const marker = selected ? c.success(glyphs.ok) : c.faint('·');
-      const active = hunk.index === this.diffIndex ? c.inverseText(` hunk ${hunk.index + 1} `) : c.brand(`hunk ${hunk.index + 1}`);
-      lines.push(`${marker} ${active} ${c.faint(`-${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines}`)}`);
-      for (const line of hunk.lines) {
-        if (line.type === '+') lines.push(c.success(`+${line.text}`));
-        else if (line.type === '-') lines.push(c.error(`-${line.text}`));
-        else lines.push(c.faint(` ${line.text}`));
-      }
-      lines.push('');
+  handlePendingApprovalData(data) {
+    const pending = this.pendingApproval;
+    if (!pending) return;
+    const key = String(overlayKeys(data)[0] || '').toLowerCase();
+    if (key === 'page-up' || key === 'page-down') {
+      this.scrollBy(key === 'page-up' ? 10 : -10);
+      this.render();
+      return;
     }
-    return lines;
-  }
 
-  openDiffOverlay() {
-    this.openOverlay({
-      type: 'diff',
-      title: 'Review perubahan',
-      body: this.diffBody(),
-      footer: '↑↓ hunk · space toggle · a semua · r tolak · ⏎ terapkan',
-      request: this.diffRequest,
-    });
-  }
+    if (pending.kind === 'plan') {
+      if (key === 'char:a' || key === 'enter') this.finishPendingApproval(true);
+      else if (key === 'char:r' || key === 'escape' || key === 'ctrl-c') this.finishPendingApproval(false);
+      return;
+    }
 
-  handleDiffData(data) {
-    const keys = overlayKeys(data);
-    const key = String(keys[0] || '').toLowerCase();
-    const hunks = this.diffRequest?.diff?.hunks || [];
-    if (key === 'up') this.diffIndex = Math.max(0, this.diffIndex - 1);
-    else if (key === 'down') this.diffIndex = Math.min(Math.max(0, hunks.length - 1), this.diffIndex + 1);
+    if (pending.kind === 'approval') {
+      if (key === 'char:y' || key === 'enter') this.finishPendingApproval(true);
+      else if (key === 'char:a') this.finishPendingApproval(true, { always: true });
+      else if (key === 'char:n' || key === 'escape' || key === 'ctrl-c') this.finishPendingApproval(false);
+      return;
+    }
+
+    const approval = pending.message?.approval;
+    if (!approval) return;
+    const hunks = pending.request?.diff?.hunks || [];
+    if (key === 'up') approval.index = Math.max(0, approval.index - 1);
+    else if (key === 'down') approval.index = Math.min(Math.max(0, hunks.length - 1), approval.index + 1);
     else if (key === 'char: ') {
-      if (this.diffSelected.has(this.diffIndex)) this.diffSelected.delete(this.diffIndex);
-      else this.diffSelected.add(this.diffIndex);
+      if (approval.selected.includes(approval.index)) {
+        approval.selected = approval.selected.filter((index) => index !== approval.index);
+      } else {
+        approval.selected = [...approval.selected, approval.index].sort((a, b) => a - b);
+      }
     } else if (key === 'char:a') {
-      this.diffSelected = new Set(hunks.map((hunk) => hunk.index));
+      approval.selected = hunks.map((hunk) => hunk.index);
     } else if (key === 'char:r' || key === 'escape' || key === 'ctrl-c') {
-      const resolve = this.diffResolver;
-      this.diffResolver = null;
-      this.closeOverlay();
-      if (resolve) resolve({ approved: false, reason: 'Ditolak user.' });
+      this.finishPendingApproval(false);
       return;
     } else if (key === 'enter') {
-      if (!this.diffSelected.size) {
+      if (!approval.selected.length) {
         this.showToast('Pilih minimal satu hunk atau tekan r untuk menolak', 'warn');
         return;
       }
-      const resolve = this.diffResolver;
-      this.diffResolver = null;
-      this.closeOverlay();
-      if (resolve) resolve({ approved: true, hunks: Array.from(this.diffSelected).sort((a, b) => a - b) });
+      this.finishPendingApproval(true);
+      return;
+    } else {
       return;
     }
-    if (this.overlay) this.overlay.body = this.diffBody();
+    this.diffSelected = new Set(approval.selected);
+    this.diffIndex = approval.index;
     this.dirty = true;
+    this.render();
+  }
+
+  finishPendingApproval(approved, options = {}) {
+    const pending = this.pendingApproval;
+    if (!pending) return;
+    this.pendingApproval = null;
+    this.waitingForUser = false;
+    this.state.approvalDock = null;
+    if (pending.message?.approval) {
+      pending.message.approval.status = approved ? 'approved' : 'denied';
+    }
+    if (pending.kind === 'plan') {
+      this.pendingPlan = null;
+      this.dirty = true;
+      this.render();
+      if (approved) {
+        this.runAgent(pending.pending.task, { planApproved: true, plan: pending.pending.steps, recordUser: false })
+          .catch((err) => this.handleError(err));
+      } else {
+        this.showToast('Rencana ditolak', 'info');
+      }
+      return;
+    }
+    if (approved && options.always) {
+      this.approvalMode = 'auto';
+      this.autoApprove = true;
+      this.fullAccess = false;
+      this.state.approvalMode = 'auto';
+      this.state.fullAccess = false;
+      this.refreshStatus();
+    }
+    const selected = pending.message?.approval?.selected || [];
+    const value = approved
+      ? pending.kind === 'diff'
+        ? { approved: true, hunks: selected }
+        : { approved: true, always: Boolean(options.always) }
+      : { approved: false, reason: 'Ditolak user.' };
+    this.dirty = true;
+    this.render();
+    if (pending.resolve) pending.resolve(value);
+  }
+
+  handleDiffData(data) {
+    return this.handlePendingApprovalData(data);
   }
 
   openPlanReview(pending) {
     this.pendingPlan = pending;
-    this.openOverlay({
-      type: 'plan-review',
-      title: 'Rencana siap',
-      body: [
-        c.brandBold('RENCANA EKSEKUSI'),
-        '',
-        ...pending.steps.map((step, index) => `${c.brand(String(index + 1).padStart(2, '0'))} ${c.text(step)}`),
-        '',
-        c.muted('a setujui dan mulai build · r tolak · esc batal'),
-      ],
-      footer: 'a build · r tolak · esc batal',
-      pending,
+    const message = this.addMessage({
+      role: 'plan-review',
+      name: 'Rencana eksekusi',
+      content: pending.steps.map((step, index) => `${index + 1}. ${step}`).join('\n'),
+      steps: pending.steps,
+      approval: { status: 'pending' },
     });
+    this.pendingApproval = { kind: 'plan', pending, message, resolve: null };
+    this.state.approvalDock = this.pendingApproval;
+    this.dirty = true;
+    this.render();
   }
 
   handlePlanReviewData(data) {
-    const key = String(overlayKeys(data)[0] || '').toLowerCase();
-    if (key === 'char:a' || key === 'enter') {
-      const pending = this.overlay.pending;
-      this.pendingPlan = null;
-      this.closeOverlay();
-      if (pending) this.runAgent(pending.task, { planApproved: true, plan: pending.steps, recordUser: false });
-      return;
-    }
-    if (key === 'char:r' || key === 'escape' || key === 'ctrl-c') {
-      this.pendingPlan = null;
-      this.closeOverlay();
-      this.showToast('Rencana ditolak', 'info');
-    }
+    return this.handlePendingApprovalData(data);
   }
 
   async runImage(args) {
@@ -1131,49 +1141,26 @@ class App {
 
   requestApproval(request) {
     if (this.autoApprove) return Promise.resolve({ approved: true, always: true });
+    const message = this.addMessage({
+      role: 'approval',
+      name: request.tool,
+      content: this.formatToolArgs(request.args),
+      risk: request.risk || 'write',
+      description: request.description || 'Tool ini bisa mengubah file atau menjalankan perintah.',
+      approval: { status: 'pending' },
+    });
     this.waitingForUser = true;
+    this.state.busyLabel = `menunggu izin ${request.tool}`;
     return new Promise((resolve) => {
-      this.approvalResolver = (value) => {
-        this.waitingForUser = false;
-        resolve(value);
-      };
-      const args = this.formatToolArgs(request.args);
-      this.openOverlay({
-        type: 'approval',
-        title: 'Butuh izin',
-        body: [
-          `${c.brandBold(request.tool)} ${c.muted(`· ${request.risk || 'write'}`)}`,
-          '',
-          c.faint(args),
-          '',
-          c.muted(request.description || 'Tool ini bisa mengubah file atau menjalankan perintah.'),
-        ],
-        footer: 'y izinkan · a selalu izinkan · n tolak · esc batal',
-        request,
-      });
+      this.pendingApproval = { kind: 'approval', request, message, resolve };
+      this.state.approvalDock = this.pendingApproval;
+      this.dirty = true;
+      this.render();
     });
   }
 
   handleApprovalData(data) {
-    const keys = overlayKeys(data);
-    const key = String(keys[0] || '').toLowerCase();
-    const finish = (approved, always = false) => {
-      const resolve = this.approvalResolver;
-      this.approvalResolver = null;
-      this.closeOverlay();
-      if (always) {
-        this.approvalMode = 'auto';
-        this.autoApprove = true;
-        this.fullAccess = false;
-        this.state.approvalMode = 'auto';
-        this.state.fullAccess = false;
-        this.refreshStatus();
-      }
-      if (resolve) resolve({ approved, always, reason: approved ? '' : 'Ditolak user.' });
-    };
-    if (key === 'char:y' || key === 'enter') finish(true);
-    else if (key === 'char:a') finish(true, true);
-    else if (key === 'char:n' || key === 'escape' || key === 'ctrl-c') finish(false);
+    return this.handlePendingApprovalData(data);
   }
 
   async runCrew(task, options = {}) {

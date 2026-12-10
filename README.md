@@ -57,7 +57,7 @@ exelyn-babu           # full-screen TUI
 `releases/latest/download/install.sh` is the stable installer alias. Every new release publishes this alias again, so the command above always installs the newest version without editing the README. To pin a specific version:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.3/install-v1.5.3.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.4/install-v1.5.4.sh | bash
 ```
 
 No `npm install`, no build step. Node.js 18+ is required.
@@ -206,8 +206,8 @@ exelyn-babu --help
 # always the latest release
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 
-# pinned version (example: v1.5.3)
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.3/install-v1.5.3.sh | bash
+# pinned version (example: v1.5.4)
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.4/install-v1.5.4.sh | bash
 
 # source install
 git pull --ff-only
@@ -249,7 +249,7 @@ The preview above is the 160×42 layout: a fixed banner, a two-line status heade
 | `› You` | Your message, timestamped |
 | `◆ Exelyn Babu` | Assistant answer with provider, model, and timestamp footer |
 | `✓ list_files …` | Collapsed tool card; `Ctrl+O` expands the output |
-| `● GUARDRAIL` | Repeat detector stepped in before another identical call |
+| `△ approval` | Inline diff/tool approval card; the action dock waits below the transcript |
 | `╭─ message ─╮` | The only input; `Alt+Enter` inserts a newline |
 | Bottom rail | `^K` palette, `^T` mode, `^O` tool, `/help`, live memory/skills/context |
 
@@ -257,14 +257,14 @@ The preview above is the 160×42 layout: a fixed banner, a two-line status heade
 
 | Step | Action | What happens |
 | --- | --- | --- |
-| 1 | `/plan-mode on` | The agent reads files and returns a numbered plan. Write tools wait for approval. |
-| 2 | `Enter` on the diff | Only selected hunks are written. `Space` toggles a hunk, `a` selects all, `r` rejects. |
+| 1 | `/plan-mode on` | The agent reads files and returns a numbered plan card. Approve it from the dock to start the build. |
+| 2 | `Enter` in the approval dock | Only selected hunks are written. `Space` toggles a hunk, `a` selects all, `r` rejects. The transcript stays scrollable. |
 | 3 | `Ctrl+O` | Expands the last tool card instead of leaving a wall of output in the transcript. |
 | 4 | `/undo` | Restores every file changed by the last turn from its checkpoint. |
 | 5 | `/rollback` | Lists older checkpoints and restores one by index. |
 | 6 | `/schedule add setiap senin 09:00 \| cek dependency dan buat laporan #slack` | Persists a recurring job in `memory/schedule.json` and reports the result in the TUI. |
 
-Tool output stays collapsed by default. `Ctrl+O` expands or collapses the last tool card. Guardrail/system messages use the existing amber notice color, and code fences keep the original TUI style.
+Tool output stays collapsed by default. `Ctrl+O` expands or collapses the last tool card. Approvals render as normal transcript cards with a compact action dock above the composer, so no modal covers the conversation. Guardrail, judge, todo-gate, verification, and LSP diagnostic events stay in trace logs and are not shown to the user. Code fences keep the original TUI style.
 
 Core keys: `Ctrl+K` command palette, `Ctrl+T` Chat/Crew, `Ctrl+L` clear view, `Alt+Enter` newline, `PgUp`/`PgDn`, mouse wheel, or `Up`/`Down` while the input is empty to scroll the transcript; `Alt+Up`/`Alt+Down` for line scrolling, `Esc` close panel.
 
@@ -323,8 +323,8 @@ These run by default; no feature flag is needed to turn them on.
 
 ### Diff review, plan mode, and undo
 
-- **Hunk-level diff review.** In `Persetujuan Manual`, every write/edit/append/prepend opens a diff overlay. Use `Up`/`Down` to move between hunks, `Space` to toggle a hunk, `a` to select all, `r` to reject, and `Enter` to apply only the selected hunks.
-- **Plan mode.** `/plan-mode on` makes the agent read-only first. It returns a numbered plan, and the TUI asks for approval before it writes anything. `/plan-mode off` restores normal execution.
+- **Hunk-level diff review.** In `Persetujuan Manual`, every write/edit/append/prepend adds a diff card to the transcript and a compact dock above the composer. Use `Up`/`Down` to move between hunks, `Space` to toggle a hunk, `a` to select all, `r` to reject, and `Enter` to apply only the selected hunks. The conversation remains visible and scrollable while the agent waits.
+- **Plan mode.** `/plan-mode on` makes the agent read-only first. It returns a numbered plan as an inline card, with a dock to approve the build or reject it. `/plan-mode off` restores normal execution.
 - **Turn undo.** `/undo` (alias `/revert`) restores every file changed by the last turn from the automatic checkpoint, without touching files from earlier turns.
 
 ### Code intelligence
@@ -425,12 +425,12 @@ Core features are active by default and do not need slash commands:
 - native tool calls
 - tool cards and tool results
 - LSP diagnostics and LSP final gate
-- judge
-- todo gate
+- judge (internal, trace-only)
+- todo gate (internal, trace-only)
 - auto skills
 - sandbox auto-selection
 
-Write/exec approval remains a safety gate. Use `/approvals on` only if you intentionally want automatic approval.
+Write/exec approval remains a safety gate. Use `/approvals on` only if you intentionally want automatic approval. Internal safety signals are still logged to the trace, but they no longer interrupt or appear in the TUI.
 
 ```text
 EXELYN_JUDGE_MODEL=...    # separate checker model
@@ -761,7 +761,7 @@ npm run plain            # plain renderer
 npm run setup:cli        # setup without the TUI
 ```
 
-Tests cover ANSI-aware width/wrapping, mobile and desktop frame rendering, the command registry, persona prompt, multi-line editor, provider fallback, tool safety, projects, skills, guardrails, and cache.
+Tests cover ANSI-aware width/wrapping, mobile and desktop frame rendering, inline approval cards and docks, hidden internal events, the command registry, persona prompt, multi-line editor, provider fallback, tool safety, projects, skills, guardrails, and cache.
 
 ## Contributing
 

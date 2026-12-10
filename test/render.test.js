@@ -248,7 +248,7 @@ test('tool cards stay compact until Ctrl+O expands the output', () => {
   assert.match(expanded, /SECRET OUTPUT/);
 });
 
-test('guardrail notices use a distinct warning block', () => {
+test('guardrail notices stay hidden from the user transcript', () => {
   const state = baseState({
     messages: [
       {
@@ -261,9 +261,37 @@ test('guardrail notices use a distinct warning block', () => {
   });
   const frame = renderFrame(state, { cols: 100, rows: 32 });
   assertFrame(frame, 100, 32);
-  const raw = frame.lines.join('\n');
-  assert.match(raw, /48;5;237/);
-  assert.match(stripAnsi(raw), /GUARDRAIL/);
+  assert.doesNotMatch(stripAnsi(frame.lines.join('\n')), /GUARDRAIL|Guardrail/);
+});
+
+test('inline approval dock renders above the composer without a modal', () => {
+  const review = require('../agent/diff').unified('a\n', 'b\n', { file: 'x.txt', context: 0 });
+  const state = baseState({
+    busy: true,
+    busyLabel: 'menunggu persetujuan x.txt',
+    messages: [
+      {
+        role: 'diff',
+        name: 'x.txt',
+        diff: review,
+        summary: '+1 · -1',
+        approval: { status: 'pending', selected: [0], index: 0 },
+        ts: Date.now(),
+      },
+    ],
+    approvalDock: {
+      kind: 'diff',
+      request: { display: 'x.txt', diff: review },
+    },
+  });
+  const frame = renderFrame(state, { cols: 100, rows: 32 });
+  assertFrame(frame, 100, 32);
+  const plain = stripAnsi(frame.lines.join('\n'));
+  assert.match(plain, /hunk 1/);
+  assert.match(plain, /menunggu persetujuan/);
+  assert.match(plain, /Review x\.txt/);
+  assert.match(plain, /terapkan/);
+  assert.doesNotMatch(plain, /Review perubahan/);
 });
 
 test('status bar keeps the original shortcut hints', () => {

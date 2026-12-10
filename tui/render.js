@@ -383,13 +383,69 @@ function renderThinking(message, width, state) {
   return [`${c.faint(glyphs.bar)} ${header}`, ...body.map((line) => `${c.faint(glyphs.bar)} ${line}`)];
 }
 
+function approvalBadge(status, pending = 'menunggu persetujuan', approved = 'diterapkan', denied = 'ditolak') {
+  if (status === 'pending') return c.warn(`${glyphs.dot} ${pending}`);
+  if (status === 'denied') return c.error(`${glyphs.fail} ${denied}`);
+  return c.success(`${glyphs.ok} ${approved}`);
+}
+
+function renderDiffCard(message) {
+  const diff = message.diff;
+  const approval = message.approval || {};
+  const status = approval.status || 'approved';
+  const selected = new Set(approval.selected || diff.hunks.map((hunk) => hunk.index));
+  const lines = [
+    `${approvalBadge(status)} ${c.faint(`+${diff.added} · -${diff.removed}`)}`,
+  ];
+  for (const hunk of diff.hunks) {
+    const isSelected = selected.has(hunk.index);
+    const active = approval.index === hunk.index;
+    const marker = isSelected ? c.success(glyphs.ok) : c.faint('·');
+    const label = active ? c.inverseText(` hunk ${hunk.index + 1} `) : c.brand(`hunk ${hunk.index + 1}`);
+    lines.push(`${marker} ${label} ${c.faint(`-${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines}`)}`);
+    for (const line of hunk.lines) {
+      if (line.type === '+') lines.push(c.success(`+${line.text}`));
+      else if (line.type === '-') lines.push(c.error(`-${line.text}`));
+      else lines.push(c.faint(` ${line.text}`));
+    }
+    lines.push('');
+  }
+  if (status === 'pending') lines.push(c.faint('pilih hunk di dock bawah · Enter terapkan · r tolak'));
+  return lines;
+}
+
+function renderPlanReviewCard(message) {
+  const approval = message.approval || {};
+  const status = approval.status || 'pending';
+  const steps = Array.isArray(message.steps) ? message.steps : [];
+  return [
+    `${approvalBadge(status, 'menunggu persetujuan', 'disetujui', 'ditolak')} ${c.faint(`${steps.length} langkah`)}`,
+    '',
+    ...steps.map((step, index) => `${c.brand(String(index + 1).padStart(2, '0'))} ${c.text(step)}`),
+    '',
+    c.faint(status === 'pending' ? 'setujui di dock bawah · a build · r tolak' : status === 'approved' ? 'disetujui · build dimulai' : 'rencana ditolak'),
+  ];
+}
+
+function renderApprovalCard(message) {
+  const approval = message.approval || {};
+  const status = approval.status || 'approved';
+  const lines = [`${approvalBadge(status, 'menunggu izin', 'diizinkan', 'ditolak')} ${c.faint(message.risk || 'write')}`];
+  if (message.content) lines.push(c.faint(String(message.content)));
+  if (message.description) lines.push(c.muted(String(message.description)));
+  if (status === 'pending') lines.push(c.faint('pilih di dock bawah · y izinkan · a selalu · n tolak'));
+  return lines;
+}
+
 function renderMessage(message, width, state) {
   if (message.role === 'tool') return TuiRenderer.renderToolCard(message, width, state);
+  if (message.guardrailBase || message.internal) return [];
+  if (message.role === 'system' && /^(Guardrail:|Judge menolak jawaban|LSP diagnostics)/.test(String(message.content || ''))) return [];
 
   const status = state.status || {};
   const innerWidth = TuiRenderer.blockInnerWidth(width);
   const time = message.ts ? formatTime(message.ts) : '';
-  const displayContent = ['assistant', 'user', 'system', 'error', 'plan', 'diff'].includes(message.role)
+  const displayContent = ['assistant', 'user', 'system', 'error', 'plan', 'diff', 'plan-review'].includes(message.role)
     ? stripSystemPromptLeak(message.content || '')
     : message.content;
   let bodyLines;
@@ -402,13 +458,19 @@ function renderMessage(message, width, state) {
   if (message.role === 'assistant' || message.role === 'plan') {
     bodyLines = renderMarkdown(displayContent || '', innerWidth);
   } else if (message.role === 'diff') {
-    bodyLines = String(displayContent || '').split('\n').map((line) => {
-      if (line.startsWith('+++') || line.startsWith('---')) return c.brand(line);
-      if (line.startsWith('@@')) return c.faint(line);
-      if (line.startsWith('+')) return c.success(line);
-      if (line.startsWith('-')) return c.error(line);
-      return c.muted(line);
-    });
+    bodyLines = message.diff
+      ? renderDiffCard(message)
+      : String(displayContent || '').split('\n').map((line) => {
+        if (line.startsWith('+++') || line.startsWith('---')) return c.brand(line);
+        if (line.startsWith('@@')) return c.faint(line);
+        if (line.startsWith('+')) return c.success(line);
+        if (line.startsWith('-')) return c.error(line);
+        return c.muted(line);
+      });
+  } else if (message.role === 'approval') {
+    bodyLines = renderApprovalCard(message);
+  } else if (message.role === 'plan-review') {
+    bodyLines = renderPlanReviewCard(message);
   } else if (message.role === 'user') {
     bodyLines = wrapText(displayContent || '', innerWidth).map((line) => c.strong(line));
   } else if (message.role === 'error') {
@@ -458,6 +520,16 @@ function renderMessage(message, width, state) {
     bg = TuiRenderer.colors.blockAlt;
     label = c.brand(`${glyphs.brand} diff${message.name ? ` · ${message.name}` : ''}`);
     meta = message.summary ? c.faint(message.summary) : '';
+  } else if (message.role === 'approval') {
+    accent = palette.warn;
+    bg = TuiRenderer.colors.notice;
+    label = c.warn(`${glyphs.warn || '△'} izin${message.name ? ` · ${message.name}` : ''}`);
+    meta = time ? c.faint(time) : '';
+  } else if (message.role === 'plan-review') {
+    accent = palette.brandAlt;
+    bg = TuiRenderer.colors.block;
+    label = c.brand(`${glyphs.brand} rencana${message.name ? ` · ${message.name}` : ''}`);
+    meta = time ? c.faint(time) : '';
   } else if (message.role === 'crew') {
     accent = CREW_COLORS[message.name] || palette.crew;
     bg = TuiRenderer.colors.block;
@@ -484,6 +556,8 @@ function messageCacheKey(message, width, state) {
     message.streaming ? 1 : 0,
     message.expanded ? 1 : 0,
     message.toolStatus || '',
+    message.approval ? `${message.approval.status || ''}|${message.approval.index ?? -1}|${(message.approval.selected || []).join(',')}` : '',
+    message.diff ? `${message.diff.added || 0}|${message.diff.removed || 0}|${(message.diff.hunks || []).length}` : '',
     message.content == null ? 0 : String(message.content).length,
     message.result == null ? 0 : String(message.result).length,
   ].join('|');
@@ -771,6 +845,29 @@ function renderPersistentBanner(state, width, height) {
   return lines.map((line) => centerLine(line, width));
 }
 
+function renderApprovalDock(state, width) {
+  const pending = state.approvalDock;
+  if (!pending) return [];
+  const diff = pending.kind === 'diff';
+  const plan = pending.kind === 'plan';
+  const request = pending.request || {};
+  const title = plan ? 'Rencana siap' : diff ? `Review ${request.display || 'perubahan'}` : `Izin ${request.tool || 'tool'}`;
+  const detail = plan
+    ? `${(pending.pending?.steps || []).length} langkah`
+    : diff && request.diff
+      ? `+${request.diff.added} · -${request.diff.removed}`
+      : request.risk || 'write';
+  const keys = plan
+    ? 'a build · r tolak · esc batal'
+    : diff
+      ? width < 72 ? '↑↓ hunk · space · a semua · r tolak · ⏎ terapkan' : '↑↓ hunk · space toggle · a semua · r tolak · ⏎ terapkan'
+      : width < 72 ? 'y izinkan · a selalu · n tolak · esc batal' : 'y izinkan · a selalu izinkan · n tolak · esc batal';
+  return [
+    lineWithBg(compose(`${c.warn('△')} ${c.strong(title)}`, c.faint(detail), width), width, palette.surfaceRaised),
+    lineWithBg(`  ${c.faint(keys)}`, width, palette.surfaceAlt),
+  ];
+}
+
 function renderFrame(state, size) {
   const width = Math.max(20, size.cols || 80);
   const height = Math.max(10, size.rows || 24);
@@ -780,8 +877,9 @@ function renderFrame(state, size) {
   const top = banner.length + (bannerRule ? 1 : 0);
   const header = renderHeader(state, width, compact);
   const input = renderInput(state, width);
+  const dock = renderApprovalDock(state, width);
   const status = renderStatus(state, width);
-  const inputHeight = input.lines.length;
+  const inputHeight = input.lines.length + dock.length;
   const bodyTop = top + header.length + 1; // banner + header + rule
   const bodyBottom = height - 1 - inputHeight; // exclusive
   const bodyHeight = Math.max(1, bodyBottom - bodyTop);
@@ -820,7 +918,10 @@ function renderFrame(state, size) {
     }
   }
 
-  const inputTop = bodyBottom;
+  for (let i = 0; i < dock.length; i++) {
+    if (bodyBottom + i < height - 1) lines[bodyBottom + i] = dock[i];
+  }
+  const inputTop = bodyBottom + dock.length;
   for (let i = 0; i < input.lines.length; i++) {
     if (inputTop + i < height - 1) lines[inputTop + i] = input.lines[i];
   }
@@ -852,6 +953,7 @@ module.exports = {
   renderWelcome,
   renderHeader,
   renderInput,
+  renderApprovalDock,
   renderStatus,
   layoutInput,
   compose,
