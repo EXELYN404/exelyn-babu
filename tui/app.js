@@ -174,7 +174,7 @@ class App {
     this.turnEndedAt = null;
     this.todos = [];
     this.plan = [];
-    this.showThinking = process.env.EXELYN_THINKING !== '0';
+    this.showThinking = true;
     this.thinkingMessage = null;
     this.thinkingStartedAt = 0;
     this.toolMessages = new Map();
