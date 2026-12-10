@@ -595,6 +595,7 @@ Type `/help` for every command and shortcut. The command palette reads from the 
 | `/daemon` · `/crew-daemon` | Background task and crew queues |
 | `/gateway` | Telegram or WhatsApp gateway control |
 | `/setup` · `/provider` · `/model` | Reconfigure without leaving the TUI |
+| `/quota` | Daily provider request quota and remaining allowance |
 | `/doctor` · `/logs` | Environment checks and captured agent logs |
 | `/update` · `/check-update` | Update from Git |
 | `/autonomy` | Autonomous suite: watchdog, supervisor, routines, janitor, incidents, local model |
