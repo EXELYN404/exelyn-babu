@@ -17,7 +17,7 @@ Exelyn mengimpor **528 skill** dari empat repo publik. Detail, lisensi, dan comm
 | Pack | Skills | Source | License |
 | --- | ---: | --- | --- |
 | `alirezarezvani` | 406 | [alirezarezvani/claude-skills](https://github.com/alirezarezvani/claude-skills) | MIT |
-| `openhands` | 93 | [OpenHands/extensions](https://github.com/OpenHands/extensions) | MIT |
+| `extensions` | 93 | upstream MIT pack | MIT |
 | `anthropic` | 14 | [anthropics/skills](https://github.com/anthropics/skills) | Apache-2.0 |
 | `superpowers` | 15 | [obra/superpowers](https://github.com/obra/superpowers) | MIT |
 

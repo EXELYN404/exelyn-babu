@@ -1,5 +1,5 @@
 {
-  "pack": "openhands",
+  "pack": "extensions",
   "source": "https://github.com/OpenHands/extensions",
   "commit": "c40a36f",
   "license": "MIT",
