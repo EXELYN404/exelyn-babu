@@ -589,7 +589,6 @@ class App {
       this.turnEndedAt = Date.now();
       this.busy = false;
       this.state.busy = false;
-      this.state.scroll = 0;
       this.refreshStatus();
       this.saveSession();
       this.render();
@@ -744,7 +743,6 @@ class App {
       this.mergeActivity(logs);
       this.busy = false;
       this.state.busy = false;
-      this.state.scroll = 0;
       this.refreshStatus();
       this.saveSession();
       this.render();

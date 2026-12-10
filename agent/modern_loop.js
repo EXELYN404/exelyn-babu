@@ -441,9 +441,9 @@ async function runJson(input, ctx = {}) {
         args,
         result: `${repeat.message}\n${cap(previous, 2500)}`,
       });
-      if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop || repeat.repeated >= (state.guard.config.repeatRecoverAfter || 3) ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
+      if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
       state.steps.push({ role: spec.name, status: 'blocked', ok: false, summary: cap(repeat.message, 160) });
-      if (repeat.hardStop || repeat.repeated >= (state.guard.config.repeatRecoverAfter || 3)) {
+      if (repeat.hardStop) {
         return finishBlocked(state, ctx, repeat.message);
       }
       continue;
@@ -669,9 +669,9 @@ async function runNative(input, ctx = {}) {
       if (repeat.steer) {
         const previous = guardrails.previous(state.guard, spec.name, args) || '(tidak tersedia)';
         messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: `${repeat.message}\n${cap(previous, 2500)}` });
-        if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop || repeat.repeated >= (state.guard.config.repeatRecoverAfter || 3) ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
+        if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
         state.steps.push({ role: spec.name, status: 'blocked', ok: false, summary: cap(repeat.message, 160) });
-        if (repeat.hardStop || repeat.repeated >= (state.guard.config.repeatRecoverAfter || 3)) {
+        if (repeat.hardStop) {
           return finishBlocked(state, ctx, repeat.message);
         }
         continue;
