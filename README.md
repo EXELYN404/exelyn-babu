@@ -57,7 +57,7 @@ exelyn-babu           # full-screen TUI
 `releases/latest/download/install.sh` is the stable installer alias. Every new release publishes this alias again, so the command above always installs the newest version without editing the README. To pin a specific version:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.4/install-v1.5.4.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.5/install-v1.5.5.sh | bash
 ```
 
 No `npm install`, no build step. Node.js 18+ is required.
@@ -206,8 +206,8 @@ exelyn-babu --help
 # always the latest release
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 
-# pinned version (example: v1.5.4)
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.4/install-v1.5.4.sh | bash
+# pinned version (example: v1.5.5)
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.5/install-v1.5.5.sh | bash
 
 # source install
 git pull --ff-only
@@ -264,7 +264,7 @@ The preview above is the 160×42 layout: a fixed banner, a two-line status heade
 | 5 | `/rollback` | Lists older checkpoints and restores one by index. |
 | 6 | `/schedule add setiap senin 09:00 \| cek dependency dan buat laporan #slack` | Persists a recurring job in `memory/schedule.json` and reports the result in the TUI. |
 
-Tool output stays collapsed by default. `Ctrl+O` expands or collapses the last tool card. Approvals render as normal transcript cards with a compact action dock above the composer, so no modal covers the conversation. Guardrail, judge, todo-gate, verification, and LSP diagnostic events stay in trace logs and are not shown to the user. Code fences keep the original TUI style.
+Tool output stays collapsed by default. `Ctrl+O` expands or collapses the last tool card. Approvals render as normal transcript cards with a compact action dock above the composer, so no modal covers the conversation. Guardrail, judge, todo-gate, verification, LSP diagnostic, and skill-update events stay in trace logs and are not shown to the user. Code fences keep the original TUI style.
 
 Core keys: `Ctrl+K` command palette, `Ctrl+T` Chat/Crew, `Ctrl+L` clear view, `Alt+Enter` newline, `PgUp`/`PgDn`, mouse wheel, or `Up`/`Down` while the input is empty to scroll the transcript; `Alt+Up`/`Alt+Down` for line scrolling, `Esc` close panel.
 
@@ -427,7 +427,7 @@ Core features are active by default and do not need slash commands:
 - LSP diagnostics and LSP final gate
 - judge (internal, trace-only)
 - todo gate (internal, trace-only)
-- auto skills
+- auto skills (internal, trace-only)
 - sandbox auto-selection
 
 Write/exec approval remains a safety gate. Use `/approvals on` only if you intentionally want automatic approval. Internal safety signals are still logged to the trace, but they no longer interrupt or appear in the TUI.

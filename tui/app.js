@@ -23,7 +23,7 @@ const { containsSystemPrompt, stripSystemPromptLeak } = require('../utils/prompt
 const { contextInfo, compactMessages } = require('../utils/context');
 
 const ROOT = path.resolve(__dirname, '..');
-const INTERNAL_EVENT_TYPES = new Set(['guardrail', 'judge', 'todo_gate', 'verification', 'diagnostics']);
+const INTERNAL_EVENT_TYPES = new Set(['guardrail', 'judge', 'todo_gate', 'verification', 'diagnostics', 'skill_created', 'skill_updated']);
 const HISTORY_FILE = path.join(ROOT, 'memory', 'tui_history.json');
 
 const SHORTCUTS = [
@@ -872,10 +872,6 @@ class App {
     } else if (event.type === 'todo') {
       this.todos = Array.isArray(event.todos) ? event.todos : [];
       this.refreshStatus();
-    } else if (event.type === 'skill_created') {
-      this.showToast(`Skill baru: ${event.name}`, 'success', 4000);
-    } else if (event.type === 'skill_updated') {
-      this.showToast(`Skill diperbarui: ${event.name}`, 'success', 4000);
     }
     if (this.traceId) {
       try { require('../agent/trace').append(this.traceId, event); } catch {}
