@@ -96,6 +96,141 @@ function toolMark(status, spinner = 0) {
   return c.brand(glyphs.spinner[spinner % glyphs.spinner.length]);
 }
 
+function toolArgs(message) {
+  if (message && message.toolArgs && typeof message.toolArgs === 'object') return message.toolArgs;
+  const raw = message && message.content;
+  if (raw && typeof raw === 'object') return raw;
+  try {
+    const parsed = JSON.parse(String(raw == null ? '' : raw));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function argValue(args, ...keys) {
+  for (const key of keys) {
+    const value = args && args[key];
+    if (value !== undefined && value !== null && String(value).trim() !== '') return value;
+  }
+  return '';
+}
+
+function asText(value) {
+  if (value == null) return '';
+  if (typeof value === 'string') return value;
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+function pushTextLines(lines, text, width, maxLines, color, numbered = false) {
+  const rows = String(text == null ? '' : text).replace(/\r/g, '').split('\n');
+  const shown = rows.slice(0, maxLines);
+  const numberWidth = String(rows.length).length;
+  for (let index = 0; index < shown.length; index += 1) {
+    const prefix = numbered
+      ? `${c.faint(String(index + 1).padStart(numberWidth))} ${c.faint(glyphs.bar)} `
+      : '';
+    const available = Math.max(8, width - visibleWidth(prefix));
+    const wrapped = wrapText(stripAnsi(shown[index]), available, { preserveWhitespace: true });
+    for (const chunk of (wrapped.length ? wrapped : [''])) lines.push(`${prefix}${color(chunk)}`);
+  }
+  if (rows.length > maxLines) lines.push(c.faint(`… ${rows.length - maxLines} baris lagi`));
+}
+
+function pushDiffLines(lines, text, marker, width, maxLines, color) {
+  const rows = String(text == null ? '' : text).replace(/\r/g, '').split('\n').slice(0, maxLines);
+  for (const row of rows) {
+    const prefix = `${color(marker)} `;
+    const available = Math.max(8, width - visibleWidth(prefix));
+    const wrapped = wrapText(stripAnsi(row), available, { preserveWhitespace: true });
+    for (const chunk of (wrapped.length ? wrapped : [''])) lines.push(`${prefix}${color(chunk)}`);
+  }
+}
+
+function previewBody(message, width, expanded) {
+  const args = toolArgs(message);
+  const name = String(message.name || '');
+  const status = message.toolStatus || 'running';
+  const result = String(message.result || '').trim();
+  const max = expanded ? 200 : 18;
+  const lines = [];
+
+  if (['write_file', 'append_file', 'prepend_file', 'write_json'].includes(name)) {
+    const file = asText(argValue(args, 'path', 'file', 'filename', 'target'));
+    const content = asText(argValue(args, 'content', 'text', 'data', 'code'));
+    if (file) lines.push(`${c.faint('file')} ${c.strong(file)}`);
+    if (content) {
+      lines.push(c.faint('─── kode ───'));
+      pushTextLines(lines, content, width, max, c.text, true);
+    } else if (result) {
+      pushTextLines(lines, result, width, max, c.muted);
+    }
+    return lines;
+  }
+
+  if (name === 'edit_file') {
+    const file = asText(argValue(args, 'path', 'file', 'filename'));
+    const oldText = asText(argValue(args, 'old', 'old_string', 'search', 'find'));
+    const newText = asText(argValue(args, 'new', 'new_string', 'replacement', 'replace'));
+    if (file) lines.push(`${c.faint('file')} ${c.strong(file)}`);
+    if (oldText || newText) {
+      lines.push(c.faint('─── diff ───'));
+      if (oldText) pushDiffLines(lines, oldText, '-', width, Math.max(4, Math.floor(max / 2)), c.error);
+      if (newText) pushDiffLines(lines, newText, '+', width, Math.max(4, Math.floor(max / 2)), c.success);
+    }
+    return lines;
+  }
+
+  if (name === 'run_command' || name === 'run_script') {
+    const command = asText(argValue(args, 'command', 'cmd', 'script', 'shell', 'path', 'input'));
+    if (command) lines.push(`${c.brand('$')} ${c.strong(command)}`);
+    if (result) {
+      lines.push(c.faint('─── output ───'));
+      pushTextLines(lines, result, width, max, status === 'failed' ? c.error : c.muted);
+    } else if (status === 'running') {
+      lines.push(c.faint('menunggu output…'));
+    }
+    return lines;
+  }
+
+  if (['read_file', 'read_json', 'head_file', 'tail_file'].includes(name) && result) {
+    lines.push(c.faint(`─── ${name} ───`));
+    pushTextLines(lines, result, width, max, c.muted, true);
+    return lines;
+  }
+
+  if (name === 'git_diff' && result) {
+    lines.push(c.faint('─── diff ───'));
+    const rows = result.split('\n').slice(0, max);
+    for (const row of rows) {
+      const color = row.startsWith('+') && !row.startsWith('+++') ? c.success
+        : row.startsWith('-') && !row.startsWith('---') ? c.error
+          : row.startsWith('@@') ? c.brand : c.muted;
+      const wrapped = wrapText(stripAnsi(row), width, { preserveWhitespace: true });
+      for (const chunk of wrapped) lines.push(color(chunk));
+    }
+    if (result.split('\n').length > max) lines.push(c.faint('… diff dipotong'));
+    return lines;
+  }
+
+  if (name === 'todo_write' && Array.isArray(args.todos)) {
+    for (const todo of args.todos.slice(0, max)) {
+      const mark = todo.status === 'done' ? c.success('[x]')
+        : todo.status === 'in_progress' ? c.brand('[>]')
+          : todo.status === 'blocked' ? c.error('[!]') : c.faint('[ ]');
+      const wrapped = wrapText(stripAnsi(`${mark} ${todo.id || ''} ${todo.content || ''}`.trim()), width);
+      for (const chunk of wrapped) lines.push(chunk);
+    }
+    return lines;
+  }
+
+  return lines;
+}
+
 function renderToolCard(message, width, state = {}) {
   const inner = blockInnerWidth(width);
   const status = message.toolStatus || 'running';
@@ -104,9 +239,13 @@ function renderToolCard(message, width, state = {}) {
     ? ` • ${(message.durationMs / 1000).toFixed(1)}s`
     : status !== 'running' ? ' • 0.0s' : '';
   const expanded = message.expanded === false ? false : Boolean(message.expanded) || status === 'failed';
+  const preview = previewBody(message, inner, expanded);
+  const hasPreview = preview.length > 0;
   const hint = expanded
     ? (width >= 46 ? '[Ctrl+O tutup]' : '[^O tutup]')
-    : (width >= 52 ? '[Ctrl+O untuk lihat output]' : '[^O detail]');
+    : hasPreview
+      ? (width >= 52 ? '[Ctrl+O full]' : '[^O full]')
+      : (width >= 52 ? '[Ctrl+O untuk lihat output]' : '[^O detail]');
   const prefix = `${toolMark(status, state.spinner || 0)} ${c.strong(message.name || 'tool')}`;
   const args = compactArgs(message.content);
   const suffix = `${c.faint(duration)} ${c.faint(hint)}`;
@@ -114,7 +253,9 @@ function renderToolCard(message, width, state = {}) {
   const argText = available > 3 ? truncateAnsi(args, available, '…') : '';
   const label = `${prefix}${argText ? ` ${c.muted(argText)}` : ''}${suffix}`;
   const bodyLines = [];
-  if (expanded) {
+  if (hasPreview) {
+    bodyLines.push(...preview);
+  } else if (expanded) {
     const result = String(message.result || '').trim();
     if (result) {
       const clipped = result.length > 8000 ? `${result.slice(0, 8000)}\n… output dipotong` : result;
@@ -127,7 +268,11 @@ function renderToolCard(message, width, state = {}) {
       bodyLines.push(c.faint(status === 'running' ? 'menunggu hasil…' : '(tidak ada output)'));
     }
   }
-  return renderBlock({ width, accent, bg: colors.block, label, bodyLines });
+  const result = String(message.result || '').trim();
+  const bottomMeta = hasPreview && result && !['run_command', 'run_script', 'read_file', 'read_json', 'head_file', 'tail_file', 'git_diff'].includes(message.name)
+    ? c.faint(result.split('\n')[0].slice(0, 180))
+    : '';
+  return renderBlock({ width, accent, bg: colors.block, label, bodyLines, bottomMeta });
 }
 
 module.exports = {

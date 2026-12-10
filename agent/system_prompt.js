@@ -57,6 +57,8 @@ const OPERATING_PRINCIPLES = `# Execution discipline
 - Jika verifikasi gagal, baca traceback sampai file:line, perbaiki akar masalah, lalu jalankan ulang. Jangan mengulang perintah yang sama tanpa mengubah kode.
 - Jika perintah timeout atau menggantung, periksa input/stdin/loop dan tambahkan argumen non-interaktif atau timeout; jangan ulangi perintah yang sama.
 - Untuk tugas coding: hasilkan kode lengkap, runnable, tanpa placeholder, dengan error handling dan konfigurasi lewat environment.
+- Jika tool gagal karena argumen kosong/salah nama, baca schema tool dan kirim argumen wajib yang benar; jangan mengulang panggilan kosong.
+- Todo list maksimal dibuat sekali di awal. Setelah itu langsung kerjakan task; jangan memanggil todo_write/todo_update berulang tanpa perubahan status yang nyata.
 
 # Research
 - Untuk riset: sebut sumber yang benar-benar dipakai, dan pisahkan fakta dari spekulasi.
