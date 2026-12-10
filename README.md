@@ -49,7 +49,7 @@ Every capability is reachable from the TUI: chat, build, fix, research, automati
 The installer detects Termux, downloads the matching tarball, installs into `~/.local/share/exelyn-babu`, adds an `exelyn-babu` command to your PATH, and reuses an existing `.env` when it finds one.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.1/install-v1.5.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.2/install-v1.5.2.sh | bash
 exelyn-babu --plain   # type: setup
 exelyn-babu           # full-screen TUI
 ```
@@ -84,7 +84,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts git curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.1/install-v1.5.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.2/install-v1.5.2.sh | bash
 exelyn-babu --plain   # type: setup
 exelyn-babu
 ```
@@ -198,7 +198,7 @@ exelyn-babu --help
 
 ```bash
 # one-line install
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.1/install-v1.5.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.2/install-v1.5.2.sh | bash
 
 # source install
 git pull --ff-only
@@ -537,7 +537,7 @@ Writes and executions are approval-gated by default. Use `/approvals on|off|stat
 
 ## Command deck
 
-Type `/help` for every command and shortcut. The command palette reads from the same registry.
+Type `/help` for every command and shortcut. The command palette reads from the same registry. The TUI opens a fresh session on every launch; old conversations stay under `/sessions`. Use `--resume` or `EXELYN_RESUME=1` to continue the most recent one.
 
 | Command | What it does |
 | --- | --- |

@@ -4,7 +4,9 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const MEMORY_DIR = path.join(ROOT, 'memory');
+const MEMORY_DIR = process.env.EXELYN_SESSIONS_DIR
+  ? path.resolve(process.env.EXELYN_SESSIONS_DIR)
+  : path.join(ROOT, 'memory');
 const SESSION_DIR = path.join(MEMORY_DIR, 'sessions');
 const INDEX_FILE = path.join(MEMORY_DIR, 'tui_sessions.json');
 const MAX_SESSIONS = 40;
@@ -114,6 +116,10 @@ function latestSession() {
   return loadSession(index[0].id);
 }
 
+function startupSession(resume = false) {
+  return (resume ? latestSession() : null) || createSession('Sesi baru');
+}
+
 function deleteSession(id) {
   try {
     fs.unlinkSync(path.join(SESSION_DIR, `${id}.json`));
@@ -138,6 +144,7 @@ module.exports = {
   saveSession,
   listSessions,
   latestSession,
+  startupSession,
   deleteSession,
   deriveTitle,
   isLegacyAutonomyBoot,
