@@ -34,7 +34,7 @@ async function run(input, ctx = {}) {
       tone: mem.profile?.tone || 'santai',
       project,
       workspace: ctx.workspace || projects.primary(project),
-      autoSkills: ctx.autoSkills !== false && process.env.EXELYN_AUTO_SKILLS !== '0',
+      autoSkills: ctx.autoSkills !== false,
     });
   } catch (err) {
     logger.error?.(`[agent] ${err.message}`);

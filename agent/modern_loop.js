@@ -171,11 +171,11 @@ async function completionGate(state, ctx, step) {
   if (ctx.planOnly) return { ok: true };
   await flushDiagnostics(state, ctx, step);
   const pending = pendingTodos(state);
-  if (pending.length && ctx.todoGate !== false && process.env.EXELYN_TODO_GATE !== '0') {
+  if (pending.length && ctx.todoGate !== false) {
     return { ok: false, kind: 'todo', message: todoGateMessage(pending) };
   }
   const errors = (state.diagnostics || []).filter((item) => item.severity === 'error');
-  if (errors.length && ctx.lspGate !== false && process.env.EXELYN_LSP_GATE !== '0') {
+  if (errors.length && ctx.lspGate !== false) {
     return { ok: false, kind: 'lsp', message: `LSP masih menemukan error. Perbaiki sebelum final:\n${diagnosticText(errors)}` };
   }
   return runVerification(state, ctx, step);
@@ -479,7 +479,7 @@ function diagnosticText(diagnostics) {
 }
 
 async function diagnoseEdits(state, ctx, step, file, displayPath) {
-  if (!file || ctx.lsp === false || process.env.EXELYN_LSP === '0') return;
+  if (!file || ctx.lsp === false) return;
   if (ctx.lspImmediate === true) {
     await flushDiagnostics(state, ctx, step, [{ file, displayPath }]);
     return;
@@ -1125,7 +1125,7 @@ async function runSimpleChat(input, ctx = {}) {
 
 async function run(input, ctx = {}) {
   if (isSimpleChat(input, ctx)) return runSimpleChat(input, ctx);
-  const nativeEnabled = ctx.nativeTools !== false && process.env.EXELYN_NATIVE_TOOLS !== '0';
+  const nativeEnabled = ctx.nativeTools !== false;
   if (
     nativeEnabled &&
     typeof ctx.callModel !== 'function' &&

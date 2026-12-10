@@ -4,7 +4,7 @@ const provider = require('../provider/router');
 const { redactSecrets } = require('../utils/redact');
 
 function enabled(ctx = {}) {
-  return ctx.judge !== false && process.env.EXELYN_JUDGE !== '0';
+  return ctx.judge !== false;
 }
 
 function judgeModel() {

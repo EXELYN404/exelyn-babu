@@ -62,3 +62,21 @@ test('judge rejects a weak final answer and the loop continues until it passes',
     fs.rmSync(workspace, { recursive: true, force: true });
   }
 });
+
+test('judge and LSP stay enabled even when old opt-out variables are set', () => {
+  const judge = require('../agent/judge');
+  const lsp = require('../agent/lsp');
+  const previousJudge = process.env.EXELYN_JUDGE;
+  const previousLsp = process.env.EXELYN_LSP;
+  process.env.EXELYN_JUDGE = '0';
+  process.env.EXELYN_LSP = '0';
+  try {
+    assert.equal(judge.enabled({}), true);
+    assert.equal(lsp.enabled({}), true);
+  } finally {
+    if (previousJudge == null) delete process.env.EXELYN_JUDGE;
+    else process.env.EXELYN_JUDGE = previousJudge;
+    if (previousLsp == null) delete process.env.EXELYN_LSP;
+    else process.env.EXELYN_LSP = previousLsp;
+  }
+});

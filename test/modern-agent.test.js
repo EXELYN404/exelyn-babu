@@ -392,3 +392,23 @@ test('native loop emits a visible thinking event even when the provider has no r
     provider.supportsNativeTools = originalSupports;
   }
 });
+
+test('native tools stay enabled even when EXELYN_NATIVE_TOOLS=0 is set', async () => {
+  const provider = require('../provider/router');
+  const originalChat = provider.chat;
+  const originalSupports = provider.supportsNativeTools;
+  const previous = process.env.EXELYN_NATIVE_TOOLS;
+  const events = [];
+  process.env.EXELYN_NATIVE_TOOLS = '0';
+  provider.supportsNativeTools = () => true;
+  provider.chat = async () => ({ content: 'ok', tool_calls: [], message: {} });
+  try {
+    await loop.run('buat file otomiklab.py yaitu program pengecekan project otomatis', { onEvent: (event) => events.push(event) });
+    assert.ok(events.some((event) => event.type === 'start' && event.native === true));
+  } finally {
+    provider.chat = originalChat;
+    provider.supportsNativeTools = originalSupports;
+    if (previous == null) delete process.env.EXELYN_NATIVE_TOOLS;
+    else process.env.EXELYN_NATIVE_TOOLS = previous;
+  }
+});
