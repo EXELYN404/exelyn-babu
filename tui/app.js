@@ -183,8 +183,14 @@ class App {
     this.toolMessages = new Map();
     this.approvalResolver = null;
     this.diffResolver = null;
+    this.waitingForUser = false;
     this.turnId = null;
     this.lastTurnId = null;
+    const configuredTimeout = options.turnTimeoutMs ?? process.env.EXELYN_TURN_TIMEOUT_MS;
+    const timeoutValue = Number(configuredTimeout);
+    this.turnTimeoutMs = configuredTimeout == null || configuredTimeout === '' || !Number.isFinite(timeoutValue) || timeoutValue < 0
+      ? 120000
+      : timeoutValue;
     this.planMode = false;
     this.traceId = null;
     this.pendingPlan = null;
@@ -564,6 +570,12 @@ class App {
     }
   }
 
+  turnTimeoutLabel() {
+    return this.turnTimeoutMs >= 1000
+      ? `${Math.round(this.turnTimeoutMs / 1000)}s`
+      : `${Math.round(this.turnTimeoutMs)}ms`;
+  }
+
   async runAgent(input, options = {}) {
     if (this.busy) {
       this.showToast('Masih ada task berjalan. Tunggu selesai dulu.', 'warn');
@@ -576,16 +588,23 @@ class App {
         role: 'error',
         content: 'API key belum di-set. Buka /settings untuk memilih provider, atau isi .env.',
       });
-      this.render();
+      try { this.render(); } catch (err) { this.logError(err); }
       return;
     }
+
+    const turnId = `turn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    this.turnId = turnId;
+    this.lastTurnId = turnId;
+    let assistant = null;
+    let timer = null;
+    let timedOut = false;
+
     this.busy = true;
     this.state.busy = true;
     this.cancelRequested = false;
     this.planSteps = [];
     this.pendingPlan = null;
     this.turnStartedAt = Date.now();
-    this.autoCompactIfNeeded();
     this.turnEndedAt = null;
     this.steps = [];
     this.todos = [];
@@ -594,34 +613,34 @@ class App {
     this.thinkingStartedAt = 0;
     this.toolMessages.clear();
     this.state.busyLabel = `menghubungi ${features.currentProvider()}`;
-    this.assistantMessage = this.addMessage({
-      role: 'assistant',
-      name: this.state.status.agentName || 'Exelyn Babu',
-      content: '',
-      streaming: true,
-    });
-    this.promptLeakBlocked = false;
-    this.capture.start();
-    this.render();
 
-    this.turnId = `turn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    this.traceId = require('../agent/trace').newSessionId('tui');
-    let customAgent = null;
-    if (options.agentName) {
-      customAgent = require('../agent/agents').get(options.agentName);
-      if (!customAgent) {
-        this.busy = false;
-        this.state.busy = false;
-        this.capture.stop();
-        this.addMessage({ role: 'error', content: `Agent tidak ditemukan: @${options.agentName}` });
-        this.render();
-        return;
-      }
-    }
     try {
+      this.autoCompactIfNeeded();
+      assistant = this.addMessage({
+        role: 'assistant',
+        name: this.state.status.agentName || 'Exelyn Babu',
+        content: '',
+        streaming: true,
+      });
+      this.assistantMessage = assistant;
+      this.promptLeakBlocked = false;
+      this.capture.start();
+      this.render();
+      this.traceId = require('../agent/trace').newSessionId('tui');
+
+      let customAgent = null;
+      if (options.agentName) {
+        customAgent = require('../agent/agents').get(options.agentName);
+        if (!customAgent) {
+          assistant.role = 'error';
+          assistant.content = `Agent tidak ditemukan: @${options.agentName}`;
+          return;
+        }
+      }
+
       const orchestrator = require('../orchestrator');
       const project = (process.env.EXELYN_PROJECT && projects.get(process.env.EXELYN_PROJECT)) || projects.active();
-      const result = await orchestrator.run(input, {
+      const run = orchestrator.run(input, {
         stream: true,
         mode: this.mode,
         forceIntent: options.forceIntent,
@@ -631,7 +650,7 @@ class App {
         autoApprove: this.autoApprove,
         fullAccess: this.fullAccess,
         approvalMode: this.approvalMode,
-        turnId: this.turnId,
+        turnId,
         reviewDiff: (request) => this.reviewDiff(request),
         agentPrompt: customAgent?.body,
         model: customAgent?.model || undefined,
@@ -639,32 +658,55 @@ class App {
         project,
         workspace: projects.primary(project),
         autoSkills: true,
-        isCancelled: () => this.cancelRequested,
+        isCancelled: () => this.cancelRequested || this.turnId !== turnId,
         approve: (request) => this.requestApproval(request),
-        onEvent: (event) => this.handleAgentEvent(event),
+        onEvent: (event) => {
+          if (this.turnId === turnId) this.handleAgentEvent(event);
+        },
         onToken: (token) => {
-          if (this.promptLeakBlocked || !this.assistantMessage.streaming) return;
-          const next = this.assistantMessage.content + token;
+          if (this.turnId !== turnId || this.promptLeakBlocked || !assistant.streaming) return;
+          const next = assistant.content + token;
           if (containsSystemPrompt(next)) {
             this.promptLeakBlocked = true;
-            this.assistantMessage.content = '[system prompt disembunyikan]';
+            assistant.content = '[system prompt disembunyikan]';
           } else {
-            this.assistantMessage.content = next;
+            assistant.content = next;
           }
           this.dirty = true;
         },
       });
 
+      const result = this.turnTimeoutMs > 0
+        ? await Promise.race([
+          run,
+          new Promise((_, reject) => {
+            const arm = () => {
+              timer = setTimeout(() => {
+                if (this.waitingForUser) {
+                  arm();
+                  return;
+                }
+                timedOut = true;
+                this.cancelRequested = true;
+                reject(new Error(`Turn timeout setelah ${this.turnTimeoutLabel()}. Provider tidak merespons; coba lagi.`));
+              }, this.turnTimeoutMs);
+            };
+            arm();
+          }),
+        ])
+        : await run;
+
+      if (this.turnId !== turnId) return;
       this.lastUsage = result?.usage || this.lastUsage;
       if (result?.skill?.created) this.showToast(`Skill baru: ${result.skill.name}`, 'success', 4000);
       if (!result || result.success === false) {
-        this.assistantMessage.role = 'error';
-        this.assistantMessage.content = redactSecrets(
+        assistant.role = 'error';
+        assistant.content = redactSecrets(
           result?.cancelled ? 'Turn dibatalkan.' : result?.error || 'Task gagal dijalankan.'
         );
       } else {
-        const output = stripSystemPromptLeak((result.output || this.assistantMessage.content || '').trim());
-        this.assistantMessage.content = output || 'Selesai.';
+        const output = stripSystemPromptLeak((result.output || assistant.content || '').trim());
+        assistant.content = output || 'Selesai.';
         if (Array.isArray(result.steps)) this.steps = result.steps;
         if (Array.isArray(result.todos)) this.todos = result.todos;
         if ((this.planMode || options.planOnly) && !options.planApproved) {
@@ -675,20 +717,36 @@ class App {
         }
       }
     } catch (err) {
-      this.assistantMessage.role = 'error';
-      this.assistantMessage.content = `Terjadi error: ${redactSecrets(err.message)}`;
+      if (this.turnId === turnId) {
+        const message = timedOut
+          ? `Turn timeout setelah ${this.turnTimeoutLabel()}. Provider tidak merespons; coba lagi.`
+          : `Terjadi error: ${redactSecrets(err.message)}`;
+        if (assistant) {
+          assistant.role = 'error';
+          assistant.content = message;
+        } else {
+          this.addMessage({ role: 'error', content: message });
+        }
+      }
     } finally {
-      this.finishThinking();
-      const logs = this.capture.stop();
-      this.mergeActivity(logs);
-      this.assistantMessage.streaming = false;
-      this.turnEndedAt = Date.now();
-      this.busy = false;
-      this.state.busy = false;
-      this.refreshStatus();
-      this.saveSession();
-      this.render();
-      if (this.pendingPlan && !options.planApproved) this.openPlanReview(this.pendingPlan);
+      if (timer) clearTimeout(timer);
+      if (this.turnId === turnId) {
+        this.turnId = null;
+        this.busy = false;
+        this.state.busy = false;
+        try { this.finishThinking(); } catch {}
+        let logs = [];
+        try { logs = this.capture.stop(); } catch {}
+        try { this.mergeActivity(logs); } catch {}
+        if (assistant) assistant.streaming = false;
+        this.turnEndedAt = Date.now();
+        try { this.refreshStatus(); } catch {}
+        try { this.saveSession(); } catch {}
+        try { this.render(); } catch (err) { this.logError(err); }
+        if (this.pendingPlan && !options.planApproved) {
+          try { this.openPlanReview(this.pendingPlan); } catch (err) { this.logError(err); }
+        }
+      }
     }
   }
 
@@ -847,8 +905,12 @@ class App {
       });
       return Promise.resolve({ approved: true, hunks: diff.hunks.map((hunk) => hunk.index) });
     }
+    this.waitingForUser = true;
     return new Promise((resolve) => {
-      this.diffResolver = resolve;
+      this.diffResolver = (value) => {
+        this.waitingForUser = false;
+        resolve(value);
+      };
       this.diffRequest = request;
       this.diffSelected = new Set(diff.hunks.map((hunk) => hunk.index));
       this.diffIndex = 0;
@@ -1069,8 +1131,12 @@ class App {
 
   requestApproval(request) {
     if (this.autoApprove) return Promise.resolve({ approved: true, always: true });
+    this.waitingForUser = true;
     return new Promise((resolve) => {
-      this.approvalResolver = resolve;
+      this.approvalResolver = (value) => {
+        this.waitingForUser = false;
+        resolve(value);
+      };
       const args = this.formatToolArgs(request.args);
       this.openOverlay({
         type: 'approval',

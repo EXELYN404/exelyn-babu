@@ -49,7 +49,7 @@ Every capability is reachable from the TUI: chat, build, fix, research, automati
 The installer detects Termux, downloads the matching tarball, installs into `~/.local/share/exelyn-babu`, adds an `exelyn-babu` command to your PATH, and reuses an existing `.env` when it finds one.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.2/install-v1.5.2.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.3/install-v1.5.3.sh | bash
 exelyn-babu --plain   # type: setup
 exelyn-babu           # full-screen TUI
 ```
@@ -84,7 +84,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts git curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.2/install-v1.5.2.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.3/install-v1.5.3.sh | bash
 exelyn-babu --plain   # type: setup
 exelyn-babu
 ```
@@ -198,7 +198,7 @@ exelyn-babu --help
 
 ```bash
 # one-line install
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.2/install-v1.5.2.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.3/install-v1.5.3.sh | bash
 
 # source install
 git pull --ff-only
@@ -426,6 +426,7 @@ Write/exec approval remains a safety gate. Use `/approvals on` only if you inten
 ```text
 EXELYN_JUDGE_MODEL=...    # separate checker model
 EXELYN_JUDGE_TIMEOUT_MS=... # checker timeout
+EXELYN_TURN_TIMEOUT_MS=120000 # batas satu turn TUI; 0 = nonaktif
 EXELYN_SANDBOX=off        # force host process execution
 EXELYN_SANDBOX_IMAGE=...  # Docker image for command execution
 EXELYN_MCP_CONFIG=...     # alternate mcp.json
@@ -693,6 +694,7 @@ If the terminal is narrower than 60 columns, the layout drops the sidebar and ke
 - **`API key belum di-set`.** Run `exelyn-babu --plain`, type `setup`, then start `exelyn-babu` again.
 - **The screen looks broken after a crash.** Run `reset`; the TUI restores the cursor and alternate screen on a normal exit.
 - **A phone tool is missing.** Install `termux-api` and the Termux:API app from F-Droid.
+- **The TUI looks stuck on `menjawab langsung`.** One turn is bounded by `EXELYN_TURN_TIMEOUT_MS` (default 120s). When the provider or its fallback chain does not respond, the TUI shows a timeout error and releases the input instead of staying busy forever. The NVIDIA `exelyn-auto/free` chain also has a 75s total budget.
 
 ## Architecture
 
