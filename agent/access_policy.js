@@ -74,7 +74,7 @@ function evaluate(tool, args = {}, ctx = {}) {
   const candidate = path.isAbsolute(rawCandidate)
     ? path.relative(workspace, rawCandidate).replace(/\\/g, '/')
     : rawCandidate.replace(/\\/g, '/');
-  if (candidate.startsWith('..')) {
+  if (candidate.startsWith('..') && !ctx.fullAccess && !ctx.allowOutside) {
     audit({ tool, args, decision: 'deny', reason: 'path outside workspace' }, ctx.workspace);
     return { decision: 'deny', reason: `Path ${rawCandidate} di luar workspace.` };
   }

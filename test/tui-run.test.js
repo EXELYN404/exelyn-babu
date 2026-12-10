@@ -3,6 +3,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { App } = require('../tui/app');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const orchestrator = require('../orchestrator');
 
 function makeApp(options = {}) {
@@ -52,4 +55,23 @@ test('a render failure cannot leave the TUI stuck busy', async () => {
   const last = app.state.messages.at(-1);
   assert.equal(last.role, 'error');
   assert.match(last.content, /render rusak/);
+});
+
+test('runAgent passes the launch workspace to the agent', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-run-workspace-'));
+  const app = makeApp({ workspace: dir, turnTimeoutMs: 0 });
+  const original = orchestrator.run;
+  let captured = null;
+  orchestrator.run = (input, options) => {
+    captured = options;
+    return Promise.resolve({ success: true, output: 'ok' });
+  };
+  try {
+    await app.runAgent('halo');
+  } finally {
+    orchestrator.run = original;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  assert.equal(captured.workspace, path.resolve(dir));
+  assert.equal(captured.project.folders[0].path, path.resolve(dir));
 });

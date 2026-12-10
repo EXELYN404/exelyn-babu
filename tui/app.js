@@ -180,7 +180,9 @@ class App {
     this.fullAccess = this.approvalMode === 'full';
     this.cancelRequested = false;
     this.queue = [];
-    this.workspace = options.workspace || null;
+    this.baseWorkspace = this.resolveWorkspace(options);
+    this.workspace = this.baseWorkspace;
+    this.projectId = process.env.EXELYN_PROJECT && projects.get(process.env.EXELYN_PROJECT) ? process.env.EXELYN_PROJECT : null;
     this.lastUndo = null;
     this.turnStartedAt = null;
     this.turnEndedAt = null;
@@ -240,6 +242,7 @@ class App {
   async launch() {
     if (!this.term.isTTY) return false;
     this.loadSession();
+    this.ensureWorkspaceProject();
     this.refreshStatus();
     this.term.onData((data) => this.handleData(data));
     this.term.enter();
@@ -304,9 +307,64 @@ class App {
     } catch {}
   }
 
+  resolveWorkspace(options = {}) {
+    const explicit = options.workspace || process.env.EXELYN_WORKSPACE;
+    if (explicit) return path.resolve(String(explicit));
+    if (process.env.EXELYN_PROJECT) {
+      const project = projects.get(process.env.EXELYN_PROJECT);
+      if (project) return projects.primary(project);
+    }
+    return path.resolve(process.cwd());
+  }
+
+  currentWorkspace() {
+    return path.resolve(this.workspace || this.baseWorkspace || process.cwd());
+  }
+
+  ensureWorkspaceProject() {
+    const workspace = this.currentWorkspace();
+    const existing = projects.list().find((project) => projects.primary(project) === workspace);
+    if (existing) {
+      this.projectId = existing.id;
+      this.baseWorkspace = workspace;
+      if (projects.active()?.id !== existing.id) projects.use(existing.id);
+      return existing;
+    }
+    const result = projects.create({ name: path.basename(workspace) || 'workspace', path: workspace, activate: true });
+    if (!result.ok) return null;
+    this.projectId = result.project.id;
+    this.baseWorkspace = workspace;
+    return result.project;
+  }
+
+  currentProject() {
+    const workspace = this.currentWorkspace();
+    const candidates = [];
+    if (this.projectId) {
+      const selected = projects.get(this.projectId);
+      if (selected) candidates.push(selected);
+    }
+    candidates.push(projects.active());
+    for (const project of projects.list()) {
+      if (!candidates.includes(project)) candidates.push(project);
+    }
+    for (const project of candidates) {
+      if (project && projects.primary(project) === workspace) return project;
+    }
+    const name = path.basename(workspace) || 'workspace';
+    return {
+      id: projects.slugify(name),
+      name,
+      description: 'Workspace aktif',
+      folders: [{ name: 'root', path: workspace }],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
   loadSession() {
     this.session = sessions.startupSession(this.resume);
-    const workspace = this.workspace || projects.primary(projects.active());
+    const workspace = this.currentWorkspace();
     this.session.workingMemory = workingMemory.hydrate(this.session, workspace);
     this.state.session = this.session;
     this.state.messages = this.session.messages.slice();
@@ -316,11 +374,14 @@ class App {
   refreshStatus() {
     if (!this.session) return;
     const context = contextInfo(this.session.messages);
+    const workspace = this.currentWorkspace();
+    const project = this.currentProject();
     const status = features.getStatus({
       sessionTitle: this.session.title,
       sessionMessages: this.session.messages.length,
       context,
-      workspace: this.workspace || process.env.EXELYN_WORKSPACE || process.cwd(),
+      workspace,
+      project: projects.summary(project),
       todos: this.todos,
       autoApprove: this.autoApprove,
     });
@@ -329,7 +390,7 @@ class App {
     status.planMode = this.planMode;
     status.queueCount = this.queue.length;
     status.offline = require('../agent/offline').isEnabled();
-    status.policy = require('../agent/access_policy').status(this.workspace || process.cwd());
+    status.policy = require('../agent/access_policy').status(workspace);
     status.usage = this.lastUsage;
     status.model = this.session.model || status.model;
     status.freeProfile = Boolean(this.session.model && require('../provider/router').isFreeModel(this.session.model));
@@ -357,7 +418,7 @@ class App {
     this.state.fullAccess = this.fullAccess;
     this.state.planMode = this.planMode;
     this.state.queueCount = this.queue.length;
-    this.state.workspace = this.workspace || this.state.status?.workspace;
+    this.state.workspace = this.currentWorkspace();
     this.state.elapsed = this.turnStartedAt
       ? Math.max(0, Math.floor(((this.turnEndedAt || Date.now()) - this.turnStartedAt) / 1000))
       : 0;
@@ -705,7 +766,8 @@ class App {
       }
 
       const orchestrator = require('../orchestrator');
-      const project = (process.env.EXELYN_PROJECT && projects.get(process.env.EXELYN_PROJECT)) || projects.active();
+      const project = this.currentProject();
+      const workspace = this.currentWorkspace();
       if (!this.session.model) {
         this.session.model = features.resolveModel('default');
         try { sessions.saveSession(this.session); } catch {}
@@ -728,7 +790,7 @@ class App {
         model: customAgent?.model || this.session.model || undefined,
         tools: customAgent?.tools || undefined,
         project,
-        workspace: this.workspace || projects.primary(project),
+        workspace,
         autoSkills: true,
         isCancelled: () => this.cancelRequested || this.turnId !== turnId,
         approve: (request) => this.requestApproval(request),
@@ -830,7 +892,7 @@ class App {
           if (!this.session.workingMemory?.goal) {
             this.session.workingMemory = workingMemory.derive(this.session.messages, '', this.session.workingMemory || null);
           }
-          workingMemory.save(this.session.workingMemory, this.workspace || projects.primary(projects.active()));
+          workingMemory.save(this.session.workingMemory, this.currentWorkspace());
         } catch {}
         try { this.saveSession(); } catch {}
         try { this.render(); } catch (err) { this.logError(err); }
@@ -1080,7 +1142,7 @@ class App {
 
     if (pending.kind === 'approval') {
       if (key === 'char:y') this.finishPendingApproval(true);
-      else if (key === 'char:a') this.finishPendingApproval(true, { always: true });
+      else if (key === 'char:a' && pending.request?.risk !== 'outside') this.finishPendingApproval(true, { always: true });
       else if (key === 'char:n' || key === 'escape' || key === 'ctrl-c') this.finishPendingApproval(false);
       else if (key === 'enter') this.runApprovalAction(pending);
       return;
@@ -1645,7 +1707,7 @@ class App {
   }
 
   requestApproval(request) {
-    if (this.autoApprove) return Promise.resolve({ approved: true, always: true });
+    if (this.autoApprove && request.risk !== 'outside') return Promise.resolve({ approved: true, always: true });
     const message = this.addMessage({
       role: 'approval',
       name: request.tool,
@@ -1893,7 +1955,7 @@ class App {
   newSession() {
     this.saveSession();
     this.session = sessions.createSession('Sesi baru');
-    this.session.workingMemory = workingMemory.hydrate(this.session, this.workspace || projects.primary(projects.active()));
+    this.session.workingMemory = workingMemory.hydrate(this.session, this.currentWorkspace());
     this.state.session = this.session;
     this.state.messages = [];
     this.state.scroll = 0;
@@ -1908,7 +1970,7 @@ class App {
       this.showToast('Sesi tidak ditemukan', 'error');
       return;
     }
-    next.workingMemory = workingMemory.hydrate(next, this.workspace || projects.primary(projects.active()));
+    next.workingMemory = workingMemory.hydrate(next, this.currentWorkspace());
     this.session = next;
     this.state.session = next;
     this.state.messages = next.messages.slice();
@@ -2539,7 +2601,7 @@ class App {
     const action = (parts.shift() || '').toLowerCase();
     if (!action || action === 'list') return this.openBody('Projects', this.projectsBody());
     if (action === 'info') {
-      const project = parts[0] ? projects.get(parts[0]) : projects.active();
+      const project = parts[0] ? projects.get(parts[0]) : this.currentProject();
       if (!project) return this.showToast('Project tidak ditemukan', 'warn');
       return this.openBody(`Project ${project.id}`, [
         `${c.faint('id')} ${c.text(project.id)}`,
@@ -2554,6 +2616,9 @@ class App {
       if (!name) return this.showToast('Pakai: /project new <nama> [path]', 'warn');
       const result = projects.create({ name, path: parts.join(' ') || process.cwd(), activate: true });
       if (!result.ok) return this.showToast(result.error, 'error');
+      this.projectId = result.project.id;
+      this.baseWorkspace = projects.primary(result.project);
+      this.workspace = this.baseWorkspace;
       this.refreshStatus();
       this.showToast(`Project aktif: ${result.project.id}`, 'success');
       return this.openBody('Projects', this.projectsBody());
@@ -2561,6 +2626,9 @@ class App {
     if (action === 'use') {
       const result = projects.use(parts[0]);
       if (!result.ok) return this.showToast(result.error, 'warn');
+      this.projectId = result.project.id;
+      this.baseWorkspace = projects.primary(result.project);
+      this.workspace = this.baseWorkspace;
       this.refreshStatus();
       this.showToast(`Project aktif: ${result.project.id}`, 'success');
       return this.openBody('Projects', this.projectsBody());
