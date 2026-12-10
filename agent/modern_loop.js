@@ -150,6 +150,16 @@ function recordGate(state, ctx, step, gate) {
   }
 }
 
+function preloadSkills(query) {
+  const picked = skills.recommend(query, 2);
+  if (!picked.length) return '(tidak ada skill yang cocok)';
+  const verify = skills.find('verification-before-completion');
+  if (verify && !picked.some((skill) => skill.slug === verify.slug)) picked.push(verify);
+  return picked
+    .map((skill) => `### ${skill.slug}\n${cap(skill.body, 4200)}`)
+    .join('\n\n');
+}
+
 function buildPrompt(state, ctx) {
   const relevant = Array.isArray(ctx.memoryRelevant) ? ctx.memoryRelevant : [];
   const project = resolveProject(ctx);
@@ -169,6 +179,7 @@ PROTOKOL
 - Kalau task butuh lebih dari satu langkah, tulis todo dulu dengan todo_write, lalu kerjakan satu tool per turn.
 - Kalau sudah cukup, jawab final. Jangan memanggil tool yang tidak perlu.
 - Kamu bekerja sampai selesai. JANGAN menjawab final selama masih ada todo berstatus pending atau in_progress.
+- Jika ada SKILL PRELOAD yang cocok, ikuti prosedurnya. Jangan mengabaikan skill lalu mengulang tool yang sama.
 - Setelah setiap tool, perbarui todo_write. Jika tool berulang, ganti strategi dan jangan mengulang argumen yang sama.
 - Pertahankan markdown pada jawaban final. Jangan mengubah istilah teknis, kode, angka, atau nama file.
 - Jika user hanya ngobrol, jawab final langsung. Jangan memaksakan tool.
@@ -185,6 +196,9 @@ ${skillIndex}
 
 SKILL RELEVAN UNTUK TASK INI (prioritaskan untuk dibaca dengan skill_view)
 ${recommendedSkills}
+
+SKILL PRELOAD (WAJIB diikuti; ini bukan saran opsional)
+${preloadSkills(state.input)}
 
 CONTEXT FILES
 ${contextFiles || '(tidak ada)'}
@@ -620,6 +634,7 @@ function nativeSystemPrompt(ctx) {
     loadContextFiles(project ? projects.primary(project) : ROOT) || '',
     `SKILLS TERSEDIA (progressive disclosure):\n${skills.indexText(40)}`,
     `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${skills.recommendText(ctx.input || '', 8)}`,
+    `SKILL PRELOAD (WAJIB diikuti):\n${preloadSkills(ctx.input || '')}`,
     relevant.length ? `MEMORY RELEVAN:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
   ].filter(Boolean).join('\n\n');
   return cap(buildSystemPrompt({
@@ -633,6 +648,7 @@ function nativeSystemPrompt(ctx) {
       'Jangan mengulang tool dengan argumen yang sama; pakai hasil sebelumnya.',
       'Kalau task panjang, buat todo dulu dan perbarui statusnya.',
       'Kamu bekerja sampai selesai. Jangan menjawab final selama masih ada todo pending atau in_progress. Setelah setiap tool, perbarui todo_write.',
+      'Jika ada SKILL PRELOAD yang cocok, ikuti prosedurnya. Jangan mengabaikan skill lalu mengulang tool yang sama.',
       ctx.planOnly ? 'MODE PLAN ONLY: jangan memanggil tool. Jawab dengan rencana langkah yang konkret.' : '',
       context,
     ].filter(Boolean).join('\n\n'),

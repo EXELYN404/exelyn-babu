@@ -125,6 +125,7 @@ test('modern loop continues after repeated identical calls and reaches a final a
   assert.equal(result.output, 'Sudah dibaca tanpa mengulang tool.');
   assert.equal(events.filter((event) => event.type === 'tool_start').length, 1);
   assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'repeat'));
+  assert.ok(events.some((event) => event.type === 'guardrail' && /diblokir/.test(event.message)));
   assert.ok(!events.some((event) => event.type === 'guardrail' && event.kind === 'hard_stop'));
 });
 
@@ -221,4 +222,19 @@ test('modern loop runs the verification command before accepting a final answer'
   assert.equal(result.blocked, true);
   assert.match(result.error, /Verifikasi gagal/);
   assert.ok(events.some((event) => event.type === 'verification' && event.ok === false));
+});
+
+test('agent preloads relevant imported skills into the planning prompt', async () => {
+  let prompt = '';
+  const result = await loop.run('Perbaiki bug tool call yang berulang dan berhenti sebelum selesai', {
+    maxSteps: 1,
+    callModel: async (request) => {
+      prompt = request.prompt;
+      return '{"action":"final","answer":"ok"}';
+    },
+  });
+  assert.equal(result.success, true);
+  assert.match(prompt, /SKILL PRELOAD/);
+  assert.match(prompt, /systematic-debugging/);
+  assert.match(prompt, /verification-before-completion/);
 });
