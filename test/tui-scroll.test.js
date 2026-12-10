@@ -120,7 +120,7 @@ test('/mode opens exactly three approval choices', () => {
   const app = new App({ terminal: {} });
   app.openApprovalMode();
   assert.equal(app.overlay.type, 'items');
-  assert.deepEqual(app.overlay.items.map((item) => item.value), ['auto', 'bebas', 'manual']);
+  assert.deepEqual(app.overlay.items.map((item) => item.value), ['auto', 'full', 'manual']);
 });
 
 test('approval modes set auto approve and full access flags', () => {
@@ -130,8 +130,11 @@ test('approval modes set auto approve and full access flags', () => {
   app.setApprovalMode('auto');
   assert.equal(app.autoApprove, true);
   assert.equal(app.fullAccess, false);
-  app.setApprovalMode('bebas');
+  app.setApprovalMode('full');
   assert.equal(app.autoApprove, true);
+  assert.equal(app.fullAccess, true);
+  app.setApprovalMode('bebas');
+  assert.equal(app.approvalMode, 'full');
   assert.equal(app.fullAccess, true);
   app.setApprovalMode('manual');
   assert.equal(app.autoApprove, false);

@@ -42,7 +42,7 @@ npm start       # full-screen TUI
 Works on Linux, ChromeOS Linux, and Termux. The installer detects Termux and downloads the Termux package; otherwise it uses the Linux package.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.6/install-v1.3.6.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.7/install-v1.3.7.sh | bash
 ```
 
 Then continue setup:
@@ -69,7 +69,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.6/install-v1.3.6.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.7/install-v1.3.7.sh | bash
 exelyn-babu --plain
 ```
 
@@ -124,7 +124,7 @@ The original TUI shell stays intact: ASCII banner, `EXELYN BABU` header, sidebar
                  ░█▀▀░▄▀▄░█▀▀░█░░░░█░░█░█░░░█▀█░█░█░█▀▀░█░█░░█░
                  ░▀▀▀░▀░▀░▀▀▀░▀▀▀░░▀░░▀░▀░░░▀░▀░▀▀▀░▀▀▀░▀░▀░░▀░
 ────────────────────────────────────────────────────────────────────────────────
-◈ EXELYN BABU v1.3.6 ● online nvidia · 06.35 · ctx 12%
+◈ EXELYN BABU v1.3.7 ● online nvidia · 06.35 · ctx 12%
 CHAT · Sesi baru · exelyn-auto/free mem 3 · skills 2
 ────────────────────────────────────────────────────────────────────────────────
 
@@ -202,13 +202,13 @@ Thinking blocks are always visible by default and do not need `/thinking`. If th
 
 Type `/mode` to open a three-choice picker:
 
-| Mode | Behavior |
+| Pilihan | Perilaku |
 |---|---|
-| `auto` | Auto-approve write/exec tools; sandbox stays active. |
-| `bebas` | Full access: auto-approve, host process, full environment, absolute paths outside the project. |
-| `manual approve` | Ask before every write/exec tool. |
+| **Otomatis** | Tool tulis/eksekusi disetujui otomatis; sandbox tetap aktif. |
+| **Akses Penuh** | Agent mendapat akses host penuh: tanpa sandbox, environment penuh, dan path absolut di luar project. |
+| **Persetujuan Manual** | Setiap tool tulis/eksekusi meminta persetujuan. |
 
-Direct shortcuts: `/mode auto`, `/mode bebas`, `/mode manual`. `/approvals` is an alias. Write/exec approval remains manual by default until you choose `auto` or `bebas`.
+Shortcut langsung: `/mode auto`, `/mode full`, `/mode manual`. `/mode bebas` tetap diterima sebagai alias lama. `/approvals` adalah alias untuk mode yang sama.
 
 ### Automatic features
 

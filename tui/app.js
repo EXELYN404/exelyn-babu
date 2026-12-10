@@ -170,7 +170,7 @@ class App {
     this.assistantMessage = null;
     this.approvalMode = process.env.EXELYN_AUTO_APPROVE === '1' ? 'auto' : 'manual';
     this.autoApprove = this.approvalMode !== 'manual';
-    this.fullAccess = this.approvalMode === 'bebas';
+    this.fullAccess = this.approvalMode === 'full';
     this.cancelRequested = false;
     this.turnStartedAt = null;
     this.turnEndedAt = null;
@@ -926,44 +926,49 @@ class App {
     return [
       c.brandBold('MODE PERSETUJUAN'),
       '',
-      `${mark('auto')} ${c.brand('auto')} ${c.muted('tool tulis/eksekusi otomatis disetujui, sandbox tetap aktif')}`,
-      `${mark('bebas')} ${c.error('bebas')} ${c.muted('seluruh akses: auto approve + proses host tanpa sandbox')}`,
-      `${mark('manual')} ${c.text('manual approve')} ${c.muted('minta izin setiap tool tulis/eksekusi')}`,
+      `${mark('auto')} ${c.brand('Otomatis')} ${c.muted('Tool tulis/eksekusi disetujui otomatis; sandbox tetap aktif.')}`,
+      `${mark('full')} ${c.error('Akses Penuh')} ${c.muted('Agent mendapat akses host penuh: tanpa sandbox, environment penuh, path luar project.')}`,
+      `${mark('manual')} ${c.text('Persetujuan Manual')} ${c.muted('Setiap tool tulis/eksekusi meminta persetujuan.')}`,
       '',
-      `${c.faint('Aktif:')} ${c.strong(this.approvalMode)}`,
-      `${c.faint('Pilih:')} ${c.key('/mode auto')} ${c.faint('·')} ${c.key('/mode bebas')} ${c.faint('·')} ${c.key('/mode manual')}`,
+      `${c.faint('Aktif:')} ${c.strong(this.approvalLabel(this.approvalMode))}`,
+      `${c.faint('Pilih:')} ${c.key('/mode auto')} ${c.faint('·')} ${c.key('/mode full')} ${c.faint('·')} ${c.key('/mode manual')}`,
       c.faint('Atau ketik /mode lalu pilih dengan ↑↓ dan Enter.'),
     ];
   }
 
+  approvalLabel(mode) {
+    return mode === 'full' ? 'Akses Penuh' : mode === 'auto' ? 'Otomatis' : 'Persetujuan Manual';
+  }
+
   openApprovalMode() {
-    this.openItems('Mode persetujuan', [
-      { label: 'auto', description: 'Tool tulis/eksekusi otomatis disetujui; sandbox tetap aktif', action: 'set-approval-mode', value: 'auto', active: this.approvalMode === 'auto' },
-      { label: 'bebas', description: 'Seluruh akses: auto approve + proses host tanpa sandbox', action: 'set-approval-mode', value: 'bebas', active: this.approvalMode === 'bebas' },
-      { label: 'manual approve', description: 'Minta izin setiap tool tulis/eksekusi', action: 'set-approval-mode', value: 'manual', active: this.approvalMode === 'manual' },
+    this.openItems('Mode Persetujuan', [
+      { label: 'Otomatis', description: 'Tool tulis/eksekusi disetujui otomatis; sandbox tetap aktif.', action: 'set-approval-mode', value: 'auto', active: this.approvalMode === 'auto' },
+      { label: 'Akses Penuh', description: 'Akses host penuh: tanpa sandbox, environment penuh, path luar project.', action: 'set-approval-mode', value: 'full', active: this.approvalMode === 'full' },
+      { label: 'Persetujuan Manual', description: 'Setiap tool tulis/eksekusi meminta persetujuan.', action: 'set-approval-mode', value: 'manual', active: this.approvalMode === 'manual' },
     ], '↑↓ pilih · ⏎ terapkan · esc tutup');
   }
 
   setApprovalMode(value) {
-    const mode = String(value || '').toLowerCase();
-    if (!['auto', 'bebas', 'manual'].includes(mode)) {
-      this.showToast('Pilih: auto, bebas, atau manual', 'warn');
+    let mode = String(value || '').toLowerCase();
+    if (mode === 'bebas' || mode === 'full-access' || mode === 'full access') mode = 'full';
+    if (!['auto', 'full', 'manual'].includes(mode)) {
+      this.showToast('Pilih: otomatis, akses penuh, atau manual', 'warn');
       return;
     }
     this.approvalMode = mode;
     this.autoApprove = mode !== 'manual';
-    this.fullAccess = mode === 'bebas';
+    this.fullAccess = mode === 'full';
     this.state.approvalMode = mode;
     this.state.autoApprove = this.autoApprove;
     this.state.fullAccess = this.fullAccess;
     this.refreshStatus();
     this.showToast(
-      mode === 'bebas'
-        ? 'Mode BEBAS aktif · seluruh akses diberikan ke agent'
+      mode === 'full'
+        ? 'Mode AKSES PENUH aktif · agent memiliki akses host penuh'
         : mode === 'auto'
-          ? 'Mode AUTO aktif · tool disetujui otomatis'
-          : 'Mode MANUAL aktif · approval diminta',
-      mode === 'bebas' ? 'warn' : mode === 'auto' ? 'success' : 'info',
+          ? 'Mode OTOMATIS aktif · tool disetujui otomatis'
+          : 'Mode PERSETUJUAN MANUAL aktif',
+      mode === 'full' ? 'warn' : mode === 'auto' ? 'success' : 'info',
       5000
     );
   }
@@ -971,7 +976,7 @@ class App {
   runApprovalMode(args) {
     const value = String(args || '').trim().toLowerCase();
     if (!value) return this.openApprovalMode();
-    if (value === 'status') return this.openBody('Mode persetujuan', this.approvalModeBody());
+    if (value === 'status') return this.openBody('Mode Persetujuan', this.approvalModeBody());
     if (value === 'chat' || value === 'crew') return this.setMode(value);
     return this.setApprovalMode(value);
   }
@@ -1710,7 +1715,7 @@ class App {
       `${c.faint('model')} ${c.text(s.model || 'default')}`,
       `${c.faint('project')} ${c.text(s.project ? `${s.project.id} · ${s.project.name}` : '-')}`,
       `${c.faint('folders')} ${c.text(String(s.project?.folders?.length || 0))}`,
-      `${c.faint('approval')} ${s.approvalMode === 'bebas' ? c.error('bebas') : s.autoApprove ? c.warn('auto') : c.text('manual')}`,
+      `${c.faint('approval')} ${s.approvalMode === 'full' ? c.error('akses penuh') : s.autoApprove ? c.warn('otomatis') : c.text('manual')}`,
       `${c.faint('memory')} ${c.text(`${s.memory?.short || 0} short · ${s.memory?.long || 0} long · ${s.memory?.skills || 0} skills`)}`,
       `${c.faint('tools')} ${c.text(String(s.toolCount || 0))} ${c.faint('· toolsets')} ${c.text(String(s.toolsetCount || 0))}`,
       `${c.faint('daemon')} ${s.daemon ? c.success('aktif') : c.faint('mati')}`,
@@ -2000,9 +2005,9 @@ class App {
     const action = raw;
     if (action === 'on') return this.setApprovalMode('auto');
     if (action === 'off') return this.setApprovalMode('manual');
-    if (action === 'bebas') return this.setApprovalMode('bebas');
+    if (action === 'bebas' || action === 'full') return this.setApprovalMode('full');
     if (action !== 'status') {
-      this.showToast('Pakai: /approvals [on|off|bebas|status]', 'warn');
+      this.showToast('Pakai: /approvals [on|off|full|status]', 'warn');
       return;
     }
     return this.openBody('Mode persetujuan', this.approvalModeBody());
