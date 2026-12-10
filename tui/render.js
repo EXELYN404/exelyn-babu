@@ -282,6 +282,7 @@ function renderMarkdown(text, width) {
   let inCode = false;
   let codeLang = '';
   let codeLines = [];
+  let inChoices = false;
 
   for (let index = 0; index < rawLines.length; index += 1) {
     const raw = rawLines[index];
@@ -313,7 +314,15 @@ function renderMarkdown(text, width) {
     }
 
     if (/^\s*$/.test(raw)) {
+      inChoices = false;
       lines.push('');
+      continue;
+    }
+
+    const choices = raw.match(/^\s*(?:#{1,6}\s*)?(pilihan|opsi|options?)\b\s*[:：]?\s*$/i);
+    if (choices) {
+      lines.push(c.brandAlt(`◇ ${choices[1].toUpperCase()}`));
+      inChoices = true;
       continue;
     }
 
@@ -351,7 +360,8 @@ function renderMarkdown(text, width) {
     if (bullet) {
       const chunks = wrapText(bullet[2], Math.max(1, width - 2));
       chunks.forEach((chunk, offset) => {
-        lines.push(`${offset === 0 ? c.brand(glyphs.bullet) : ' '} ${renderInline(chunk)}`);
+        const marker = inChoices ? c.brandAlt('?') : c.brand(glyphs.bullet);
+        lines.push(`${offset === 0 ? marker : ' '} ${renderInline(chunk)}`);
       });
       continue;
     }
@@ -361,7 +371,8 @@ function renderMarkdown(text, width) {
       const prefix = numbered[1];
       const chunks = wrapText(numbered[2], Math.max(1, width - prefix.length - 1));
       chunks.forEach((chunk, offset) => {
-        lines.push(`${offset === 0 ? c.muted(prefix) : ' '.repeat(prefix.length)} ${renderInline(chunk)}`);
+        const marker = inChoices ? c.brandAlt(prefix) : c.muted(prefix);
+        lines.push(`${offset === 0 ? marker : ' '.repeat(prefix.length)} ${renderInline(chunk)}`);
       });
       continue;
     }
@@ -463,7 +474,7 @@ function renderMessage(message, width, state) {
   const status = state.status || {};
   const innerWidth = TuiRenderer.blockInnerWidth(width);
   const time = message.ts ? formatTime(message.ts) : '';
-  const displayContent = ['assistant', 'user', 'system', 'error', 'plan', 'diff', 'plan-review'].includes(message.role)
+  const displayContent = ['assistant', 'user', 'system', 'error', 'blocked', 'plan', 'diff', 'plan-review'].includes(message.role)
     ? stripSystemPromptLeak(message.content || '')
     : message.content;
   let bodyLines;
@@ -493,6 +504,8 @@ function renderMessage(message, width, state) {
     bodyLines = wrapText(displayContent || '', innerWidth).map((line) => c.strong(line));
   } else if (message.role === 'error') {
     bodyLines = wrapText(displayContent || '', innerWidth).map((line) => c.error(line));
+  } else if (message.role === 'blocked') {
+    bodyLines = wrapText(displayContent || '', innerWidth).map((line) => c.warn(line));
   } else if (message.role === 'crew') {
     bodyLines = wrapText(message.content || '', innerWidth).map((line) => c.muted(line));
   } else {
@@ -527,6 +540,11 @@ function renderMessage(message, width, state) {
     accent = TuiRenderer.colors.errorAccent;
     bg = TuiRenderer.colors.notice;
     label = c.error(`${glyphs.fail} error`);
+    meta = time ? c.faint(time) : '';
+  } else if (message.role === 'blocked') {
+    accent = TuiRenderer.colors.noticeAccent;
+    bg = TuiRenderer.colors.notice;
+    label = c.warn(`${glyphs.warn || '!'} TASK BELUM SELESAI`);
     meta = time ? c.faint(time) : '';
   } else if (message.role === 'plan') {
     accent = palette.brandAlt;

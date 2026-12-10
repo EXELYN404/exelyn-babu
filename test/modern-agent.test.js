@@ -512,3 +512,27 @@ test('action gate rejects a final that only promises ongoing work', async () => 
   assert.equal(result.output, 'Angkanya 42.');
   assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'action' && /rencana atau proses/.test(event.message)));
 });
+
+test('failed tool blocks the final answer until the agent repairs it', async () => {
+  const workspace = tempWorkspace();
+  const events = [];
+  const result = await loop.run('Perbaiki file hilang.txt sampai ada', {
+    workspace,
+    maxSteps: 6,
+    judge: false,
+    autoApprove: true,
+    onEvent: (event) => events.push(event),
+    callModel: fakeModel([
+      '{"action":"read_file","args":{"path":"hilang.txt"}}',
+      '{"action":"final","answer":"File tidak ada."}',
+      '{"action":"write_file","args":{"path":"hilang.txt","content":"ok"}}',
+      '{"action":"final","answer":"File hilang.txt sudah dibuat."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.blocked, undefined);
+  assert.equal(result.output, 'File hilang.txt sudah dibuat.');
+  assert.equal(result.steps[0].ok, false);
+  assert.equal(result.steps[1].ok, true);
+  assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'failure'));
+});
