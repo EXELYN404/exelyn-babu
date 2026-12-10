@@ -142,6 +142,7 @@ async function runSupervisor(options = {}) {
     error: failed.map((item) => `${item.name}: ${item.error || 'tidak sehat'}`).join('\n').slice(0, 2000),
     durationMs: Date.now() - started,
     risk: 'medium',
+    notify: failed.length > 0 || actions.length > 0,
   });
 }
 

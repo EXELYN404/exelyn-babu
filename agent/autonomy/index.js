@@ -28,6 +28,7 @@ function enabled() {
 }
 
 async function publish(report) {
+  if (!reports.shouldNotify(report)) return report;
   const cfg = config();
   let finalReport = report;
   if (cfg.model?.enabled && report.status === 'failed') {
@@ -94,6 +95,7 @@ async function runFeature(name, options = {}) {
           error: failed.map((item) => item.error).filter(Boolean).join('\n').slice(0, 2000),
           durationMs: Date.now() - startedAtMs,
           risk: 'medium',
+          notify: true,
         });
       }
     } else {
@@ -105,11 +107,13 @@ async function runFeature(name, options = {}) {
         detail: mined.created.map((item) => `${item.name} (${item.count}x)`).join('\n'),
         actions: mined.created.map((item) => `skill ${item.name}`),
         durationMs: Date.now() - startedAtMs,
+        notify: mined.created.length > 0,
       });
     }
     report.jobId = job.id;
-    if (report.status === 'skipped' && options.trigger === 'scheduler') {
-      store.updateJob(job.id, { status: 'skipped', durationMs: Date.now() - startedAtMs, reportId: report.id });
+    if (!reports.shouldNotify(report)) {
+      store.updateJob(job.id, { status: 'quiet', durationMs: Date.now() - startedAtMs });
+      store.setState({ lastRunAt: new Date().toISOString(), lastFeature: feature, lastQuietAt: new Date().toISOString() });
       return report;
     }
     const published = await publish(report);
@@ -156,20 +160,6 @@ function start() {
     timers.set(name, timer);
   }
   store.setState({ schedulerStartedAt: startedAt });
-  const boot = reports.make({
-    feature: 'autonomy',
-    status: 'success',
-    summary: 'Autonomy aktif: watchdog, supervisor, janitor, routines, incidents.',
-    detail: 'Report job otomatis tampil di chat TUI dan dikirim ke Telegram jika bot sudah terhubung. Termux policy selalu aktif; model lokal dipakai otomatis jika GGUF/endpoint tersedia.',
-    actions: [
-      ...Array.from(timers.keys()).map((name) => `jadwal ${name}`),
-      'termux policy',
-      'model lokal otomatis',
-      'telegram otomatis',
-    ],
-    risk: 'low',
-  });
-  setTimeout(() => { publish(boot).catch(() => {}); }, 0);
   return { ok: true, startedAt, features: Array.from(timers.keys()) };
 }
 

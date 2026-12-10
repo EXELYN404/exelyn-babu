@@ -237,13 +237,11 @@ class App {
         this.dirty = true;
       },
     });
-    let auto = { ok: false };
     try {
-      auto = autonomy.start();
+      autonomy.start();
     } catch (err) {
       this.showToast(`Autonomy gagal start: ${redactSecrets(err.message)}`, 'warn', 5000);
     }
-    if (auto.ok && auto.features?.length) this.showToast(`Autonomy aktif: ${auto.features.join(', ')}`, 'success', 5000);
     this.render();
     this.timer = setInterval(() => this.tick(), 80);
     return true;
@@ -2611,7 +2609,7 @@ class App {
   }
 
   handleAutonomyReport(report) {
-    if (!report || this.autonomyManual) return;
+    if (!report || this.autonomyManual || !autonomy.reports.shouldNotify(report)) return;
     const text = autonomy.reports.render(report, { max: 1600 });
     this.mergeActivity(text.split('\n'));
     this.addMessage({ role: 'assistant', name: 'Exelyn Autonomy', content: text, autonomyReport: true });

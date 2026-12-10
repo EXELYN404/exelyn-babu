@@ -104,6 +104,7 @@ async function runWatchdog(options = {}) {
     error: failed.length ? failed.map((item) => item.summary || item.stderr || item.stdout).join('\n').slice(0, 2000) : '',
     durationMs: Date.now() - started,
     risk: 'low',
+    notify: failed.length > 0 || actions.length > 0,
   });
 }
 

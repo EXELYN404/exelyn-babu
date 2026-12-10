@@ -154,6 +154,7 @@ async function runJanitor(options = {}) {
     files: [...large, ...secrets].map((item) => path.relative(cwd, item.file)),
     durationMs: Date.now() - started,
     risk: 'low',
+    notify: issues.length > 0 || actions.length > 0,
   });
 }
 

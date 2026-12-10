@@ -49,7 +49,7 @@ Every capability is reachable from the TUI: chat, build, fix, research, automati
 The installer detects Termux, downloads the matching tarball, installs into `~/.local/share/exelyn-babu`, adds an `exelyn-babu` command to your PATH, and reuses an existing `.env` when it finds one.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.0/install-v1.5.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.1/install-v1.5.1.sh | bash
 exelyn-babu --plain   # type: setup
 exelyn-babu           # full-screen TUI
 ```
@@ -84,7 +84,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts git curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.0/install-v1.5.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.1/install-v1.5.1.sh | bash
 exelyn-babu --plain   # type: setup
 exelyn-babu
 ```
@@ -198,7 +198,7 @@ exelyn-babu --help
 
 ```bash
 # one-line install
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.0/install-v1.5.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.1/install-v1.5.1.sh | bash
 
 # source install
 git pull --ff-only
@@ -577,7 +577,7 @@ Type `/help` for every command and shortcut. The command palette reads from the 
 
 ## Autonomous mode
 
-Exelyn Babu can run deterministic maintenance jobs without an LLM token, then report every result to the TUI and to the connected Telegram bot.
+Exelyn Babu can run deterministic maintenance jobs without an LLM token. Only actionable reports are sent to the TUI and the connected Telegram bot: failures, blocked runs, repairs, cleanups, restarts, and routines that actually ran. Clean no-op scans stay quiet, and opening the TUI never emits a boot report.
 
 | Feature | What it does | Token-free |
 | --- | --- | --- |
@@ -602,7 +602,7 @@ Exelyn Babu can run deterministic maintenance jobs without an LLM token, then re
 /autonomy incidents mine
 ```
 
-State lives in `memory/autonomy/` (`config.json`, `jobs.json`, `reports.json`, `incidents.json`, `routines.json`). Reports are appended to the normal TUI chat, not a separate full-screen panel. Telegram reports use the existing bot token in `.env`; private chats that message the gateway are remembered in `memory/autonomy/telegram-chats.json`, and the sender also checks `TELEGRAM_CHAT_ID`, `TELEGRAM_ALLOWED_CHAT_IDS`, or `getUpdates` when the gateway is not polling.
+State lives in `memory/autonomy/` (`config.json`, `jobs.json`, `reports.json`, `incidents.json`, `routines.json`). Actionable reports are appended to the normal TUI chat, not a separate full-screen panel; quiet runs are recorded as `quiet` jobs without a chat message. Telegram reports use the existing bot token in `.env`; private chats that message the gateway are remembered in `memory/autonomy/telegram-chats.json`, and the sender also checks `TELEGRAM_CHAT_ID`, `TELEGRAM_ALLOWED_CHAT_IDS`, or `getUpdates` when the gateway is not polling.
 
 ### Ollama as the main provider
 

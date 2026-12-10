@@ -70,6 +70,7 @@ async function runRoutine(name, options = {}) {
     error: failed.map((item) => `${item.name}: ${item.stderr || item.stdout || item.error || 'gagal'}`).join('\n').slice(0, 2000),
     durationMs: Date.now() - started,
     risk: 'medium',
+    notify: true,
   });
 }
 

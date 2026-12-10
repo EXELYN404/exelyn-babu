@@ -22,6 +22,7 @@ function make(input = {}) {
     durationMs: Number(input.durationMs) || 0,
     jobId: input.jobId || '',
     model: input.model || '',
+    notify: typeof input.notify === 'boolean' ? input.notify : undefined,
   };
 }
 
@@ -57,6 +58,20 @@ function render(report, options = {}) {
   return text.length > max ? `${text.slice(0, max - 20)}\n… (dipotong)` : text;
 }
 
+function shouldNotify(report) {
+  if (!report) return false;
+  if (report.notify === false) return false;
+  if (report.notify === true) return true;
+  if (report.status === 'failed' || report.status === 'blocked') return true;
+  if (Array.isArray(report.actions) && report.actions.length) return true;
+  if (Array.isArray(report.files) && report.files.length) return true;
+  return false;
+}
+
+function isNoise(report) {
+  return Boolean(report && report.feature === 'autonomy' && report.status === 'success' && /^Autonomy aktif:/i.test(String(report.summary || '')));
+}
+
 function onReport(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -71,4 +86,4 @@ function emit(report) {
   return report;
 }
 
-module.exports = { make, render, onReport, emit, label };
+module.exports = { make, render, shouldNotify, isNoise, onReport, emit, label };

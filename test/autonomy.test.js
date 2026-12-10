@@ -23,6 +23,7 @@ const janitor = require('../agent/autonomy/janitor');
 const model = require('../agent/autonomy/model');
 const telegram = require('../agent/autonomy/telegram');
 const autonomy = require('../agent/autonomy');
+const sessions = require('../tui/sessions');
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -37,6 +38,41 @@ test('report renderer redacts secrets and keeps status readable', () => {
   assert.match(text, /GAGAL/);
   assert.match(text, /\[REDACTED\]/);
   assert.doesNotMatch(text, /sk-abcdefghijklmnopqrstuvwxyz/);
+});
+
+test('only actionable or failed reports are notifiable', () => {
+  assert.equal(reports.shouldNotify(reports.make({ feature: 'janitor', status: 'success', summary: 'Workspace bersih' })), false);
+  assert.equal(reports.shouldNotify(reports.make({ feature: 'watchdog', status: 'skipped', summary: 'Tidak ada perubahan' })), false);
+  assert.equal(reports.shouldNotify(reports.make({ feature: 'watchdog', status: 'failed', summary: 'gagal' })), true);
+  assert.equal(reports.shouldNotify(reports.make({ feature: 'supervisor', status: 'success', summary: 'restart', actions: ['restart api'] })), true);
+  assert.equal(reports.shouldNotify(reports.make({ feature: 'routines', status: 'success', summary: '1 routine', notify: true })), true);
+});
+
+test('boot template reports are hidden from report history', () => {
+  const noise = reports.make({
+    feature: 'autonomy',
+    status: 'success',
+    summary: 'Autonomy aktif: watchdog, supervisor, janitor, routines, incidents.',
+  });
+  const real = reports.make({ feature: 'watchdog', status: 'failed', summary: 'test gagal' });
+  store.writeJson('reports', [noise, real]);
+  const items = store.listReports(10);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].feature, 'watchdog');
+  assert.equal(reports.isNoise(noise), true);
+  fs.rmSync(store.file('reports'), { force: true });
+});
+
+test('legacy autonomy boot messages are stripped from loaded sessions', () => {
+  const boot = {
+    role: 'assistant',
+    name: 'Exelyn Autonomy',
+    autonomyReport: true,
+    content: 'EXELYN BABU · SUKSES\nautonomy · 10/12/2026, 17.22.40\n\nAutonomy aktif: watchdog, supervisor, janitor, routines, incidents.\n\nTindakan:\n- jadwal watchdog',
+  };
+  const real = { role: 'assistant', name: 'Exelyn Autonomy', autonomyReport: true, content: 'EXELYN BABU · GAGAL\nwatchdog · ...' };
+  assert.equal(sessions.isLegacyAutonomyBoot(boot), true);
+  assert.deepEqual(sessions.stripLegacyAutonomyBoots([boot, real]), [real]);
 });
 
 test('policy blocks low battery, metered network, and quiet hours', () => {
@@ -106,6 +142,32 @@ test('watchdog classifies a failing script without unsafe repair', async () => {
   assert.match(report.error, /SyntaxError|syntax/);
 });
 
+test('janitor clean run is quiet instead of a success report', async () => {
+  const cwd = path.join(tmp, 'janitor-clean');
+  fs.mkdirSync(cwd, { recursive: true });
+  const report = await janitor.runJanitor({ cwd, audit: false, config: { largeFileMb: 100 } });
+  assert.equal(report.status, 'success');
+  assert.equal(report.notify, false);
+  assert.equal(reports.shouldNotify(report), false);
+});
+
+test('scheduled clean janitor records a quiet job without a report', async () => {
+  const cwd = path.join(tmp, 'janitor-quiet-job');
+  fs.mkdirSync(cwd, { recursive: true });
+  store.writeJson('reports', []);
+  store.writeJson('jobs', []);
+  const report = await autonomy.runFeature('janitor', {
+    trigger: 'scheduler',
+    ignorePolicy: true,
+    cwd,
+    audit: false,
+    config: { largeFileMb: 100 },
+  });
+  assert.equal(report.status, 'success');
+  assert.equal(store.listJobs(1)[0].status, 'quiet');
+  assert.equal(store.listReports(5).length, 0);
+});
+
 test('supervisor reports skipped when no services are configured', async () => {
   const report = await supervisor.runSupervisor({ services: [] });
   assert.equal(report.status, 'skipped');
@@ -151,6 +213,18 @@ test('autonomy status and command surface expose all features', async () => {
   const command = await autonomy.command('jobs');
   assert.equal(command.ok, true);
   assert.match(command.title, /jobs/i);
+});
+
+test('autonomy start does not publish a boot report', async () => {
+  store.updateConfig({ enabled: true });
+  const events = [];
+  const off = autonomy.onReport((report) => events.push(report));
+  const result = autonomy.start();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  off();
+  autonomy.stop();
+  assert.equal(result.ok, true);
+  assert.deepEqual(events, []);
 });
 
 test('scheduler can start and stop without running a job immediately', () => {
