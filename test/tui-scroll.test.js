@@ -65,3 +65,22 @@ test('Ctrl+O toggles the last tool card output', () => {
   app.toggleLastTool();
   assert.equal(tool.expanded, false);
 });
+
+test('arrow keys scroll the transcript after chat messages exist', () => {
+  const app = new App({ terminal: {} });
+  app.term.log = () => {};
+  app.term.size = () => ({ cols: 80, rows: 24 });
+  app.term.render = (lines) => { app.rendered = lines; };
+  app.render = () => {};
+  app.editor.text = '';
+  app.editor.cursor = 0;
+  app.state.messages = [
+    { role: 'user', content: 'halo', ts: Date.now() },
+    { role: 'assistant', name: 'Exelyn Babu', content: 'baris\n'.repeat(120), ts: Date.now() },
+  ];
+  app.state.scroll = 0;
+  app.handleData('\u001b[A');
+  assert.equal(app.state.scroll, 3);
+  app.handleData('\u001b[B');
+  assert.equal(app.state.scroll, 0);
+});

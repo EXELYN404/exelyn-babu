@@ -104,7 +104,7 @@ test('modern loop executes a repeated tool once and still accepts a later final'
   assert.equal(events.filter((type) => type === 'tool_start').length, 1);
 });
 
-test('modern loop stops repeated identical calls with a usable blocker report', async () => {
+test('modern loop continues after repeated identical calls and reaches a final answer', async () => {
   const workspace = tempWorkspace();
   fs.writeFileSync(path.join(workspace, 'sama.txt'), 'satu\n');
   const events = [];
@@ -117,14 +117,15 @@ test('modern loop stops repeated identical calls with a usable blocker report', 
       '{"action":"read_file","args":{"path":"sama.txt"}}',
       '{"action":"read_file","args":{"path":"sama.txt"}}',
       '{"action":"read_file","args":{"path":"sama.txt"}}',
+      '{"action":"final","answer":"Sudah dibaca tanpa mengulang tool."}',
     ]),
   });
   assert.equal(result.success, true);
-  assert.equal(result.blocked, true);
-  assert.match(result.output, /menghentikan loop/);
-  assert.match(result.output, /read_file/);
+  assert.equal(result.blocked, undefined);
+  assert.equal(result.output, 'Sudah dibaca tanpa mengulang tool.');
   assert.equal(events.filter((event) => event.type === 'tool_start').length, 1);
-  assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'hard_stop'));
+  assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'repeat'));
+  assert.ok(!events.some((event) => event.type === 'guardrail' && event.kind === 'hard_stop'));
 });
 
 test('modern loop reports different tool failures instead of returning an empty error', async () => {
