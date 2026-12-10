@@ -444,6 +444,25 @@ test('action requests keep media and channel tools available in fast context', (
   assert.ok(tools.get('telegram_photo'));
 });
 
+test('tool args normalize common model aliases before execution', async () => {
+  const tools = require('../agent/modern_tools');
+  assert.equal(tools.normalizeToolArgs('run_command', { cmd: 'npm test' }).command, 'npm test');
+  assert.equal(tools.normalizeToolArgs('run_command', { input: 'python3 main.py' }).command, 'python3 main.py');
+  assert.equal(tools.normalizeToolArgs('write_file', { file: 'a.py', code: 'print(1)' }).path, 'a.py');
+  assert.equal(tools.normalizeToolArgs('write_file', { file: 'a.py', code: 'print(1)' }).content, 'print(1)');
+  assert.equal(tools.normalizeToolArgs('edit_file', { file: 'a.py', search: 'x', replacement: 'y' }).old, 'x');
+  assert.equal(tools.normalizeToolArgs('read_file', { filename: 'a.py' }).path, 'a.py');
+
+  const workspace = tempWorkspace();
+  try {
+    const result = await tools.execute('run_command', { cmd: 'printf ok' }, { workspace, fullAccess: true });
+    assert.match(result, /exit=0/);
+    assert.match(result, /ok/);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
 test('action request cannot be finalized with a promise and no tool call', async () => {
   const events = [];
   const result = await loop.runJson('jalankan kamera belakang lalu potret kirim hasilnya ke telegram', {

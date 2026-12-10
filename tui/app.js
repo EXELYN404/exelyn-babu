@@ -938,6 +938,7 @@ class App {
         role: 'tool',
         name: event.tool,
         content: this.formatToolArgs(event.args),
+        toolArgs: event.args && typeof event.args === 'object' ? event.args : {},
         toolId: event.id,
         toolStatus: 'running',
         startedAt: Date.now(),
@@ -950,6 +951,7 @@ class App {
         message.toolStatus = event.ok ? 'done' : 'failed';
         message.durationMs = event.durationMs || 0;
         message.result = String(event.result || '');
+        message.toolArgs = event.args && typeof event.args === 'object' ? event.args : message.toolArgs;
         message.content = this.formatToolArgs(event.args);
       }
       this.state.busyLabel = event.ok ? `selesai ${event.tool}` : `gagal ${event.tool}`;

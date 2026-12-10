@@ -921,7 +921,13 @@ async function runJson(input, ctx = {}) {
     if (state.observations.length) {
       state.workingMemory = workingMemory.mergeObservations(state.workingMemory, state.observations);
     }
-    if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: step === 1 ? 'Menganalisis permintaan...' : 'Meninjau hasil tool dan menentukan langkah...', step, done: false });
+    const lastObservation = state.observations[state.observations.length - 1];
+    const thinkingText = step === 1
+      ? 'Menganalisis permintaan...'
+      : lastObservation?.tool
+        ? `Memeriksa hasil ${lastObservation.tool} dan memilih langkah berikutnya...`
+        : 'Meninjau konteks dan memilih langkah berikutnya...';
+    if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: thinkingText, step, done: false });
     let raw;
     try {
       raw = await callModel(buildPrompt(state, ctx), systemPrompt, ctx);
@@ -993,7 +999,7 @@ async function runJson(input, ctx = {}) {
       continue;
     }
 
-    const args = decision.args && typeof decision.args === 'object' ? decision.args : {};
+    const args = tools.normalizeToolArgs(spec.name, decision.args && typeof decision.args === 'object' ? decision.args : {});
     const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
     if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
       const previous = guardrails.previous(state.guard, spec.name, args) || '(hasil sebelumnya tidak tersedia)';
@@ -1171,11 +1177,13 @@ function reasoningText(response) {
 function parseToolArguments(raw) {
   if (raw == null) return {};
   if (typeof raw === 'object') return raw;
+  const text = String(raw).trim();
+  if (!text) return {};
   try {
-    const parsed = JSON.parse(String(raw));
+    const parsed = JSON.parse(text);
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
-    return {};
+    return { input: text };
   }
 }
 
@@ -1248,7 +1256,13 @@ async function runNative(input, ctx = {}) {
     if (state.observations.length) {
       state.workingMemory = workingMemory.mergeObservations(state.workingMemory, state.observations);
     }
-    if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: step === 1 ? 'Menganalisis permintaan...' : 'Meninjau hasil tool dan menentukan langkah...', step, done: false });
+    const lastObservation = state.observations[state.observations.length - 1];
+    const thinkingText = step === 1
+      ? 'Menganalisis permintaan...'
+      : lastObservation?.tool
+        ? `Memeriksa hasil ${lastObservation.tool} dan memilih langkah berikutnya...`
+        : 'Meninjau konteks dan memilih langkah berikutnya...';
+    if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: thinkingText, step, done: false });
     const nativeTools = tools.nativeSchemas(ctx.tools, ctx);
     let response;
     let modelError = null;
@@ -1309,8 +1323,8 @@ async function runNative(input, ctx = {}) {
         function: {
           name: call.function.name,
           arguments: ollamaNative
-            ? parseToolArguments(call.function.arguments)
-            : JSON.stringify(parseToolArguments(call.function.arguments)),
+            ? tools.normalizeToolArgs(call.function.name, parseToolArguments(call.function.arguments))
+            : JSON.stringify(tools.normalizeToolArgs(call.function.name, parseToolArguments(call.function.arguments))),
         },
       })),
     });

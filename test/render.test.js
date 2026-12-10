@@ -423,3 +423,64 @@ test('failed tool cards expose the error output by default', () => {
   assert.match(plain, /Traceback/);
   assert.match(plain, /EOFError/);
 });
+
+test('write_file cards show the written code without expanding', () => {
+  const TuiRenderer = require('../ui/TuiRenderer');
+  const lines = TuiRenderer.renderToolCard(
+    {
+      role: 'tool',
+      name: 'write_file',
+      content: '{"path":"warung.py","content":"print(42)\\n"}',
+      toolArgs: { path: 'warung.py', content: 'print(42)\n' },
+      toolStatus: 'done',
+      result: 'File ditulis: warung.py',
+      durationMs: 8,
+    },
+    80,
+    { spinner: 0 }
+  );
+  const plain = stripAnsi(lines.join('\n'));
+  assert.match(plain, /warung\.py/);
+  assert.match(plain, /print\(42\)/);
+  assert.match(plain, /Ctrl\+O full/);
+});
+
+test('run_command cards show the command and output without expanding', () => {
+  const TuiRenderer = require('../ui/TuiRenderer');
+  const lines = TuiRenderer.renderToolCard(
+    {
+      role: 'tool',
+      name: 'run_command',
+      content: '{"command":"python3 warung.py --help"}',
+      toolArgs: { command: 'python3 warung.py --help' },
+      toolStatus: 'done',
+      result: 'exit=0 [local]\nusage: warung.py [-h]',
+      durationMs: 120,
+    },
+    80,
+    { spinner: 0 }
+  );
+  const plain = stripAnsi(lines.join('\n'));
+  assert.match(plain, /\$ python3 warung\.py --help/);
+  assert.match(plain, /usage: warung\.py/);
+});
+
+test('edit_file cards show a compact diff without expanding', () => {
+  const TuiRenderer = require('../ui/TuiRenderer');
+  const lines = TuiRenderer.renderToolCard(
+    {
+      role: 'tool',
+      name: 'edit_file',
+      content: '{"path":"warung.py","old":"return 1","new":"return 2"}',
+      toolArgs: { path: 'warung.py', old: 'return 1', new: 'return 2' },
+      toolStatus: 'done',
+      result: 'File diedit: warung.py',
+      durationMs: 5,
+    },
+    80,
+    { spinner: 0 }
+  );
+  const plain = stripAnsi(lines.join('\n'));
+  assert.match(plain, /- return 1/);
+  assert.match(plain, /\+ return 2/);
+});

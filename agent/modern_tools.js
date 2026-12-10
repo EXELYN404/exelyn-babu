@@ -186,8 +186,11 @@ function commandTimeoutMs(command, requested) {
 }
 
 async function runCommand(args, ctx) {
-  const command = String(args.command || '').trim();
-  if (!command) throw new Error('command wajib diisi.');
+  const command = String(firstText(args.command, args.cmd, args.script, args.shell, args.input) || '').trim();
+  if (!command) {
+    const keys = Object.keys(args || {}).join(', ') || 'kosong';
+    throw new Error(`command wajib diisi (diterima: ${keys}). Contoh: {"command":"npm test"}`);
+  }
   const cwd = safePath(args.cwd || '.', ctx);
   const timeout = commandTimeoutMs(command, args.timeout);
   const result = await sandbox.run(command, { cwd, timeout, ctx, fullAccess: Boolean(ctx.fullAccess) });
@@ -1937,6 +1940,22 @@ function describe(allowed, ctx = {}) {
     .join('\n');
 }
 
+const REQUIRED_ARGS = {
+  read_file: ['path'],
+  read_json: ['path'],
+  list_files: ['path'],
+  search_files: ['query'],
+  write_file: ['path'],
+  edit_file: ['path', 'old'],
+  run_command: ['command'],
+  run_script: ['path'],
+  web_search: ['query'],
+  fetch_url: ['url'],
+  todo_write: ['todos'],
+  skill_view: ['name'],
+  delegate_task: ['task'],
+};
+
 const NATIVE_PROPERTIES = {
   path: { type: 'string', description: 'Path relatif di dalam project.' },
   content: { type: 'string', description: 'Isi file atau teks.' },
@@ -2046,9 +2065,73 @@ function nativeSchemas(allowed, ctx = {}) {
       description: `${tool.description} Argumen: ${tool.args}`,
       parameters: tool.inputSchema && typeof tool.inputSchema === 'object'
         ? { ...tool.inputSchema, type: tool.inputSchema.type || 'object' }
-        : { type: 'object', properties: toolProperties(tool), additionalProperties: true },
+        : {
+          type: 'object',
+          properties: toolProperties(tool),
+          required: REQUIRED_ARGS[tool.name] || [],
+          additionalProperties: true,
+        },
     },
   }));
+}
+
+function firstText(...values) {
+  for (const value of values) {
+    if (value === undefined || value === null) continue;
+    if (Array.isArray(value)) {
+      const joined = value.map((item) => String(item)).join(' ').trim();
+      if (joined) return joined;
+      continue;
+    }
+    const text = String(value).trim();
+    if (text) return value;
+  }
+  return '';
+}
+
+// Models often use a synonym for the argument name (`cmd` for `command`,
+// `file` for `path`). Normalize before policy checks and execution so a valid
+// tool call is not rejected just because the key was named differently.
+function normalizeToolArgs(name, args) {
+  const source = args && typeof args === 'object' ? args : {};
+  const next = { ...source };
+  if (name === 'run_command') {
+    next.command = firstText(next.command, next.cmd, next.script, next.shell, next.input, next.text);
+  } else if (name === 'run_script') {
+    next.path = firstText(next.path, next.file, next.script, next.input);
+  } else if (name === 'write_file' || name === 'append_file' || name === 'prepend_file') {
+    next.path = firstText(next.path, next.file, next.filename, next.target);
+    if (next.content === undefined || next.content === null || next.content === '') {
+      next.content = firstText(next.text, next.data, next.code, next.input);
+    }
+  } else if (name === 'write_json') {
+    next.path = firstText(next.path, next.file, next.filename, next.target);
+    if (next.data === undefined && next.content !== undefined) next.data = next.content;
+  } else if (name === 'edit_file') {
+    next.path = firstText(next.path, next.file, next.filename);
+    next.old = firstText(next.old, next.old_string, next.search, next.find);
+    next.new = firstText(next.new, next.new_string, next.replacement, next.replace);
+  } else if (name === 'read_file' || name === 'read_json' || name === 'head_file' || name === 'tail_file' || name === 'image_info') {
+    next.path = firstText(next.path, next.file, next.filename);
+  } else if (name === 'list_files') {
+    next.path = firstText(next.path, next.dir, next.directory, next.folder);
+  } else if (name === 'search_files') {
+    next.query = firstText(next.query, next.q, next.pattern, next.search);
+    next.path = firstText(next.path, next.dir, next.directory, next.folder);
+  } else if (name === 'todo_write') {
+    next.todos = next.todos || next.items || next.tasks;
+  } else if (name === 'todo_update') {
+    next.id = firstText(next.id, next.todo_id, next.todoId);
+  } else if (name === 'web_search') {
+    next.query = firstText(next.query, next.q, next.search);
+  } else if (name === 'fetch_url') {
+    next.url = firstText(next.url, next.link, next.href);
+  } else if (name === 'skill_view') {
+    next.name = firstText(next.name, next.skill, next.id, next.slug);
+  } else if (name === 'delegate_task') {
+    next.task = firstText(next.task, next.prompt, next.description, next.input);
+  }
+  return next;
 }
 
 async function execute(name, args, ctx = {}) {
@@ -2057,16 +2140,17 @@ async function execute(name, args, ctx = {}) {
   require('./offline').guard(name);
   if (!isAllowed(tool, ctx)) throw new Error(`Tool ${name} tidak diizinkan pada sesi/toolset ini.`);
   const parsed = typeof args === 'string' ? (args.trim().startsWith('{') ? JSON.parse(args) : { input: args }) : (args || {});
-  const verdict = require('./access_policy').evaluate(name, parsed, ctx);
+  const normalized = normalizeToolArgs(name, parsed);
+  const verdict = require('./access_policy').evaluate(name, normalized, ctx);
   if (verdict.decision === 'deny') throw new Error(verdict.reason);
   const cacheable = tool.cache !== false && tool.risk === 'read';
   if (cacheable) {
-    const hit = cache.getTool(name, parsed, ctx);
+    const hit = cache.getTool(name, normalized, ctx);
     if (hit != null) return hit;
   }
-  const raw = await tool.run(parsed, ctx);
+  const raw = await tool.run(normalized, ctx);
   const result = cap(redactSecrets(raw == null ? '' : String(raw)), 12000);
-  if (cacheable) cache.setTool(name, parsed, ctx, result);
+  if (cacheable) cache.setTool(name, normalized, ctx, result);
   if (tool.risk !== 'read') {
     if (tool.name.startsWith('skill_') || tool.name.startsWith('project_')) cache.clear();
     else cache.invalidateTools();
@@ -2083,6 +2167,7 @@ module.exports = { commandTimeoutMs,
   describe,
   nativeSchemas,
   execute,
+  normalizeToolArgs,
   normalizeTodos,
   workspace,
   safePath,
