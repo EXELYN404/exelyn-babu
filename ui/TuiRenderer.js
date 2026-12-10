@@ -228,6 +228,11 @@ function previewBody(message, width, expanded) {
     return lines;
   }
 
+  if (result) {
+    lines.push(c.faint(`─── ${name} ───`));
+    const previewLimit = expanded ? max : Math.min(8, max);
+    pushTextLines(lines, result, width, previewLimit, status === 'failed' ? c.error : c.muted);
+  }
   return lines;
 }
 
