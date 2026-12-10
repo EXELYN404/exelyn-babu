@@ -1,12 +1,6 @@
 <div align="center">
 
-<pre>
-█████ █   █ █████ █     █   █ █   █   ████   ███  ████  █   █
-█     █   █ █     █     █   █ ██  █   █   █ █   █ █   █ █   █
-████   █ █  ████  █      █ █  █ █ █   ████  █████ ████  █   █
-█       █   █     █       █   █  ██   █   █ █   █ █   █ █   █
-█████  █ █  █████ █████   █   █   █   ████  █   █ ████   ███
-</pre>
+<img src="./assets/banner.svg" alt="EXELYN AGENT" width="472">
 
 # EXELYN BABU
 
@@ -34,8 +28,9 @@ Exelyn Babu is a terminal-native coding agent: a responsive full-screen TUI wrap
 Every capability is reachable from the TUI: chat, build, fix, research, automation, crew, RAG, memory, daemons, gateways, plugins, and Termux:API tools. It works with hosted models or a local Ollama instance, and the same commands work on a phone, a laptop, and a server over SSH.
 
 <p align="center">
-  <img src="./assets/tui-preview.svg" alt="EXELYN BABU full-screen TUI preview" width="920">
+  <img src="./assets/tui-preview.png" alt="EXELYN BABU TUI running in a macOS-style terminal" width="1100">
 </p>
+<p align="center"><sub>TUI preview · macOS-style terminal · 160×42</sub></p>
 
 
 ### Why developers keep it open
