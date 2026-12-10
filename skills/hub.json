@@ -3,31 +3,117 @@
   "entries": [
     {
       "id": "systematic-debugging",
-      "name": "Systematic Debugging",
-      "description": "Debug kegagalan dengan reproduksi, isolasi penyebab, perbaikan minimal, dan verifikasi.",
-      "tags": ["debugging", "reliability"],
-      "source": "skills/catalog/systematic-debugging.md"
+      "name": "Systematic Debugging (Superpowers)",
+      "description": "Debug kegagalan dengan root cause, reproduksi, dan verifikasi. Diimpor dari obra/superpowers.",
+      "tags": [
+        "debugging",
+        "superpowers",
+        "famous"
+      ],
+      "source": "skills/systematic-debugging/SKILL.md",
+      "github": "https://raw.githubusercontent.com/obra/superpowers/main/skills/systematic-debugging/SKILL.md"
     },
     {
       "id": "code-review",
       "name": "Code Review",
       "description": "Review perubahan untuk bug, risiko keamanan, regresi, dan maintainability.",
-      "tags": ["review", "security"],
+      "tags": [
+        "review",
+        "security"
+      ],
       "source": "skills/catalog/code-review.md"
     },
     {
       "id": "release-notes",
       "name": "Release Notes",
       "description": "Susun changelog dan catatan rilis dari riwayat commit.",
-      "tags": ["release", "git"],
+      "tags": [
+        "release",
+        "git"
+      ],
       "source": "skills/catalog/release-notes.md"
     },
     {
       "id": "frontend-quality",
       "name": "Frontend Quality",
       "description": "Bangun UI yang responsif, aksesibel, dan tidak terlihat generik.",
-      "tags": ["frontend", "ui", "accessibility"],
+      "tags": [
+        "frontend",
+        "ui",
+        "accessibility"
+      ],
       "source": "skills/catalog/frontend-quality.md"
+    },
+    {
+      "id": "verification-before-completion",
+      "name": "Verification Before Completion",
+      "description": "Jangan mengklaim selesai tanpa bukti verifikasi terbaru. Diimpor dari obra/superpowers.",
+      "tags": [
+        "verification",
+        "completion",
+        "superpowers"
+      ],
+      "github": "https://raw.githubusercontent.com/obra/superpowers/main/skills/verification-before-completion/SKILL.md",
+      "source": "skills/verification-before-completion/SKILL.md"
+    },
+    {
+      "id": "writing-plans",
+      "name": "Writing Plans",
+      "description": "Tulis rencana implementasi multi-langkah sebelum menyentuh kode. Diimpor dari obra/superpowers.",
+      "tags": [
+        "planning",
+        "superpowers"
+      ],
+      "github": "https://raw.githubusercontent.com/obra/superpowers/main/skills/writing-plans/SKILL.md",
+      "source": "skills/writing-plans/SKILL.md"
+    },
+    {
+      "id": "executing-plans",
+      "name": "Executing Plans",
+      "description": "Eksekusi rencana langkah demi langkah dengan verifikasi. Diimpor dari obra/superpowers.",
+      "tags": [
+        "planning",
+        "execution",
+        "superpowers"
+      ],
+      "github": "https://raw.githubusercontent.com/obra/superpowers/main/skills/executing-plans/SKILL.md",
+      "source": "skills/executing-plans/SKILL.md"
+    },
+    {
+      "id": "test-driven-development",
+      "name": "Test Driven Development",
+      "description": "Tulis test yang gagal dulu, lalu implementasi minimal, lalu refactor. Diimpor dari obra/superpowers.",
+      "tags": [
+        "testing",
+        "tdd",
+        "superpowers"
+      ],
+      "github": "https://raw.githubusercontent.com/obra/superpowers/main/skills/test-driven-development/SKILL.md",
+      "source": "skills/test-driven-development/SKILL.md"
+    },
+    {
+      "id": "requesting-code-review",
+      "name": "Requesting Code Review",
+      "description": "Minta review terstruktur sebelum merge. Diimpor dari obra/superpowers.",
+      "tags": [
+        "review",
+        "quality",
+        "superpowers"
+      ],
+      "github": "https://raw.githubusercontent.com/obra/superpowers/main/skills/requesting-code-review/SKILL.md",
+      "source": "skills/requesting-code-review/SKILL.md"
+    },
+    {
+      "id": "frontend-design",
+      "name": "Frontend Design",
+      "description": "UI yang disengaja, tidak generik, dan produksi. Diimpor dari anthropics/skills.",
+      "tags": [
+        "frontend",
+        "design",
+        "anthropic"
+      ],
+      "github": "https://raw.githubusercontent.com/anthropics/skills/main/skills/frontend-design/SKILL.md",
+      "source": "skills/frontend-design/SKILL.md"
     }
   ]
 }

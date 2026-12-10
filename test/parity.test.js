@@ -69,6 +69,8 @@ test('projects support multi-folder paths and restore active project', () => {
 test('skills hub installs catalog skills and exposes bundles', async () => {
   const restoreHub = backup(skills.HUB_FILE);
   const installedDir = path.join(skills.DIR, 'systematic-debugging');
+  const installedFile = path.join(installedDir, 'SKILL.md');
+  const previous = fs.existsSync(installedFile) ? fs.readFileSync(installedFile, 'utf8') : null;
   try {
     const result = await skills.install('systematic-debugging');
     assert.equal(result.ok, true);
@@ -77,7 +79,8 @@ test('skills hub installs catalog skills and exposes bundles', async () => {
     assert.equal(bundle.ok, true);
     assert.ok(bundle.skills.some((skill) => skill.slug === 'systematic-debugging'));
   } finally {
-    if (fs.existsSync(installedDir)) fs.rmSync(installedDir, { recursive: true, force: true });
+    if (previous != null) fs.writeFileSync(installedFile, previous);
+    else if (fs.existsSync(installedDir)) fs.rmSync(installedDir, { recursive: true, force: true });
     restoreHub();
   }
 });

@@ -155,6 +155,17 @@ Core keys: `Ctrl+K` command palette, `Ctrl+T` Chat/Crew, `Ctrl+L` clear view, `A
 
 On Termux/Android, mouse tracking stays off by default so the soft keyboard keeps focus; use `Up`/`Down` while the input is empty, or `PgUp`/`PgDn`, for scrolling. Set `EXELYN_MOUSE=1` to force mouse-wheel tracking, or `EXELYN_MOUSE=0` to disable it everywhere.
 
+## Imported agent skills
+
+`skills/` ships with proven skills imported from public GitHub agent-skill repositories:
+
+- **obra/superpowers** — `systematic-debugging`, `verification-before-completion`, `writing-plans`, `executing-plans`, `test-driven-development`, `requesting-code-review`
+- **anthropics/skills** — `frontend-design`
+
+The agent preloads the two most relevant skills plus `verification-before-completion` into its prompt, so the workflow is used even when the model does not call `skill_view` first. Full skill text remains available through `skill_view`; `/skills` lists installed skills and `/hub` shows the catalog.
+
+Only `SKILL.md` instructions are vendored. Bundled scripts from the source repositories are not executed. Attribution and license metadata live in each skill and in `skills/README.md`.
+
 ## Agent loop
 
 The loop follows the same pattern used by Hermes, OpenCode, Codex, and Claude Code: observe, plan, act, verify, then continue. It is not a single model call.
