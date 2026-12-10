@@ -1,6 +1,6 @@
-# Fallback Spec — OpenHands File-Based Agent
+# Fallback Spec — Exelyn File-Based Agent
 
-> Use this file ONLY if fetching https://docs.openhands.dev/sdk/guides/agent-file-based fails.
+> Use this file ONLY if fetching https://docs.exelyn.dev/sdk/guides/agent-file-based fails.
 > When the website is reachable, always prefer the live documentation over this file.
 
 ## Agent File Format
@@ -31,9 +31,9 @@ Place agent files in these directories, scanned in priority order (first match w
 | Priority | Path | Scope |
 |---|---|---|
 | 1 | `{project}/.agents/agents/<name>.md` | Project (primary) |
-| 2 | `{project}/.openhands/agents/<name>.md` | Project (secondary) |
+| 2 | `{project}/.exelyn/agents/<name>.md` | Project (secondary) |
 | 3 | `~/.agents/agents/<name>.md` | User (primary) |
-| 4 | `~/.openhands/agents/<name>.md` | User (secondary) |
+| 4 | `~/.exelyn/agents/<name>.md` | User (secondary) |
 
 **Rules:**
 - Filename = agent name exactly (`name: code-reviewer` → `code-reviewer.md`)

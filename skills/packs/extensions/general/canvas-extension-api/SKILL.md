@@ -1,19 +1,19 @@
 ---
 name: canvas-extension-api
-description: This skill should be used when the user asks to "create an OpenHands App", "scaffold a Canvas App", "build an app with the Canvas Extensions API", "build an Agent Canvas App", "bundle a single-file Canvas App", "build a Sidecar-backed Canvas App", "add onboarding for an App service", "add a custom interface to Agent Canvas", "validate an OpenHands App", "make a Canvas App look native", "match Agent Canvas styles", "style a canvas extension", "reuse OpenHands design tokens", "add native Tailwind classes to an app", or mentions Canvas Apps, Agent Canvas extensions, Blob-importable app bundles, registerPage, app pages, Sidecars, or canvas extension packages.
+description: This skill should be used when the user asks to "create an Exelyn App", "scaffold a Canvas App", "build an app with the Canvas Extensions API", "build an Agent Canvas App", "bundle a single-file Canvas App", "build a Sidecar-backed Canvas App", "add onboarding for an App service", "add a custom interface to Agent Canvas", "validate an Exelyn App", "make a Canvas App look native", "match Agent Canvas styles", "style a canvas extension", "reuse Exelyn design tokens", "add native Tailwind classes to an app", or mentions Canvas Apps, Agent Canvas extensions, Blob-importable app bundles, registerPage, app pages, Sidecars, or canvas extension packages.
 ---
 
 # Canvas Extensions API
 
-Build and validate OpenHands Apps with the Canvas Extensions API, targeting the currently implemented manifest schema 1 and host API 1 routed-page ABI.
+Build and validate Exelyn Apps with the Canvas Extensions API, targeting the currently implemented manifest schema 1 and host API 1 routed-page ABI.
 
 Use the naming layers consistently:
 
-- **OpenHands Apps** - customer-facing category for interfaces people discover, install, enable, and open.
+- **Exelyn Apps** - customer-facing category for interfaces people discover, install, enable, and open.
 - **Apps for Agent Canvas** - product phrasing that clarifies where apps run.
 - **Canvas Extensions API** - developer platform used to build apps.
 - **Canvas extension package** - technical artifact containing `canvas-extension.json` and its entrypoint.
-- **OpenHands Extensions** - ecosystem and repository umbrella for apps, skills, plugins, automations, and integrations.
+- **Exelyn Extensions** - ecosystem and repository umbrella for apps, skills, plugins, automations, and integrations.
 
 Use current product labels in user-facing instructions: **Apps for Agent Canvas**, **Add app**, **Installed apps**, **App source**, **Enable trusted app**, and **Build an app**. Keep technical identifiers such as `canvas-extension.json`, `/api/canvas-extensions/*`, `host.extension`, and `/extensions/*` unchanged unless the target implementation changes them.
 
@@ -43,7 +43,7 @@ Start by locating the target directory instead of assuming the current workspace
 
 Make an early architecture decision: browser-only App, Agent Server-integrated App, package-owned managed-backend App, manual/deployment-owned Sidecar App, or explicitly deployment-specific App. Keep the portable host API 1 surface separate from optional Agent Server/host capabilities and deployment-owned behavior.
 
-Use the package-owned managed-backend path only when the target stack includes the lifecycle contract from [software-agent-sdk PR #5270](https://github.com/OpenHands/software-agent-sdk/pull/5270) at `ac7b322ddf7d2e0e90a3643c5e26d848236af9a3`, the bridge contract from [PR #5272](https://github.com/OpenHands/software-agent-sdk/pull/5272) at `6d9c82973e765cce4843d6a2fb52f634efa64293`, and the host version named in `references/v1-contract.md`. Until a release containing both SDK PRs lands, those exact revisions are the minimum Agent Server implementation. Feature-detect `canvas_app_backend_bridge_v1` and `app_backend_ingress_url` through `GET /server_info`; absence is an actionable unsupported state. Do not convert manual Sidecars into managed backends unless the App owns checksum-pinned artifacts for every supported platform.
+Use the package-owned managed-backend path only when the target stack includes the lifecycle contract from [software-agent-sdk PR #5270](https://github.com/EXELYN404/exelyn-sdk/pull/5270) at `ac7b322ddf7d2e0e90a3643c5e26d848236af9a3`, the bridge contract from [PR #5272](https://github.com/EXELYN404/exelyn-sdk/pull/5272) at `6d9c82973e765cce4843d6a2fb52f634efa64293`, and the host version named in `references/v1-contract.md`. Until a release containing both SDK PRs lands, those exact revisions are the minimum Agent Server implementation. Feature-detect `canvas_app_backend_bridge_v1` and `app_backend_ingress_url` through `GET /server_info`; absence is an actionable unsupported state. Do not convert manual Sidecars into managed backends unless the App owns checksum-pinned artifacts for every supported platform.
 
 Clarify only choices that materially affect implementation:
 
@@ -64,7 +64,7 @@ Read `references/v1-contract.md` before implementing unfamiliar Canvas Extension
 
 ## Inspect current upstream behavior
 
-Treat the v1 contract as young and subject to change. Before substantial work, compare the installed or target OpenHands version with the current upstream sources when access is available:
+Treat the v1 contract as young and subject to change. Before substantial work, compare the installed or target Exelyn version with the current upstream sources when access is available:
 
 - `specs/canvas-extensions.md`
 - `src/types/canvas-extension.ts`
@@ -170,7 +170,7 @@ Use the host contract deliberately:
 - Use `host.agentServer.request({ path, method, body, headers })` for authenticated calls to the owning Agent Server.
 - Pass only root-relative request paths beginning with one `/`; never pass absolute URLs or `//` paths.
 
-Prefer [`@openhands/typescript-client`](https://github.com/OpenHands/software-agent-sdk/tree/main/clients/typescript) for bundled TypeScript integrations whenever it covers the required Agent Server API and the necessary connection inputs are available. Prefer its typed clients, models, compatibility checks, and WebSocket lifecycle over hand-written transport code. Bundle the client into the self-contained app entrypoint; never leave a bare package import or external runtime chunk.
+Prefer [`@exelyn/typescript-client`](https://github.com/EXELYN404/exelyn-sdk/tree/main/clients/typescript) for bundled TypeScript integrations whenever it covers the required Agent Server API and the necessary connection inputs are available. Prefer its typed clients, models, compatibility checks, and WebSocket lifecycle over hand-written transport code. Bundle the client into the self-contained app entrypoint; never leave a bare package import or external runtime chunk.
 
 Respect the host API 1 connection boundary:
 

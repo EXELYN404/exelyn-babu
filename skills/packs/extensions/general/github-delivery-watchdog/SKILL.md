@@ -20,7 +20,7 @@ The catalog bundle declares these exact files. Its `config.json` supplies
 `repos`, `branch_prefix`, and the saved secret name. The shared GitHub client
 resolves only that named secret. Automation owns scheduling and cancellation.
 
-Set `branch_prefix` (default `openhands/issue`), `base_branch` (defaults to the repository's default branch),
+Set `branch_prefix` (default `exelyn/issue`), `base_branch` (defaults to the repository's default branch),
 and `required_workflow_ids` when particular Actions workflows must run. The
 watchdog requires `software-factory/tests` and `software-factory/review` success
 statuses on the exact head, all other statuses and Actions passing, a current

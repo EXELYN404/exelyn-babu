@@ -1,17 +1,17 @@
 """
 Set up the Jira Cloud webhook of an event-based Jira automation.
 
-Registers a custom webhook source in OpenHands and the matching admin webhook in
+Registers a custom webhook source in Exelyn and the matching admin webhook in
 Jira Cloud. The two share a signing secret that is generated or rotated here and is
 never printed, so it does not enter the conversation. A webhook that already exists
 on both sides is updated in place and keeps its secret.
 
 Usage:
-  python3 setup_webhook.py apply  --jira-base-url URL --jira-email EMAIL --openhands-host HOST
-  python3 setup_webhook.py delete --jira-base-url URL --jira-email EMAIL --openhands-host HOST
+  python3 setup_webhook.py apply  --jira-base-url URL --jira-email EMAIL --exelyn-host HOST
+  python3 setup_webhook.py delete --jira-base-url URL --jira-email EMAIL --exelyn-host HOST
 
   --jira-token-env NAME  environment variable holding the Jira API token (default JIRA_CLOUD_KEY)
-  --source NAME          OpenHands webhook source (default "jira")
+  --source NAME          Exelyn webhook source (default "jira")
   --label LABEL          Jira label the webhook is limited to (default "create-pr")
   --jql JQL              JQL filter to use instead of the label
   --name NAME            name of the webhook in Jira
@@ -20,7 +20,7 @@ Usage:
                          it a webhook that exists on both sides keeps the one it has
 
 Environment:
-  OPENHANDS_API_KEY      API key for the OpenHands deployment
+  EXELYN_API_KEY      API key for the Exelyn deployment
   <--jira-token-env>     API token of an account with the Administer Jira permission
 
 Exit codes: 0 done, 1 failed, 2 bad arguments or environment, 3 the Jira account is
@@ -31,13 +31,13 @@ import argparse, base64, hashlib, hmac, json, os, secrets, sys, urllib.error, ur
 JIRA_EVENTS = ["jira:issue_created", "jira:issue_updated"]
 # What Jira Cloud sends: the event name in `webhookEvent`, the signature in
 # `X-Hub-Signature` as "sha256=<hex HMAC-SHA256 of the body>".
-OPENHANDS_WEBHOOK = {
+EXELYN_WEBHOOK = {
     "event_key_expr": "webhookEvent",
     "signature_header": "X-Hub-Signature",
     "signature_scheme": "hmac_sha256_hex",
 }
 # No automation listens for this event name, so the signed check starts no run.
-CHECK_EVENT = "openhands:setup_check"
+CHECK_EVENT = "exelyn:setup_check"
 
 _secret = ""
 
@@ -78,7 +78,7 @@ def _expect(what, status, body, ok=(200, 201, 204)):
     return body
 
 
-class OpenHands:
+class Exelyn:
     def __init__(self, host, api_key, source):
         self.base = host.rstrip("/") + "/api/automation/v1/webhooks"
         self.headers = {"Authorization": f"Bearer {api_key}"}
@@ -86,27 +86,27 @@ class OpenHands:
 
     def find(self):
         status, body = _call("GET", f"{self.base}?limit=100", self.headers)
-        webhooks = _expect("Listing OpenHands webhooks", status, body).get("webhooks", [])
+        webhooks = _expect("Listing Exelyn webhooks", status, body).get("webhooks", [])
         return next((w for w in webhooks if w.get("source") == self.source), None)
 
     def create(self, secret):
         payload = {"name": "Jira Cloud", "source": self.source, "webhook_secret": secret,
-                   **OPENHANDS_WEBHOOK}
+                   **EXELYN_WEBHOOK}
         status, body = _call("POST", self.base, self.headers, payload)
-        return _expect("Registering the OpenHands webhook", status, body)
+        return _expect("Registering the Exelyn webhook", status, body)
 
     def align(self, webhook):
         """Give an existing webhook the settings Jira needs; return it."""
-        wanted = {**OPENHANDS_WEBHOOK, "enabled": True}
+        wanted = {**EXELYN_WEBHOOK, "enabled": True}
         if all(webhook.get(k) == v for k, v in wanted.items()):
             return webhook
         status, body = _call("PATCH", f"{self.base}/{webhook['id']}", self.headers, wanted)
-        return _expect("Updating the OpenHands webhook", status, body)
+        return _expect("Updating the Exelyn webhook", status, body)
 
     def rotate(self, webhook):
         status, body = _call("POST", f"{self.base}/{webhook['id']}/rotate-secret", self.headers)
         if status != 200 or not isinstance(body, dict) or not body.get("webhook_secret"):
-            raise Failure(f"Rotating the OpenHands webhook secret failed: HTTP {status}")
+            raise Failure(f"Rotating the Exelyn webhook secret failed: HTTP {status}")
         return body["webhook_secret"]
 
 
@@ -176,29 +176,29 @@ def _signed_check(url, secret):
         return f"unreachable: {exc.reason}"
 
 
-def apply(args, openhands, jira):
+def apply(args, exelyn, jira):
     global _secret
     jira.require_admin()
     jql = args.jql or 'labels = "{}"'.format(args.label.replace("\\", "\\\\").replace('"', '\\"'))
-    name = args.name or f"OpenHands: issues labelled {args.label}"
-    webhook = openhands.find()
+    name = args.name or f"Exelyn: issues labelled {args.label}"
+    webhook = exelyn.find()
     # Asked before anything is written: it proves Jira serves this account the
     # webhook API, and says whether Jira already holds this webhook's secret.
     in_jira = jira.find(webhook["webhook_url"] if webhook else None)
     # A pair that exists on both sides keeps its secret, so a failure half way
-    # through cannot leave Jira signing with one OpenHands no longer accepts.
+    # through cannot leave Jira signing with one Exelyn no longer accepts.
     new_secret = args.rotate_secret or not (webhook and in_jira)
 
     if args.dry_run:
         if not webhook:
-            openhands_plan = f"register source '{args.source}'"
+            exelyn_plan = f"register source '{args.source}'"
         elif new_secret:
-            openhands_plan = "rotate the secret of the existing one"
+            exelyn_plan = "rotate the secret of the existing one"
         else:
-            openhands_plan = "keep the existing one and its secret"
+            exelyn_plan = "keep the existing one and its secret"
         return {
             "dry_run": True,
-            "openhands_webhook": openhands_plan,
+            "exelyn_webhook": exelyn_plan,
             "jira_webhook": "update the existing one" if in_jira else "create",
             "jira": {"site": jira.site, "name": name, "events": JIRA_EVENTS, "jql": jql,
                      "url": webhook["webhook_url"] if webhook else "(assigned on registration)"},
@@ -207,12 +207,12 @@ def apply(args, openhands, jira):
     payload = {"name": name, "events": JIRA_EVENTS, "excludeBody": False,
                "filters": {"issue-related-events-section": jql}}
     if webhook:
-        webhook = openhands.align(webhook)
+        webhook = exelyn.align(webhook)
         if new_secret:
-            _secret = openhands.rotate(webhook)
+            _secret = exelyn.rotate(webhook)
     else:
         _secret = secrets.token_urlsafe(32)
-        webhook = openhands.create(_secret)
+        webhook = exelyn.create(_secret)
     url = webhook["webhook_url"]
     if not url.startswith("https://"):
         raise Failure(f"Jira only delivers to HTTPS URLs, and this deployment's is {url}")
@@ -225,12 +225,12 @@ def apply(args, openhands, jira):
     except Failure as exc:
         if not new_secret:
             raise
-        raise Failure(f"{exc} OpenHands now holds a signing secret that Jira does not, so "
+        raise Failure(f"{exc} Exelyn now holds a signing secret that Jira does not, so "
                       "Jira's deliveries are refused until apply succeeds; run it again once "
                       "the cause is fixed.", exc.code) from exc
 
     return {
-        "openhands_webhook": {"id": webhook["id"], "source": webhook["source"], "url": url},
+        "exelyn_webhook": {"id": webhook["id"], "source": webhook["source"], "url": url},
         "jira_webhook": {"id": hook_id, "action": action, "name": name,
                          "events": JIRA_EVENTS, "jql": jql},
         "signing_secret": "new" if new_secret else "unchanged",
@@ -239,14 +239,14 @@ def apply(args, openhands, jira):
     }
 
 
-def delete(args, openhands, jira):
+def delete(args, exelyn, jira):
     jira.require_admin()
-    webhook = openhands.find()
+    webhook = exelyn.find()
     if not webhook:
         return {"deleted_jira_webhooks": [],
-                "note": f"No OpenHands webhook with source '{args.source}', so no Jira webhook to match."}
+                "note": f"No Exelyn webhook with source '{args.source}', so no Jira webhook to match."}
     return {"deleted_jira_webhooks": [jira.delete(h) for h in jira.find(webhook["webhook_url"])],
-            "note": "The OpenHands webhook is left in place; it receives nothing now."}
+            "note": "The Exelyn webhook is left in place; it receives nothing now."}
 
 
 def main():
@@ -254,7 +254,7 @@ def main():
     parser.add_argument("action", choices=["apply", "delete"])
     parser.add_argument("--jira-base-url", required=True)
     parser.add_argument("--jira-email", required=True)
-    parser.add_argument("--openhands-host", required=True)
+    parser.add_argument("--exelyn-host", required=True)
     parser.add_argument("--jira-token-env", default="JIRA_CLOUD_KEY")
     parser.add_argument("--source", default="jira")
     parser.add_argument("--label", default="create-pr")
@@ -264,22 +264,22 @@ def main():
     parser.add_argument("--rotate-secret", action="store_true")
     args = parser.parse_args()
 
-    api_key = os.environ.get("OPENHANDS_API_KEY", "")
+    api_key = os.environ.get("EXELYN_API_KEY", "")
     token = os.environ.get(args.jira_token_env, "")
     try:
         if not api_key:
-            raise Failure("OPENHANDS_API_KEY is not set.", code=2)
+            raise Failure("EXELYN_API_KEY is not set.", code=2)
         if not token:
             raise Failure(f"{args.jira_token_env} is not set. Store the Jira API token as an "
-                          "OpenHands secret and name it in the command.", code=2)
+                          "Exelyn secret and name it in the command.", code=2)
         if urllib.parse.urlparse(args.jira_base_url).scheme != "https":
             raise Failure("--jira-base-url must be an https:// URL.", code=2)
-        if urllib.parse.urlparse(args.openhands_host).scheme != "https":
-            raise Failure("--openhands-host must be an https:// URL: Jira only delivers "
+        if urllib.parse.urlparse(args.exelyn_host).scheme != "https":
+            raise Failure("--exelyn-host must be an https:// URL: Jira only delivers "
                           "webhooks over HTTPS.", code=2)
-        openhands = OpenHands(args.openhands_host, api_key, args.source)
+        exelyn = Exelyn(args.exelyn_host, api_key, args.source)
         jira = Jira(args.jira_base_url, args.jira_email, token)
-        result = (apply if args.action == "apply" else delete)(args, openhands, jira)
+        result = (apply if args.action == "apply" else delete)(args, exelyn, jira)
     except Failure as exc:
         print(_redact(str(exc)), file=sys.stderr)
         sys.exit(exc.code)

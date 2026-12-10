@@ -4,7 +4,9 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const DIR = path.join(ROOT, 'memory', 'traces');
+const DIR = process.env.EXELYN_TRACE_DIR
+  ? path.resolve(process.env.EXELYN_TRACE_DIR)
+  : path.join(ROOT, 'memory', 'traces');
 
 function newSessionId(prefix = 'run') {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;

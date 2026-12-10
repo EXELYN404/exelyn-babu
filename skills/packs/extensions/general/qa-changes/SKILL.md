@@ -100,7 +100,7 @@ The goal: the change can be reviewed **by observation, not by reading code.**
    save the files where the run keeps its artifacts, say where to find them,
    and describe in text what each capture shows. In the `qa-changes` GitHub
    Action that is `$GITHUB_WORKSPACE/output/`, the parent of the PR checkout
-   you work in, which the action uploads as the `openhands-qa-changes-logs`
+   you work in, which the action uploads as the `exelyn-qa-changes-logs`
    artifact; a relative `output/` inside the checkout is not uploaded.
 
 Keep it proportional: capture the screens the PR actually touches, not the whole

@@ -25,7 +25,7 @@ Where `WORKSPACE_BASE_ROOT` is derived by going two levels up from the
 Example on a local install:
 
 ```
-~/.openhands/workspaces/automation-state/slack_poller_abc12345-….json
+~/.exelyn/workspaces/automation-state/slack_poller_abc12345-….json
 ```
 
 The `automation_id` is read from the `AUTOMATION_EVENT_PAYLOAD` environment
@@ -67,7 +67,7 @@ Value: **ConversationRecord**
 {
   // Required fields
   "conversation_id": "550e8400-e29b-41d4-a716-446655440000",
-                                      // OpenHands conversation UUID
+                                      // Exelyn conversation UUID
   "channel_id":      "C0123456789", // Slack channel ID
   "thread_ts":       "1716576000.000100",
                                       // Slack thread root timestamp
@@ -75,7 +75,7 @@ Value: **ConversationRecord**
   "status":          "active",      // "active" | "watching" | "closed"
   "last_activity":   1716576060.0,   // float Unix timestamp of the last time the
                                       // script created, resumed, or summarized the
-                                      // OpenHands conversation
+                                      // Exelyn conversation
 
   // Follow-up polling fields
   "last_seen_reply_ts": "1716576000.000100",

@@ -9,13 +9,13 @@ Each command prints one JSON document on stdout and exits non-zero on failure.
   factory.py tag ID [ID ...]
   factory.py verify ID [ID ...] [--no-wait ID ...] [--timeout SECONDS]
   factory.py status ID [ID ...]
-  factory.py prs --repos owner/a [--branch-prefix openhands/agents-md]
+  factory.py prs --repos owner/a [--branch-prefix exelyn/agents-md]
   factory.py reset-token
 
 Environment:
-  OPENHANDS_HOST                  automation host, as the openhands-automation skill determines it
-  OPENHANDS_API_KEY               Bearer auth (OpenHands Cloud)
-  OPENHANDS_AUTOMATION_API_KEY    X-Session-API-Key auth (local Agent Canvas; SESSION_API_KEY also works)
+  EXELYN_HOST                  automation host, as the exelyn-automation skill determines it
+  EXELYN_API_KEY               Bearer auth (Exelyn Cloud)
+  EXELYN_AUTOMATION_API_KEY    X-Session-API-Key auth (local Agent Canvas; SESSION_API_KEY also works)
   GITHUB_PERSONAL_ACCESS_TOKEN    GitHub token; read, never printed
   GITLAB_TOKEN                    GitLab token; read, never printed
   FACTORY_EXTENSIONS              catalog checkout; defaults to the package this script ships in
@@ -40,7 +40,7 @@ from pathlib import Path
 TOKEN_SECRETS = {"github": "GITHUB_PERSONAL_ACCESS_TOKEN", "gitlab": "GITLAB_TOKEN"}
 TOKEN_SECRET = TOKEN_SECRETS["github"]
 GITLAB_API_URL = "https://gitlab.com/api/v4"
-EXTENSIONS_URL = "https://github.com/OpenHands/extensions"
+EXTENSIONS_URL = "https://github.com/EXELYN404/exelyn-skills"
 PLACEHOLDER_RE = re.compile(r"\{\{([a-z]+)\.([A-Za-z0-9_.]+)\}\}")
 STATIONS = {
     "github": (
@@ -74,22 +74,22 @@ class FactoryError(Exception):
 
 
 def _host() -> str:
-    host = os.environ.get("OPENHANDS_HOST", "").rstrip("/")
+    host = os.environ.get("EXELYN_HOST", "").rstrip("/")
     if not host:
-        raise FactoryError("set OPENHANDS_HOST (see the openhands-automation skill)")
+        raise FactoryError("set EXELYN_HOST (see the exelyn-automation skill)")
     return host
 
 
 def _auth() -> dict:
     local = urllib.parse.urlparse(_host()).hostname in ("localhost", "127.0.0.1", "::1")
-    session = os.environ.get("OPENHANDS_AUTOMATION_API_KEY") or os.environ.get("SESSION_API_KEY")
-    bearer = os.environ.get("OPENHANDS_API_KEY")
+    session = os.environ.get("EXELYN_AUTOMATION_API_KEY") or os.environ.get("SESSION_API_KEY")
+    bearer = os.environ.get("EXELYN_API_KEY")
     if session and (local or not bearer):
         return {"X-Session-API-Key": session}
     if bearer:
         return {"Authorization": f"Bearer {bearer}"}
     raise FactoryError(
-        "no automation API key: name OPENHANDS_API_KEY or OPENHANDS_AUTOMATION_API_KEY"
+        "no automation API key: name EXELYN_API_KEY or EXELYN_AUTOMATION_API_KEY"
         " in the command so the agent server passes the saved secret in"
     )
 
@@ -152,7 +152,7 @@ def _github(path: str):
         headers={
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
-            "User-Agent": "openhands-software-factory",
+            "User-Agent": "exelyn-software-factory",
         },
     )
 
@@ -212,7 +212,7 @@ def _release_ref() -> str | None:
     try:
         from importlib.metadata import PackageNotFoundError, version
 
-        return f"v{version('openhands-extensions')}"
+        return f"v{version('exelyn-extensions')}"
     except Exception:
         return None
 
@@ -353,7 +353,7 @@ def _profile(name: str | None) -> dict:
     except FactoryError as err:
         if " -> 404" in str(err):
             raise FactoryError(
-                "OPENHANDS_HOST serves no /api/agent-profiles: on a local Agent Canvas use the"
+                "EXELYN_HOST serves no /api/agent-profiles: on a local Agent Canvas use the"
                 " Ingress URL from <RUNTIME_SERVICES>, not the automation backend"
             ) from None
         raise
@@ -423,7 +423,7 @@ def preflight(args) -> dict:
     try:
         out["profile"] = _profile(args.profile)
     except FactoryError as err:
-        if "OPENHANDS_HOST" in str(err):
+        if "EXELYN_HOST" in str(err):
             raise
         out["profile"] = {"error": str(err)}
     out["github_login"] = None
@@ -821,7 +821,7 @@ def main() -> int:
     p.set_defaults(func=status)
     p = sub.add_parser("prs")
     p.add_argument("--repos", required=True)
-    p.add_argument("--branch-prefix", default="openhands/agents-md")
+    p.add_argument("--branch-prefix", default="exelyn/agents-md")
     p.set_defaults(func=prs)
     p = sub.add_parser("reset-token")
     p.add_argument("--provider", choices=tuple(STATIONS), default="github")

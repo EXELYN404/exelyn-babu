@@ -1,7 +1,7 @@
 ---
 name: software-factory
 description: >
-  Set up an OpenHands software factory on GitHub or GitLab: choose the code host,
+  Set up an Exelyn software factory on GitHub or GitLab: choose the code host,
   repositories or projects, and (for GitHub) ticket source; create issue-to-PR/MR,
   review and triage/refinement stations from the automation catalog. Ask whether
   GitLab can reach the deployment before choosing polling or signed webhooks,
@@ -46,24 +46,24 @@ item refiner comments on labelled issues. Bitbucket is not part of this flow.
 `scripts/factory.py` in this skill's directory does every catalog and API step
 and prints one JSON document; it exits non-zero with `{"error": ...}` on
 failure. Its usage is below: do not read its source, and do not load the
-`openhands-automation` skill for Phase 1.
+`exelyn-automation` skill for Phase 1.
 
-Set `OPENHANDS_HOST` to the **Ingress** URL in `<RUNTIME_SERVICES>` on a local
+Set `EXELYN_HOST` to the **Ingress** URL in `<RUNTIME_SERVICES>` on a local
 Agent Canvas (it serves both `/api/automation` and `/api`; the automation
-backend URL does not), or to `<HOST>` on OpenHands Cloud. Run every command
+backend URL does not), or to `<HOST>` on Exelyn Cloud. Run every command
 with only the selected code host's token:
 
 ```bash
 # GitHub
 GITHUB_PERSONAL_ACCESS_TOKEN="$GITHUB_PERSONAL_ACCESS_TOKEN" \
-OPENHANDS_AUTOMATION_API_KEY="$OPENHANDS_AUTOMATION_API_KEY" \
-OPENHANDS_API_KEY="$OPENHANDS_API_KEY" \
+EXELYN_AUTOMATION_API_KEY="$EXELYN_AUTOMATION_API_KEY" \
+EXELYN_API_KEY="$EXELYN_API_KEY" \
 python3 <this skill's directory>/scripts/factory.py <command> ...
 
 # GitLab (instead of the GitHub command)
 GITLAB_TOKEN="$GITLAB_TOKEN" \
-OPENHANDS_AUTOMATION_API_KEY="$OPENHANDS_AUTOMATION_API_KEY" \
-OPENHANDS_API_KEY="$OPENHANDS_API_KEY" \
+EXELYN_AUTOMATION_API_KEY="$EXELYN_AUTOMATION_API_KEY" \
+EXELYN_API_KEY="$EXELYN_API_KEY" \
 python3 <this skill's directory>/scripts/factory.py <command> ...
 ```
 
@@ -84,7 +84,7 @@ no provider flag. GitHub needs neither flag.
 | `$F tag ID...` | Adds the `software-factory` tag to automations created outside the script, so the Automations list can filter to the factory. Lists any it could not tag under `not_tagged`, each with its `reason`. |
 | `$F verify ID... [--no-wait ID...]` | Polling stations dispatch once and enable only after `COMPLETED`; event stations are enabled without a synthetic dispatch and return `AWAITING_EVENT`. An event station is not end-to-end verified until a real signed delivery completes. `--no-wait` skips the wait for cron stations. |
 | `$F status ID...` | The latest run of each. |
-| `$F prs --repos a/b [--branch-prefix P]` | Open pull requests whose branch starts with `P` (default `openhands/agents-md`, the AGENTS.md maintainer's). |
+| `$F prs --repos a/b [--branch-prefix P]` | Open pull requests whose branch starts with `P` (default `exelyn/agents-md`, the AGENTS.md maintainer's). |
 | `$F reset-token [--provider gitlab]` | Deletes only the selected provider's saved token (local Agent Canvas), after the user agrees to replace it. |
 
 `create` and `verify` return each automation's `url`, its page in Agent Canvas.
@@ -110,7 +110,7 @@ active one.
   argument or file.
 - **Failures**: if `create` fails, its output lists the stations it already
   created; report them with the error and ask whether to retry or delete them
-  (`DELETE ${OPENHANDS_HOST}/api/automation/v1/{id}`).
+  (`DELETE ${EXELYN_HOST}/api/automation/v1/{id}`).
 - **Existing stations**: a station `create` reports under `existing` was already
   set up by an earlier run and was left unchanged. Say so rather than presenting
   it as new, and change it with `$F tune` if the user wants different settings.
@@ -126,13 +126,13 @@ active one.
 
 ## GitLab event-source setup (only when the user chooses events)
 
-Recommend **polling** (`*/15 * * * *`, catalog default) when OpenHands is
+Recommend **polling** (`*/15 * * * *`, catalog default) when Exelyn is
 local/private, GitLab cannot reach its HTTPS webhook URL, the backend lacks
 `event` in `triggerKinds`, or GitLab lacks signing tokens. Polling scans the
 backlog and retries unfinished tasks; event mode responds to the delivered
 issue/MR promptly but requires a reachable deployment and a signed source.
 Never claim an event automation will work just because the GitLab instance is
-reachable *from* OpenHands: delivery must work in the opposite direction.
+reachable *from* Exelyn: delivery must work in the opposite direction.
 
 For a public deployment whose preflight advertises event triggers, offer the
 user polling or event mode and let them choose. **Before** creating an event
@@ -172,21 +172,21 @@ token in chat, and do not register a webhook on their behalf:
 
 If the Events form has no scheme selector, **show the user** this alternative
 request to run locally with their own token, using their existing
-`OPENHANDS_HOST` and auth header. Never execute it with their signing secret:
+`EXELYN_HOST` and auth header. Never execute it with their signing secret:
 
 ```bash
 read -rsp 'GitLab signing token: ' GITLAB_SIGNING_TOKEN; echo
 export GITLAB_SIGNING_TOKEN
 jq -n '{name:"GitLab factory events",source:"gitlab-factory",event_key_expr:"object_kind",signature_header:"webhook-signature",signature_scheme:"standard_webhooks",event_id_header:"webhook-id",webhook_secret:env.GITLAB_SIGNING_TOKEN}' |
-  curl -X POST "$OPENHANDS_HOST/api/automation/v1/webhooks" \
-    -H "Authorization: Bearer $OPENHANDS_API_KEY" \
+  curl -X POST "$EXELYN_HOST/api/automation/v1/webhooks" \
+    -H "Authorization: Bearer $EXELYN_API_KEY" \
     -H 'Content-Type: application/json' --data-binary @-
 unset GITLAB_SIGNING_TOKEN
 ```
 
 On local Canvas, replace the Authorization header with
-`X-Session-API-Key: $OPENHANDS_AUTOMATION_API_KEY` and use a **publicly
-reachable ingress URL** for `OPENHANDS_HOST`. If no public ingress exists,
+`X-Session-API-Key: $EXELYN_AUTOMATION_API_KEY` and use a **publicly
+reachable ingress URL** for `EXELYN_HOST`. If no public ingress exists,
 choose polling instead. The signing token is not `GITLAB_TOKEN` (which is an
 API credential for the worker); never put either value in a chat or URL.
 
@@ -197,8 +197,8 @@ API credential for the worker); never put either value in a chat or URL.
    or projects (`owner/repo` or `group/subgroup/project`)? For GitHub, are tickets
    in GitHub issues (default), Jira or Linear? For GitLab, is the instance
    gitlab.com (default), or what is its HTTPS `/api/v4` URL? Can your GitLab
-   instance reach your OpenHands deployment at a public HTTPS webhook URL, or
-   is OpenHands local/private-only?" Do not re-ask information already given;
+   instance reach your Exelyn deployment at a public HTTPS webhook URL, or
+   is Exelyn local/private-only?" Do not re-ask information already given;
    if reachability is unknown, ask rather than assume that GitLab can deliver
    webhooks. If the user names a self-managed GitLab instance without its API
    URL, get that URL before proceeding. Everything else uses catalog defaults
@@ -281,16 +281,16 @@ Write one short message, in this order:
 
    | Automation | What it does / how to trigger a test | Trigger | Status |
    |---|---|---|---|
-   | [Issue to MR](<url>) | Label an open issue `openhands` -> draft MR | every 15 minutes | on |
-   | [MR reviewer](<url>) | Label an open, non-draft MR `openhands-review` -> review note (no approval) | every 15 minutes | on |
-   | [Work item refiner](<url>) | Label an open issue `openhands-refine` -> questions and recommendations note | every 15 minutes | on |
+   | [Issue to MR](<url>) | Label an open issue `exelyn` -> draft MR | every 15 minutes | on |
+   | [MR reviewer](<url>) | Label an open, non-draft MR `exelyn-review` -> review note (no approval) | every 15 minutes | on |
+   | [Work item refiner](<url>) | Label an open issue `exelyn-refine` -> questions and recommendations note | every 15 minutes | on |
 
    Replace each example trigger with the actual station's `trigger`: show
    `signed issue/MR webhook` only when that station uses event mode, never
    both options in one row. For event stations, say `AWAITING_EVENT` means
    enabled but not yet tested with a real delivery, not a successful dry run.
    To test the reviewer on the MR created by issue-to-MR, mark that draft MR
-   ready first, then label it `openhands-review`. For GitHub, similarly name
+   ready first, then label it `exelyn-review`. For GitHub, similarly name
    each installed issue/PR trigger and outcome: labelled issue -> draft PR;
    labelled or requested non-draft PR -> review; open issue -> triage. For
    Jira or Linear, use the ticket source skill's actual trigger. Status is
@@ -319,13 +319,13 @@ each with its current value. Apply, then return to the Checkpoint.
 
 | Setting | Default | `--set` / option |
 |---|---|---|
-| Issue trigger label (GitHub or GitLab) | `openhands` | `github-issue-to-pr.triggerLabel` / `gitlab-issue-to-mr.triggerLabel` |
+| Issue trigger label (GitHub or GitLab) | `exelyn` | `github-issue-to-pr.triggerLabel` / `gitlab-issue-to-mr.triggerLabel` |
 | Draft or ready PR/MR | `draft` | GitHub: `pullRequestMode`; GitLab: `gitlab-issue-to-mr.mergeRequestMode` |
-| Branch prefix | `openhands/issue` | `github-issue-to-pr.branchPrefix` / `gitlab-issue-to-mr.branchPrefix` |
-| GitHub PR review | label `openhands-review`, reviewer `all-hands-bot` | `github-pr-reviewer.triggerLabel`, `triggerReviewer` |
+| Branch prefix | `exelyn/issue` | `github-issue-to-pr.branchPrefix` / `gitlab-issue-to-mr.branchPrefix` |
+| GitHub PR review | label `exelyn-review`, reviewer `all-hands-bot` | `github-pr-reviewer.triggerLabel`, `triggerReviewer` |
 | GitHub review tone and human reviewers | `concise`, none | `reviewTone`, `maintainers` |
-| GitLab MR review label | `openhands-review` | `gitlab-mr-reviewer.triggerLabel` |
-| GitLab issue refinement label | `openhands-refine` | `gitlab-prd-refiner.triggerLabel` |
+| GitLab MR review label | `exelyn-review` | `gitlab-mr-reviewer.triggerLabel` |
+| GitLab issue refinement label | `exelyn-refine` | `gitlab-prd-refiner.triggerLabel` |
 | GitLab API URL | `https://gitlab.com/api/v4` | `--gitlab-api-url URL` on preflight/create/tune (use same instance) |
 | Schedules and timezone | GitHub per manifest; GitLab polling `*/15 * * * *`; `UTC` | `ID.schedule`, `timezone` on cron stations only |
 | GitLab trigger | polling by default | `$F tune --trigger event --event-source <registered-source>` or `--trigger cron` |
@@ -334,7 +334,7 @@ each with its current value. Apply, then return to the Checkpoint.
 Apply:
 
 - Schedule or timezone only, on a cron station:
-  `PATCH ${OPENHANDS_HOST}/api/automation/v1/{id}` with `{"trigger": {...}}`.
+  `PATCH ${EXELYN_HOST}/api/automation/v1/{id}` with `{"trigger": {...}}`.
 - Jira or Linear station settings: change them as its skill describes.
 - Trigger mode or any setting fixed at creation: `$F tune --repos <repos>
   --ids <id>` (add the GitLab provider and instance URL flags when selected),
@@ -359,9 +359,9 @@ has no add-on stations in this skill.
 - **AGENTS.md maintainer** (`github-agents-md-maintainer`): nothing. Verify it
   with `--no-wait`; its run opens one `AGENTS.md` pull request per repository.
 - **QA changes**: which base branch (default `main`). Offer QA only if
-  `preflight` reports it `ok` and the `openhands-automation` webhook
+  `preflight` reports it `ok` and the `exelyn-automation` webhook
   reachability check passes. It has no bundle, so the script cannot create it:
-  create it as the `openhands-automation` skill describes for an
+  create it as the `exelyn-automation` skill describes for an
   event-triggered prompt preset, with its manifest `prompt` and `filter`, one
   per repository (it takes a single `repository`). It runs only on pull request
   events, so leave it enabled and skip `verify`.

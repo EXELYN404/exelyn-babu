@@ -2,7 +2,7 @@
 name: github-pr-reviewer
 description: >
   Create an automation that reviews GitHub pull requests when a configured
-  reviewer is requested or a trigger label is applied. Starts one OpenHands
+  reviewer is requested or a trigger label is applied. Starts one Exelyn
   review conversation per request with the pull request's exact head checked
   out, and publishes the review to GitHub.
 triggers:
@@ -20,7 +20,7 @@ reviewer-request events and scheduled label scans. The manual upload flow below
 remains for existing deployments and is deprecated for new installations.
 
 Create a cron automation that watches one or more GitHub repositories for pull
-requests with a review trigger label, starts an OpenHands review conversation
+requests with a review trigger label, starts an Exelyn review conversation
 once per label event, and publishes the AI review to GitHub.
 Windows PowerShell equivalents for the setup, packaging, upload, and API-check shell snippets are in `references/windows.md`.
 
@@ -226,7 +226,7 @@ as sole proof.
 Every review ends with the LLM profile and model of the conversation that wrote
 it, after the verdict: `LLM profile: <profile> · Model: <model>`. The agent does
 not write this footer. The prompt gives it a hidden marker naming its own
-conversation, `<!-- openhands-review-run: <conversation-id> -->`, to copy under
+conversation, `<!-- exelyn-review-run: <conversation-id> -->`, to copy under
 the disclosure, and the deterministic script appends the footer to the reviews
 that carry exactly that marker and no other. Login, head, and submission time
 cannot tell two automations that share a bot account apart, so a review without
@@ -259,7 +259,7 @@ automatically.
 
 ### Required secret
 
-Verify that the following secret is set in **OpenHands Settings -> Secrets**:
+Verify that the following secret is set in **Exelyn Settings -> Secrets**:
 
 | Secret name | Token type | Minimum permissions |
 |---|---|---|
@@ -274,7 +274,7 @@ requesting the handoff.
 
 When several repositories are monitored, the token must cover all of them.
 
-On OpenHands Cloud and Enterprise, the Agent Canvas catalog template needs no
+On Exelyn Cloud and Enterprise, the Agent Canvas catalog template needs no
 saved secret when GitHub is connected under Settings -> Integrations: a secret
 saved under the configured name is used if present, otherwise the connected
 account's token, and the review is published by that account. The requested
@@ -301,7 +301,7 @@ Follow these steps in order.
 Run the `curl` check above.
 
 - If absent: *"GITHUB_PERSONAL_ACCESS_TOKEN is not set. Please add it in
-  OpenHands Settings -> Secrets."* Stop.
+  Exelyn Settings -> Secrets."* Stop.
 - If the API returns `{"message": "Bad credentials"}`: tell the user the
   token is invalid and ask them to update it. Stop.
 
@@ -336,7 +336,7 @@ automation.
 ### Step 3 - Collect trigger label
 
 Ask: *"Which PR label should trigger a review?
-(Press Enter for the default: `openhands-review`.)"*
+(Press Enter for the default: `exelyn-review`.)"*
 
 Record the answer as `TRIGGER_LABEL`. If the label does not exist yet, tell the
 user that GitHub will still record the event once the label is created and
@@ -386,12 +386,12 @@ substitutions near the top of the file:
 | Placeholder | Replace with |
 |---|---|
 | `REPOS = ["owner/repo"]` | `REPOS = ["{owner_repo}", ...]` - one entry per repository collected in Step 2 |
-| `TRIGGER_LABEL = "openhands-review"` | `TRIGGER_LABEL = "{trigger_label}"` |
+| `TRIGGER_LABEL = "exelyn-review"` | `TRIGGER_LABEL = "{trigger_label}"` |
 | `REVIEW_TONE = "thorough"` | `REVIEW_TONE = "{review_tone}"` |
 | `REVIEW_STYLE_INSTRUCTIONS = ""` | `REVIEW_STYLE_INSTRUCTIONS = "{style_instructions}"` |
 | `REPO_REVIEW_GUIDE_PATH = ".agents/skills/custom-codereview-guide.md"` | leave unchanged to auto-load a repo review guide at this path, or set to `""` to disable |
 | `MAX_NEW_PER_RUN = 2` | leave unchanged to bound a scheduled scan to two new review conversations across all repositories, or raise it if the deployment can hold more agents at once |
-| `DEFAULT_OPENHANDS_URL = "http://localhost:8000"` | leave unchanged unless the user has a preference |
+| `DEFAULT_EXELYN_URL = "http://localhost:8000"` | leave unchanged unless the user has a preference |
 
 Use a safe string writer such as `json.dumps(value)` when inserting user-provided
 repository names, labels, or style instructions into Python string literals.
@@ -416,15 +416,15 @@ Fix any syntax errors before proceeding.
 
 Determine the Automation backend URL and auth from the `<RUNTIME_SERVICES>`
 block in your system context:
-- **OPENHANDS_HOST**: the Automation backend `url_from_agent`
-- **Auth**: `X-Session-API-Key: $OPENHANDS_AUTOMATION_API_KEY`
+- **EXELYN_HOST**: the Automation backend `url_from_agent`
+- **Auth**: `X-Session-API-Key: $EXELYN_AUTOMATION_API_KEY`
 
 ```bash
 tar -czf /tmp/pr-reviewer.tar.gz -C /tmp/pr-reviewer-build .
 
 TARBALL_PATH=$(curl -s -X POST \
-  "${OPENHANDS_HOST}/api/automation/v1/uploads?name=github-pr-reviewer" \
-  -H "X-Session-API-Key: $OPENHANDS_AUTOMATION_API_KEY" \
+  "${EXELYN_HOST}/api/automation/v1/uploads?name=github-pr-reviewer" \
+  -H "X-Session-API-Key: $EXELYN_AUTOMATION_API_KEY" \
   -H "Content-Type: application/gzip" \
   --data-binary @/tmp/pr-reviewer.tar.gz \
   | python3 -c "import json,sys; print(json.load(sys.stdin)['tarball_path'])")
@@ -435,8 +435,8 @@ echo "Uploaded: $TARBALL_PATH"
 ### Step 8 - Register the automation
 
 ```bash
-curl -s -X POST "${OPENHANDS_HOST}/api/automation/v1" \
-  -H "X-Session-API-Key: $OPENHANDS_AUTOMATION_API_KEY" \
+curl -s -X POST "${EXELYN_HOST}/api/automation/v1" \
+  -H "X-Session-API-Key: $EXELYN_AUTOMATION_API_KEY" \
   -H "Content-Type: application/json" \
   -d "{
     \"name\": \"GitHub PR Reviewer: {repo_summary} label {trigger_label}\",
@@ -466,7 +466,7 @@ Tell the user:
 > - Review tone: `{tone}`
 > - Polling schedule: `{cron_schedule}`
 > - State file per repository:
->   `~/.openhands/workspaces/automation-state/github_pr_reviewer_label_event_{id}_{owner}__{repo}.json`
+>   `~/.exelyn/workspaces/automation-state/github_pr_reviewer_label_event_{id}_{owner}__{repo}.json`
 >
 > Apply the `{trigger_label}` label to a pull request to queue a review. Each
 > label event is processed once. To request another review, remove and re-apply
@@ -499,7 +499,7 @@ For each repository:
      paths, and symlinks skipped rather than materialised.
    - Records `default` and the concrete model from the server settings already
      used to start the conversation, for the review footer.
-   - Starts an OpenHands conversation **whose working directory is the parent
+   - Starts an Exelyn conversation **whose working directory is the parent
      of that `repo/` directory**, under an id chosen before it starts, with a review prompt
      carrying PR metadata, the exact head SHA, label event details, the
      requirement to re-fetch the current mutable GitHub state before deciding

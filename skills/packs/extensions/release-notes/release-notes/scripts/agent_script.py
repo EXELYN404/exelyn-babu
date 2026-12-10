@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Generate release notes with an OpenHands agent.
+"""Generate release notes with an Exelyn agent.
 
 This script collects structured release metadata from GitHub, then asks an
-OpenHands agent to make editorial decisions about which changes matter, which
+Exelyn agent to make editorial decisions about which changes matter, which
 PRs belong together, and how to phrase the final release notes.
 
 Environment Variables:
@@ -25,10 +25,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from openhands.sdk import LLM, Agent, AgentContext, Conversation, get_logger
-from openhands.sdk.skills import load_project_skills
-from openhands.sdk.conversation import get_agent_final_response
-from openhands.tools.preset.default import get_default_condenser, get_default_tools
+from exelyn.sdk import LLM, Agent, AgentContext, Conversation, get_logger
+from exelyn.sdk.skills import load_project_skills
+from exelyn.sdk.conversation import get_agent_final_response
+from exelyn.tools.preset.default import get_default_condenser, get_default_tools
 
 script_dir = Path(__file__).parent
 sys.path.insert(0, str(script_dir))

@@ -36,7 +36,7 @@ environment variable, stripping `automation-runs/{run_id}`.
 Example on a local install:
 
 ```
-~/.openhands/workspaces/automation-state/gitlab_issue_to_mr_abc12345-..._myorg__backend.json
+~/.exelyn/workspaces/automation-state/gitlab_issue_to_mr_abc12345-..._myorg__backend.json
 ```
 
 The `automation_id` is read from the `AUTOMATION_EVENT_PAYLOAD` environment
@@ -50,7 +50,7 @@ variable, field `automation_id`.
 {
   "version": 1,
   "project": "group/project",
-  "trigger_label": "openhands",
+  "trigger_label": "exelyn",
   "updated_at": 1717200000.0,
   "tasks": {}
 }
@@ -79,7 +79,7 @@ Value: **TaskRecord**
   "web_url": "https://gitlab.com/group/project/-/issues/42",
   "base_branch": "main",
   "base_sha": "0123456789abcdef...",
-  "branch": "openhands/issue-42",
+  "branch": "exelyn/issue-42",
   "status": "active",
   "conversation_id": "conv_abc123",
   "workspace_dir": "/workspace/issue-to-mr/group__project/issue-42-123456789",
@@ -104,7 +104,7 @@ Value: **TaskRecord**
 | `base_sha` | start | The commit the clone starts from; commits are counted against it |
 | `branch` | start | The branch the merge request is opened from |
 | `status` | throughout | See the lifecycle below |
-| `conversation_id` | start | The OpenHands conversation doing the work |
+| `conversation_id` | start | The Exelyn conversation doing the work |
 | `workspace_dir` | start | The clone. Removed, and the field dropped, once the task ends |
 | `last_activity` | throughout | Drives the debounce, the two-hour abandonment, and the stalled-claim release |
 | `finalize_attempts` | finalize | How many times pushing and opening the merge request has been tried |

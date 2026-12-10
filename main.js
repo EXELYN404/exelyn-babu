@@ -494,6 +494,10 @@ Usage:
   node main.js share <id>    Cetak URL share trace sesi
   node main.js trace [list|show <id>]  Lihat trace agent
   node main.js eval <id>    Ringkas kualitas trace
+  node main.js eval --from-trace <id>   Buat regression case dari trace
+  node main.js eval --run <id>          Jalankan regression case
+  node main.js attach <id> [--url URL]  Attach ke session daemon
+  node main.js approval <id> approve|reject  Selesaikan approval remote
   node main.js replay <id>  Replay event trace
   node main.js capabilities [stats|search <q>|profile <name>]
   node main.js toolsearch <q>  Cari tool dari katalog kapabilitas
@@ -536,6 +540,37 @@ function runCheck() {
   process.exit(0);
 }
 
+async function attachSession(args = []) {
+  const urlFlag = args.indexOf('--url');
+  const id = args.find((arg, index) => !arg.startsWith('-') && !(urlFlag >= 0 && index === urlFlag + 1));
+  const base = (urlFlag >= 0 ? args[urlFlag + 1] : process.env.EXELYN_DAEMON_URL || 'http://127.0.0.1:4096').replace(/\/$/, '');
+  const follow = args.includes('--follow') || args.includes('-f');
+  if (!id) {
+    console.error('Usage: exelyn attach <session-id> [--url URL] [--follow]');
+    process.exit(2);
+  }
+  const headers = process.env.EXELYN_SERVER_TOKEN ? { Authorization: `Bearer ${process.env.EXELYN_SERVER_TOKEN}` } : {};
+  let last = 0;
+  let status = 'running';
+  for (;;) {
+    const response = await fetch(`${base}/api/daemon/sessions/${encodeURIComponent(id)}`, { headers });
+    const state = await response.json();
+    if (!response.ok) {
+      console.error(state.error || 'Session tidak ditemukan.');
+      process.exit(1);
+    }
+    status = state.status;
+    for (const event of (state.events || []).filter((item) => Number(item.ts || 0) > last)) {
+      last = Number(event.ts || last);
+      console.log(`${new Date(event.ts).toISOString()} ${event.type} ${event.tool || ''} ${String(event.text || event.output || event.message || '').replace(/\s+/g, ' ').slice(0, 300)}`);
+    }
+    if (state.output) console.log(`\n${state.output}`);
+    if (!follow || ['done', 'cancelled', 'error'].includes(status)) break;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  return status;
+}
+
 async function bootstrap() {
   const args = process.argv.slice(2);
   if (args[0] === 'run') {
@@ -571,10 +606,34 @@ async function bootstrap() {
     process.exit(2);
   }
   if (args[0] === 'eval') {
-    if (!args[1]) { console.error('Usage: exelyn eval <trace-id>'); process.exit(2); }
+    const suite = require('./agent/eval_suite');
+    if (args[1] === '--from-trace' && args[2]) {
+      const result = suite.fromTrace(args[2]);
+      if (!result.ok) { console.error(result.error); process.exit(1); }
+      console.log(`eval created: ${result.case.id}`);
+      return;
+    }
+    if (args[1] === '--run' && args[2]) {
+      const result = await suite.run(args[2]);
+      console.log(suite.format(result));
+      process.exit(result.ok && result.pass ? 0 : 1);
+    }
+    if (!args[1]) { console.error('Usage: exelyn eval <trace-id> | --from-trace <id> | --run <id>'); process.exit(2); }
     const result = require('./agent/eval').summarize(args[1]);
     console.log(require('./agent/eval').format(result));
     process.exit(result.ok ? 0 : 1);
+  }
+  if (args[0] === 'attach') {
+    process.exit((await attachSession(args.slice(1))) === 'error' ? 1 : 0);
+  }
+  if (args[0] === 'approval') {
+    const id = args[1];
+    const decision = args[2] || 'approve';
+    if (!id) { console.error('Usage: exelyn approval <id> approve|reject'); process.exit(2); }
+    const result = require('./agent/remote_approval').resolve(id, decision, { by: 'cli' });
+    if (!result.ok) { console.error(result.error); process.exit(1); }
+    console.log(`approval ${id}: ${result.approval.status}`);
+    return;
   }
   if (args[0] === 'replay') {
     if (!args[1]) { console.error('Usage: exelyn replay <trace-id>'); process.exit(2); }

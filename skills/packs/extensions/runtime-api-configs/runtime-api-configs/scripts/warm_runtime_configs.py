@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manage warm sandbox configurations on the OpenHands Enterprise runtime-api.
+"""Manage warm sandbox configurations on the Exelyn Enterprise runtime-api.
 
 Standard-library-only CLI. Runs on any host with Python 3.9+, including
 inside the runtime-api pod on Helm installs.
@@ -11,7 +11,7 @@ Environment variables:
                       unset, list/template log in as admin and fetch the
                       'default' API key over HTTPS via /api/admin/api-keys
     ADMIN_TOKEN       Pre-obtained admin JWT; when set, skips the handshake
-    NAMESPACE         Kubernetes namespace, default 'openhands' (bootstrap only)
+    NAMESPACE         Kubernetes namespace, default 'exelyn' (bootstrap only)
 
 Exit codes:
     0  success
@@ -276,7 +276,7 @@ def _fail(msg: str, *, code: int = 1) -> None:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="warm_runtime_configs",
-        description="Manage warm sandbox configurations on OpenHands Enterprise.",
+        description="Manage warm sandbox configurations on Exelyn Enterprise.",
     )
     sub = p.add_subparsers(dest="command", required=True)
 
@@ -310,7 +310,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     b.add_argument(
         "--namespace", "-n",
-        default=os.environ.get("NAMESPACE", "openhands"),
+        default=os.environ.get("NAMESPACE", "exelyn"),
         help="Kubernetes namespace (default: %(default)s).",
     )
     b.add_argument(

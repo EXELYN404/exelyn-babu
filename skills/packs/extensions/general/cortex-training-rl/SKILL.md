@@ -1,11 +1,11 @@
 ---
 name: cortex-training-rl
 description: >-
-  Run reinforcement-learning post-training of a model inside the OpenHands
+  Run reinforcement-learning post-training of a model inside the Exelyn
   agent harness on Snowflake Cortex Training for any Harbor training and eval
   task directories or SWE-smith code localization, and generate the reward
   convergence graph. Use when asked to launch, monitor, debug, stop, or plot an
-  OpenHands or Harbor RL run on Cortex Training.
+  Exelyn or Harbor RL run on Cortex Training.
 triggers:
 - /cortex-training-rl
 - cortex training
@@ -16,17 +16,17 @@ triggers:
 - harbor
 ---
 
-# OpenHands RL post-training on Cortex Training
+# Exelyn RL post-training on Cortex Training
 
-The trainer and the sampler run on Cortex Training GPUs (`4 training + 4 sampling H200s`). Your machine runs a CPU-only driver that executes OpenHands rollouts against a local OpenAI-compatible proxy (`ChatCompletionsProxy`) and sends the exact sampled token IDs (`loss_mask = 1` on assistant turns, `0` on prompts and tool outputs) plus verifier rewards back to Cortex for a GSPO/GRPO update.
+The trainer and the sampler run on Cortex Training GPUs (`4 training + 4 sampling H200s`). Your machine runs a CPU-only driver that executes Exelyn rollouts against a local OpenAI-compatible proxy (`ChatCompletionsProxy`) and sends the exact sampled token IDs (`loss_mask = 1` on assistant turns, `0` on prompts and tool outputs) plus verifier rewards back to Cortex for a GSPO/GRPO update.
 
 Two recipes ship in [Arctic Platform](https://github.com/Snowflake-AI-Research/Arctic-Platform):
 1. **Harbor RL (`recipes/rl/harbor` + `arctic_platform/integrations/harbor`, [PR #294](https://github.com/Snowflake-AI-Research/Arctic-Platform/pull/294)):**
-   Takes any Harbor training and eval task directories (`TRAIN_HARBOR_TASKS` and `EVAL_HARBOR_TASKS`, each task containing `instruction.md`, `environment/`, and `tests/test.sh`) and any target OpenHands agent (`HARBOR_SKILL`, `OPENHANDS_TOOLS`, `OPENHANDS_SYSTEM_PROMPT_FILE`, or `HARBOR_AGENT`). Each rollout is orchestrated by Harbor's `Trial` and scored by Harbor's `Verifier` (`tests/test.sh` $\to$ `/logs/verifier/reward.txt` or `reward.json`).
-2. **Code localization (`recipes/rl/openhands/code_localization`):**
+   Takes any Harbor training and eval task directories (`TRAIN_HARBOR_TASKS` and `EVAL_HARBOR_TASKS`, each task containing `instruction.md`, `environment/`, and `tests/test.sh`) and any target Exelyn agent (`HARBOR_SKILL`, `EXELYN_TOOLS`, `EXELYN_SYSTEM_PROMPT_FILE`, or `HARBOR_AGENT`). Each rollout is orchestrated by Harbor's `Trial` and scored by Harbor's `Verifier` (`tests/test.sh` $\to$ `/logs/verifier/reward.txt` or `reward.json`).
+2. **Code localization (`recipes/rl/exelyn/code_localization`):**
    Direct SWE-smith code localization (`file + module + function F1`, max `3.0`).
 
-- Cortex Training guides: [`docs/integrations/openhands.md`](https://github.com/snowflakedb/cortex-training/blob/main/docs/integrations/openhands.md) · [`docs/integrations/bring-your-own-agent.md`](https://github.com/snowflakedb/cortex-training/blob/main/docs/integrations/bring-your-own-agent.md)
+- Cortex Training guides: [`docs/integrations/exelyn.md`](https://github.com/snowflakedb/cortex-training/blob/main/docs/integrations/exelyn.md) · [`docs/integrations/bring-your-own-agent.md`](https://github.com/snowflakedb/cortex-training/blob/main/docs/integrations/bring-your-own-agent.md)
 - Harbor recipe guide: [`recipes/rl/harbor/README.md`](https://github.com/Snowflake-AI-Research/Arctic-Platform/blob/main/recipes/rl/harbor/README.md). Its Snowflake sandbox environment (`HARBOR_ENV=snowflake`) ships in Arctic Platform.
 
 ## Rules
@@ -50,15 +50,15 @@ export ARCTIC_CORTEX_SCHEMA=$(jq -r .schema "$cfg") ARCTIC_CORTEX_PAT=$(jq -r .p
 cortex-training capacity                              # available_gpus must be at least 8
 cortex-training list --status running                 # check for live jobs
 pgrep -af 'run_qwen35_4b.sh|skyrl.train'              # live driver on this host?
-tmux ls 2>/dev/null | grep -c '^openhands-'           # leaked rollout sessions
+tmux ls 2>/dev/null | grep -c '^exelyn-'           # leaked rollout sessions
 cat /proc/sys/kernel/pty/nr /proc/sys/kernel/pty/max  # ptys in use / limit
-df -h "${OPENHANDS_WORKSPACE:-/tmp/testbed}"          # workspace disk
+df -h "${EXELYN_WORKSPACE:-/tmp/testbed}"          # workspace disk
 ```
 
-If no run is live and `openhands-*` tmux sessions remain, clear them before launching:
+If no run is live and `exelyn-*` tmux sessions remain, clear them before launching:
 
 ```bash
-tmux ls -F '#{session_name}' 2>/dev/null | grep '^openhands-' | xargs -r -n1 tmux kill-session -t
+tmux ls -F '#{session_name}' 2>/dev/null | grep '^exelyn-' | xargs -r -n1 tmux kill-session -t
 ```
 
 ### 2. Prepare data
@@ -78,14 +78,14 @@ export SKYRL_HOME=$PWD/SkyRL
     --export-swe-smith-to ~/data/swe-smith-harbor-tasks \
     --out ~/data/harbor-rl
   ```
-- **Direct SWE-smith code localization (`recipes/rl/openhands/code_localization`):**
+- **Direct SWE-smith code localization (`recipes/rl/exelyn/code_localization`):**
   ```bash
-  uv run recipes/rl/openhands/code_localization/prepare_data.py
+  uv run recipes/rl/exelyn/code_localization/prepare_data.py
   ```
 
 ### 3. Launch detached
 
-Always launch on a dedicated tmux socket (`-L "$RUN_NAME"`) with `TMUX` and `TMUX_PANE` unset so `libtmux` inside OpenHands does not attach to the launcher's tmux server.
+Always launch on a dedicated tmux socket (`-L "$RUN_NAME"`) with `TMUX` and `TMUX_PANE` unset so `libtmux` inside Exelyn does not attach to the launcher's tmux server.
 
 **Harbor RL (`recipes/rl/harbor/run_qwen35_4b.sh`):**
 
@@ -99,7 +99,7 @@ export HARBOR_SKILL=/path/to/SKILL.md   # optional: ":"-separated SKILL.md paths
 # SWE-smith tasks clone from GitHub, so egress_eai must name an external access integration that allows github.com.
 export HARBOR_ENV_KWARGS='{"base_image": "sandbox-base", "connection": "MY_CONN", "role": "MY_ROLE", "egress_eai": "MY_GITHUB_EAI"}'
 export ARCTIC_CORTEX_JOB_COMMENT="<your name> harbor rl - ask before cancelling"
-export LOGGER=console OPENHANDS_WORKSPACE=/path/with/space STARTUP_TIMEOUT=14400
+export LOGGER=console EXELYN_WORKSPACE=/path/with/space STARTUP_TIMEOUT=14400
 mkdir -p "$CKPT_DIR"
 
 tmux -L "$RUN_NAME" new-session -d -s train \
@@ -111,25 +111,25 @@ To evaluate during training, append `trainer.eval_before_train=true trainer.eval
 
 Before it provisions GPUs, the launcher runs the first training task once in its sandbox with an agent that does nothing. If the sandbox, the Dockerfile replay, or the verifier fails, it exits with the cause and no Cortex job is created; see [references/troubleshooting.md](references/troubleshooting.md).
 
-Optional environment variables to target any OpenHands configuration or Harbor sandbox:
-- `OPENHANDS_TOOLS`: comma-separated OpenHands tools (e.g. `terminal,task_tracker`). The Harbor recipe has no `file_editor`, because it would edit the driver's filesystem instead of the sandbox's.
-- `OPENHANDS_SYSTEM_PROMPT_FILE`: custom system prompt template file.
-- `HARBOR_AGENT`: a Harbor `BaseAgent` that runs on the driver (default `harbor_rl.agent:OpenHandsHarborAgent`, or your own `module:Class`). Agents Harbor installs inside the environment (`openhands-sdk`, `mini-swe-agent`, `claude-code`, ...) are refused, because task code there could read the rollout's API key.
+Optional environment variables to target any Exelyn configuration or Harbor sandbox:
+- `EXELYN_TOOLS`: comma-separated Exelyn tools (e.g. `terminal,task_tracker`). The Harbor recipe has no `file_editor`, because it would edit the driver's filesystem instead of the sandbox's.
+- `EXELYN_SYSTEM_PROMPT_FILE`: custom system prompt template file.
+- `HARBOR_AGENT`: a Harbor `BaseAgent` that runs on the driver (default `harbor_rl.agent:ExelynHarborAgent`, or your own `module:Class`). Agents Harbor installs inside the environment (`exelyn-sdk`, `mini-swe-agent`, `claude-code`, ...) are refused, because task code there could read the rollout's API key.
 - `HARBOR_ENV`: `snowflake` (default) or `host` for trusted tasks only, which also needs `HARBOR_ALLOW_HOST_EXEC=1`. These two were run end to end; Harbor's other environments are accepted but untested with this recipe.
 - `HARBOR_ENV_KWARGS`: JSON object passed to the environment, like `harbor run --ek`. For `snowflake`: `base_image`, `connection`, `role`, `egress_eai`. Use a Snowflake connection that logs in without a browser (programmatic access token or key pair): the run logs in again every 20 minutes.
 
-**Direct code localization (`recipes/rl/openhands/code_localization/run_qwen35_4b.sh`):**
+**Direct code localization (`recipes/rl/exelyn/code_localization/run_qwen35_4b.sh`):**
 
 ```bash
-export RUN_NAME=qwen35-4b-openhands-$(date +%m%d-%H%M)
+export RUN_NAME=qwen35-4b-exelyn-$(date +%m%d-%H%M)
 export CKPT_DIR=$HOME/checkpoints/$RUN_NAME
-export ARCTIC_CORTEX_JOB_COMMENT="<your name> openhands localization - ask before cancelling"
-export LOGGER=console OPENHANDS_WORKSPACE=/path/with/space STARTUP_TIMEOUT=14400
+export ARCTIC_CORTEX_JOB_COMMENT="<your name> exelyn localization - ask before cancelling"
+export LOGGER=console EXELYN_WORKSPACE=/path/with/space STARTUP_TIMEOUT=14400
 mkdir -p "$CKPT_DIR"
 
 tmux -L "$RUN_NAME" new-session -d -s train \
   "echo \$\$ > $CKPT_DIR/launcher.pid; exec env -u TMUX -u TMUX_PANE \
-   bash recipes/rl/openhands/code_localization/run_qwen35_4b.sh trainer.max_training_steps=100"
+   bash recipes/rl/exelyn/code_localization/run_qwen35_4b.sh trainer.max_training_steps=100"
 ```
 
 ### 4. Monitor and recreate the reward graph
@@ -159,7 +159,7 @@ cortex-training list | jq -r --arg c "$ARCTIC_CORTEX_JOB_COMMENT" '.jobs[] | sel
 
 SWE-smith code localization, reward out of `3.0`. The Harbor run used Snowflake sandboxes with `base_image` for 25 steps.
 
-| Window | With Harbor (`recipes/rl/harbor`) | Without Harbor (`recipes/rl/openhands/code_localization`) | CodeScout Reference |
+| Window | With Harbor (`recipes/rl/harbor`) | Without Harbor (`recipes/rl/exelyn/code_localization`) | CodeScout Reference |
 | --- | --- | --- | --- |
 | **Steps 1–10 mean** | `0.59` | `0.39` | `0.76` |
 | **Steps 11–20 mean** | `1.81` | `1.39` | — |

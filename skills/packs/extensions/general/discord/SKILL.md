@@ -58,7 +58,7 @@ Discord requires at least one of `content`, `embeds`, `components`, `file`, or `
 ```bash
 curl -sS -X POST \
   -H 'Content-Type: application/json' \
-  -d '{"content":"Hello from OpenHands","allowed_mentions":{"parse":[]}}' \
+  -d '{"content":"Hello from Exelyn","allowed_mentions":{"parse":[]}}' \
   "$DISCORD_WEBHOOK_URL"
 ```
 

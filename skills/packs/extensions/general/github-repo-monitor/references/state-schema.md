@@ -25,7 +25,7 @@ environment variable (stripping `automation-runs/{run_id}`).
 Example on a local install:
 
 ```
-~/.openhands/workspaces/automation-state/github_poller_abc12345-….json
+~/.exelyn/workspaces/automation-state/github_poller_abc12345-….json
 ```
 
 The `automation_id` is read from the `AUTOMATION_EVENT_PAYLOAD` environment
@@ -65,7 +65,7 @@ Value: **ConversationRecord**
 {
   // Required fields
   "conversation_id": "550e8400-e29b-41d4-a716-446655440000",
-                                        // OpenHands conversation UUID
+                                        // Exelyn conversation UUID
   "issue_number": 42,                   // GitHub issue or PR number (integer)
   "issue_type":   "issue",              // "issue" | "pr"
   "html_url":     "https://github.com/owner/repo/issues/42",
@@ -117,7 +117,7 @@ when the list exceeds the maximum.
   ┌──────────────────────────────────────────────────┐
   │  status = "active"                                │
   │  last_activity = now                              │
-  │  POST GitHub comment: "🤖 OpenHands is on it!"   │
+  │  POST GitHub comment: "🤖 Exelyn is on it!"   │
   └──────────────────────────────────────────────────┘
         │
   (subsequent runs)

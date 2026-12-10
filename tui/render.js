@@ -131,8 +131,15 @@ function renderSidebar(state, width, height) {
   const approval = status.approvalMode || (status.autoApprove ? 'auto' : 'manual');
   add(`${c.faint('approval')} ${approval === 'full' ? c.error('akses penuh') : approval === 'auto' ? c.warn('otomatis') : c.text('manual')}`);
   add(`${c.faint('plan')} ${status.planMode ? c.warn('aktif') : c.faint('off')}`);
+  if (status.offline) add(`${c.faint('mode')} ${c.warn('offline · ollama')}`);
+  if (status.queueCount) add(`${c.faint('queue')} ${c.text(String(status.queueCount))} ${c.faint('pesan')}`);
+  if (status.usage?.estimatedTokens) {
+    const cost = Number(status.usage.estimatedCost || 0);
+    add(`${c.faint('usage')} ${c.text(String(status.usage.estimatedTokens))} tok${cost ? ` ${c.faint('·')} $${cost.toFixed(4)}` : ''}`);
+  }
   add(`${c.faint('plugins')} ${c.text(String(status.pluginCount ?? 0))} ${c.faint('· termux')} ${c.text(String(status.termuxCount ?? 0))}`);
   add(`${c.faint('daemon')} ${status.daemon ? c.success('aktif') : c.faint('mati')}`);
+  if (status.attached) add(`${c.faint('attach')} ${c.info(truncateAnsi(status.attached, Math.max(8, width - 8)))}`);
   blank();
   add(sectionTitle('Shortcut'));
   add(`${c.key('^K')} ${c.muted('palette')}`);
@@ -747,9 +754,11 @@ function renderStatus(state, width) {
     ? `${c.faint('todo')} ${c.text(`${status.todos.filter((item) => item.status === 'done').length}/${status.todos.length}`)}`
     : '';
   const plan = status.planMode ? `${c.warn('plan')}` : '';
+  const queue = status.queueCount ? `${c.faint('queue')} ${c.text(String(status.queueCount))}` : '';
+  const offline = status.offline ? c.warn('offline') : '';
   const right = width < 60
-    ? `${scroll}${elapsed}${plan ? `${plan} ` : ''}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))}`
-    : `${scroll}${elapsed}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('·')} ${c.faint('skills')} ${c.text(String(status.memory?.skills ?? 0))}${ctx ? ` ${c.faint('·')} ${ctx}` : ''}${todo ? ` ${c.faint('·')} ${todo}` : ''}${plan ? ` ${c.faint('·')} ${plan}` : ''}`;
+    ? `${scroll}${elapsed}${plan ? `${plan} ` : ''}${queue ? `${queue} ` : ''}${offline ? `${offline} ` : ''}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))}`
+    : `${scroll}${elapsed}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('·')} ${c.faint('skills')} ${c.text(String(status.memory?.skills ?? 0))}${ctx ? ` ${c.faint('·')} ${ctx}` : ''}${todo ? ` ${c.faint('·')} ${todo}` : ''}${plan ? ` ${c.faint('·')} ${plan}` : ''}${queue ? ` ${c.faint('·')} ${queue}` : ''}${offline ? ` ${c.faint('·')} ${offline}` : ''}`;
   return lineWithBg(compose(left, right, width), width, palette.surface);
 }
 

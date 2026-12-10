@@ -32,7 +32,7 @@ function parseJSON(raw) {
 }
 
 async function decide(input, history = '', classifierIntent = 'chat') {
-  const prompt = `Kamu adalah intent classifier untuk AI agent Exelyn Agent.
+  const prompt = `Kamu adalah intent classifier untuk AI agent Exelyn Babu (Exelyn Agent).
 Jawab HANYA dengan JSON, tidak ada teks lain.
 
 INPUT: "${input}"

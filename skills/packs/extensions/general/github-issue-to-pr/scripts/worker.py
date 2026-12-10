@@ -20,7 +20,7 @@ class IssueToPR(GitHubRepository):
                 f"create and check out `{branch}` from the repository's base branch"
             )
         if is_cloud_run():
-            # OpenHands initializes a Git repository in a conversation's working
+            # Exelyn initializes a Git repository in a conversation's working
             # directory, so the repository cannot be cloned into it.
             return (
                 "Clone the repository into a new directory with "
@@ -35,7 +35,7 @@ class IssueToPR(GitHubRepository):
         )
 
     def _prompt(self, issue, branch, base_branch, base_sha, *, revision=None):
-        review_label = self.config.get("review_label", "openhands-review")
+        review_label = self.config.get("review_label", "exelyn-review")
         prompt = workflow._build_implementation_prompt(
             self.repository,
             issue,

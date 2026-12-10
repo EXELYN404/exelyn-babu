@@ -30,8 +30,8 @@ Use the first available value, without echoing it:
 
 ```bash
 KEY="${SESSION_API_KEY:-${OH_SESSION_API_KEYS_0:-${LOCAL_BACKEND_API_KEY:-}}}"
-if [ -z "$KEY" ] && [ -f "$HOME/.openhands/agent-canvas/api-key.txt" ]; then
-  KEY="$(tr -d '\n' < "$HOME/.openhands/agent-canvas/api-key.txt")"
+if [ -z "$KEY" ] && [ -f "$HOME/.exelyn/agent-canvas/api-key.txt" ]; then
+  KEY="$(tr -d '\n' < "$HOME/.exelyn/agent-canvas/api-key.txt")"
 fi
 test -n "$KEY" || { echo "No Agent Canvas session API key found" >&2; exit 1; }
 ```
@@ -63,11 +63,11 @@ Use `POST /api/conversations` with:
 
 `GET /api/settings` (default) **masks** every credential — `llm.api_key` comes back as the literal string `"**********"`. If you forward that verbatim, the new conversation authenticates with the placeholder and fails immediately with `LLMAuthenticationError` (`You must provide an API key`).
 
-The supported way to obtain forwardable credentials is the **`X-Expose-Secrets: encrypted`** request header. With it, `/api/settings` returns the real `llm.api_key` as a **Fernet-encrypted token** (starts with `gAAAAA`) intended to be sent back to the server with `secrets_encrypted: true`; the agent-server's `decrypt_incoming_llm_secrets` decrypts it server-side. Do **not** read `~/.openhands/profiles/*.json` directly — that is brittle (the caller may not share the backend's home directory, `active_profile` may be null, the profile store may live elsewhere).
+The supported way to obtain forwardable credentials is the **`X-Expose-Secrets: encrypted`** request header. With it, `/api/settings` returns the real `llm.api_key` as a **Fernet-encrypted token** (starts with `gAAAAA`) intended to be sent back to the server with `secrets_encrypted: true`; the agent-server's `decrypt_incoming_llm_secrets` decrypts it server-side. Do **not** read `~/.exelyn/profiles/*.json` directly — that is brittle (the caller may not share the backend's home directory, `active_profile` may be null, the profile store may live elsewhere).
 
 Two working approaches:
 
-1. **`agent_profile_id` (simplest, but no tools)** — send only `agent_profile_id: "<uuid>"` (from `GET /api/agent-profiles` → the profile whose `id` equals `active_agent_profile_id` from `/api/settings`). The server resolves the LLM key + agent kind from the profile. Mutually exclusive with `agent`/`agent_settings`, and the `openhands` agent-profile schema forbids `tools`/`include_default_tools`, so the conversation gets **zero exec tools** this way. Use only when the task needs no tools.
+1. **`agent_profile_id` (simplest, but no tools)** — send only `agent_profile_id: "<uuid>"` (from `GET /api/agent-profiles` → the profile whose `id` equals `active_agent_profile_id` from `/api/settings`). The server resolves the LLM key + agent kind from the profile. Mutually exclusive with `agent`/`agent_settings`, and the `exelyn` agent-profile schema forbids `tools`/`include_default_tools`, so the conversation gets **zero exec tools** this way. Use only when the task needs no tools.
 
 2. **Encrypted `agent_settings` (full tools, preserves context)** — start from the encrypted `/api/settings` `agent_settings` payload, drop `schema_version` and `mcp_config` (to avoid MCP-connection failures at creation time), merge in the exec tool set and `load_*_skills` flags, and send with `secrets_encrypted: true`. This is the pattern for real delegated work.
 
@@ -78,8 +78,8 @@ set -euo pipefail
 
 BASE="${AGENT_CANVAS_BACKEND:-http://localhost:8001}"
 KEY="${SESSION_API_KEY:-${OH_SESSION_API_KEYS_0:-${LOCAL_BACKEND_API_KEY:-}}}"
-if [ -z "$KEY" ] && [ -f "$HOME/.openhands/agent-canvas/api-key.txt" ]; then
-  KEY="$(tr -d '\n' < "$HOME/.openhands/agent-canvas/api-key.txt")"
+if [ -z "$KEY" ] && [ -f "$HOME/.exelyn/agent-canvas/api-key.txt" ]; then
+  KEY="$(tr -d '\n' < "$HOME/.exelyn/agent-canvas/api-key.txt")"
 fi
 test -n "$KEY" || { echo "No Agent Canvas session API key found" >&2; exit 1; }
 

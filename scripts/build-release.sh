@@ -19,7 +19,7 @@ tar -cf - -C "$ROOT" \
   --exclude='memory' \
   --exclude='.env' \
   --exclude='bin' \
-  --exclude='.openhands' \
+  --exclude='.exelyn-agent' \
   --exclude='test' \
   --exclude='android' \
   --exclude='.github' \

@@ -10,9 +10,9 @@ Windows PowerShell equivalents for the Unix shell commands used in examples are 
 
 ## About Skills
 
-Skills are modular, self-contained packages that extend OpenHands's capabilities by providing
+Skills are modular, self-contained packages that extend Exelyn's capabilities by providing
 specialized knowledge, workflows, and tools. Think of them as "onboarding guides" for specific
-domains or tasks—they transform OpenHands from a general-purpose agent into a specialized agent
+domains or tasks—they transform Exelyn from a general-purpose agent into a specialized agent
 equipped with procedural knowledge that no model can fully possess.
 
 ### What Skills Provide
@@ -41,9 +41,9 @@ skill-name/
 
 #### SKILL.md (required)
 
-**Metadata Quality:** The `name` and `description` in YAML frontmatter determine when OpenHands will use the skill. Be specific about what the skill does and when to use it. Use the third-person (e.g. "This skill should be used when..." instead of "Use this skill when...").
+**Metadata Quality:** The `name` and `description` in YAML frontmatter determine when Exelyn will use the skill. Be specific about what the skill does and when to use it. Use the third-person (e.g. "This skill should be used when..." instead of "Use this skill when...").
 
-**Slash commands vs keyword triggers:** SKILL.md frontmatter supports an optional `triggers:` field for keyword-based activation (e.g., `triggers: [docker, container]`). For **slash commands** (e.g., `/codereview`, `/init`), prefer creating a `commands/command-name.md` file in the plugin's `commands/` directory instead of using slash triggers in SKILL.md. Slash triggers still work for backward compatibility but are deprecated in favor of the `commands/` approach. See the [Plugins guide](https://docs.openhands.dev/sdk/guides/plugins) for details.
+**Slash commands vs keyword triggers:** SKILL.md frontmatter supports an optional `triggers:` field for keyword-based activation (e.g., `triggers: [docker, container]`). For **slash commands** (e.g., `/codereview`, `/init`), prefer creating a `commands/command-name.md` file in the plugin's `commands/` directory instead of using slash triggers in SKILL.md. Slash triggers still work for backward compatibility but are deprecated in favor of the `commands/` approach. See the [Plugins guide](https://docs.exelyn.dev/sdk/guides/plugins) for details.
 
 #### Bundled Resources (optional)
 
@@ -54,28 +54,28 @@ Executable code (Python/Bash/etc.) for tasks that require deterministic reliabil
 - **When to include**: When the same code is being rewritten repeatedly or deterministic reliability is needed
 - **Example**: `scripts/rotate_pdf.py` for PDF rotation tasks
 - **Benefits**: Token efficient, deterministic, may be executed without loading into context
-- **Note**: Scripts may still need to be read by OpenHands for patching or environment-specific adjustments
+- **Note**: Scripts may still need to be read by Exelyn for patching or environment-specific adjustments
 - **Python dependencies**: Use `uv` instead of `pip` or `pip3` for all Python dependency installs. `uv` is cross-platform, faster, and avoids the `pip`/`pip3` naming inconsistency across environments. Example: `uv venv .venv --quiet && uv pip install --quiet <package>`
 
 ##### References (`references/`)
 
-Documentation and reference material intended to be loaded as needed into context to inform OpenHands's process and thinking.
+Documentation and reference material intended to be loaded as needed into context to inform Exelyn's process and thinking.
 
-- **When to include**: For documentation that OpenHands should reference while working
+- **When to include**: For documentation that Exelyn should reference while working
 - **Examples**: `references/finance.md` for financial schemas, `references/mnda.md` for company NDA template, `references/policies.md` for company policies, `references/api_docs.md` for API specifications
 - **Use cases**: Database schemas, API documentation, domain knowledge, company policies, detailed workflow guides
-- **Benefits**: Keeps SKILL.md lean, loaded only when OpenHands determines it's needed
+- **Benefits**: Keeps SKILL.md lean, loaded only when Exelyn determines it's needed
 - **Best practice**: If files are large (>10k words), include grep search patterns in SKILL.md
 - **Avoid duplication**: Information should live in either SKILL.md or references files, not both. Prefer references files for detailed information unless it's truly core to the skill—this keeps SKILL.md lean while making information discoverable without hogging the context window. Keep only essential procedural instructions and workflow guidance in SKILL.md; move detailed reference material, schemas, and examples to references files.
 
 ##### Assets (`assets/`)
 
-Files not intended to be loaded into context, but rather used within the output OpenHands produces.
+Files not intended to be loaded into context, but rather used within the output Exelyn produces.
 
 - **When to include**: When the skill needs files that will be used in the final output
 - **Examples**: `assets/logo.png` for brand assets, `assets/slides.pptx` for PowerPoint templates, `assets/frontend-template/` for HTML/React boilerplate, `assets/font.ttf` for typography
 - **Use cases**: Templates, images, icons, boilerplate code, fonts, sample documents that get copied or modified
-- **Benefits**: Separates output resources from documentation, enables OpenHands to use files without loading them into context
+- **Benefits**: Separates output resources from documentation, enables Exelyn to use files without loading them into context
 
 ### Progressive Disclosure Design Principle
 
@@ -83,7 +83,7 @@ Skills use a three-level loading system to manage context efficiently:
 
 1. **Metadata (name + description)** - Always in context (~100 words)
 2. **SKILL.md body** - When skill triggers (<5k words)
-3. **Bundled resources** - As needed by OpenHands (Unlimited*)
+3. **Bundled resources** - As needed by Exelyn (Unlimited*)
 
 *Unlimited because scripts can be executed without reading into context window.
 
@@ -151,7 +151,7 @@ The script creates a skill directory with SKILL.md template and example resource
 
 ### Step 4: Edit the Skill
 
-When editing the (newly-created or existing) skill, remember that the skill is being created for another instance of OpenHands to use. Focus on including information that would be beneficial and non-obvious to OpenHands. Consider what procedural knowledge, domain-specific details, or reusable assets would help another OpenHands instance execute these tasks more effectively.
+When editing the (newly-created or existing) skill, remember that the skill is being created for another instance of Exelyn to use. Focus on including information that would be beneficial and non-obvious to Exelyn. Consider what procedural knowledge, domain-specific details, or reusable assets would help another Exelyn instance execute these tasks more effectively.
 
 #### Start with Reusable Skill Contents
 
@@ -188,7 +188,7 @@ To complete SKILL.md body, answer the following questions:
 
 1. What is the purpose of the skill, in a few sentences?
 2. When should the skill be used? (Include this in frontmatter description with specific triggers)
-3. In practice, how should OpenHands use the skill? All reusable skill contents developed above should be referenced so that OpenHands knows how to use them.
+3. In practice, how should Exelyn use the skill? All reusable skill contents developed above should be referenced so that Exelyn knows how to use them.
 
 **Keep SKILL.md lean:** Target 1,500-2,000 words for the body. Move detailed content to references/:
 - Detailed patterns → `references/patterns.md`
@@ -327,7 +327,7 @@ Validate values before use.
 **Incorrect:**
 ```
 You can parse the frontmatter...
-OpenHands should extract fields...
+Exelyn should extract fields...
 The user might validate values...
 ```
 
@@ -436,7 +436,7 @@ Use the grep tool to search for patterns.
 [No mention of references/ or examples/]
 ```
 
-**Why bad:** OpenHands doesn't know references exist
+**Why bad:** Exelyn doesn't know references exist
 
 ✅ **Good:**
 ```markdown
@@ -454,7 +454,7 @@ Use the grep tool to search for patterns.
 - **`scripts/validate.sh`** - Validation utility
 ```
 
-**Why good:** OpenHands knows where to find additional information
+**Why good:** Exelyn knows where to find additional information
 
 ## Quick Reference
 

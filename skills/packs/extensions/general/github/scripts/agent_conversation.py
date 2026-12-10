@@ -12,24 +12,24 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 try:
     import httpx
-    from openhands.sdk import RemoteConversation
-    from openhands.sdk.conversation.request import (
+    from exelyn.sdk import RemoteConversation
+    from exelyn.sdk.conversation.request import (
         SendMessageRequest,
         StartConversationRequest,
     )
-    from openhands.sdk.conversation.state import ConversationExecutionStatus
-    from openhands.sdk.llm.message import TextContent
-    from openhands.sdk.workspace import LocalWorkspace, RemoteWorkspace
+    from exelyn.sdk.conversation.state import ConversationExecutionStatus
+    from exelyn.sdk.llm.message import TextContent
+    from exelyn.sdk.workspace import LocalWorkspace, RemoteWorkspace
 except ImportError:
-    # A run on OpenHands Cloud or Enterprise has no SDK on its Python path and
-    # does not need one: CloudConversations speaks the OpenHands API instead.
+    # A run on Exelyn Cloud or Enterprise has no SDK on its Python path and
+    # does not need one: CloudConversations speaks the Exelyn API instead.
     httpx = RemoteConversation = SendMessageRequest = None
     StartConversationRequest = ConversationExecutionStatus = None
     TextContent = LocalWorkspace = RemoteWorkspace = None
 
 _CONVERSATION_KEY_PREFIX = "agent-conversation-"
 
-# How long a conversation the OpenHands API was asked to start may take to
+# How long a conversation the Exelyn API was asked to start may take to
 # appear before the start is taken to have failed and is made again.
 _CLOUD_START_GRACE_SECONDS = 10 * 60
 # How long to wait for a paused conversation's sandbox to come back up.
@@ -44,7 +44,7 @@ _MAX_ERROR_RETRIES = 2
 
 def _register_tools() -> None:
     """Register tool models needed to deserialize an attached agent."""
-    from openhands.tools import register_default_tools
+    from exelyn.tools import register_default_tools
 
     register_default_tools()
 
@@ -74,17 +74,17 @@ def _kv_request(key: str, method: str, value: dict | None = None) -> dict | None
 
 
 class CloudConversations:
-    """The conversations of a run on OpenHands Cloud or Enterprise.
+    """The conversations of a run on Exelyn Cloud or Enterprise.
 
-    Such a run has no Agent Server to attach to. The OpenHands API starts each
+    Such a run has no Agent Server to attach to. The Exelyn API starts each
     conversation in a sandbox of its own, which outlives the run's, with the
     agent profile's model, tools and secrets resolved on the server.
     """
 
     def __init__(self) -> None:
-        self.api = os.environ["OPENHANDS_CLOUD_API_URL"].rstrip("/")
+        self.api = os.environ["EXELYN_CLOUD_API_URL"].rstrip("/")
         self.headers = {
-            "Authorization": f"Bearer {os.environ['OPENHANDS_API_KEY']}",
+            "Authorization": f"Bearer {os.environ['EXELYN_API_KEY']}",
             "Content-Type": "application/json",
         }
 
@@ -180,7 +180,7 @@ class AgentConversationDispatcher:
         # plugins, hooks and skills from the working directory.
         self.isolated_workspaces = isolated_workspaces
         # The automation service hands a run the Agent Server URL only on a
-        # local Agent Canvas; elsewhere conversations go through the OpenHands API.
+        # local Agent Canvas; elsewhere conversations go through the Exelyn API.
         self.agent_url = os.environ.get("AGENT_SERVER_URL")
         self.api_key = os.environ["SESSION_API_KEY"]
         # The automation service sets the variable only when the automation
@@ -372,7 +372,7 @@ class AgentConversationDispatcher:
         same_head,
         can_retry,
     ):
-        """Deliver through the OpenHands API; return the disposition and the id.
+        """Deliver through the Exelyn API; return the disposition and the id.
 
         The id is the subject's stable one until its conversation can no longer
         take a turn - its start never completed, or its sandbox is gone - and a

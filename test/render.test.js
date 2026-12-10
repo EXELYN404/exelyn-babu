@@ -84,7 +84,7 @@ test('banner stays fixed above the conversation', () => {
     { cols: 100, rows: 24 }
   );
   assert.deepEqual(chat.lines.slice(0, 3), welcome.lines.slice(0, 3));
-  assert.match(stripAnsi(chat.lines.slice(0, 3).join('\n')), /░█▀▀/);
+  assert.match(stripAnsi(chat.lines.slice(0, 3).join('\n')), /█▀▀ █ █/);
 });
 
 test('transcript renders user, assistant, and code blocks without overflow', () => {

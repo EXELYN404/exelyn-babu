@@ -1,10 +1,10 @@
 """
-GitHub Repository Monitor  -  OpenHands Automation Script
+GitHub Repository Monitor  -  Exelyn Automation Script
 
 Polls a GitHub repository on a cron schedule. When an event matching the
 configured trigger phrase and event-type filter is detected it:
   1. Posts a GitHub comment acknowledging the request with a conversation link.
-  2. Creates (or resumes) an OpenHands conversation pre-loaded with full
+  2. Creates (or resumes) an Exelyn conversation pre-loaded with full
      issue/PR context and recent comment history.
   3. When the conversation reaches a terminal/idle state the agent's final
      response is posted back to the issue/PR as a GitHub comment.
@@ -17,17 +17,17 @@ On subsequent runs:
 Configuration constants are embedded at automation-creation time by the skill.
 See SKILL.md for the full setup workflow.
 
-Required secrets (set in OpenHands Settings → Secrets):
+Required secrets (set in Exelyn Settings → Secrets):
   GITHUB_PERSONAL_ACCESS_TOKEN  - Personal Access Token
                   Classic PAT:       'repo' scope (private) or 'public_repo' (public)
                   Fine-grained PAT:  Issues: Read and Write
 
 Optional secret:
-  OPENHANDS_URL - base URL for conversation links (default: http://localhost:8000)
+  EXELYN_URL - base URL for conversation links (default: http://localhost:8000)
 
 Optional environment override:
   GITHUB_TRIGGER_PHRASE - the mention alias to watch for, e.g. "@my-bot"
-                  (default: the TRIGGER_PHRASE constant, "@openhands"). The alias
+                  (default: the TRIGGER_PHRASE constant, "@exelyn"). The alias
                   is plain text; it needs no GitHub account of its own.
 
 Behavior settings (embedded at creation time):
@@ -58,7 +58,7 @@ REPO = "owner/repo"                     # e.g. "microsoft/vscode"
 # The mention alias that starts a conversation, e.g. "@my-bot". Any handle
 # works: the poller only scans comment text, so the alias needs no GitHub
 # account of its own. GITHUB_TRIGGER_PHRASE overrides this without a code edit.
-TRIGGER_PHRASE = "@openhands"
+TRIGGER_PHRASE = "@exelyn"
 EVENT_TYPES = ["issue_comment"]         # e.g. ["issue_comment", "pr_review_comment"]
 # Who may trigger conversations. Default is the authenticated GITHUB_PERSONAL_ACCESS_TOKEN owner.
 # Use ["*"] to allow any non-bot commenter, or explicit logins like ["octocat"].
@@ -73,7 +73,7 @@ AUTHORIZATION = "repo_write"
 # What the agent may do once a request is authorized. "implement" lets it change
 # code and push; "reply" restricts it to answering in the thread.
 WORK_MODE = "implement"
-DEFAULT_OPENHANDS_URL = "http://localhost:8000"
+DEFAULT_EXELYN_URL = "http://localhost:8000"
 
 # Context: number of recent issue/PR comments to include in the initial prompt.
 CONTEXT_COMMENT_LIMIT = 10
@@ -186,7 +186,7 @@ def _state_file_path() -> str:
     if workspace_base:
         root = Path(workspace_base).resolve().parent.parent
     else:
-        root = Path.home() / ".openhands" / "workspaces"
+        root = Path.home() / ".exelyn" / "workspaces"
 
     state_dir = root / "automation-state"
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -251,7 +251,7 @@ def _resolve_github_token() -> str:
         pass
     raise RuntimeError(
         "GITHUB_PERSONAL_ACCESS_TOKEN secret is not set. "
-        "Go to OpenHands Settings → Secrets and add your GitHub Personal Access Token."
+        "Go to Exelyn Settings → Secrets and add your GitHub Personal Access Token."
     )
 
 
@@ -267,7 +267,7 @@ def _verify_token_and_repo(token: str, repo: str) -> str:
         if exc.code == 401:
             raise RuntimeError(
                 "GITHUB_PERSONAL_ACCESS_TOKEN is invalid or expired. "
-                "Update it in OpenHands Settings → Secrets."
+                "Update it in Exelyn Settings → Secrets."
             )
         raise RuntimeError(f"GitHub /user check failed: {exc.code}")
 
@@ -387,7 +387,7 @@ def _post_github_comment(token: str, repo: str, issue_number: int, body: str) ->
         return None
 
 
-# ── OpenHands conversation helpers ────────────────────────────────────────────
+# ── Exelyn conversation helpers ────────────────────────────────────────────
 
 def _oh_request(
     agent_url: str, api_key: str, method: str, path: str, body: dict | None = None
@@ -517,7 +517,7 @@ def _build_secrets_payload(agent_url: str, api_key: str) -> dict:
 
 
 def create_conversation(agent_url: str, api_key: str, initial_message: str) -> str:
-    """Create an OpenHands conversation and return its ID.
+    """Create an Exelyn conversation and return its ID.
 
     Inherits the user's secrets (as LookupSecret references) and MCP
     server configuration so the spawned agent has the same capabilities.
@@ -703,7 +703,7 @@ def _build_initial_prompt(
     event_type: str,
     token_owner_login: str = "",
 ) -> str:
-    """Build the initial prompt for a new OpenHands conversation."""
+    """Build the initial prompt for a new Exelyn conversation."""
     issue = ctx["issue"]
     is_pr = ctx["is_pr"]
     item_type = "Pull Request" if is_pr else "Issue"
@@ -848,17 +848,17 @@ def _post_acknowledgement(
     """
     if resumed:
         body = (
-            f"🤖 **OpenHands is resuming work on this {item_type}.**\n\n"
+            f"🤖 **Exelyn is resuming work on this {item_type}.**\n\n"
             f"Picking up the existing conversation: {conv_url}\n\n"
-            f"_This comment was posted by an AI agent (OpenHands) "
+            f"_This comment was posted by an AI agent (Exelyn) "
             f"in response to a '{TRIGGER_PHRASE}' mention._"
         )
     else:
         body = (
-            f"🤖 **OpenHands is on it!**\n\n"
+            f"🤖 **Exelyn is on it!**\n\n"
             f"I've started working on this {item_type}. "
             f"View the conversation here: {conv_url}\n\n"
-            f"_This comment was posted by an AI agent (OpenHands) "
+            f"_This comment was posted by an AI agent (Exelyn) "
             f"in response to a '{TRIGGER_PHRASE}' mention._"
         )
     return _post_github_comment(github_token, repo, issue_number, body)
@@ -868,7 +868,7 @@ def _process_trigger_comment(
     github_token: str,
     agent_url: str,
     api_key: str,
-    openhands_url: str,
+    exelyn_url: str,
     repo: str,
     issue_number: int,
     comment: dict,
@@ -926,7 +926,7 @@ def _process_trigger_comment(
         print(f"  Error creating conversation for #{issue_number}: {exc}")
         return None
 
-    conv_url = f"{openhands_url}/conversations/{conv_id}"
+    conv_url = f"{exelyn_url}/conversations/{conv_id}"
     ack_id = _post_acknowledgement(
         github_token, repo, issue_number, item_type, conv_url, resumed
     )
@@ -971,15 +971,15 @@ def _check_conversation_completion(
 
     if status in ("error", "stuck"):
         comment_body = (
-            f"⚠️ **OpenHands encountered a problem** (status: `{status}`).\n\n"
+            f"⚠️ **Exelyn encountered a problem** (status: `{status}`).\n\n"
             + (f"{final}\n\n" if final else "")
-            + f"_This message was posted by an AI agent (OpenHands)._"
+            + f"_This message was posted by an AI agent (Exelyn)._"
         )
     else:
         comment_body = (
-            (f"✅ **OpenHands completed the task:**\n\n{final}\n\n" if final
-             else f"✅ **OpenHands completed the task.** (No summary available.)\n\n")
-            + f"_This summary was generated by an AI agent (OpenHands) "
+            (f"✅ **Exelyn completed the task:**\n\n{final}\n\n" if final
+             else f"✅ **Exelyn completed the task.** (No summary available.)\n\n")
+            + f"_This summary was generated by an AI agent (Exelyn) "
             f"working on {item_label} #{issue_number}._"
         )
 
@@ -1005,9 +1005,9 @@ def main() -> str | None:
     token_owner_login = _verify_token_and_repo(github_token, REPO)
 
     try:
-        openhands_url = get_secret("OPENHANDS_URL").rstrip("/") or DEFAULT_OPENHANDS_URL
+        exelyn_url = get_secret("EXELYN_URL").rstrip("/") or DEFAULT_EXELYN_URL
     except Exception:
-        openhands_url = DEFAULT_OPENHANDS_URL
+        exelyn_url = DEFAULT_EXELYN_URL
 
     since = state.get("last_poll") or _default_since()
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1082,7 +1082,7 @@ def main() -> str | None:
             continue
 
         conv_id = _process_trigger_comment(
-            github_token, agent_url, api_key, openhands_url,
+            github_token, agent_url, api_key, exelyn_url,
             REPO, issue_number, comment, event_type, conversations,
             token_owner_login, own_comment_ids,
         )

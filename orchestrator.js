@@ -27,6 +27,12 @@ async function run(input, ctx = {}) {
   try {
     const requestedProject = ctx.project || (process.env.EXELYN_PROJECT ? projects.get(process.env.EXELYN_PROJECT) : null);
     const project = requestedProject || projects.active();
+    const costRoute = require('./agent/cost_router').choose(input, {
+      provider: process.env.AI_PROVIDER,
+      role: ctx.role || 'default',
+      model: ctx.model,
+    });
+    if (costRoute.enabled && !ctx.model) ctx.model = costRoute.model;
     return await modernLoop.run(input, {
       ...ctx,
       history,
@@ -35,6 +41,7 @@ async function run(input, ctx = {}) {
       project,
       workspace: ctx.workspace || projects.primary(project),
       autoSkills: ctx.autoSkills !== false,
+      costRoute,
     });
   } catch (err) {
     logger.error?.(`[agent] ${err.message}`);

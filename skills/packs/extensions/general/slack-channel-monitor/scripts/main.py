@@ -1,10 +1,10 @@
 """
-Slack Channel Monitor  -  OpenHands Automation Script
+Slack Channel Monitor  -  Exelyn Automation Script
 
 Polls monitored Slack channels every minute. When a message containing the
 trigger phrase is detected it:
   1. Adds a 👀 reaction to acknowledge the message.
-  2. Creates an OpenHands conversation pre-loaded with the message and recent
+  2. Creates an Exelyn conversation pre-loaded with the message and recent
      channel context.
   3. Posts a reply in the Slack thread with a link to the conversation.
 
@@ -17,11 +17,11 @@ On subsequent runs:
 Configuration constants are embedded at automation-creation time by the skill.
 See SKILL.md for the full setup workflow.
 
-Runs against a local agent server (AGENT_SERVER_URL is injected) or on OpenHands
-Cloud and Enterprise (OPENHANDS_CLOUD_API_URL / OPENHANDS_API_KEY / SANDBOX_ID are
+Runs against a local agent server (AGENT_SERVER_URL is injected) or on Exelyn
+Cloud and Enterprise (EXELYN_CLOUD_API_URL / EXELYN_API_KEY / SANDBOX_ID are
 injected instead).
 
-Required secrets (set in OpenHands Settings → Secrets):
+Required secrets (set in Exelyn Settings → Secrets):
   SLACK_BOT_TOKEN    -  bot token (xoxb-…)   with scopes:
                         channels:history, channels:read,
                         reactions:write, chat:write
@@ -30,9 +30,9 @@ Required secrets (set in OpenHands Settings → Secrets):
                         channels:history, search:read (for multi-channel),
                         reactions:write, chat:write
 
-Optional secret (local Agent Canvas only; on OpenHands Cloud and Enterprise the
+Optional secret (local Agent Canvas only; on Exelyn Cloud and Enterprise the
 links open the deployment's own Canvas):
-  OPENHANDS_URL      -  base URL of your OpenHands instance for conversation
+  EXELYN_URL      -  base URL of your Exelyn instance for conversation
                       links (default: http://localhost:8000)
 """
 
@@ -61,9 +61,9 @@ def print(*args, **kwargs):  # noqa: A001  – intentional override
     _orig_print(*args, **kwargs, file=_debug_log_fh, flush=True)
 
 # ── Embedded configuration (filled in by the skill at creation time) ──────────
-TRIGGER_PHRASE = "@openhands"
+TRIGGER_PHRASE = "@exelyn"
 CHANNEL_IDS: list[str] = []          # e.g. ["C0123456789", "C9876543210"]
-DEFAULT_OPENHANDS_URL = "http://localhost:8000"
+DEFAULT_EXELYN_URL = "http://localhost:8000"
 
 # Lookback slightly over 60s to avoid missing messages at cron boundaries
 # when poll interval jitter causes slight delays.
@@ -107,9 +107,9 @@ MAX_THREAD_REPLY_POLLS_PER_RUN = 1
 
 # ── Stdlib helpers ─────────────────────────────────────────────────────────────
 
-# A local Agent Canvas run is handed the Agent Server URL. A run on OpenHands
-# Cloud or Enterprise is handed the OpenHands API instead.
-_CLOUD_API_URL = os.environ.get("OPENHANDS_CLOUD_API_URL", "").rstrip("/")
+# A local Agent Canvas run is handed the Agent Server URL. A run on Exelyn
+# Cloud or Enterprise is handed the Exelyn API instead.
+_CLOUD_API_URL = os.environ.get("EXELYN_CLOUD_API_URL", "").rstrip("/")
 IS_CLOUD = bool(_CLOUD_API_URL) and not os.environ.get("AGENT_SERVER_URL")
 
 
@@ -122,10 +122,10 @@ def _get_env_key() -> str:
 
 
 def get_secret(name: str) -> str:
-    """Fetch a named secret from the agent server, or from the OpenHands API on cloud."""
+    """Fetch a named secret from the agent server, or from the Exelyn API on cloud."""
     key = _get_env_key()
     if IS_CLOUD:
-        # The OpenHands API serves the secrets of this run's sandbox.
+        # The Exelyn API serves the secrets of this run's sandbox.
         url = f"{_CLOUD_API_URL}/api/v1/sandboxes/{os.environ['SANDBOX_ID']}/settings/secrets/{name}"
     else:
         url = f"{os.environ.get('AGENT_SERVER_URL', '').rstrip('/')}/api/settings/secrets/{name}"
@@ -134,7 +134,7 @@ def get_secret(name: str) -> str:
         return r.read().decode().strip()
 
 
-def _is_loopback_openhands_url(url: str) -> bool:
+def _is_loopback_exelyn_url(url: str) -> bool:
     return url.startswith((
         "http://localhost",
         "https://localhost",
@@ -143,7 +143,7 @@ def _is_loopback_openhands_url(url: str) -> bool:
     ))
 
 
-def _ngrok_public_openhands_url() -> str | None:
+def _ngrok_public_exelyn_url() -> str | None:
     try:
         with urllib.request.urlopen(
             "http://127.0.0.1:4040/api/tunnels", timeout=2
@@ -170,20 +170,20 @@ def _ngrok_public_openhands_url() -> str | None:
     return None
 
 
-def resolve_openhands_url() -> str:
+def resolve_exelyn_url() -> str:
     if IS_CLOUD:
         # Conversations are opened in the Canvas of the deployment itself.
         return f"{_CLOUD_API_URL}/canvas"
     try:
-        configured = get_secret("OPENHANDS_URL").rstrip()
+        configured = get_secret("EXELYN_URL").rstrip()
     except Exception:
         configured = ""
 
-    configured = (configured or DEFAULT_OPENHANDS_URL).rstrip("/")
-    if not _is_loopback_openhands_url(configured):
+    configured = (configured or DEFAULT_EXELYN_URL).rstrip("/")
+    if not _is_loopback_exelyn_url(configured):
         return configured
 
-    return _ngrok_public_openhands_url() or configured
+    return _ngrok_public_exelyn_url() or configured
 
 
 def fire_callback(
@@ -201,7 +201,7 @@ def fire_callback(
     if conversation_id:
         body["conversation_id"] = conversation_id
     # A cloud run is not given a callback key; it authenticates with its API key.
-    api_key = os.environ.get("AUTOMATION_CALLBACK_API_KEY") or os.environ.get("OPENHANDS_API_KEY", "")
+    api_key = os.environ.get("AUTOMATION_CALLBACK_API_KEY") or os.environ.get("EXELYN_API_KEY", "")
     req = urllib.request.Request(
         url,
         data=json.dumps(body).encode(),
@@ -264,7 +264,7 @@ def _state_file_path() -> str:
     if workspace_base:
         root = os.path.dirname(os.path.dirname(os.path.abspath(workspace_base)))
     else:
-        root = os.path.expanduser("~/.openhands/workspaces")
+        root = os.path.expanduser("~/.exelyn/workspaces")
 
     state_dir = os.path.join(root, "automation-state")
     os.makedirs(state_dir, exist_ok=True)
@@ -490,7 +490,7 @@ def has_search_permission(scopes: set[str]) -> bool:
     return "search:read" in scopes
 
 
-# ── OpenHands Agent Server helpers ────────────────────────────────────────────
+# ── Exelyn Agent Server helpers ────────────────────────────────────────────
 
 def _oh_request(
     agent_url: str, api_key: str, method: str, path: str, body: dict | None = None
@@ -597,12 +597,12 @@ def _build_secrets_payload(agent_url: str, api_key: str) -> dict:
 
 
 def _cloud_request(method: str, path: str, body: dict | None = None):
-    """Call the OpenHands API with the API key this cloud run was given."""
+    """Call the Exelyn API with the API key this cloud run was given."""
     req = urllib.request.Request(
         f"{_CLOUD_API_URL}{path}",
         data=json.dumps(body).encode() if body is not None else None,
         headers={
-            "Authorization": f"Bearer {os.environ.get('OPENHANDS_API_KEY', '')}",
+            "Authorization": f"Bearer {os.environ.get('EXELYN_API_KEY', '')}",
             "Content-Type": "application/json",
         },
         method=method,
@@ -613,13 +613,13 @@ def _cloud_request(method: str, path: str, body: dict | None = None):
             return json.loads(raw) if raw.strip() else {}
     except urllib.error.HTTPError as exc:
         body_text = exc.read().decode()
-        raise RuntimeError(f"OpenHands API {method} {path} → {exc.code}: {body_text}") from exc
+        raise RuntimeError(f"Exelyn API {method} {path} → {exc.code}: {body_text}") from exc
 
 
 def _create_cloud_conversation(initial_message: str, title: str) -> str:
-    """Start a conversation through the OpenHands API and return its id.
+    """Start a conversation through the Exelyn API and return its id.
 
-    OpenHands runs it in a sandbox of its own, which outlives this run's, with
+    Exelyn runs it in a sandbox of its own, which outlives this run's, with
     the user's own model, MCP servers and secrets, so none of the local
     forwarding in create_conversation applies. The API answers with the task
     that starts the conversation, not with a started conversation.
@@ -645,7 +645,7 @@ def _create_cloud_conversation(initial_message: str, title: str) -> str:
 
 
 def _cloud_conversation(conv_id: str) -> dict | None:
-    """The conversation's record, or None while OpenHands is still bringing it up."""
+    """The conversation's record, or None while Exelyn is still bringing it up."""
     found = _cloud_request("GET", f"/api/v1/app-conversations?ids={conv_id}")
     return found[0] if found else None
 
@@ -702,8 +702,8 @@ def create_conversation(
     Inherits the user's secrets (as LookupSecret references) and MCP
     server configuration so the spawned agent has the same capabilities.
 
-    On OpenHands Cloud and Enterprise the conversation is started through
-    the OpenHands API instead (see _create_cloud_conversation).
+    On Exelyn Cloud and Enterprise the conversation is started through
+    the Exelyn API instead (see _create_cloud_conversation).
     """
     if IS_CLOUD:
         return _create_cloud_conversation(initial_message, title)
@@ -714,7 +714,7 @@ def create_conversation(
     if workspace_base:
         root = os.path.dirname(os.path.dirname(os.path.abspath(workspace_base)))
     else:
-        root = os.path.expanduser("~/.openhands/workspaces")
+        root = os.path.expanduser("~/.exelyn/workspaces")
     workspace_dir = os.path.join(root, "slack-monitor-conversations")
     os.makedirs(workspace_dir, exist_ok=True)
 
@@ -742,7 +742,7 @@ def send_to_conversation(agent_url: str, api_key: str, conv_id: str, text: str) 
     """Send a user message to an existing conversation and resume the agent."""
     if IS_CLOUD:
         # Answers 409 while the conversation's sandbox is paused and 404 while
-        # OpenHands is still bringing it up; the caller logs either.
+        # Exelyn is still bringing it up; the caller logs either.
         _cloud_request("POST", f"/api/v1/app-conversations/{conv_id}/send-message", {
             "role": "user",
             "content": [{"type": "text", "text": text}],
@@ -817,7 +817,7 @@ def _resolve_slack_token() -> tuple[str, bool]:
             pass
     raise RuntimeError(
         "No Slack token found. Set SLACK_BOT_TOKEN or SLACK_USER_TOKEN in "
-        "OpenHands Settings → Secrets."
+        "Exelyn Settings → Secrets."
     )
 
 
@@ -1018,7 +1018,7 @@ def _process_trigger_message(
     slack_token: str,
     agent_url: str,
     api_key: str,
-    openhands_url: str,
+    exelyn_url: str,
     channel_id: str,
     msg_ts: str,
     text: str,
@@ -1030,7 +1030,7 @@ def _process_trigger_message(
     can_react: bool,
     is_thread_reply: bool = False,
 ) -> str | None:
-    """React to a trigger message, create an OpenHands conversation, and post a link.
+    """React to a trigger message, create an Exelyn conversation, and post a link.
 
     Returns the new conversation ID on success, or None on error.
 
@@ -1091,7 +1091,7 @@ def _process_trigger_message(
             agent_url, api_key, initial_prompt, agent=agent,
             title=f"Slack: {request_part or text}"[:80],
         )
-        conv_url = f"{openhands_url}/conversations/{conv_id}"
+        conv_url = f"{exelyn_url}/conversations/{conv_id}"
 
         now = time.time()
         active_convs[conv_key] = {
@@ -1159,7 +1159,7 @@ def _check_conversation_completion(
         else:
             summary = final if final else "Success (no message available)."
         if IS_CLOUD:
-            # The model is the conversation's own, known once OpenHands started it.
+            # The model is the conversation's own, known once Exelyn started it.
             try:
                 rec["llm_model"] = (
                     (_cloud_conversation(conv_id) or {}).get("llm_model") or rec.get("llm_model")
@@ -1199,7 +1199,7 @@ def main() -> str | None:
         # A cloud run starts in a fresh sandbox, so a state file would not
         # survive it and every run would start over.
         raise RuntimeError(
-            "The automation KV store is required on OpenHands Cloud and Enterprise, "
+            "The automation KV store is required on Exelyn Cloud and Enterprise, "
             "but AUTOMATION_KV_TOKEN is not set for this run."
         )
 
@@ -1210,7 +1210,7 @@ def main() -> str | None:
 
     slack_token, token_is_user = _resolve_slack_token()
 
-    openhands_url = resolve_openhands_url()
+    exelyn_url = resolve_exelyn_url()
 
     # Raises RuntimeError immediately if the token is invalid - no point polling.
     bot_user_id_new, scopes = _slack_auth_test(slack_token)
@@ -1338,7 +1338,7 @@ def main() -> str | None:
         if has_trigger:
             print(f"  → Case B: Creating conversation for {msg_ts}")
             conv_id = _process_trigger_message(
-                slack_token, agent_url, api_key, openhands_url,
+                slack_token, agent_url, api_key, exelyn_url,
                 channel_id, msg_ts, text, thread_root, conv_key,
                 active_convs, bot_message_ts, bot_user_id, can_react,
                 is_thread_reply=is_thread_reply,

@@ -3,7 +3,7 @@ name: github-agents-md-maintainer
 description: >
   Create an automation that keeps AGENTS.md current in one or more GitHub
   repositories. On a schedule - weekly by default - it clones the default
-  branch, starts an OpenHands conversation that reads the repository and
+  branch, starts an Exelyn conversation that reads the repository and
   creates or updates AGENTS.md, and opens a pull request with the result.
 triggers:
   - /agents-md:setup
@@ -37,7 +37,7 @@ The script imports shared GitHub transport from
 
 ### Required secret
 
-Verify that the following secret is set in **OpenHands Settings -> Secrets**:
+Verify that the following secret is set in **Exelyn Settings -> Secrets**:
 
 | Secret name | Token type | Minimum permissions |
 |---|---|---|
@@ -68,7 +68,7 @@ Follow these steps in order.
 Run the `curl` check above.
 
 - If absent: *"GITHUB_PERSONAL_ACCESS_TOKEN is not set. Please add it in
-  OpenHands Settings -> Secrets."* Stop.
+  Exelyn Settings -> Secrets."* Stop.
 - If the API returns `{"message": "Bad credentials"}`: tell the user the token is
   invalid and ask them to update it. Stop.
 
@@ -118,8 +118,8 @@ Map the choice to `DRAFT_PULL_REQUEST` (`True` or `False`).
 ### Step 5 - Collect the branch prefix
 
 Ask: *"What branch prefix should the automation use?
-(Press Enter for the default: `openhands/agents-md`, which produces
-`openhands/agents-md-2026-W34`.)"*
+(Press Enter for the default: `exelyn/agents-md`, which produces
+`exelyn/agents-md-2026-W34`.)"*
 
 Record as `BRANCH_PREFIX`. The prefix is also how the automation recognises its
 own open pull requests, so changing it later makes it stop seeing the older ones.
@@ -149,7 +149,7 @@ substitutions near the top of the file:
 | Placeholder | Replace with |
 |---|---|
 | `REPOS = ["owner/repo"]` | `REPOS = ["{owner_repo}", ...]` - one entry per repository from Step 2 |
-| `BRANCH_PREFIX = "openhands/agents-md"` | `BRANCH_PREFIX = "{branch_prefix}"` |
+| `BRANCH_PREFIX = "exelyn/agents-md"` | `BRANCH_PREFIX = "{branch_prefix}"` |
 | `DRAFT_PULL_REQUEST = True` | `DRAFT_PULL_REQUEST = {True or False}` |
 | `AGENT_SECRET_NAMES: list[str] = ["GITHUB_PERSONAL_ACCESS_TOKEN"]` | the list from Step 6 |
 
@@ -167,23 +167,23 @@ python3 -m py_compile /tmp/agents-md-build/main.py && echo "Syntax OK"
 
 ### Step 8 - Package and upload
 
-Set `OPENHANDS_HOST` and `AUTH_HEADER` for the commands below:
-- **OpenHands Cloud or Enterprise** - a `<HOST>` value is in your system prompt:
-  use it as `OPENHANDS_HOST`, with `AUTH_HEADER="Authorization: Bearer $OPENHANDS_API_KEY"`
+Set `EXELYN_HOST` and `AUTH_HEADER` for the commands below:
+- **Exelyn Cloud or Enterprise** - a `<HOST>` value is in your system prompt:
+  use it as `EXELYN_HOST`, with `AUTH_HEADER="Authorization: Bearer $EXELYN_API_KEY"`
 - **Local Agent Canvas** - an **Automation backend** is listed in the
   `<RUNTIME_SERVICES>` block of your system context: use its `url_from_agent` as
-  `OPENHANDS_HOST`, with `AUTH_HEADER="X-Session-API-Key: $OPENHANDS_AUTOMATION_API_KEY"`
+  `EXELYN_HOST`, with `AUTH_HEADER="X-Session-API-Key: $EXELYN_AUTOMATION_API_KEY"`
 
-On OpenHands Cloud or Enterprise each run starts in a fresh sandbox, so the
+On Exelyn Cloud or Enterprise each run starts in a fresh sandbox, so the
 automation keeps its state in the KV store: check that `kvStore` is listed under
-`features` in `GET ${OPENHANDS_HOST}/api/automation/v1/capabilities` before
+`features` in `GET ${EXELYN_HOST}/api/automation/v1/capabilities` before
 deploying.
 
 ```bash
 tar -czf /tmp/agents-md.tar.gz -C /tmp/agents-md-build .
 
 TARBALL_PATH=$(curl -s -X POST \
-  "${OPENHANDS_HOST}/api/automation/v1/uploads?name=github-agents-md-maintainer" \
+  "${EXELYN_HOST}/api/automation/v1/uploads?name=github-agents-md-maintainer" \
   -H "$AUTH_HEADER" \
   -H "Content-Type: application/gzip" \
   --data-binary @/tmp/agents-md.tar.gz \
@@ -195,7 +195,7 @@ echo "Uploaded: $TARBALL_PATH"
 ### Step 9 - Register the automation
 
 ```bash
-curl -s -X POST "${OPENHANDS_HOST}/api/automation/v1" \
+curl -s -X POST "${EXELYN_HOST}/api/automation/v1" \
   -H "$AUTH_HEADER" \
   -H "Content-Type: application/json" \
   -d "{
@@ -221,7 +221,7 @@ Tell the user:
 > - Branch prefix: `{branch_prefix}`
 > - Pull requests: `{draft or ready for review}`
 > - State file per repository:
->   `~/.openhands/workspaces/automation-state/github_agents_md_{id}_{owner}__{repo}.json`
+>   `~/.exelyn/workspaces/automation-state/github_agents_md_{id}_{owner}__{repo}.json`
 >
 > Each week it reads the repository and proposes an AGENTS.md change, or reports
 > that none is needed. While one of its pull requests is still open, it stays
@@ -251,7 +251,7 @@ For each repository:
 6. Picks the first free branch name (`{prefix}-{period}`, else a numbered
    variant), clones the default branch shallow and single-branch into
    `{WORKSPACE_BASE}/agents-md/{owner}__{repo}/{period}`, and creates the branch.
-7. Starts an OpenHands conversation with that clone as its working directory,
+7. Starts an Exelyn conversation with that clone as its working directory,
    and only the secrets named in `AGENT_SECRET_NAMES` attached.
 8. When the conversation reaches `idle`, `finished`, `error`, or `stuck`:
    - Adopts the pull request the agent opened, if GitHub says one exists.

@@ -15,7 +15,7 @@ Analyze code review comments from GitHub pull requests and distill them into reu
 
 Code review feedback contains valuable institutional knowledge that often gets buried across hundreds of PRs. This skill extracts meaningful patterns from review comments and transforms them into:
 
-1. **Repository-specific skills** - Placed in `.openhands/skills/` for domain-specific patterns
+1. **Repository-specific skills** - Placed in `.exelyn/skills/` for domain-specific patterns
 2. **AGENTS.md guidelines** - Overall repository conventions and best practices
 
 ## Prerequisites
@@ -87,7 +87,7 @@ For each category with sufficient examples (3+ similar comments), identify:
 
 If clear, actionable patterns emerge, generate focused skill files. If no clear patterns emerge, report this to the user—it's fine to produce no output when the codebase already has strong conventions or when review comments don't cluster into recurring themes.
 
-When creating skills, place them in `.openhands/skills/{domain-name}/SKILL.md`:
+When creating skills, place them in `.exelyn/skills/{domain-name}/SKILL.md`:
 
 ```yaml
 ---

@@ -69,7 +69,7 @@ ${historyText() || '(kosong)'}
 
 ${ragContext(ctx.input)}${webContext ? `${webContext}\n` : ''}
 User: ${ctx.input}
-Balas sebagai Exelyn Agent. Jawab langsung, natural, dan jangan memakai template sapaan.`;
+Balas sebagai Exelyn Babu (Exelyn Agent). Jawab langsung, natural, dan jangan memakai template sapaan.`;
 
   try {
     let output;

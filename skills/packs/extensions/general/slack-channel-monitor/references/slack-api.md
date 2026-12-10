@@ -28,7 +28,7 @@ The script detects token type by checking which secret name is set:
 1. `SLACK_USER_TOKEN` (checked first  -  user token preferred for multi-channel)
 2. `SLACK_BOT_TOKEN`
 
-Set the appropriate secret in **OpenHands Settings → Secrets**.
+Set the appropriate secret in **Exelyn Settings → Secrets**.
 
 ---
 
@@ -104,7 +104,7 @@ GET https://slack.com/api/search.messages
 **Query syntax used by this skill:**
 
 ```
-"@openhands" in:<#C0123456> in:<#C9876543> after:2026-01-01
+"@exelyn" in:<#C0123456> in:<#C9876543> after:2026-01-01
 ```
 
 - `in:<#CHANNEL_ID>`  -  restrict to a channel (channel ID or name both work)

@@ -1,5 +1,5 @@
 """
-GitLab Issue to MR - OpenHands Automation Script
+GitLab Issue to MR - Exelyn Automation Script
 
 Scans GitLab projects on a schedule or processes one issue from a signed
 webhook event. Work is queued only when the latest matching GitLab label
@@ -20,7 +20,7 @@ errored, or its push failed - the script commits whatever was left, pushes, and
 opens the merge request itself. Either way it comments on the issue and removes
 the clone.
 
-On OpenHands Cloud and Enterprise each conversation runs in a sandbox of its own
+On Exelyn Cloud and Enterprise each conversation runs in a sandbox of its own
 rather than in a clone this script keeps, so the agent clones the project itself
 and a conversation that ends without a merge request is reported on the issue
 instead of being finished here.
@@ -52,15 +52,15 @@ from urllib.parse import quote, urlencode, urlsplit
 # not code - so the constants stay as the defaults and config.json is the
 # override, rather than one path being expressed in terms of the other.
 PROJECTS = ["group/project"]
-TRIGGER_LABEL = "openhands"
-BRANCH_PREFIX = "openhands/issue"
+TRIGGER_LABEL = "exelyn"
+BRANCH_PREFIX = "exelyn/issue"
 DRAFT_MERGE_REQUEST = True
 MAX_NEW_PER_RUN = 3
 # The API root of the GitLab instance. Self-managed instances put it under
 # their own host, and some behind a path prefix, so the whole root is
 # configured rather than just a hostname.
 GITLAB_API_URL = "https://gitlab.com/api/v4"
-# On OpenHands Cloud and Enterprise, the settings name of a connected GitLab MCP
+# On Exelyn Cloud and Enterprise, the settings name of a connected GitLab MCP
 # server to reach GitLab through. Left empty, a cloud run looks one up in the
 # user's settings itself; a run that finds none uses the REST API with a token.
 # A GitLab token - a GITLAB_TOKEN secret, or on a cloud run the user's GitLab
@@ -78,10 +78,10 @@ GITLAB_MCP_SERVER_NAME = ""
 # prompt written by whoever opened the issue; connect only servers that may be
 # driven by untrusted text.
 AGENT_SECRET_NAMES: list[str] = ["GITLAB_TOKEN"]
-DEFAULT_OPENHANDS_URL = "http://localhost:8000"
+DEFAULT_EXELYN_URL = "http://localhost:8000"
 
-COMMIT_AUTHOR_NAME = "OpenHands"
-COMMIT_AUTHOR_EMAIL = "openhands@all-hands.dev"
+COMMIT_AUTHOR_NAME = "Exelyn"
+COMMIT_AUTHOR_EMAIL = "exelyn@all-hands.dev"
 
 CONFIG_FILENAME = "config.json"
 
@@ -97,7 +97,7 @@ _CONFIG_TYPES: dict[str, type] = {
     "gitlab_api_url": str,
     "gitlab_mcp_server": str,
     "agent_secret_names": list,
-    "openhands_url": str,
+    "exelyn_url": str,
 }
 
 _MERGE_REQUEST_MODES = {"draft": True, "ready": False}
@@ -213,7 +213,7 @@ GITLAB_MCP_SERVER_NAME = _CONFIG.get("gitlab_mcp_server", GITLAB_MCP_SERVER_NAME
 # None for the REST API with a token.
 GITLAB_MCP_SERVER: str | None = None
 AGENT_SECRET_NAMES = _CONFIG.get("agent_secret_names", AGENT_SECRET_NAMES)
-DEFAULT_OPENHANDS_URL = _CONFIG.get("openhands_url", DEFAULT_OPENHANDS_URL)
+DEFAULT_EXELYN_URL = _CONFIG.get("exelyn_url", DEFAULT_EXELYN_URL)
 
 DONE_DEBOUNCE = 15
 TERMINAL_STATUSES = {"idle", "finished", "error", "stuck"}
@@ -239,9 +239,9 @@ MAX_MR_BODY_CHARS = 50000
 DRAFT_TITLE_PREFIX = "Draft: "
 
 
-# A local Agent Canvas run is handed the Agent Server URL. A run on OpenHands
-# Cloud or Enterprise is handed the OpenHands API instead.
-_CLOUD_API_URL = os.environ.get("OPENHANDS_CLOUD_API_URL", "").rstrip("/")
+# A local Agent Canvas run is handed the Agent Server URL. A run on Exelyn
+# Cloud or Enterprise is handed the Exelyn API instead.
+_CLOUD_API_URL = os.environ.get("EXELYN_CLOUD_API_URL", "").rstrip("/")
 IS_CLOUD = bool(_CLOUD_API_URL) and not os.environ.get("AGENT_SERVER_URL")
 # How a GitLab request carries the token. The token of a connected GitLab
 # integration is an OAuth token, which GitLab only accepts as a bearer token; a
@@ -256,7 +256,7 @@ def _get_env_key() -> str:
 def get_secret(name: str) -> str:
     key = _get_env_key()
     if IS_CLOUD:
-        # The OpenHands API serves the secrets of this run's sandbox.
+        # The Exelyn API serves the secrets of this run's sandbox.
         url = f"{_CLOUD_API_URL}/api/v1/sandboxes/{os.environ['SANDBOX_ID']}/settings/secrets/{name}"
     else:
         url = f"{os.environ.get('AGENT_SERVER_URL', '').rstrip('/')}/api/settings/secrets/{name}"
@@ -279,7 +279,7 @@ def fire_callback(
     if conversation_id:
         body["conversation_id"] = conversation_id
     # A cloud run is not given a callback key; it authenticates with its API key.
-    api_key = os.environ.get("AUTOMATION_CALLBACK_API_KEY") or os.environ.get("OPENHANDS_API_KEY", "")
+    api_key = os.environ.get("AUTOMATION_CALLBACK_API_KEY") or os.environ.get("EXELYN_API_KEY", "")
     req = urllib.request.Request(
         url,
         data=json.dumps(body).encode(),
@@ -346,7 +346,7 @@ def _state_dir() -> Path:
     if workspace_base:
         root = Path(workspace_base).resolve().parent.parent
     else:
-        root = Path.home() / ".openhands" / "workspaces"
+        root = Path.home() / ".exelyn" / "workspaces"
     state_dir = root / "automation-state"
     state_dir.mkdir(parents=True, exist_ok=True)
     return state_dir
@@ -475,7 +475,7 @@ def _resolve_gitlab_token() -> str:
         )
     raise RuntimeError(
         "GITLAB_TOKEN secret is not set. "
-        "Go to OpenHands Settings → Secrets and add your GitLab personal access token."
+        "Go to Exelyn Settings → Secrets and add your GitLab personal access token."
     )
 
 
@@ -669,7 +669,7 @@ def _has_trigger_label(item: dict) -> bool:
 
 
 def _branch_name(token: str, project: str, iid: int) -> str:
-    """`openhands/issue-42`, or the first free numbered variant of it.
+    """`exelyn/issue-42`, or the first free numbered variant of it.
 
     Re-applying the label after a merge request was already opened should
     produce a second branch rather than force-pushing over the first one.
@@ -773,8 +773,8 @@ def _open_merge_request(
 
 # ── GitLab through a connected MCP server ─────────────────────────────────────
 #
-# On OpenHands Cloud and Enterprise a run can call the tools of an MCP server the
-# user connected, through the OpenHands API, which holds the server's credentials.
+# On Exelyn Cloud and Enterprise a run can call the tools of an MCP server the
+# user connected, through the Exelyn API, which holds the server's credentials.
 # With a GitLab server connected, every GitLab call below goes through it and the
 # run needs no GitLab token of its own.
 
@@ -1208,12 +1208,12 @@ def _build_secrets_payload(agent_url: str, api_key: str) -> dict:
 
 
 def _cloud_request(method: str, path: str, body: dict | None = None):
-    """Call the OpenHands API with the API key this cloud run was given."""
+    """Call the Exelyn API with the API key this cloud run was given."""
     req = urllib.request.Request(
         f"{_CLOUD_API_URL}{path}",
         data=json.dumps(body).encode() if body is not None else None,
         headers={
-            "Authorization": f"Bearer {os.environ.get('OPENHANDS_API_KEY', '')}",
+            "Authorization": f"Bearer {os.environ.get('EXELYN_API_KEY', '')}",
             "Content-Type": "application/json",
         },
         method=method,
@@ -1224,13 +1224,13 @@ def _cloud_request(method: str, path: str, body: dict | None = None):
             return json.loads(raw) if raw.strip() else {}
     except urllib.error.HTTPError as exc:
         body_text = exc.read().decode()
-        raise RuntimeError(f"OpenHands API {method} {path} → {exc.code}: {body_text}") from exc
+        raise RuntimeError(f"Exelyn API {method} {path} → {exc.code}: {body_text}") from exc
 
 
 def _create_cloud_conversation(initial_message: str, title: str) -> str:
-    """Start a conversation through the OpenHands API and return its id.
+    """Start a conversation through the Exelyn API and return its id.
 
-    OpenHands runs it in a sandbox of its own, which outlives this run's, with
+    Exelyn runs it in a sandbox of its own, which outlives this run's, with
     the user's own model, MCP servers, secrets and connected git provider.
     """
     conversation_id = uuid.uuid4().hex
@@ -1255,7 +1255,7 @@ def _cloud_conversation_status(conv_id: str) -> str:
     found = _cloud_request("GET", f"/api/v1/app-conversations?ids={conv_id}")
     conversation = found[0] if found else None
     if conversation is None:
-        # OpenHands is still bringing the conversation up.
+        # Exelyn is still bringing the conversation up.
         return "starting"
     if conversation.get("execution_status"):
         return conversation["execution_status"]
@@ -1331,7 +1331,7 @@ def conversation_final_response(agent_url: str, api_key: str, conv_id: str) -> s
 
 
 def _with_ai_disclosure(body: str, subject: str = "comment was posted") -> str:
-    disclosure = f"_This {subject} by an AI agent (OpenHands)._"
+    disclosure = f"_This {subject} by an AI agent (Exelyn)._"
     body = (body or "").strip()
     if disclosure.lower() in body.lower():
         return body
@@ -1433,7 +1433,7 @@ def _build_implementation_prompt(
         # The conversation runs in a sandbox of its own, so there is no clone to
         # hand it and none for this script to finish the job from afterwards.
         workplace = "a clone you make of the project"
-        # OpenHands initializes a Git repository in a conversation's working
+        # Exelyn initializes a Git repository in a conversation's working
         # directory, so the project is cloned into a directory of its own.
         workspace = (
             f"- It holds no copy of the project. Clone `{base_branch}` into a new "
@@ -1494,7 +1494,7 @@ def _build_implementation_prompt(
         f"{open_step}"
         "   The description is what changed, why, and what a reviewer should check, and "
         f"must end with `Closes #{iid}` on its own line and the disclosure "
-        "`_This merge request was opened by an AI agent (OpenHands)._`\n"
+        "`_This merge request was opened by an AI agent (Exelyn)._`\n"
         "   Output `GITLAB_MR_OPENED` once GitLab has accepted it.\n"
         f"{on_failure}"
         "10. If the issue is too ambiguous to implement, change nothing, open nothing, "
@@ -1530,7 +1530,7 @@ def _start_task(
     gitlab_token: str,
     agent_url: str,
     api_key: str,
-    openhands_url: str,
+    exelyn_url: str,
     project: str,
     clone_url: str,
     issue: dict,
@@ -1602,13 +1602,13 @@ def _start_task(
     persist()
     print(f"  Created conversation {conv_id} on branch {branch}")
 
-    conv_url = f"{openhands_url}/conversations/{conv_id}"
+    conv_url = f"{exelyn_url}/conversations/{conv_id}"
     _post_gitlab_comment(
         gitlab_token,
         project,
         iid,
         _with_ai_disclosure(
-            "🤖 **OpenHands is working on this issue.**\n\n"
+            "🤖 **Exelyn is working on this issue.**\n\n"
             f"Trigger label: `{TRIGGER_LABEL}`\n"
             f"Label event: `{label_event_id}` at `{label_event.get('created_at', '?')}`\n"
             f"Branch: `{branch}` from `{base_branch}`"
@@ -1624,7 +1624,7 @@ def _finalize_task(
     gitlab_token: str,
     agent_url: str,
     api_key: str,
-    openhands_url: str,
+    exelyn_url: str,
     project: str,
 ) -> None:
     """Turn a stopped conversation into a merge request, or explain why not."""
@@ -1652,9 +1652,9 @@ def _finalize_task(
                 project,
                 iid,
                 _with_ai_disclosure(
-                    f"⚠️ **OpenHands gave up on this issue** after {int(age / 60)} minutes "
+                    f"⚠️ **Exelyn gave up on this issue** after {int(age / 60)} minutes "
                     f"without finishing (status: `{status}`). No merge request was opened.\n\n"
-                    f"Conversation: {openhands_url}/conversations/{conv_id}"
+                    f"Conversation: {exelyn_url}/conversations/{conv_id}"
                 ),
             )
             _release_checkout(rec, agent_url, api_key)
@@ -1676,7 +1676,7 @@ def _finalize_task(
     except Exception:
         final = ""
 
-    conv_url = f"{openhands_url}/conversations/{conv_id}"
+    conv_url = f"{exelyn_url}/conversations/{conv_id}"
 
     if status in {"error", "stuck"}:
         rec["status"] = "failed"
@@ -1686,7 +1686,7 @@ def _finalize_task(
             project,
             iid,
             _with_ai_disclosure(
-                f"⚠️ **OpenHands could not finish this issue** (status: `{status}`). "
+                f"⚠️ **Exelyn could not finish this issue** (status: `{status}`). "
                 f"No merge request was opened.\n\nConversation: {conv_url}\n\n{final}".strip()
             ),
         )
@@ -1720,7 +1720,7 @@ def _finalize_task(
             project,
             iid,
             _with_ai_disclosure(
-                f"✅ **OpenHands opened a merge request for this issue:** "
+                f"✅ **Exelyn opened a merge request for this issue:** "
                 f"{opened_by_agent.get('web_url')}\n\n"
                 f"Branch: `{branch}`\n"
                 f"Conversation: {conv_url}"
@@ -1740,7 +1740,7 @@ def _finalize_task(
             project,
             iid,
             _with_ai_disclosure(
-                "ℹ️ **OpenHands stopped without opening a merge request for this issue.**\n\n"
+                "ℹ️ **Exelyn stopped without opening a merge request for this issue.**\n\n"
                 f"Conversation: {conv_url}\n\n{final}".strip()
             ),
         )
@@ -1757,7 +1757,7 @@ def _finalize_task(
                 project,
                 iid,
                 _with_ai_disclosure(
-                    "ℹ️ **OpenHands did not change any code for this issue.**\n\n"
+                    "ℹ️ **Exelyn did not change any code for this issue.**\n\n"
                     f"Conversation: {conv_url}\n\n{final}".strip()
                 ),
             )
@@ -1790,7 +1790,7 @@ def _finalize_task(
             project,
             iid,
             _with_ai_disclosure(
-                f"⚠️ **OpenHands finished the work but could not open the merge request** "
+                f"⚠️ **Exelyn finished the work but could not open the merge request** "
                 f"after {attempts} attempts.\n\n`{reason}`\n\nConversation: {conv_url}"
             ),
         )
@@ -1810,7 +1810,7 @@ def _finalize_task(
         project,
         iid,
         _with_ai_disclosure(
-            f"✅ **OpenHands opened {'a draft ' if DRAFT_MERGE_REQUEST else 'a '}merge request "
+            f"✅ **Exelyn opened {'a draft ' if DRAFT_MERGE_REQUEST else 'a '}merge request "
             f"for this issue:** {mr_url}\n\n"
             f"Branch: `{branch}` ({commits} commit(s))\n"
             f"Conversation: {conv_url}"
@@ -1824,7 +1824,7 @@ def _process_project(
     gitlab_token: str,
     agent_url: str,
     api_key: str,
-    openhands_url: str,
+    exelyn_url: str,
     issue_iid: int | None = None,
     label_event_id: int | str | None = None,
 ) -> str | None:
@@ -1888,7 +1888,7 @@ def _process_project(
             continue
 
         conv_id = _start_task(
-            gitlab_token, agent_url, api_key, openhands_url, project, clone_url,
+            gitlab_token, agent_url, api_key, exelyn_url, project, clone_url,
             fresh_issue, label_event, base_branch, tasks, persist,
         )
         if conv_id:
@@ -1910,7 +1910,7 @@ def _process_project(
                 tasks.pop(task_key, None)
             continue
         if rec.get("status") == "active":
-            _finalize_task(rec, gitlab_token, agent_url, api_key, openhands_url, project)
+            _finalize_task(rec, gitlab_token, agent_url, api_key, exelyn_url, project)
         elif rec.get("workspace_dir"):
             # A clone whose removal could not be confirmed on an earlier poll,
             # e.g. the agent was still running when its issue was closed.
@@ -1936,7 +1936,7 @@ def _event_target(envelope: dict | None = None) -> tuple[str, int] | None:
 
 
 def _process_event_target(
-    project: str, iid: int, gitlab_token: str, agent_url: str, api_key: str, openhands_url: str,
+    project: str, iid: int, gitlab_token: str, agent_url: str, api_key: str, exelyn_url: str,
 ) -> str | None:
     try:
         issue = _get_issue(gitlab_token, project, iid)
@@ -1954,7 +1954,7 @@ def _process_event_target(
     deadline = time.monotonic() + 1600
     while True:
         conversation_id = _process_project(
-            project, gitlab_token, agent_url, api_key, openhands_url, iid, label_event["id"]
+            project, gitlab_token, agent_url, api_key, exelyn_url, iid, label_event["id"]
         )
         record = load_state(project)["tasks"].get(key)
         if record and record.get("status") not in {"starting", "active"}:
@@ -1972,7 +1972,7 @@ def main() -> str | None:
         # A cloud run starts in a fresh sandbox, so a state file would not
         # survive it and every poll would start the same issues again.
         raise RuntimeError(
-            "The automation KV store is required on OpenHands Cloud and Enterprise, "
+            "The automation KV store is required on Exelyn Cloud and Enterprise, "
             "but AUTOMATION_KV_TOKEN is not set for this run."
         )
     if not IS_CLOUD:
@@ -1981,19 +1981,19 @@ def main() -> str | None:
 
     if IS_CLOUD:
         # Conversations are opened in the Canvas of the deployment itself.
-        openhands_url = f"{_CLOUD_API_URL}/canvas"
+        exelyn_url = f"{_CLOUD_API_URL}/canvas"
     else:
         try:
-            openhands_url = get_secret("OPENHANDS_URL").rstrip("/") or DEFAULT_OPENHANDS_URL
+            exelyn_url = get_secret("EXELYN_URL").rstrip("/") or DEFAULT_EXELYN_URL
         except Exception:
-            openhands_url = DEFAULT_OPENHANDS_URL
+            exelyn_url = DEFAULT_EXELYN_URL
 
     envelope = json.loads(os.environ.get("AUTOMATION_EVENT_PAYLOAD", "{}"))
     if "event" in envelope:
         target = _event_target(envelope)
         if target is None:
             return None
-        return _process_event_target(*target, gitlab_token, agent_url, api_key, openhands_url)
+        return _process_event_target(*target, gitlab_token, agent_url, api_key, exelyn_url)
 
     last_conversation_id = None
     failures = []
@@ -2001,7 +2001,7 @@ def main() -> str | None:
         # One project failing must not stop the others from being polled.
         try:
             project = normalize_project(configured)
-            conv_id = _process_project(project, gitlab_token, agent_url, api_key, openhands_url)
+            conv_id = _process_project(project, gitlab_token, agent_url, api_key, exelyn_url)
             if conv_id:
                 last_conversation_id = conv_id
         except Exception as exc:

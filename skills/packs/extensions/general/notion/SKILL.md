@@ -42,7 +42,7 @@ curl -s https://api.notion.com/v1/search \
   -H "Notion-Version: 2022-06-28" \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "OpenHands Wiki",
+    "query": "Exelyn Wiki",
     "page_size": 10
   }' | jq .
 ```
@@ -68,7 +68,7 @@ curl -s https://api.notion.com/v1/pages \
         "object": "block",
         "type": "paragraph",
         "paragraph": {
-          "rich_text": [{"type": "text", "text": {"content": "Hello from OpenHands."}}]
+          "rich_text": [{"type": "text", "text": {"content": "Hello from Exelyn."}}]
         }
       }
     ]

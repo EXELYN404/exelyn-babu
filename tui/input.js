@@ -162,7 +162,7 @@ class Editor {
 
   tokenize(input) {
     const sequences = [
-      '\u001b[200~', '\u001b[201~', '\u001b[13;2u', '\u001b\r',
+      '\u001b[200~', '\u001b[201~', '\u001b[13;5u', '\u001b[13;2u', '\u001b\r',
       '\u001b[1;5D', '\u001b[1;5C', '\u001b[1;3D', '\u001b[1;3C',
       '\u001b[1;3A', '\u001b[1;3B', '\u001b[5;2~', '\u001b[6;2~',
       '\u001b[5;5~', '\u001b[6;5~',
@@ -289,6 +289,7 @@ class Editor {
       '\u0017': 'delete-word',
       '\u001b': 'escape',
       '\u001b\r': 'newline',
+      '\u001b[13;5u': 'ctrl-submit',
       '\u001b[13;2u': 'newline',
       '\u001b[1;5D': 'word-left',
       '\u001b[1;5C': 'word-right',
@@ -330,6 +331,8 @@ class Editor {
     switch (name) {
       case 'submit':
         return { type: 'submit', handled: true, value: this.text };
+      case 'ctrl-submit':
+        return { type: 'ctrl-submit', handled: true, value: this.text };
       case 'newline':
         this.newline();
         return { type: 'edit', handled: true };

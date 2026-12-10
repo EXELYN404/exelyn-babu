@@ -90,7 +90,7 @@ function answer(question) {
   // Hasilnya dinamis dari data real
 
   if (q.includes('versi') || q.includes('version')) {
-    return `Exelyn Agent versi ${info.version}, dibuat oleh EXELYN404.`;
+    return `Exelyn Babu (Exelyn Agent) versi ${info.version}, dibuat oleh EXELYN404.`;
   }
 
   if (
@@ -100,7 +100,7 @@ function answer(question) {
     q.includes('lu ai') ||
     (q.includes('exelyn') && (q.includes('babu') || q.includes('agent')))
   ) {
-    return 'Gue Exelyn Agent, AI agent multi-crew buatan EXELYN404 yang jalan di Termux dan desktop.';
+    return 'Gue Exelyn Babu (Exelyn Agent), AI agent multi-crew buatan EXELYN404 yang jalan di Termux dan desktop.';
   }
 
   if (/\b(provider|model|ai)\b/i.test(q)) {

@@ -13,8 +13,8 @@ from github_client import GitHubRepository, run_repositories
 
 WARN_AFTER_SECONDS = 7 * 24 * 60 * 60
 CLOSE_AFTER_SECONDS = 7 * 24 * 60 * 60
-WARNING_MARKER = "<!-- openhands-stale-ci-warning -->"
-CLOSE_MARKER = "<!-- openhands-stale-ci-close -->"
+WARNING_MARKER = "<!-- exelyn-stale-ci-warning -->"
+CLOSE_MARKER = "<!-- exelyn-stale-ci-close -->"
 PASSING_CONCLUSIONS = {"success", "neutral", "skipped"}
 PULL_REQUESTS_QUERY = """
 query($owner: String!, $name: String!, $cursor: String) {
@@ -64,7 +64,7 @@ def _state_key(repo):
 
 def _state_path(repo):
     workspace = Path(
-        os.environ.get("WORKSPACE_BASE", Path.home() / ".openhands/workspaces")
+        os.environ.get("WORKSPACE_BASE", Path.home() / ".exelyn/workspaces")
     )
     root = (
         workspace.resolve().parent.parent
@@ -133,10 +133,10 @@ def complete_run(status="COMPLETED", error=None):
     body = {"status": status, "run_id": os.environ.get("AUTOMATION_RUN_ID", "")}
     if error:
         body["error"] = error
-    # A run on OpenHands Cloud or Enterprise is not given a callback key; it
+    # A run on Exelyn Cloud or Enterprise is not given a callback key; it
     # authenticates with its API key.
     api_key = os.environ.get("AUTOMATION_CALLBACK_API_KEY") or os.environ.get(
-        "OPENHANDS_API_KEY", ""
+        "EXELYN_API_KEY", ""
     )
     request = Request(
         url,
@@ -412,7 +412,7 @@ class StaleCIPullRequestCloser(GitHubRepository):
             if now - record["first_failed_at"] < WARN_AFTER_SECONDS:
                 return "observing"
             comments = self.comments(number)
-            head_marker = f"<!-- openhands-stale-ci-warning head={head} -->"
+            head_marker = f"<!-- exelyn-stale-ci-warning head={head} -->"
             existing = [
                 comment
                 for comment in comments

@@ -120,6 +120,20 @@ function startupSession(resume = false) {
   return (resume ? latestSession() : null) || createSession('Sesi baru');
 }
 
+function forkSession(id, messageIndex) {
+  const source = loadSession(id);
+  if (!source) return null;
+  const total = source.messages.length;
+  const index = messageIndex == null || messageIndex === ''
+    ? total
+    : Math.max(0, Math.min(total, Number(messageIndex) || 0));
+  const session = createSession(`Fork · ${source.title}`);
+  session.messages = source.messages.slice(0, index);
+  session.forkedFrom = { id: source.id, title: source.title, messageIndex: index };
+  saveSession(session);
+  return session;
+}
+
 function deleteSession(id) {
   try {
     fs.unlinkSync(path.join(SESSION_DIR, `${id}.json`));
@@ -145,6 +159,7 @@ module.exports = {
   listSessions,
   latestSession,
   startupSession,
+  forkSession,
   deleteSession,
   deriveTitle,
   isLegacyAutonomyBoot,

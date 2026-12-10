@@ -32,7 +32,7 @@ class IssueTriage(GitHubRepository):
             "\n"
             "1. Identify ownership. Read applicable AGENTS.md, contribution guidance, "
             ".agents/skills/custom-codereview-guide.md, and nearby implementation. Check the affected"
-            " version, not legacy code or upstream main. OpenHands/OpenHands owns Canvas UI; "
+            " version, not legacy code or upstream main. Exelyn/Exelyn owns Canvas UI; "
             "software-agent-sdk owns SDK/Agent Server and typed clients; automation owns scheduling "
             "and sandbox lifecycle; extensions owns reusable skills/bundles. If the issue belongs "
             "elsewhere, say where; do not propose a duplicate implementation.\n"

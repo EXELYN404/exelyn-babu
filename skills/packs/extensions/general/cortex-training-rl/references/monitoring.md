@@ -1,4 +1,4 @@
-# Monitoring an OpenHands RL run and recreating the reward graph
+# Monitoring an Exelyn RL run and recreating the reward graph
 
 All paths assume the `RUN_NAME` and `CKPT_DIR` you launched with.
 
@@ -132,8 +132,8 @@ agent runs code in the task repository. Read the `.error` files, not
 
 ```bash
 cat /proc/sys/kernel/pty/nr                 # ptys in use; should track in-flight rollouts
-tmux ls 2>/dev/null | grep -c '^openhands-' # one session per in-flight rollout
-df -h "$OPENHANDS_WORKSPACE"                # clones are removed when each rollout ends
+tmux ls 2>/dev/null | grep -c '^exelyn-' # one session per in-flight rollout
+df -h "$EXELYN_WORKSPACE"                # clones are removed when each rollout ends
 ```
 
 A pty count or session count that keeps climbing across steps, or a

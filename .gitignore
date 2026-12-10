@@ -20,7 +20,7 @@ memory/autonomy/
 output/*
 
 # Agent workspace
-.openhands/
+.exelyn-agent/
 
 # Agent checkpoints
 memory/checkpoints/
@@ -35,3 +35,7 @@ mcp.json
 .exelyn/repo-map*.json
 memory/traces/
 memory/screenshots/
+
+.exelyn/audit/
+.exelyn-agent/
+.open*/
