@@ -17,7 +17,7 @@ A full-screen AI coding agent for Termux, Linux, macOS, Windows, and any box you
 [![License](https://img.shields.io/badge/license-MIT-111111?style=for-the-badge)](./LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Termux%20%7C%20Linux%20%7C%20macOS%20%7C%20Windows-111111?style=for-the-badge)](#platform-notes)
 
-[Install](#install) · [See it in action](#see-it-in-action) · [Features](#automatic-agent-capabilities) · [Commands](#command-deck) · [Architecture](#architecture) · [Security](#security-model) · [Contributing](#contributing)
+[Install](#install) · [Update](#update) · [See it in action](#see-it-in-action) · [Features](#automatic-agent-capabilities) · [Commands](#command-deck) · [Architecture](#architecture) · [Security](#security-model) · [Contributing](#contributing)
 
 </div>
 
@@ -61,6 +61,12 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.7.0/ins
 ```
 
 No `npm install`, no build step. Node.js 18+ is required.
+
+> **Already installed?** Update with the same stable command. It replaces the app files and keeps your existing `.env`:
+>
+> ```bash
+> curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
+> ```
 
 ### From source (Linux, macOS, Windows, WSL2)
 
@@ -200,23 +206,30 @@ exelyn-babu --check
 exelyn-babu --help
 ```
 
-### Update
+## Update
+
+The stable installer always points at the newest release:
 
 ```bash
-# always the latest release
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
+```
 
-# pinned version (example: v1.7.0)
+To pin a release instead (example: v1.7.0):
+
+```bash
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.7.0/install-v1.7.0.sh | bash
+```
 
-# source install
+For a git source checkout, update in place:
+
+```bash
 git pull --ff-only
 npm install
 ```
 
-Inside the TUI, `/update` and `/check-update` are also available.
+`npm run update` runs the same source update. Inside the TUI, `/check-update` checks and `/update` applies the source update. Tarball installs should use the installer command above.
 
-### Uninstall
+## Uninstall
 
 ```bash
 rm -rf "${EXELYN_HOME:-$HOME/.local/share/exelyn-babu}"
