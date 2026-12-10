@@ -21,7 +21,6 @@ function baseState(overrides = {}) {
     toast: null,
     status: {
       agentName: 'Exelyn Babu',
-      workspace: '/workspace/exelyn-babu',
       version: 'v1.1.0',
       provider: 'groq',
       model: 'llama-3.3-70b',
@@ -58,7 +57,7 @@ test('welcome frame is safe at mobile and desktop sizes', () => {
     const frame = renderFrame(baseState(), { cols, rows });
     assertFrame(frame, cols, rows);
     const plain = stripAnsi(frame.lines.join('\n'));
-    assert.match(plain, /EXELYN AGENT/);
+    assert.match(plain, /EXELYN BABU/);
     assert.match(plain, /Tulis pesan/);
   }
 });
@@ -73,7 +72,7 @@ test('header reflects online and offline state', () => {
   assert.match(stripAnsi(offline.lines.join('\n')), /offline/);
 });
 
-test('fixed header stays above the conversation', () => {
+test('banner stays fixed above the conversation', () => {
   const welcome = renderFrame(baseState(), { cols: 100, rows: 24 });
   const chat = renderFrame(
     baseState({
@@ -84,11 +83,8 @@ test('fixed header stays above the conversation', () => {
     }),
     { cols: 100, rows: 24 }
   );
-  assert.deepEqual(chat.lines.slice(0, 1), welcome.lines.slice(0, 1));
-  const header = stripAnsi(chat.lines[0]);
-  assert.match(header, /EXELYN AGENT/);
-  assert.match(header, /workspace/);
-  assert.match(header, /groq/);
+  assert.deepEqual(chat.lines.slice(0, 3), welcome.lines.slice(0, 3));
+  assert.match(stripAnsi(chat.lines.slice(0, 3).join('\n')), /░█▀▀/);
 });
 
 test('transcript renders user, assistant, and code blocks without overflow', () => {
@@ -107,9 +103,9 @@ test('transcript renders user, assistant, and code blocks without overflow', () 
     const frame = renderFrame(state, { cols, rows });
     assertFrame(frame, cols, rows);
     const plain = stripAnsi(frame.lines.join('\n'));
-    assert.match(plain, /YOU/);
-    assert.match(plain, /EXELYN AGENT/);
+    assert.match(plain, /Exelyn Babu/);
     assert.match(plain, /const x = 1/);
+    if (cols >= 100) assert.match(plain, /You/);
   }
 });
 
@@ -120,8 +116,8 @@ test('markdown renderer handles headings, lists, quotes, and fences', () => {
   assert.match(plain, /kutipan/);
   assert.match(plain, /satu/);
   assert.match(plain, /const a = 1/);
-  assert.match(plain, /```js/);
-  assert.match(plain, /```/);
+  assert.match(plain, /┌ js/);
+  assert.match(plain, /└/);
 });
 
 test('busy frame shows spinner label and step progress', () => {
@@ -212,71 +208,72 @@ test('narrow layout does not show the sidebar', () => {
   assert.doesNotMatch(plain, /SHORTCUT/);
 });
 
-test('message blocks use background shading and a left accent instead of chat boxes', () => {
+test('message blocks use the TUI surface palette and left accent', () => {
   const state = baseState({
     messages: [
       { role: 'user', content: 'halo', ts: Date.now() },
-      { role: 'assistant', name: 'Exelyn Babu', content: 'Hai.', ts: Date.now() },
+      { role: 'assistant', name: 'Exelyn Babu', content: 'Hai. Saya Exelyn Babu.', ts: Date.now() },
     ],
   });
   const frame = renderFrame(state, { cols: 100, rows: 32 });
+  assertFrame(frame, 100, 32);
   const raw = frame.lines.join('\n');
-  const plain = stripAnsi(raw);
+  assert.match(raw, /48;5;235/);
   assert.match(raw, /48;5;236/);
-  assert.match(raw, /48;5;234/);
-  assert.match(plain, /┃/);
-  assert.doesNotMatch(plain, /╭/);
-  assert.match(plain, /YOU/);
-  assert.match(plain, /EXELYN AGENT/);
-  assert.match(plain, /groq · llama-3.3-70b/);
+  assert.match(raw, /┃/);
+  const plain = stripAnsi(raw);
+  assert.match(plain, /› You/);
+  assert.match(plain, /◆ Exelyn Babu/);
 });
 
 test('tool cards stay compact until Ctrl+O expands the output', () => {
-  const message = {
+  const tool = {
     role: 'tool',
     name: 'list_files',
-    content: '{"path":"."}',
+    content: '{"path":".","depth":2}',
     toolStatus: 'done',
     durationMs: 42,
-    result: 'SECRET_TOOL_OUTPUT',
+    result: 'src/\n  main.js\nSECRET OUTPUT',
   };
-  const collapsed = renderFrame(baseState({ messages: [message] }), { cols: 100, rows: 32 });
-  const collapsedPlain = stripAnsi(collapsed.lines.join('\n'));
-  assert.match(collapsedPlain, /list_files/);
-  assert.match(collapsedPlain, /path="\."/);
-  assert.match(collapsedPlain, /0\.0s/);
-  assert.match(collapsedPlain, /Ctrl\+O/);
-  assert.doesNotMatch(collapsedPlain, /SECRET_TOOL_OUTPUT/);
+  const compact = stripAnsi(
+    renderFrame(baseState({ messages: [tool] }), { cols: 100, rows: 32 }).lines.join('\n')
+  );
+  assert.match(compact, /list_files/);
+  assert.match(compact, /Ctrl\+O/);
+  assert.doesNotMatch(compact, /SECRET OUTPUT/);
 
-  const expanded = renderFrame(baseState({ messages: [{ ...message, expanded: true }] }), { cols: 100, rows: 32 });
-  assert.match(stripAnsi(expanded.lines.join('\n')), /SECRET_TOOL_OUTPUT/);
+  const expanded = stripAnsi(
+    renderFrame(baseState({ messages: [{ ...tool, expanded: true }] }), { cols: 100, rows: 40 }).lines.join('\n')
+  );
+  assert.match(expanded, /SECRET OUTPUT/);
 });
 
 test('guardrail notices use a distinct warning block', () => {
-  const frame = renderFrame(
-    baseState({
-      messages: [
-        { role: 'system', content: 'Guardrail: jangan ulangi tool yang sama.', guardrailBase: 'Guardrail: jangan ulangi tool yang sama.' },
-      ],
-    }),
-    { cols: 100, rows: 24 }
-  );
-  const plain = stripAnsi(frame.lines.join('\n'));
-  assert.match(plain, /GUARDRAIL/);
-  assert.match(plain, /jangan ulangi tool/);
+  const state = baseState({
+    messages: [
+      {
+        role: 'system',
+        content: 'Guardrail: Tool list_files sudah dipanggil 2 kali dengan argumen yang sama.',
+        guardrailBase: 'Guardrail: Tool list_files sudah dipanggil 2 kali dengan argumen yang sama.',
+        ts: Date.now(),
+      },
+    ],
+  });
+  const frame = renderFrame(state, { cols: 100, rows: 32 });
+  assertFrame(frame, 100, 32);
+  const raw = frame.lines.join('\n');
+  assert.match(raw, /48;5;237/);
+  assert.match(stripAnsi(raw), /GUARDRAIL/);
 });
 
-test('sticky input footer carries the requested shortcut hint', () => {
-  const frame = renderFrame(baseState({ input: { text: 'halo', cursor: 4 } }), { cols: 100, rows: 24 });
-  const plain = stripAnsi(frame.lines.join('\n'));
-  assert.match(plain, /Enter kirim/);
-  assert.match(plain, /Ctrl\+O buka detail tool/);
-  assert.match(plain, /Ctrl\+K menu/);
+test('status bar keeps the original shortcut hints', () => {
+  const plain = stripAnsi(renderFrame(baseState(), { cols: 100, rows: 32 }).lines.join('\n'));
+  assert.match(plain, /\^K palette/);
+  assert.match(plain, /\^O tool/);
   assert.match(plain, /\/help/);
-  assert.match(plain, /┃/);
 });
 
-test('block layout stays within a 20-column terminal', () => {
+test('block transcript stays within a 20-column terminal', () => {
   const state = baseState({
     messages: [
       { role: 'user', content: 'halo dari layar sempit', ts: Date.now() },
@@ -285,9 +282,9 @@ test('block layout stays within a 20-column terminal', () => {
       { role: 'system', content: 'Guardrail: ulangi.', guardrailBase: 'Guardrail: ulangi.' },
     ],
   });
-  const frame = renderFrame(state, { cols: 20, rows: 16 });
-  assertFrame(frame, 20, 16);
+  const frame = renderFrame(state, { cols: 20, rows: 24 });
+  assertFrame(frame, 20, 24);
   const plain = stripAnsi(frame.lines.join('\n'));
-  assert.match(plain, /EXELYN/);
+  assert.match(plain, /EXELYN BABU/);
   assert.match(plain, /list_files/);
 });

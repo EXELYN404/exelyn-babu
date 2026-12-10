@@ -12,7 +12,7 @@
 
 A full-screen AI agent for Termux, Linux, macOS, Windows, and any box you can SSH into.
 
-**99 tools · block-based TUI · multi-folder projects · skills that compound · guardrails on by default**
+**99 tools · clean block transcript · multi-folder projects · skills that compound · guardrails on by default**
 
 [![GitHub stars](https://img.shields.io/github/stars/EXELYN404/exelyn-babu?style=for-the-badge&logo=github&label=STARS&color=111111)](https://github.com/EXELYN404/exelyn-babu/stargazers)
 [![Node](https://img.shields.io/badge/node-18%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
@@ -117,28 +117,39 @@ npm run plain
 
 ## The TUI
 
-The same interface adapts from a phone to a wide desktop terminal. Blocks use a dark surface and a single left accent instead of full chat boxes; the header, sticky input, and shortcut hint stay fixed. The sidebar appears when there is room, and every block still fits at 20 columns.
+The original TUI shell stays intact: ASCII banner, `EXELYN BABU` header, sidebar, input box, status bar, and every shortcut. Only the transcript is rendered as clean blocks with the existing TUI palette.
 
 ```text
-◈ EXELYN AGENT · ~/exelyn-babu ● online groq · llama-3.3-70b · 13.20
-┃  YOU 13.19
-┃  refactor auth, keep tests green
+                 ░█▀▀░█░█░█▀▀░█░░░█░█░█▀█░░░█▀█░█▀▀░█▀▀░█▀█░▀█▀
+                 ░█▀▀░▄▀▄░█▀▀░█░░░░█░░█░█░░░█▀█░█░█░█▀▀░█░█░░█░
+                 ░▀▀▀░▀░▀░▀▀▀░▀▀▀░░▀░░▀░▀░░░▀░▀░▀▀▀░▀▀▀░▀░▀░░▀░
+────────────────────────────────────────────────────────────────────────────────
+◈ EXELYN BABU v1.2.6 ● online nvidia · 06.35 · ctx 12%
+CHAT · Sesi baru · exelyn-auto/free mem 3 · skills 2
+────────────────────────────────────────────────────────────────────────────────
 
-┃  ◆ EXELYN AGENT
-┃  Mapped the project, wrote a plan, and created three checkpoints.
-┃  Running the suite now.
-┃  groq · llama-3.3-70b · 13.20
+┃  › You 06.35
+┃  buat workspace baru bernama "LAB"
 
-┃  ✓ run_command npm test • 2.4s [Ctrl+O untuk lihat output]
+┃  ◆ Exelyn Babu
+┃  Folder LAB sudah dibuat.
+┃
+┃  • siap digunakan
+┃  • tetap di workspace default
+┃  nvidia · exelyn-auto/free · 06.35
 
-┃  ● GUARDRAIL 13.20
-┃  Tool yang sama dipanggil berulang. Agent diarahkan ke pendekatan lain.
+┃  ✓ list_files path=".", depth=2 • 0.0s [Ctrl+O untuk lihat output]
 
-┃  › Tulis pesan…
-┃  Enter kirim • Ctrl+O buka detail tool • Ctrl+K menu • /help
+┃  ● GUARDRAIL 06.35
+┃  Guardrail: Tool make_dir sudah dipanggil 1 kali dengan argumen yang sama.
+
+╭─ message ────────────────────────────────────────────────────────────────────╮
+│ › Tulis pesan…                                                               │
+╰──────────────────────────────────────────────────────────────────────────────╯
+^K palette  ^T mode  ^O tool  /help perintah mem 3 · skills 2 · ctx 12%
 ```
 
-Tool output stays collapsed by default. `Ctrl+O` expands or collapses the last tool card, so `list_files`, `make_dir`, and long command output do not push the conversation off screen. Guardrail messages use a separate amber notice block.
+Tool output stays collapsed by default. `Ctrl+O` expands or collapses the last tool card. Guardrail/system messages use the existing amber notice color, and code fences keep the original TUI style.
 
 Core keys: `Ctrl+K` command palette, `Ctrl+T` Chat/Crew, `Ctrl+L` clear view, `Alt+Enter` newline, `PgUp`/`PgDn`, mouse wheel, or `Up`/`Down` while the input is empty to scroll the transcript; `Alt+Up`/`Alt+Down` for line scrolling, `Esc` close panel.
 
@@ -365,7 +376,7 @@ agent/guardrails.js      repeat steering and failure hard-stop
 agent/cache.js           tool/prompt cache with invalidation
 utils/projects.js        multi-folder project store
 tui/                     frame layout, editor, palette, sessions, capture
-ui/TuiRenderer.js         block primitives, header, tool cards, input footer
+ui/TuiRenderer.js         transcript blocks and compact tool cards
 provider/                NVIDIA, Groq, OpenRouter, Gemini, OpenAI, Ollama
 tools/                   web, browser, RAG, files, plugins, Termux:API
 agent/autonomy/          scheduler, watchdog, supervisor, janitor, routines, incidents, local model
