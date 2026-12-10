@@ -262,10 +262,9 @@ The agent loop is deliberate: observe, plan, act, verify, then continue. Tool ca
 ```bash
 npm install
 npm test
-npm run build
 ```
 
-`npm test` runs the Node test suite. `npm run build` creates the release archives with `scripts/build-release.sh`.
+`npm test` runs the Node test suite. Release archives are built with `bash scripts/build-release.sh`.
 
 ## Contributing
 
