@@ -450,7 +450,10 @@ Write/exec approval remains a safety gate. Use `/approvals on` only if you inten
 ```text
 EXELYN_JUDGE_MODEL=...    # separate checker model
 EXELYN_JUDGE_TIMEOUT_MS=... # checker timeout
-EXELYN_TURN_TIMEOUT_MS=120000 # batas satu turn TUI; 0 = nonaktif
+EXELYN_TURN_TIMEOUT_MS=900000 # batas satu turn TUI; 0 = nonaktif
+EXELYN_AUTO_CONTINUE_ROUNDS=2 # lanjut otomatis setelah blocker/budget
+EXELYN_RECOVERY_ROUNDS=4     # ronde perpanjangan budget internal
+EXELYN_RECOVERY_STEPS=24     # langkah tambahan per ronde
 EXELYN_SANDBOX=off        # force host process execution
 EXELYN_SANDBOX_IMAGE=...  # Docker image for command execution
 EXELYN_MCP_CONFIG=...     # alternate mcp.json
@@ -740,7 +743,7 @@ If the terminal is narrower than 60 columns, the layout drops the sidebar and ke
 - **`API key belum di-set`.** Run `exelyn-babu --plain`, type `setup`, then start `exelyn-babu` again.
 - **The screen looks broken after a crash.** Run `reset`; the TUI restores the cursor and alternate screen on a normal exit.
 - **A phone tool is missing.** Install `termux-api` and the Termux:API app from F-Droid.
-- **The TUI looks stuck on `menjawab langsung`.** One turn is bounded by `EXELYN_TURN_TIMEOUT_MS` (default 120s). When the provider or its fallback chain does not respond, the TUI shows a timeout error and releases the input instead of staying busy forever. The NVIDIA `exelyn-auto/free` chain also has a 75s total budget.
+- **The TUI looks stuck on `menjawab langsung`.** One turn is bounded by `EXELYN_TURN_TIMEOUT_MS` (default 15 minutes; set `0` to disable). When the provider or its fallback chain does not respond, the TUI shows a timeout error and releases the input instead of staying busy forever. The NVIDIA `exelyn-auto/free` chain also has a 75s total budget.
 
 ## Architecture
 

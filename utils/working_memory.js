@@ -8,6 +8,7 @@ const ROOT = path.resolve(__dirname, '..');
 const STATE_DIR = process.env.EXELYN_WORKING_MEMORY_DIR
   ? path.resolve(process.env.EXELYN_WORKING_MEMORY_DIR)
   : path.join(ROOT, 'memory', 'working');
+const TEST_MODE = Boolean(process.env.NODE_TEST_CONTEXT) && process.env.EXELYN_MEMORY_TEST_WRITES !== '1';
 
 const MAX_MESSAGES = 120;
 const MAX_REQUESTS = 6;
@@ -261,8 +262,20 @@ function load(workspace) {
   }
 }
 
+function hydrate(session, workspace) {
+  const disk = load(workspace);
+  const current = session && session.workingMemory;
+  if (!current || (!current.goal && !current.artifacts?.length && !current.requests?.length)) {
+    if (disk && (disk.goal || disk.artifacts?.length || disk.requests?.length)) {
+      if (session) session.workingMemory = disk;
+      return disk;
+    }
+  }
+  return current || disk || null;
+}
+
 function save(state, workspace) {
-  if (!state || typeof state !== 'object') return false;
+  if (!state || typeof state !== 'object' || TEST_MODE) return false;
   try {
     fs.mkdirSync(STATE_DIR, { recursive: true });
     const file = path.join(STATE_DIR, `${keyFor(workspace)}.json`);
@@ -281,6 +294,7 @@ module.exports = {
   addAssistant,
   render,
   load,
+  hydrate,
   save,
   isContinuation,
 };
