@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { renderFrame, renderMarkdown } = require('../tui/render');
+const { renderFrame, renderMarkdown, approvalActions } = require('../tui/render');
 const commands = require('../tui/commands');
 const { visibleWidth, stripAnsi } = require('../tui/text');
 
@@ -490,4 +490,12 @@ test('edit_file cards show a compact diff without expanding', () => {
   const plain = stripAnsi(lines.join('\n'));
   assert.match(plain, /- return 1/);
   assert.match(plain, /\+ return 2/);
+});
+
+test('outside-workspace approval does not offer always-allow', () => {
+  const actions = approvalActions({
+    kind: 'approval',
+    request: { tool: 'read_file', risk: 'outside' },
+  });
+  assert.deepEqual(actions.map((action) => action.id), ['approve', 'reject']);
 });

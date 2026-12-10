@@ -467,7 +467,7 @@ function renderApprovalCard(message) {
   const lines = [`${approvalBadge(status, 'menunggu izin', 'diizinkan', 'ditolak')} ${c.faint(message.risk || 'write')}`];
   if (message.content) lines.push(c.faint(String(message.content)));
   if (message.description) lines.push(c.muted(String(message.description)));
-  if (status === 'pending') lines.push(c.faint('pilih di popup · y izinkan · a selalu · n tolak'));
+  if (status === 'pending') lines.push(c.faint(message.risk === 'outside' ? 'pilih di popup · y izinkan · n tolak' : 'pilih di popup · y izinkan · a selalu · n tolak'));
   return lines;
 }
 
@@ -905,11 +905,10 @@ function approvalActions(pending) {
       { id: 'reject', label: 'Tolak', hint: 'batalkan' },
     ];
   }
-  return [
-    { id: 'approve', label: 'Izinkan', hint: 'jalankan tool' },
-    { id: 'always', label: 'Selalu izinkan', hint: 'mode otomatis' },
-    { id: 'reject', label: 'Tolak', hint: 'batalkan' },
-  ];
+  const actions = [{ id: 'approve', label: 'Izinkan', hint: 'jalankan tool' }];
+  if (pending.request?.risk !== 'outside') actions.push({ id: 'always', label: 'Selalu izinkan', hint: 'mode otomatis' });
+  actions.push({ id: 'reject', label: 'Tolak', hint: 'batalkan' });
+  return actions;
 }
 
 function renderApprovalPopup(state, width, bodyHeight) {
@@ -918,7 +917,7 @@ function renderApprovalPopup(state, width, bodyHeight) {
   const actions = approvalActions(pending);
   if (!actions.length) return [];
   if (bodyHeight < 5) {
-    const line = `${c.warn('△')} ${c.strong('Persetujuan')} ${c.faint('y/a/n')}`;
+    const line = `${c.warn('△')} ${c.strong('Persetujuan')} ${c.faint(pending.request?.risk === 'outside' ? 'y/n' : 'y/a/n')}`;
     return [' '.repeat(Math.max(0, Math.floor((width - visibleWidth(line)) / 2))) + line];
   }
   const compact = width < 58 || bodyHeight < 11;

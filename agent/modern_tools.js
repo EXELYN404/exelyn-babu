@@ -37,7 +37,7 @@ function workspace(ctx = {}) {
 }
 
 function safePath(input, ctx = {}) {
-  if (ctx.fullAccess) {
+  if (ctx.fullAccess || ctx.allowOutside) {
     const raw = String(input || '.').trim() || '.';
     return path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(workspace(ctx), raw);
   }
@@ -2134,6 +2134,19 @@ function normalizeToolArgs(name, args) {
   return next;
 }
 
+function outsidePath(args = {}, ctx = {}) {
+  const values = [args.path, args.file, args.target, args.source, args.from, args.to, args.destination, args.cwd]
+    .filter((value) => value != null && String(value).trim() !== '');
+  const workspace = path.resolve(ctx.workspace || process.cwd());
+  for (const value of values) {
+    const raw = String(value).trim();
+    if (raw.startsWith('@')) continue;
+    const absolute = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(workspace, raw);
+    if (absolute !== workspace && !absolute.startsWith(workspace + path.sep)) return absolute;
+  }
+  return null;
+}
+
 async function execute(name, args, ctx = {}) {
   const tool = get(name);
   if (!tool) throw new Error(`Tool tidak dikenal: ${name}`);
@@ -2141,6 +2154,17 @@ async function execute(name, args, ctx = {}) {
   if (!isAllowed(tool, ctx)) throw new Error(`Tool ${name} tidak diizinkan pada sesi/toolset ini.`);
   const parsed = typeof args === 'string' ? (args.trim().startsWith('{') ? JSON.parse(args) : { input: args }) : (args || {});
   const normalized = normalizeToolArgs(name, parsed);
+  const outside = ctx.fullAccess ? null : outsidePath(normalized, ctx);
+  if (outside && typeof ctx.approve === 'function') {
+    const approval = await ctx.approve({
+      tool: name,
+      args: normalized,
+      risk: 'outside',
+      description: `Akses di luar workspace: ${outside}`,
+    });
+    if (!approval || approval.approved === false) throw new Error(`Akses di luar workspace ditolak: ${outside}`);
+    ctx = { ...ctx, allowOutside: true };
+  }
   const verdict = require('./access_policy').evaluate(name, normalized, ctx);
   if (verdict.decision === 'deny') throw new Error(verdict.reason);
   const cacheable = tool.cache !== false && tool.risk === 'read';

@@ -53,6 +53,16 @@ test('always allow resolves inline and switches to auto approval', async () => {
   assert.equal(app.state.messages.at(-1).approval.status, 'approved');
 });
 
+test('outside-workspace access still asks when auto approve is on', async () => {
+  const app = createApp();
+  app.autoApprove = true;
+  const pending = app.requestApproval({ tool: 'read_file', risk: 'outside', args: { path: '/tmp/x' } });
+  assert.equal(app.pendingApproval.kind, 'approval');
+  app.handlePendingApprovalData('n');
+  const result = await pending;
+  assert.equal(result.approved, false);
+});
+
 test('arrow keys choose a different approval action', async () => {
   const app = createApp();
   const pending = app.requestApproval({ tool: 'run_command', args: { command: 'ls' } });
