@@ -703,7 +703,7 @@ function renderInput(state, width) {
 
   const bottom = `${c.fg(borderColor)}${glyphs.bottom}${glyphs.line.repeat(Math.max(0, width - 2))}${glyphs.cornerBottomRight}${c.reset}`;
   const cursor = {
-    visible: !busy && state.screen === 'chat',
+    visible: !busy && !state.approvalDock && state.screen === 'chat',
     row: 0,
     col: 4 + layout.cursorCol,
   };
