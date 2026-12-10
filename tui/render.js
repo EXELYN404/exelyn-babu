@@ -128,7 +128,8 @@ function renderSidebar(state, width, height) {
   }
   add(`${c.faint('memory')} ${c.text(`${status.memory?.short ?? 0} / ${status.memory?.long ?? 0} / ${status.memory?.skills ?? 0}`)}`);
   add(`${c.faint('tools')} ${c.text(String(status.toolCount ?? 0))}`);
-  add(`${c.faint('approval')} ${status.autoApprove ? c.warn('auto') : c.text('manual')}`);
+  const approval = status.approvalMode || (status.autoApprove ? 'auto' : 'manual');
+  add(`${c.faint('approval')} ${approval === 'bebas' ? c.error('bebas') : approval === 'auto' ? c.warn('auto') : c.text('manual')}`);
   add(`${c.faint('plugins')} ${c.text(String(status.pluginCount ?? 0))} ${c.faint('· termux')} ${c.text(String(status.termuxCount ?? 0))}`);
   add(`${c.faint('daemon')} ${status.daemon ? c.success('aktif') : c.faint('mati')}`);
   blank();
@@ -514,7 +515,7 @@ function renderWelcome(state, width) {
     lines.push(`  ${c.faint('project')} ${c.text(status.project.id)} ${c.faint('·')} ${c.text(String(status.project.folders?.length || 0))} ${c.muted('folder')}`);
   }
   lines.push(
-    `  ${c.faint('agent')} ${c.success('siap')} ${c.faint('·')} ${c.text(String(tools))} ${c.muted('tools')} ${c.faint('·')} ${c.text(String(status.context?.percent ?? 0) + '%')} ${c.muted('context')} ${c.faint('·')} ${status.autoApprove ? c.warn('auto-approve') : c.muted('approval manual')}`
+    `  ${c.faint('agent')} ${c.success('siap')} ${c.faint('·')} ${c.text(String(tools))} ${c.muted('tools')} ${c.faint('·')} ${c.text(String(status.context?.percent ?? 0) + '%')} ${c.muted('context')} ${c.faint('·')} ${status.approvalMode === 'bebas' ? c.error('bebas') : status.autoApprove ? c.warn('auto-approve') : c.muted('approval manual')}`
   );
   lines.push('');
   lines.push(

@@ -63,3 +63,10 @@ test('run_command timeout is capped for hanging Termux API commands', () => {
   assert.equal(tools.commandTimeoutMs('python app.py', 120000), 30000);
   assert.equal(tools.commandTimeoutMs('npm run build', 120000), 120000);
 });
+
+test('full access allows absolute paths outside the project', () => {
+  const tools = require('../agent/modern_tools');
+  const outside = path.join(os.tmpdir(), 'exelyn-full-access.txt');
+  assert.throws(() => tools.safePath(outside, {}));
+  assert.equal(tools.safePath(outside, { fullAccess: true }), outside);
+});

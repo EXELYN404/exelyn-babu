@@ -18,7 +18,7 @@ const COMMANDS = [
   { name: 'exit', aliases: ['quit', 'q'], group: 'Umum', usage: '/exit', description: 'Keluar dari TUI' },
 
   // Modes and pipelines
-  { name: 'mode', aliases: [], group: 'Agent', usage: '/mode [chat|crew]', description: 'Ganti mode chat atau crew' },
+  { name: 'mode', aliases: [], group: 'Agent', usage: '/mode', description: 'Pilih mode persetujuan: auto, bebas, atau manual approve' },
   { name: 'chat', aliases: [], group: 'Agent', usage: '/chat <pesan>', description: 'Paksa jalur percakapan biasa' },
   { name: 'crew', aliases: [], group: 'Agent', usage: '/crew [task]', description: 'Tim multi-agent (PM, Architect, Builder, QA, Researcher)' },
   { name: 'research', aliases: ['search', 'cari'], group: 'Agent', usage: '/research <topik>', description: 'Paksa riset web real-time' },
@@ -31,7 +31,7 @@ const COMMANDS = [
   { name: 'thinking', aliases: ['think'], group: 'Agent', usage: '/thinking [on|off]', description: 'Sembunyikan/tampilkan thinking; default selalu aktif' },
   { name: 'compact', aliases: ['compress'], group: 'Agent', usage: '/compact', description: 'Ringkas riwayat sesi untuk menghemat context' },
   { name: 'rollback', aliases: ['checkpoints'], group: 'Agent', usage: '/rollback [id]', description: 'Lihat atau pulihkan checkpoint file' },
-  { name: 'approvals', aliases: ['approve'], group: 'Agent', usage: '/approvals [on|off|status]', description: 'Atur izin otomatis untuk tool tulis/eksekusi' },
+  { name: 'approvals', aliases: ['approve'], group: 'Agent', usage: '/approvals', description: 'Alias mode persetujuan: auto, manual, atau bebas' },
 
   // Knowledge
   { name: 'learn', aliases: ['pelajari'], group: 'Pengetahuan', usage: '/learn <file>', description: 'Baca PDF/TXT dan simpan ke knowledge base (RAG)' },
