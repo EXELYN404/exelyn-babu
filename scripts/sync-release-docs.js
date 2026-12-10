@@ -15,10 +15,12 @@ function rewrite(relative, transform) {
 }
 
 rewrite('README.md', (text) =>
-  text.replace(
-    /releases\/download\/v\d+\.\d+\.\d+\/install-v\d+\.\d+\.\d+\.sh/g,
-    versionedInstaller
-  )
+  text
+    .replace(
+      /releases\/download\/v\d+\.\d+\.\d+\/install-v\d+\.\d+\.\d+\.sh/g,
+      versionedInstaller
+    )
+    .replace(/\(example: v\d+\.\d+\.\d+\)/g, `(example: ${version})`)
 );
 
 rewrite('scripts/install.sh', (text) =>

@@ -39,20 +39,28 @@ test('turn checkpoints restore every file touched in the turn', () => {
   assert.equal(fs.readFileSync(two, 'utf8'), 'old-two');
 });
 
-test('TUI diff review applies only selected hunks', async () => {
+test('TUI diff review applies only selected hunks inline', async () => {
   const { App } = require('../tui/app');
   const app = new App({ terminal: {} });
+  app.session = { id: 'diff-test', title: 'Sesi baru', messages: [], updatedAt: Date.now() };
+  app.state.messages = app.session.messages;
+  app.state.status = { agentName: 'Exelyn Babu' };
   app.render = () => {};
-  app.addMessage = () => {};
+  app.saveSession = () => {};
   app.autoApprove = false;
   const before = 'a\nb\nc\nd\ne\nf\n';
   const after = 'A\nb\nc\nd\ne\nF\n';
   const review = require('../agent/diff').unified(before, after, { file: 'x.txt', context: 0 });
   const pending = app.reviewDiff({ display: 'x.txt', label: 'edit', before, after, diff: review });
-  assert.equal(app.overlay.type, 'diff');
-  app.diffSelected = new Set([0]);
-  app.handleDiffData('\r');
+  assert.equal(app.overlay, null);
+  assert.equal(app.pendingApproval.kind, 'diff');
+  const card = app.state.messages.at(-1);
+  assert.equal(card.role, 'diff');
+  assert.equal(card.approval.status, 'pending');
+  card.approval.selected = [0];
+  app.handlePendingApprovalData('\r');
   const result = await pending;
+  assert.equal(card.approval.status, 'approved');
   assert.equal(result.approved, true);
   assert.deepEqual(result.hunks, [0]);
   const applied = require('../agent/diff').applyHunks(before, review.hunks, result.hunks);
