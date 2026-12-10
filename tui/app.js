@@ -162,6 +162,7 @@ class App {
     this.timer = null;
     this.mode = 'chat';
     this.session = null;
+    this.resume = options.resume === true || process.env.EXELYN_RESUME === '1';
     this.overlay = null;
     this.setup = null;
     this.skipAutoSetup = Boolean(options.skipAutoSetup);
@@ -284,8 +285,7 @@ class App {
   }
 
   loadSession() {
-    const latest = sessions.latestSession();
-    this.session = latest || sessions.createSession('Sesi baru');
+    this.session = sessions.startupSession(this.resume);
     this.state.session = this.session;
     this.state.messages = this.session.messages.slice();
     this.state.sessions = sessions.listSessions();

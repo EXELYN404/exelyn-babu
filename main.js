@@ -500,6 +500,7 @@ Usage:
   node main.js --plain      Mode CLI sederhana (legacy)
   node main.js --setup      Buka setup di TUI (default)
   node main.js --project <id>  Pakai project multi-folder tertentu
+  node main.js --resume      Lanjutkan sesi TUI terakhir (default: sesi baru)
   node main.js --check      Cek semua modul bisa dimuat
   node main.js --version    Tampilkan versi
   node main.js --help       Tampilkan bantuan ini
@@ -626,6 +627,7 @@ async function bootstrap() {
     return;
   }
 
+  const resume = args.includes('--resume') || args.includes('-r');
   const projectFlag = args.findIndex((arg) => arg === '--project' || arg.startsWith('--project='));
   if (projectFlag >= 0) {
     const value = args[projectFlag].includes('=') ? args[projectFlag].split('=')[1] : args[projectFlag + 1];
@@ -664,7 +666,7 @@ async function bootstrap() {
   }
 
   try {
-    const app = await require('./tui').launch();
+    const app = await require('./tui').launch({ resume });
     if (!app) await plainMain();
   } catch (err) {
     console.error(`${c.red}[TUI] gagal start: ${redactSecrets(err.message)}${c.reset}`);
