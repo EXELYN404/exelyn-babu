@@ -1,6 +1,6 @@
 {
   "name": "exelyn-babu",
-  "version": "1.2.9",
+  "version": "1.2.10",
   "description": "EXELYN BABU — terminal intelligence agent (TUI)",
   "main": "main.js",
   "scripts": {
