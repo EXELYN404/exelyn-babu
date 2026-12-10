@@ -348,10 +348,13 @@ class App {
     }
 
     if (!this.editor.text && this.state.messages.length) {
-      const up = data === '\u001b[A' || data === '\u001bOA' || data === '\u001b[1;2A' || data === '\u001b[1;5A';
-      const down = data === '\u001b[B' || data === '\u001bOB' || data === '\u001b[1;2B' || data === '\u001b[1;5B';
+      const upTokens = new Set(['\u001b[A', '\u001bOA', '\u001b[1;2A', '\u001b[1;3A', '\u001b[1;5A']);
+      const downTokens = new Set(['\u001b[B', '\u001bOB', '\u001b[1;2B', '\u001b[1;3B', '\u001b[1;5B']);
+      const tokens = this.editor.tokenize(data);
+      const up = tokens.filter((token) => upTokens.has(token)).length;
+      const down = tokens.filter((token) => downTokens.has(token)).length;
       if (up || down) {
-        this.scrollBy(up ? 3 : -3);
+        this.scrollBy((up - down) * 3);
         this.render();
         return;
       }
