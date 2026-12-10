@@ -50,6 +50,11 @@ function renderHeader(state, width, compact) {
   const model = status.model || 'default';
   const online = status.online !== false;
   const dot = online ? c.success(glyphs.dot) : c.error(glyphs.dot);
+  const providerMark = status.providerConnected
+    ? c.success(' ✓')
+    : status.providerHasKey
+      ? c.warn(' !')
+      : c.error(' ✗');
   const clock = formatTime(new Date());
   const mode = state.mode === 'crew' ? c.brandAltBold('CREW') : c.brandBold('CHAT');
 
@@ -72,7 +77,7 @@ function renderHeader(state, width, compact) {
     const right =
       width < 80
         ? `${dot} ${c.muted(provider)} ${c.faint('·')} ${c.muted(clock)}${ctx}`
-        : `${dot} ${online ? c.success('online') : c.error('offline')} ${c.muted(provider)} ${c.faint('·')} ${c.muted(clock)}${ctx}`;
+        : `${dot} ${online ? c.success('online') : c.error('offline')} ${c.muted(provider)}${providerMark} ${c.faint('·')} ${c.muted(clock)}${ctx}`;
     const right2 =
       width < 72
         ? `${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))}`
@@ -88,7 +93,7 @@ function renderHeader(state, width, compact) {
 
   const left = `${c.brandBold(`${glyphs.brand}  EXELYN BABU`)}  ${c.faint(version)}`;
   const ctx = status.context ? `   ${c.faint('ctx')} ${c.text(`${status.context.percent}%`)}` : '';
-  const right = `${dot} ${online ? c.success('online') : c.error('offline')}   ${c.muted(provider)} ${c.faint('·')} ${c.muted(model)}${ctx}   ${c.faint(clock)}`;
+  const right = `${dot} ${online ? c.success('online') : c.error('offline')}   ${c.muted(provider)}${providerMark} ${c.faint('·')} ${c.muted(model)}${ctx}   ${c.faint(clock)}`;
   const tabs =
     (state.mode === 'crew' ? c.chipActive('Crew') : c.chip('Crew')) +
     ' ' +
@@ -119,7 +124,7 @@ function renderSidebar(state, width, height) {
   }
   blank();
   add(sectionTitle('Status'));
-  add(`${c.faint('provider')} ${c.muted(status.provider || 'n/a')}`);
+  add(`${c.faint('provider')} ${c.muted(status.provider || 'n/a')} ${status.providerConnected ? c.success('terhubung') : status.providerHasKey ? c.warn('belum dites') : c.error('belum ada key')}`);
   add(`${c.faint('model')} ${c.muted(ellipsizeMiddle(status.model || 'default', Math.max(8, width - 7)))}`);
   if (status.context) add(`${c.faint('context')} ${c.text(`${status.context.percent}%`)} ${c.faint(status.context.label || '')}`);
   if ((status.todos || []).length) {

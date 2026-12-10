@@ -59,8 +59,12 @@ async function callOnce(prompt, options = {}) {
                   `NVIDIA error: ${json.error.message || JSON.stringify(json.error)}`
                 )
               );
-            const text = json.choices?.[0]?.message?.content;
-            if (!text) return reject(new Error('NVIDIA: response kosong'));
+            const message = json.choices?.[0]?.message || {};
+            const text = message.content || message.reasoning_content || message.reasoning;
+            if (!text) {
+              const finish = json.choices?.[0]?.finish_reason || 'unknown';
+              return reject(new Error(`NVIDIA: respons kosong (finish_reason=${finish})`));
+            }
             resolve(text.trim());
           } catch {
             reject(
@@ -152,12 +156,19 @@ async function chat(messages, options = {}) {
             }
             const message = json.choices?.[0]?.message;
             if (!message) {
-              reject(new Error('NVIDIA: response kosong'));
+              reject(new Error('NVIDIA: respons kosong (tidak ada message)'));
+              return;
+            }
+            const toolCalls = message.tool_calls || [];
+            const content = message.content || message.reasoning_content || message.reasoning || null;
+            if (!content && !toolCalls.length) {
+              const finish = json.choices?.[0]?.finish_reason || 'unknown';
+              reject(new Error(`NVIDIA: respons kosong (finish_reason=${finish})`));
               return;
             }
             resolve({
-              content: message.content || null,
-              tool_calls: message.tool_calls || [],
+              content,
+              tool_calls: toolCalls,
               message,
               model: json.model || payload.model,
             });
