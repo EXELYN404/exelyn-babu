@@ -226,7 +226,7 @@ test('message blocks use the TUI surface palette and left accent', () => {
   assert.match(plain, /◆ Exelyn Babu/);
 });
 
-test('tool cards stay compact until Ctrl+O expands the output', () => {
+test('tool cards show a short result preview and expand to the full output', () => {
   const tool = {
     role: 'tool',
     name: 'list_files',
@@ -240,7 +240,7 @@ test('tool cards stay compact until Ctrl+O expands the output', () => {
   );
   assert.match(compact, /list_files/);
   assert.match(compact, /Ctrl\+O/);
-  assert.doesNotMatch(compact, /SECRET OUTPUT/);
+  assert.match(compact, /src\//);
 
   const expanded = stripAnsi(
     renderFrame(baseState({ messages: [{ ...tool, expanded: true }] }), { cols: 100, rows: 40 }).lines.join('\n')
