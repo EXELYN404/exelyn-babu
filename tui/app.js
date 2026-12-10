@@ -1383,12 +1383,27 @@ class App {
     this.dirty = true;
   }
 
-  async openMcp() {
-    this.showToast('Memuat MCP…', 'info', 2000);
-    const result = await require('../agent/mcp').listTools();
+  async runMcp(args = '') {
+    const action = String(args || '').trim().toLowerCase();
+    const mcp = require('../agent/mcp');
+    if (action === 'catalog') {
+      const entries = mcp.catalog();
+      return this.openBody('MCP Catalog', entries.length ? entries.map((item) => `${c.brand(item.id)} ${c.muted(item.name || '')} ${c.faint(`· ${item.transport || 'stdio'} · ${item.function || ''}`)}`) : [c.faint('mcp.catalog.json kosong.')]);
+    }
+    this.showToast(action === 'health' ? 'Memeriksa MCP…' : 'Memuat MCP…', 'info', 2000);
+    if (action === 'health') {
+      const result = await mcp.health();
+      const lines = [`config: ${result.file}`];
+      if (result.missing) lines.push('', 'MCP belum dikonfigurasi.');
+      else {
+        lines.push('', ...result.servers.map((item) => `${item.ok ? c.success('OK') : c.error('ERR')} ${c.brand(item.server)} ${c.faint(`[${item.transport}]`)} ${c.text(String(item.tools))} tool ${c.faint(`${item.latencyMs}ms`)}${item.error ? ` ${c.error(item.error)}` : ''}`));
+      }
+      return this.openBody('MCP Health', lines);
+    }
+    const result = await mcp.listTools();
     const lines = [`config: ${result.file}`];
     if (result.missing) {
-      lines.push('', 'MCP belum dikonfigurasi.', 'Salin mcp.json.example menjadi mcp.json lalu isi server.');
+      lines.push('', 'MCP belum dikonfigurasi.', 'Salin mcp.json.example menjadi mcp.json lalu isi server.', '', 'Gunakan /mcp catalog untuk daftar server yang direkomendasikan.');
     } else if (!result.tools.length) {
       lines.push('', 'Tidak ada tool dari server MCP.');
     } else {
@@ -1399,6 +1414,54 @@ class App {
       }
     }
     this.openBody('MCP', lines);
+  }
+
+  capabilitiesBody() {
+    const caps = require('../agent/capabilities');
+    const stats = caps.stats();
+    const lines = [
+      c.brandBold('CAPABILITIES'),
+      `${c.text(String(stats.total))} / ${c.text(String(stats.target))} ${c.faint('capability')} · ${c.faint(Object.entries(stats.byKind).map(([key, value]) => `${key} ${value}`).join(' · '))}`,
+      `${c.faint('profile')} ${c.brand(caps.activeProfile())}`,
+      '',
+      c.brandBold('PROFILES'),
+      ...caps.profiles().map((item) => `${c.brand(item.id.padEnd(12))} ${c.muted(item.description)}`),
+      '',
+      c.faint('/capabilities search <query> · /capabilities profile <nama> · /toolsearch <query>'),
+    ];
+    return lines;
+  }
+
+  runCapabilities(args = '') {
+    const caps = require('../agent/capabilities');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || '').toLowerCase();
+    if (action === 'profile') {
+      const name = parts[0];
+      if (!name) return this.openBody('Capabilities', this.capabilitiesBody());
+      const result = caps.setProfile(name);
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.refreshStatus();
+      return this.openBody('Capabilities', this.capabilitiesBody());
+    }
+    if (action === 'search') {
+      const query = parts.join(' ');
+      if (!query) return this.showToast('Pakai: /capabilities search <query>', 'warn');
+      const entries = caps.search(query, { limit: 40 });
+      return this.openBody('Capability Search', entries.length ? entries.map((entry) => `${c.brand(entry.kind.padEnd(5))} ${c.text(entry.name)} ${c.faint(`[${entry.toolset}]`)} ${c.muted(entry.description || '')}`) : [c.faint('Tidak ada hasil.')]);
+    }
+    return this.openBody('Capabilities', this.capabilitiesBody());
+  }
+
+  runToolSearch(args = '') {
+    const query = String(args || '').trim();
+    if (!query) return this.showToast('Pakai: /toolsearch <query>', 'warn');
+    const entries = require('../agent/capabilities').search(query, { limit: 30, kinds: ['tool', 'mcp'], includeSkills: false });
+    return this.openBody('Tool Search', entries.length ? [
+      c.brandBold(`TOOL SEARCH: ${query}`),
+      '',
+      ...entries.map((entry) => `${c.brand(entry.name)} ${c.faint(`[${entry.toolset}/${entry.risk}]`)} ${c.muted(entry.description || '')}`),
+    ] : [c.faint('Tidak ada tool yang cocok.')]);
   }
 
   openBody(title, body, footer = '↑↓ scroll · esc tutup') {
@@ -1652,7 +1715,11 @@ class App {
       case 'thinking':
         return this.runThinking(args);
       case 'mcp':
-        return this.openMcp();
+        return this.runMcp(args);
+      case 'capabilities':
+        return this.runCapabilities(args);
+      case 'toolsearch':
+        return this.runToolSearch(args);
       case 'rollback':
         return this.runRollback(args);
       case 'approvals':
@@ -1973,7 +2040,7 @@ class App {
     for (const item of toolsets.summary()) {
       lines.push(`${item.enabled ? c.success('[x]') : c.faint('[ ]')} ${c.brand(item.id.padEnd(10))} ${c.muted(item.label)} ${c.faint(item.description)}`);
     }
-    lines.push('', c.faint(`Total ${require('../agent/modern_tools').TOOLS.length} tool · /toolset enable|disable <nama>`));
+    lines.push('', c.faint(`Total ${require('../agent/modern_tools').TOOLS.length} tool · ${require('../agent/capabilities').stats().total} capability · /toolset enable|disable <nama>`));
     return lines;
   }
 
@@ -2035,7 +2102,7 @@ class App {
       `${c.faint('folders')} ${c.text(String(s.project?.folders?.length || 0))}`,
       `${c.faint('approval')} ${s.approvalMode === 'full' ? c.error('akses penuh') : s.autoApprove ? c.warn('otomatis') : c.text('manual')}`,
       `${c.faint('memory')} ${c.text(`${s.memory?.short || 0} short · ${s.memory?.long || 0} long · ${s.memory?.skills || 0} skills`)}`,
-      `${c.faint('tools')} ${c.text(String(s.toolCount || 0))} ${c.faint('· toolsets')} ${c.text(String(s.toolsetCount || 0))}`,
+      `${c.faint('tools')} ${c.text(String(s.toolCount || 0))} ${c.faint('· toolsets')} ${c.text(String(s.toolsetCount || 0))} ${c.faint('· capabilities')} ${c.text(String(s.capabilityCount || 0))}`,
       `${c.faint('daemon')} ${s.daemon ? c.success('aktif') : c.faint('mati')}`,
       `${c.faint('crew daemon')} ${s.crewDaemon?.running ? c.success(`aktif (PID ${s.crewDaemon.pid})`) : c.faint('mati')}`,
       `${c.faint('autonomy')} ${autonomy.enabled() ? c.success('aktif') : c.faint('off')} ${c.faint('·')} ${c.text(String(autonomy.store.listJobs(1).length))} job terakhir`,
@@ -2137,7 +2204,7 @@ class App {
     const info = features.toolInfo();
     const lines = [
       c.brandBold('BUILT-IN TOOLS'),
-      `${c.faint('total')} ${c.text(String(info.modern.length))} ${c.faint('· toolsets')} ${c.text(String(info.toolsetCount || 0))}`,
+      `${c.faint('total')} ${c.text(String(info.modern.length))} ${c.faint('· toolsets')} ${c.text(String(info.toolsetCount || 0))} ${c.faint('· skills')} ${c.text(String(info.skillCount || 0))} ${c.faint('· capabilities')} ${c.text(String(info.capabilityCount || 0))}`,
       ...info.modern.slice(0, 60).map((tool) => `  ${c.brand(String(tool.name).padEnd(18))} ${c.faint(`[${tool.toolset}]`)} ${c.muted(tool.description || '')}`),
       info.modern.length > 60 ? c.faint(`  … ${info.modern.length - 60} tool lagi`) : '',
       '',

@@ -1,0 +1,9 @@
+{
+  "pack": "anthropic",
+  "source": "https://github.com/anthropics/skills",
+  "commit": "c82f95b",
+  "license": "Apache-2.0",
+  "imported": 14,
+  "skipped": 5,
+  "generatedAt": "2026-12-10T09:59:09.668Z"
+}

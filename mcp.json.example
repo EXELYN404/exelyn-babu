@@ -1,9 +1,49 @@
 {
   "mcpServers": {
-    "filesystem": {
+    "context7": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
-      "env": {}
+      "args": ["-y", "@upstash/context7-mcp@latest"],
+      "env": {
+        "CONTEXT7_API_KEY": "${CONTEXT7_API_KEY}"
+      },
+      "timeout": 30000
+    },
+    "playwright": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest", "--headless"],
+      "timeout": 60000
+    },
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "transport": "http",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_TOKEN}"
+      },
+      "enabled": false,
+      "readOnly": true,
+      "allowTools": [
+        "search_repositories",
+        "get_file_contents",
+        "list_issues",
+        "pull_request_read",
+        "list_pull_requests",
+        "search_code"
+      ]
+    },
+    "exa": {
+      "url": "https://mcp.exa.ai/mcp",
+      "transport": "http",
+      "enabled": false,
+      "readOnly": true
+    },
+    "supabase": {
+      "url": "https://mcp.supabase.com/mcp",
+      "transport": "http",
+      "enabled": false,
+      "readOnly": true,
+      "headers": {
+        "Authorization": "Bearer ${SUPABASE_ACCESS_TOKEN}"
+      }
     }
   }
 }

@@ -8,7 +8,7 @@
 
 A full-screen AI coding agent for Termux, Linux, macOS, Windows, and any box you can SSH into.
 
-**128 tools · 20 toolsets · browser automation · vision · checkpoints · skills that compound · zero Electron**
+**132 tools · 20 toolsets · 528 skills · 660 capabilities · browser automation · vision · checkpoints · zero Electron**
 
 [![Release](https://img.shields.io/github/v/release/EXELYN404/exelyn-babu?style=for-the-badge&logo=github&label=release&color=111111)](https://github.com/EXELYN404/exelyn-babu/releases)
 [![Stars](https://img.shields.io/github/stars/EXELYN404/exelyn-babu?style=for-the-badge&logo=github&label=stars&color=111111)](https://github.com/EXELYN404/exelyn-babu/stargazers)
@@ -49,7 +49,7 @@ Every capability is reachable from the TUI: chat, build, fix, research, automati
 The installer detects Termux, downloads the matching tarball, installs into `~/.local/share/exelyn-babu`, adds an `exelyn-babu` command to your PATH, and reuses an existing `.env` when it finds one.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.1/install-v1.4.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.0/install-v1.5.0.sh | bash
 exelyn-babu --plain   # type: setup
 exelyn-babu           # full-screen TUI
 ```
@@ -84,7 +84,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts git curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.1/install-v1.4.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.0/install-v1.5.0.sh | bash
 exelyn-babu --plain   # type: setup
 exelyn-babu
 ```
@@ -198,7 +198,7 @@ exelyn-babu --help
 
 ```bash
 # one-line install
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.1/install-v1.4.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.0/install-v1.5.0.sh | bash
 
 # source install
 git pull --ff-only
@@ -261,16 +261,45 @@ Core keys: `Ctrl+K` command palette, `Ctrl+T` Chat/Crew, `Ctrl+L` clear view, `A
 
 On Termux/Android, mouse tracking stays off by default so the soft keyboard keeps focus; use `Up`/`Down` while the input is empty, or `PgUp`/`PgDn`, for scrolling. Set `EXELYN_MOUSE=1` to force mouse-wheel tracking, or `EXELYN_MOUSE=0` to disable it everywhere.
 
-## Imported agent skills
+## 660 capabilities, loaded on demand
 
-`skills/` ships with proven skills imported from public GitHub agent-skill repositories:
+Exelyn now ships **660 capabilities**: 132 native tools and 528 imported skills. They are indexed by a capability router, not dumped into every prompt.
 
-- **obra/superpowers** — `systematic-debugging`, `verification-before-completion`, `writing-plans`, `executing-plans`, `test-driven-development`, `requesting-code-review`
-- **anthropics/skills** — `frontend-design`
+- **Capability catalog.** `agent/capabilities.js` indexes every tool and skill with kind, toolset, risk, source, and token cost.
+- **Tool router.** `agent/tool_router.js` ranks candidates for the request, always keeps a small essential set, and loads at most 28 schemas / ~12k tokens by default. Override with `EXELYN_TOOL_BUDGET` and `EXELYN_TOOL_TOKEN_BUDGET`.
+- **`tool_search` meta-tool.** If the model cannot see the right tool, it searches the catalog; discovered tools become available on the next step.
+- **Profiles.** `full`, `coder`, `reviewer`, `researcher`, `data`, `ops`, and `creator` narrow the candidate set without removing features.
+- **Skills stay progressive.** Only a compact index and the top relevant skills enter the prompt; full bodies load through `skill_view`.
 
-The agent preloads the two most relevant skills plus `verification-before-completion` into its prompt, so the workflow is used even when the model does not call `skill_view` first. Full skill text remains available through `skill_view`; `/skills` lists installed skills and `/hub` shows the catalog.
+```text
+/capabilities                     # counts, profiles, catalog
+/capabilities search docker       # search tools + skills
+/capabilities profile coder       # switch the active profile
+/toolsearch kubernetes deploy     # search executable tools only
+```
 
-Only `SKILL.md` instructions are vendored. Bundled scripts from the source repositories are not executed. Attribution and license metadata live in each skill and in `skills/README.md`.
+From the shell:
+
+```bash
+node main.js capabilities
+node main.js capabilities search "review pull request"
+node main.js toolsearch "telegram photo"
+```
+
+## Imported skill packs
+
+`skills/packs/` contains 528 skills from public Agent Skills repositories:
+
+| Pack | Skills | Source | License |
+| --- | ---: | --- | --- |
+| `alirezarezvani` | 406 | [alirezarezvani/claude-skills](https://github.com/alirezarezvani/claude-skills) | MIT |
+| `openhands` | 93 | [OpenHands/extensions](https://github.com/OpenHands/extensions) | MIT |
+| `anthropic` | 14 | [anthropics/skills](https://github.com/anthropics/skills) | Apache-2.0 |
+| `superpowers` | 15 | [obra/superpowers](https://github.com/obra/superpowers) | MIT |
+
+The agent preloads the most relevant skills plus `verification-before-completion`, so the workflow is used even when the model does not call `skill_view` first. Full skill text remains available through `skill_view`; `/skills` lists installed skills and `/hub` shows the catalog.
+
+Each pack keeps its upstream license and commit in `PACK.json` and `ATTRIBUTION.md`. Upstream hooks and marketplace manifests are excluded. Support scripts are present for skills that need them and only run through an approved tool call.
 
 ## Automatic agent capabilities
 
@@ -281,7 +310,7 @@ These run by default; no feature flag is needed to turn them on.
 - **Judge model.** A checker role reviews the task, tool steps, observations, and final answer. A rejected answer goes back to the worker with the missing evidence. Chat-only turns skip the judge.
 - **Sandbox.** `run_command` and `run_script` automatically use Docker when the daemon is reachable and fall back to a scrubbed process environment otherwise. The host workspace is mounted at `/workspace` in Docker mode.
 - **Parallel worktree subagents.** `delegate_parallel` (or `delegate_task` with a `tasks` array) creates one git worktree per independent task, runs the subagents concurrently, commits each worktree, merges successful branches, and cleans the worktrees. Non-git workspaces fall back to sequential execution.
-- **Dynamic MCP tools.** Once `mcp.json` exists, each MCP tool is registered as `mcp__<server>__<tool>` and appears directly in the agent tool list. `mcp_list` and `mcp_call` remain as manual escape hatches.
+- **Dynamic MCP tools.** Once `mcp.json` exists, each MCP tool is registered as `mcp__<server>__<tool>` and appears directly in the agent tool list. `mcp_list`, `mcp_health`, and `mcp_call` remain as manual escape hatches.
 
 ### Diff review, plan mode, and undo
 
@@ -348,7 +377,7 @@ Schedules persist in `memory/schedule.json`. The TUI starts the scheduler automa
 
 ### Global speed
 
-- Task kecil memakai **15 tool inti** dan prompt system ringkas, bukan 128 tool + system prompt penuh.
+- Task kecil memakai **15 tool inti** dan prompt system ringkas; task besar memakai router yang memilih maksimal 28 schema, bukan seluruh katalog 660 capability.
 - Tool read-only yang independen dalam satu respons native dijalankan **paralel**, bukan satu per satu.
 - Riwayat native dipangkas dan output tool dibatasi supaya context tidak membengkak di task panjang.
 - LSP dijalankan sekali saat gate final, bukan setelah setiap edit.
@@ -404,20 +433,25 @@ EXELYN_MCP_CONFIG=...     # alternate mcp.json
 
 ## MCP
 
-Exelyn can connect to MCP servers over stdio:
+Exelyn connects to MCP servers over **stdio** and **HTTP/SSE**. The config supports `command`/`args` for local servers and `url`/`headers` for hosted servers, plus `enabled`, `allowTools`, `readOnly`, `readOnlyTools`, and `timeout`.
 
 ```bash
 cp mcp.json.example mcp.json
-# edit mcp.json: command, args, env
+# edit mcp.json; ${ENV_VAR} is expanded from the environment
 /mcp                 # list tools exposed by configured servers
+/mcp health          # transport, latency, tool count, errors
+/mcp catalog         # curated server catalog
 ```
 
-MCP tools are registered automatically as `mcp__<server>__<tool>` after the config is loaded. The agent also keeps two fallback tools:
+MCP tools are registered automatically as `mcp__<server>__<tool>` after the config is loaded. The agent also keeps fallback tools:
 
 - `mcp_list` — list every configured server and tool
+- `mcp_health` — check transport, latency, and tool count
 - `mcp_call` — call `{server, tool, args}`; this needs approval because it can execute external actions
 
-`mcp.json` is ignored by git because it may contain credentials. Only `mcp.json.example` is tracked.
+Safe defaults: start with `readOnly: true`, an explicit `allowTools` list, and a scoped token. `readOnly` blocks tools that are not marked `readOnlyHint` and not named like a read operation. `mcp.json` is ignored by git because it may contain credentials. Only `mcp.json.example` and `mcp.catalog.json` are tracked.
+
+Curated starting points: GitHub MCP, Context7, Playwright MCP, Serena, Chrome DevTools, Exa, Firecrawl, Supabase, Notion, AWS, and Docker MCP Gateway. See `mcp.catalog.json` for transport, auth, priority, and token-cost notes.
 
 ## Thinking and chat renderer
 
@@ -489,7 +523,7 @@ node main.js --project exelyn
 /skills
 ```
 
-Skills live in `skills/<slug>/SKILL.md` with YAML frontmatter. Bundles group related skills; `skills/hub.json` is the catalog. Installed skills are plain Markdown you can inspect before use.
+Skills live in `skills/<slug>/SKILL.md` and `skills/packs/<pack>/<category>/<slug>/SKILL.md` with YAML frontmatter. Bundles group related skills; `skills/hub.json` is the catalog. Installed skills are plain Markdown you can inspect before use. `/capabilities` shows the full 660-capability catalog.
 
 ### Guardrails and cache
 
@@ -513,6 +547,9 @@ Type `/help` for every command and shortcut. The command palette reads from the 
 | `/skills` · `/skill` | List, read, install, or remove procedural skills |
 | `/hub` | Search and install from the Skills Hub |
 | `/toolsets` · `/toolset` | Inspect and toggle dynamic tool groups |
+| `/capabilities` | Catalog counts, profiles, and capability search |
+| `/toolsearch` | Search executable tools by task |
+| `/mcp health` · `/mcp catalog` | MCP health and curated server catalog |
 | `/cache` · `/guardrails` | Inspect or clear runtime safety/cache state |
 | `/crew` | Run the multi-agent team on a task |
 | `/build` · `/fix` · `/research` · `/automate` | Force a specific pipeline |
@@ -663,7 +700,7 @@ If the terminal is narrower than 60 columns, the layout drops the sidebar and ke
 flowchart LR
   TUI[TUI<br/>render · input · sessions] --> O[Orchestrator]
   O --> L[Modern agent loop]
-  L --> T[128 tools / 20 toolsets]
+  L --> T[132 tools / 20 toolsets / 528 skills]
   L --> M[Memory · RAG · profile]
   L --> S[Skills Hub]
   T --> G[Guardrails]
@@ -676,9 +713,14 @@ main.js                  TUI by default; --plain for pipes/CI
 orchestrator.js          intent routing and pipelines
 agent/modern_loop.js     plan → tool → observe → final
 agent/modern_tools.js    tool registry, toolsets, native schemas
+agent/capabilities.js    capability catalog, profiles, token budget
+agent/tool_router.js     intent routing, tool/skill selection
 agent/skills.js          Skills Hub, progressive disclosure, autoCreate
+agent/mcp.js             stdio + HTTP/SSE MCP, allowlists, health
 agent/guardrails.js      repeat steering and failure hard-stop
 agent/cache.js           tool/prompt cache with invalidation
+mcp.catalog.json         curated MCP servers and safe defaults
+skills/packs/            528 imported skills with licenses and attribution
 utils/projects.js        multi-folder project store
 tui/                     frame layout, editor, palette, sessions, capture
 ui/TuiRenderer.js         transcript blocks and compact tool cards
@@ -695,6 +737,9 @@ gateway/                 Telegram and WhatsApp
 - Every write/edit creates a checkpoint; `/rollback` restores the previous content.
 - Guardrails stop repeated identical calls and repeated failures before they burn the context window.
 - Secrets stay in `.env` or the process environment; transcripts and error messages are redacted.
+- MCP servers are opt-in per config, default to `readOnly`, can restrict tools with `allowTools`, and are checked by `/mcp health`.
+- Imported skill packs are pinned to an upstream commit; upstream hooks and marketplace manifests are excluded.
+- The capability router caps visible schemas per turn, so a 660-capability catalog does not become a 660-schema prompt.
 
 ## Development
 

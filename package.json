@@ -1,6 +1,6 @@
 {
   "name": "exelyn-babu",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "EXELYN BABU — terminal intelligence agent (TUI)",
   "main": "main.js",
   "scripts": {
@@ -51,7 +51,10 @@
       ".env.example",
       "memory/.gitkeep",
       "logs/.gitkeep",
-      "banner exelyn.txt"
+      "banner exelyn.txt",
+      "skills/**/*",
+      "mcp.catalog.json",
+      "mcp.json.example"
     ],
     "targets": [
       "node18-linux-arm64"

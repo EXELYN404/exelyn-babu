@@ -495,6 +495,8 @@ Usage:
   node main.js trace [list|show <id>]  Lihat trace agent
   node main.js eval <id>    Ringkas kualitas trace
   node main.js replay <id>  Replay event trace
+  node main.js capabilities [stats|search <q>|profile <name>]
+  node main.js toolsearch <q>  Cari tool dari katalog kapabilitas
   node main.js --plain      Mode CLI sederhana (legacy)
   node main.js --setup      Buka setup di TUI (default)
   node main.js --project <id>  Pakai project multi-folder tertentu
@@ -527,6 +529,8 @@ function runCheck() {
   require('./agent/trace');
   require('./server/remote');
   require('./agent/eval');
+  require('./agent/capabilities');
+  require('./agent/tool_router');
   console.log('ok');
   process.exit(0);
 }
@@ -574,6 +578,33 @@ async function bootstrap() {
   if (args[0] === 'replay') {
     if (!args[1]) { console.error('Usage: exelyn replay <trace-id>'); process.exit(2); }
     process.exit(require('./agent/eval').replay(args[1]));
+  }
+  if (args[0] === 'capabilities') {
+    const caps = require('./agent/capabilities');
+    if (args[1] === 'search' && args.slice(2).join(' ').trim()) {
+      const entries = caps.search(args.slice(2).join(' '), { limit: 40 });
+      for (const entry of entries) console.log(`${entry.kind.padEnd(5)} ${entry.name} [${entry.toolset}] ${entry.description}`);
+      return;
+    }
+    if (args[1] === 'profile' && args[2]) {
+      const result = caps.setProfile(args[2]);
+      if (!result.ok) { console.error(result.error); process.exit(2); }
+      console.log(`profile: ${result.profile}`);
+      return;
+    }
+    const stats = caps.stats();
+    console.log(`capabilities: ${stats.total}/${stats.target}`);
+    for (const [kind, count] of Object.entries(stats.byKind)) console.log(`${kind}: ${count}`);
+    console.log(`profile: ${caps.activeProfile()}`);
+    console.log(`profiles: ${caps.profiles().map((item) => item.id).join(', ')}`);
+    return;
+  }
+  if (args[0] === 'toolsearch') {
+    const query = args.slice(1).join(' ').trim();
+    if (!query) { console.error('Usage: exelyn toolsearch <query>'); process.exit(2); }
+    const entries = require('./agent/capabilities').search(query, { limit: 30, kinds: ['tool', 'mcp'], includeSkills: false });
+    for (const entry of entries) console.log(`${entry.name} [${entry.toolset}/${entry.risk}] ${entry.description}`);
+    return;
   }
   if (args[0] === 'share') {
     const id = args[1];

@@ -1,0 +1,9 @@
+{
+  "pack": "openhands",
+  "source": "https://github.com/OpenHands/extensions",
+  "commit": "c40a36f",
+  "license": "MIT",
+  "imported": 93,
+  "skipped": 2,
+  "generatedAt": "2026-12-10T09:59:09.638Z"
+}
