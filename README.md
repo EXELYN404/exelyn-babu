@@ -8,18 +8,22 @@
 █████  █ █  █████ █████   █   █   █   ████  █   █ ████   ███
 </pre>
 
-### The terminal agent that remembers how to do the job.
+# EXELYN BABU
 
-A full-screen AI agent for Termux, Linux, macOS, Windows, and any box you can SSH into.
+**The terminal agent that remembers how to do the job.**
 
-**99 tools · clean block transcript · multi-folder projects · skills that compound · guardrails on by default**
+A full-screen AI coding agent for Termux, Linux, macOS, Windows, and any box you can SSH into.
 
-[![GitHub stars](https://img.shields.io/github/stars/EXELYN404/exelyn-babu?style=for-the-badge&logo=github&label=STARS&color=111111)](https://github.com/EXELYN404/exelyn-babu/stargazers)
+**126 tools · 20 toolsets · browser automation · vision · checkpoints · skills that compound · zero Electron**
+
+[![Release](https://img.shields.io/github/v/release/EXELYN404/exelyn-babu?style=for-the-badge&logo=github&label=release&color=111111)](https://github.com/EXELYN404/exelyn-babu/releases)
+[![Stars](https://img.shields.io/github/stars/EXELYN404/exelyn-babu?style=for-the-badge&logo=github&label=stars&color=111111)](https://github.com/EXELYN404/exelyn-babu/stargazers)
+[![Forks](https://img.shields.io/github/forks/EXELYN404/exelyn-babu?style=for-the-badge&logo=github&label=forks&color=111111)](https://github.com/EXELYN404/exelyn-babu/forks)
 [![Node](https://img.shields.io/badge/node-18%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
 [![License](https://img.shields.io/badge/license-MIT-111111?style=for-the-badge)](./LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Termux%20%7C%20Linux%20%7C%20macOS%20%7C%20Windows-111111?style=for-the-badge)](#platform-notes)
 
-[Quick start](#quick-start) · [Why Exelyn](#why-exelyn) · [Command deck](#command-deck) · [Architecture](#architecture) · [Development](#development)
+[Install](#install) · [See it in action](#see-it-in-action) · [Features](#automatic-agent-capabilities) · [Commands](#command-deck) · [Architecture](#architecture) · [Security](#security-model) · [Contributing](#contributing)
 
 </div>
 
@@ -27,63 +31,37 @@ A full-screen AI agent for Termux, Linux, macOS, Windows, and any box you can SS
 
 Exelyn Babu is a terminal-native coding agent: a responsive full-screen TUI wrapped around a tool-using loop. Project context, memory, skills, approvals, checkpoints, and live tool output stay in one frame. No browser tab, no Electron shell, no second machine required.
 
-Every capability is reachable from the TUI: chat, build, fix, research, automation, crew, RAG, memory, daemons, gateways, plugins, and Termux:API tools.
+Every capability is reachable from the TUI: chat, build, fix, research, automation, crew, RAG, memory, daemons, gateways, plugins, and Termux:API tools. It works with hosted models or a local Ollama instance, and the same commands work on a phone, a laptop, and a server over SSH.
 
-```text
-git clone https://github.com/EXELYN404/exelyn-babu.git
-cd exelyn-babu
-npm install
-npm run setup   # provider + model, saved to .env
-npm start       # full-screen TUI
-```
+<p align="center">
+  <img src="./assets/tui-preview.svg" alt="EXELYN BABU full-screen TUI preview" width="920">
+</p>
 
-## Install in one line
 
-Works on Linux, ChromeOS Linux, and Termux. The installer detects Termux and downloads the Termux package; otherwise it uses the Linux package.
+### Why developers keep it open
+
+- **One frame, zero context switching.** Provider, model, session, project, memory, tool progress, and approval state live in the same screen.
+- **Real tools, not a chat bubble.** Read, write, edit, run, browse, screenshot, search, remember, schedule, and delegate — with a diff you can approve hunk by hunk.
+- **Undo that works.** Every write/edit creates a checkpoint. `/undo` restores the last turn; `/rollback` restores any checkpoint.
+- **Runs where you are.** Termux, Linux, macOS, native Windows, WSL2, SSH, tmux, containers, and VS Code terminals.
+- **Bring your own model.** NVIDIA NIM, Groq, OpenRouter, Gemini, OpenAI, or local Ollama. Switch from the TUI without restarting.
+- **It compounds.** Skills, project maps, memory, traces, and reusable agents make the next task cheaper than the last.
+
+## Install
+
+### One-line install (Linux, ChromeOS Linux, Termux)
+
+The installer detects Termux, downloads the matching tarball, installs into `~/.local/share/exelyn-babu`, adds an `exelyn-babu` command to your PATH, and reuses an existing `.env` when it finds one.
 
 ```bash
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.0/install-v1.4.0.sh | bash
+exelyn-babu --plain   # type: setup
+exelyn-babu           # full-screen TUI
 ```
 
-Then continue setup:
+No `npm install`, no build step. Node.js 18+ is required.
 
-```bash
-exelyn-babu --plain
-```
-
-Type `setup`, finish the wizard, then start the TUI:
-
-```bash
-exelyn-babu
-```
-
-The installer puts the runtime in `~/.local/share/exelyn-babu` and adds an `exelyn-babu` command to `~/.local/bin` (or `$PREFIX/bin` on Termux). No `npm install`, no build step. Node.js 18+ is required.
-
-## Quick start
-
-**Requirements:** Node.js 18+ (20 LTS recommended), Git, and a terminal with UTF-8 and 256 colors. Bring one provider key, or run Ollama locally.
-
-### Android — Termux
-
-Use Termux from **F-Droid**, not the old Play Store build.
-
-```bash
-pkg update && pkg install -y nodejs-lts curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.0/install-v1.4.0.sh | bash
-exelyn-babu --plain
-```
-
-Type `setup`, finish the wizard, then start:
-
-```bash
-exelyn-babu
-```
-
-The installer picks `exelyn-babu-termux.tar.gz` automatically, installs into `~/.local/share/exelyn-babu`, and writes the command to `$PREFIX/bin`. No `npm install` on the phone.
-
-Optional phone tools: install `termux-api` and the **Termux:API** app from F-Droid. Without it, the TUI still works; only the phone-specific tools stay inactive.
-
-### Desktop and servers
+### From source (Linux, macOS, Windows, WSL2)
 
 ```bash
 git clone https://github.com/EXELYN404/exelyn-babu.git
@@ -94,7 +72,57 @@ npm run setup
 npm start
 ```
 
-### Windows
+### Installation matrix
+
+| Target | Recommended path | Notes |
+| --- | --- | --- |
+| Android / Termux | One-line installer, or the Termux block below | Use Termux from **F-Droid**, not the old Play Store build |
+| Linux / ChromeOS Linux | One-line installer | The installer selects `exelyn-babu-linux.tar.gz` |
+| macOS | Source install with Homebrew Node | Terminal.app, iTerm2, Ghostty, Kitty, WezTerm |
+| Windows | Native PowerShell source install, or WSL2 | WSL2 gives the closest Linux experience |
+| Server / SSH | Source install | Run inside tmux or screen for long tasks |
+| CI / automation | Source install + `exelyn run` | Streams NDJSON and returns a non-zero exit code on failure |
+
+### Android — Termux
+
+Use Termux from **F-Droid**, not the old Play Store build.
+
+```bash
+pkg update && pkg install -y nodejs-lts git curl
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.0/install-v1.4.0.sh | bash
+exelyn-babu --plain   # type: setup
+exelyn-babu
+```
+
+The installer selects `exelyn-babu-termux.tar.gz`, installs into `~/.local/share/exelyn-babu`, and writes the command to `$PREFIX/bin`. No `npm install` on the phone.
+
+Optional phone tools: install `termux-api` and the **Termux:API** app from F-Droid. Without it, the TUI still works; only camera, notification, TTS, clipboard, SMS, and location tools stay inactive.
+
+### Linux
+
+Install Node.js 18+ (20 LTS recommended) and Git with your package manager, or use nvm:
+
+```bash
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
+source ~/.nvm/nvm.sh
+nvm install --lts
+```
+
+Then use the one-line installer, or the source install above.
+
+### macOS
+
+```bash
+brew install node git
+git clone https://github.com/EXELYN404/exelyn-babu.git
+cd exelyn-babu
+npm install
+cp .env.example .env
+npm run setup
+npm start
+```
+
+### Windows — PowerShell
 
 ```powershell
 winget install --id OpenJS.NodeJS.LTS -e
@@ -107,17 +135,108 @@ npm run setup
 npm start
 ```
 
-WSL2 is the closest path to the Linux experience. Do not run `install.sh` on native Windows; it is Termux-only.
+Do not run `install.sh` on native Windows; it targets Linux and Termux. For the closest Linux experience, use WSL2.
 
-For non-interactive shells, pipes, and CI, use the plain renderer:
+### Windows — WSL2
 
-```bash
-npm run plain
+```powershell
+wsl --install -d Ubuntu
 ```
 
-## The TUI
+Inside Ubuntu:
 
-The original TUI shell stays intact: ASCII banner, `EXELYN BABU` header, sidebar, input box, status bar, and every shortcut. Only the transcript is rendered as clean blocks with the existing TUI palette.
+```bash
+sudo apt update && sudo apt install -y git curl
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
+source ~/.nvm/nvm.sh
+nvm install --lts
+git clone https://github.com/EXELYN404/exelyn-babu.git
+cd exelyn-babu
+npm install
+cp .env.example .env
+npm run setup
+npm start
+```
+
+### First run and provider setup
+
+The setup wizard writes `.env`, tests the provider, and stores your model choice:
+
+```bash
+npm run setup
+```
+
+Or, from an installed binary:
+
+```bash
+exelyn-babu --plain
+# type: setup
+```
+
+Minimal `.env` for NVIDIA NIM:
+
+```env
+AI_PROVIDER=nvidia
+NVIDIA_API_KEY=nvapi-...
+EXELYN_MODEL=exelyn-auto/free
+```
+
+Minimal `.env` for local Ollama:
+
+```env
+AI_PROVIDER=ollama
+OLLAMA_HOST=localhost
+OLLAMA_PORT=11434
+OLLAMA_MODEL=qwen2.5:7b
+```
+
+Free-tier keys are available from Groq, NVIDIA NIM, OpenRouter, and Google Gemini. OpenAI is supported as a paid provider. API keys are read from the environment; `.env` is gitignored and transcripts are redacted.
+
+Verify the install without starting the TUI:
+
+```bash
+exelyn-babu --check
+exelyn-babu --help
+```
+
+### Update
+
+```bash
+# one-line install
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.4.0/install-v1.4.0.sh | bash
+
+# source install
+git pull --ff-only
+npm install
+```
+
+Inside the TUI, `/update` and `/check-update` are also available.
+
+### Uninstall
+
+```bash
+rm -rf "${EXELYN_HOME:-$HOME/.local/share/exelyn-babu}"
+rm -f "$HOME/.local/bin/exelyn-babu" "${PREFIX:-$HOME/.local}/bin/exelyn-babu"
+```
+
+Remove the PATH line added to `~/.bashrc` or `~/.zshrc` if you no longer need it.
+
+### Requirements
+
+| Requirement | Why |
+| --- | --- |
+| Node.js 18+ | Runtime. Node 20 LTS is recommended. |
+| npm | Dependency install and setup. |
+| Git | Source install, checkpoints, worktrees, and repository tools. |
+| UTF-8 terminal with 256 colors | TUI rendering. |
+| Docker (optional) | Sandboxed command execution. Falls back to a scrubbed host process. |
+| Chromium + `playwright-core` (optional) | Browser automation tools. Set `EXELYN_CHROMIUM` if needed. |
+| `termux-api` (optional) | Camera, notification, TTS, clipboard, SMS, and location on Android. |
+| Ollama (optional) | Fully local models. |
+
+## See it in action
+
+A real frame from the full-screen TUI. The transcript is rendered as clean blocks, while the banner, sidebar, input box, status bar, and every shortcut stay in one stable frame.
 
 ```text
                  ░█▀▀░█░█░█▀▀░█░░░█░█░█▀█░░░█▀█░█▀▀░█▀▀░█▀█░▀█▀
@@ -241,7 +360,7 @@ Schedules persist in `memory/schedule.json`. The TUI starts the scheduler automa
 
 ### Global speed
 
-- Task kecil memakai **15 tool inti** dan prompt system ringkas, bukan 125 tool + system prompt penuh.
+- Task kecil memakai **15 tool inti** dan prompt system ringkas, bukan 126 tool + system prompt penuh.
 - Tool read-only yang independen dalam satu respons native dijalankan **paralel**, bukan satu per satu.
 - Riwayat native dipangkas dan output tool dibatasi supaya context tidak membengkak di task panjang.
 - LSP dijalankan sekali saat gate final, bukan setelah setiap edit.
@@ -556,7 +675,7 @@ If the terminal is narrower than 60 columns, the layout drops the sidebar and ke
 flowchart LR
   TUI[TUI<br/>render · input · sessions] --> O[Orchestrator]
   O --> L[Modern agent loop]
-  L --> T[99 tools / 14 toolsets]
+  L --> T[126 tools / 20 toolsets]
   L --> M[Memory · RAG · profile]
   L --> S[Skills Hub]
   T --> G[Guardrails]

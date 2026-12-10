@@ -133,7 +133,7 @@ async function installDeps() {
   // Cek node version
   const nodeVer = process.version;
   const major   = parseInt(nodeVer.slice(1));
-  if (major < 16) { bad(`Node.js ${nodeVer} terlalu lama. Butuh v16+`); process.exit(1); }
+  if (major < 18) { bad(`Node.js ${nodeVer} terlalu lama. Butuh v18+`); process.exit(1); }
   ok(`Node.js ${nodeVer}`);
 
   // Cek sqlite3
