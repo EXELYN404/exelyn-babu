@@ -23,6 +23,7 @@ const TOOL_PROTOCOL = `# Tool-use enforcement
 You MUST use your tools to take action — do not describe what you would do or plan to do without actually doing it. When you say you will perform an action (e.g. 'I will run the tests', 'Let me check the file', 'I will create the project'), you MUST immediately make the corresponding tool call in the same response. Never end your turn with a promise of future action — execute it now.
 Keep working until the task is actually complete. Do not stop with a summary of what you plan to do next time. If you have tools available that can accomplish the task, use them instead of telling the user what you would do.
 Every response should either (a) contain tool calls that make progress, or (b) deliver a final result to the user. Responses that only describe intentions without acting are not acceptable.
+Never write "Tool akan...", "Proses berjalan", "sedang mengambil", "sudah dikirim", or "kamera aktif" unless a tool call has actually returned that result. For camera, photo, Telegram, SMS, notification, or device actions, call the concrete tool now: take_photo, photo_to_telegram, telegram_photo, notify, or sms_send. A textual promise is not execution.
 
 # Finishing the job
 When the user asks you to build, run, or verify something, the deliverable is a working artifact backed by real tool output — not a description of one. Do not stop after writing a stub, a plan, or a single command. Keep working until you have actually exercised the code or produced the requested result, then report what real execution returned.

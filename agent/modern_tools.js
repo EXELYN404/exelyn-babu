@@ -1190,6 +1190,33 @@ async function takePhoto(args, ctx) {
   return termux().takePicture(output, Number(args.camera) || 0) ? `Foto tersimpan: ${rel(output, ctx)}` : 'Gagal ambil foto.';
 }
 
+async function telegramPhoto(args, ctx) {
+  const file = safePath(args.path || '', ctx);
+  const result = await require('./autonomy/telegram').sendPhoto(file, {
+    chatId: args.chat_id || args.chatId,
+    caption: args.caption || 'Foto dari Exelyn Babu',
+  });
+  if (!result.ok) throw new Error(`Gagal kirim foto ke Telegram: ${result.error || 'semua target gagal'}`);
+  return `Foto terkirim ke Telegram (${result.results.length} chat).`;
+}
+
+async function photoToTelegram(args, ctx) {
+  const output = safePath(args.path || `output/foto_${Date.now()}.jpg`, ctx);
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  const captured = termux().takePicture(output, Number(args.camera) || 0);
+  if (!captured || !fs.existsSync(output) || fs.statSync(output).size === 0) {
+    throw new Error('Gagal ambil foto. Pastikan Termux:API dan izin kamera aktif, lalu coba lagi.');
+  }
+  const result = await require('./autonomy/telegram').sendPhoto(output, {
+    chatId: args.chat_id || args.chatId,
+    caption: args.caption || 'Foto dari Exelyn Babu',
+  });
+  if (!result.ok) {
+    throw new Error(`Foto tersimpan di ${rel(output, ctx)} tetapi gagal dikirim ke Telegram: ${result.error || 'semua target gagal'}`);
+  }
+  return `Foto tersimpan: ${rel(output, ctx)} · terkirim ke Telegram (${result.results.length} chat).`;
+}
+
 
 async function mcpList() {
   const result = await mcp.listTools();
@@ -1417,6 +1444,22 @@ const BASE_TOOLS = [
     run: channelSend,
   },
   {
+    name: 'telegram_photo',
+    description: 'Kirim file foto lokal ke Telegram lewat bot. Butuh approval.',
+    args: '{"path":"output/foto.jpg","caption":"..."}',
+    risk: 'exec',
+    approval: true,
+    run: telegramPhoto,
+  },
+  {
+    name: 'photo_to_telegram',
+    description: 'Ambil foto dari kamera lalu langsung kirim ke Telegram dalam satu langkah. Butuh approval.',
+    args: '{"camera":0,"caption":"..."}',
+    risk: 'exec',
+    approval: true,
+    run: photoToTelegram,
+  },
+  {
     name: 'schedule_add',
     description: 'Buat jadwal natural language, misalnya setiap Senin 09:00.',
     args: '{"when":"setiap senin 09:00","task":"cek repo","channel":"slack"}',
@@ -1572,6 +1615,8 @@ const BASE_META = {
   agent_list: { toolset: 'agent', cache: false },
   agent_view: { toolset: 'agent', cache: false },
   channel_send: { toolset: 'channel', cache: false },
+  telegram_photo: { toolset: 'channel', cache: false },
+  photo_to_telegram: { toolset: 'channel', cache: false },
   schedule_add: { toolset: 'schedule', cache: false },
   schedule_list: { toolset: 'schedule', cache: false },
   schedule_remove: { toolset: 'schedule', cache: false },
@@ -1853,6 +1898,8 @@ const NATIVE_PROPERTIES = {
   args: { type: 'object', description: 'Argumen tool MCP.' },
   ref: { type: 'string', description: 'Git ref/branch.' },
   message: { type: 'string', description: 'Pesan commit/SMS.' },
+  caption: { type: 'string', description: 'Caption foto.' },
+  chat_id: { type: 'string', description: 'ID chat Telegram tujuan.' },
   action: { type: 'string', description: 'Aksi tool.' },
   signal: { type: 'string', description: 'Sinyal proses.' },
   pid: { type: 'number', description: 'PID proses.' },
