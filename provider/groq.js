@@ -19,11 +19,12 @@ async function callOnce(prompt, options = {}) {
     : [{ role: 'user', content: prompt }];
 
   const model = options.model || MODEL;
-  const tokenLimit = options.maxTokens || MAX_TOKENS;
+  const reasoning = usesCompletionTokens(model);
+  const tokenLimit = Math.max(options.maxTokens || MAX_TOKENS, reasoning ? 4096 : 0);
   const body = JSON.stringify({
     model,
     messages,
-    [usesCompletionTokens(model) ? 'max_completion_tokens' : 'max_tokens']: tokenLimit,
+    [reasoning ? 'max_completion_tokens' : 'max_tokens']: tokenLimit,
     temperature: options.temperature ?? 0.7,
     stream     : false,
   });
@@ -45,8 +46,12 @@ async function callOnce(prompt, options = {}) {
         try {
           const json = JSON.parse(data);
           if (json.error) return reject(new Error(`Groq error: ${json.error.message}`));
-          const text = json.choices?.[0]?.message?.content;
-          if (!text) return reject(new Error('Groq: response kosong'));
+          const message = json.choices?.[0]?.message || {};
+          const text = message.content || message.reasoning_content || message.reasoning;
+          if (!text) {
+            const finish = json.choices?.[0]?.finish_reason || 'unknown';
+            return reject(new Error(`Groq: respons kosong (finish_reason=${finish})`));
+          }
           resolve(text.trim());
         } catch {
           reject(new Error(`Parse error: ${data.slice(0, 200)}`));
@@ -85,11 +90,12 @@ async function stream(prompt, options = {}, onToken) {
     : [{ role: 'user', content: prompt }];
 
   const model = options.model || MODEL;
-  const tokenLimit = options.maxTokens || 1024;
+  const reasoning = usesCompletionTokens(model);
+  const tokenLimit = Math.max(options.maxTokens || 1024, reasoning ? 4096 : 0);
   const body = JSON.stringify({
     model,
     messages,
-    [usesCompletionTokens(model) ? 'max_completion_tokens' : 'max_tokens']: tokenLimit,
+    [reasoning ? 'max_completion_tokens' : 'max_tokens']: tokenLimit,
     temperature: options.temperature ?? 0.7,
     stream     : true,
   });

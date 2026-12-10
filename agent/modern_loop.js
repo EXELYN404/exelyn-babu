@@ -1588,7 +1588,15 @@ async function runSimpleChat(input, ctx = {}) {
   const prompt = `Percakapan biasa. Balas langsung tanpa tool, tanpa todo, dan tanpa audit project.\n\nRIWAYAT:\n${historyText(state.history)}\n\nUSER:\n${state.input}\n\nJAWABAN:`;
   let raw;
   try {
-    raw = await callModel(prompt, systemPrompt, ctx, 900);
+    if (typeof provider.chat === 'function' && provider.supportsNativeTools()) {
+      const response = await provider.chat([
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: prompt },
+      ], { model: ctx.model, maxTokens: 900, temperature: 0.2 });
+      raw = response.content || '';
+    } else {
+      raw = await callModel(prompt, systemPrompt, ctx, 900);
+    }
   } catch (err) {
     const reason = `Model error: ${redactSecrets(err.message)}`;
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: reason, step: 1 });

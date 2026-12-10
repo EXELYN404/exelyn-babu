@@ -43,14 +43,15 @@ async function chat(messages, options = {}, config = {}) {
   if (!apiKey) throw new Error(`${config.keyEnv} belum di-set di .env`);
 
   const model = options.model || config.model;
-  const tokenLimit = options.maxTokens || 2048;
+  const reasoning = usesCompletionTokens(model);
+  const tokenLimit = Math.max(options.maxTokens || 2048, reasoning ? 4096 : 0);
   const payload = {
     model,
     messages,
     temperature: options.temperature ?? 0.2,
     stream: false,
   };
-  payload[usesCompletionTokens(model) ? 'max_completion_tokens' : 'max_tokens'] = tokenLimit;
+  payload[reasoning ? 'max_completion_tokens' : 'max_tokens'] = tokenLimit;
   if (Array.isArray(options.tools) && options.tools.length) {
     payload.tools = options.tools;
     payload.tool_choice = options.toolChoice || 'auto';
@@ -69,9 +70,15 @@ async function chat(messages, options = {}, config = {}) {
     headers,
   }, body);
   const message = json.choices?.[0]?.message || {};
+  const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+  const content = message.content || message.reasoning_content || message.reasoning || null;
+  if (!content && !toolCalls.length) {
+    const finish = json.choices?.[0]?.finish_reason || 'unknown';
+    throw new Error(`HTTP 200: respons kosong (finish_reason=${finish})`);
+  }
   return {
-    content: message.content || null,
-    tool_calls: Array.isArray(message.tool_calls) ? message.tool_calls : [],
+    content,
+    tool_calls: toolCalls,
     message,
     model: json.model || payload.model,
     usage: json.usage || null,

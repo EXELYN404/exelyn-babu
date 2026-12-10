@@ -154,11 +154,22 @@ function getStatus(extra = {}) {
   const tools = toolInfo();
   const daemon = daemonStatus();
   const gateways = gatewayStatus();
+  const activeProvider = currentProvider();
+  const providerHealth = (() => {
+    try {
+      return require('../provider/health').status(activeProvider);
+    } catch {
+      return { hasKey: hasProviderKey(activeProvider), connected: false, error: null };
+    }
+  })();
   return {
     agentName: process.env.AGENT_NAME || 'Exelyn Babu',
     version: readVersion(),
-    provider: currentProvider(),
+    provider: activeProvider,
     model: resolveModel('chatter'),
+    providerHasKey: providerHealth.hasKey,
+    providerConnected: providerHealth.connected,
+    providerError: providerHealth.error,
     online: (() => {
       try {
         return require('../provider/router').hasAnyProvider();
@@ -268,12 +279,25 @@ function setGlobalModel(model) {
   return { ok: true, provider, model };
 }
 
-async function fetchProviderModels(provider, apiKey) {
+function providerConnection(id) {
   try {
-    return await require('../provider/catalog').fetchModels(provider, apiKey);
+    return require('../provider/health').status(id);
   } catch {
-    return [];
+    return { provider: id, hasKey: hasProviderKey(id), connected: false, checkedAt: null, error: null };
   }
+}
+
+async function checkProvider(id, apiKey) {
+  try {
+    return await require('../provider/health').check(id, apiKey);
+  } catch (err) {
+    return { ok: false, connected: false, models: [], error: err.message };
+  }
+}
+
+async function fetchProviderModels(provider, apiKey) {
+  const result = await checkProvider(provider, apiKey);
+  return result.models || [];
 }
 
 async function ingestDocument(filePath) {
@@ -610,6 +634,8 @@ module.exports = {
   listModelChoices,
   setGlobalModel,
   fetchProviderModels,
+  providerConnection,
+  checkProvider,
   ingestDocument,
   listDocuments,
   resolvePath,

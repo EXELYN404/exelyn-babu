@@ -1,5 +1,7 @@
 'use strict';
 
+/* global setImmediate, fetch */
+
 const fs = require('fs');
 const path = require('path');
 
@@ -2683,7 +2685,7 @@ class App {
     };
     return [
       `${c.faint('agent')} ${c.text(s.agentName || 'Exelyn Babu')} ${c.faint('·')} ${c.text(s.version || '')}`,
-      `${c.faint('provider')} ${c.text(s.provider || 'n/a')} ${c.faint('·')} ${s.online ? c.success('online') : c.error('API key belum di-set')}`,
+      `${c.faint('provider')} ${c.text(s.provider || 'n/a')} ${c.faint('·')} ${s.providerConnected ? c.success('terhubung') : s.providerHasKey ? c.warn('key tersimpan · belum dites') : c.error('API key belum di-set')}`,
       `${c.faint('model')} ${c.text(s.model || 'default')}`,
       `${c.faint('mode')} ${s.offline ? c.warn('offline · ollama') : c.text('online')} ${s.queueCount ? `${c.faint('· queue')} ${c.text(String(s.queueCount))}` : ''}`,
       `${c.faint('policy')} ${c.text(s.policy?.default || 'allow')} ${c.faint('· network')} ${s.policy?.network === false ? c.error('deny') : c.text('allow')}`,
@@ -3306,34 +3308,67 @@ class App {
     this.openSetup();
   }
 
+  providerSetupItems() {
+    const current = features.currentProvider();
+    return features.PROVIDER_IDS.map((id) => {
+      const key = features.PROVIDER_KEYS[id];
+      const connection = features.providerConnection(id);
+      const state = id === 'ollama'
+        ? (connection.connected ? '✓ terhubung' : 'lokal')
+        : !connection.hasKey
+          ? '— belum'
+          : connection.connected
+            ? '✓ terhubung'
+            : connection.error
+              ? '✗ gagal'
+              : '✓ tersimpan';
+      return {
+        label: id,
+        description: `${key || 'lokal'} ${state}${connection.hasKey && connection.error ? ` · ${connection.error}` : ''}`,
+        active: id === current,
+        action: 'setup-provider',
+        value: id,
+      };
+    });
+  }
+
+  async refreshProviderConnections() {
+    const ids = features.PROVIDER_IDS
+      .filter((id) => id !== 'ollama' && features.hasProviderKey(id))
+      .filter((id) => {
+        const checkedAt = features.providerConnection(id).checkedAt;
+        return !checkedAt || Date.now() - new Date(checkedAt).getTime() > 5 * 60 * 1000;
+      });
+    if (!ids.length) return;
+    await Promise.all(ids.map((id) => features.checkProvider(id)));
+    if (this.overlay && this.overlay.title === 'Setup · pilih provider') {
+      this.overlay.items = this.providerSetupItems();
+      this.overlay.index = Math.max(0, Math.min(this.overlay.index, this.overlay.items.length - 1));
+      this.dirty = true;
+    }
+  }
+
   openSetup(providerId = null) {
     if (!providerId) {
-      const current = features.currentProvider();
-      const items = features.PROVIDER_IDS.map((id) => {
-        const key = features.PROVIDER_KEYS[id];
-        const hasKey = key ? Boolean(process.env[key]) : true;
-        return {
-          label: id,
-          description: `${key || 'lokal'} ${hasKey ? '✓ tersimpan' : '— belum'}`,
-          active: id === current,
-          action: 'setup-provider',
-          value: id,
-        };
-      });
+      const items = this.providerSetupItems();
       this.openItems('Setup · pilih provider', items, '↑↓ pilih · ⏎ lanjut · esc tutup');
       const active = items.findIndex((item) => item.active);
       if (active >= 0) this.overlay.index = active;
+      this.refreshProviderConnections().catch(() => {});
       return;
     }
     const provider = String(providerId).toLowerCase();
     const keyName = features.PROVIDER_KEYS[provider] || null;
+    const existing = features.hasProviderKey(provider);
+    const connection = features.providerConnection(provider);
     this.setup = {
-      step: keyName ? 'key' : 'loading',
+      step: keyName && !existing ? 'key' : 'loading',
       provider,
       keyName,
       value: '',
       query: '',
-      existing: features.hasProviderKey(provider),
+      existing,
+      connected: connection.connected,
       models: [],
       index: 0,
       error: '',
@@ -3342,16 +3377,22 @@ class App {
       type: 'setup',
       title: `Setup · ${provider}`,
       body: this.setupBody(),
-      footer: keyName ? 'paste API key · Enter lanjut · Esc batal' : 'ambil daftar model · Esc batal',
+      footer: keyName && !existing ? 'paste API key · Enter lanjut · Esc batal' : 'memeriksa koneksi · Esc batal',
     });
-    if (!keyName) this.loadSetupModels();
+    if (!keyName || existing) this.loadSetupModels();
   }
 
   setupBody() {
     const s = this.setup;
     if (!s) return [];
+    const connection = s.connected
+      ? c.success('terhubung')
+      : s.step === 'loading'
+        ? c.warn('memeriksa...')
+        : c.warn('belum terhubung');
     const lines = [
       `${c.faint('provider')} ${c.brand(s.provider)} ${c.faint('·')} ${c.faint('key')} ${c.text(s.keyName || 'lokal')}`,
+      `${c.faint('status')} ${connection}${s.existing ? c.faint(' · key tersimpan') : ''}`,
       '',
     ];
     if (s.step === 'key') {
@@ -3397,29 +3438,29 @@ class App {
     if (this.overlay) this.overlay.body = this.setupBody();
     this.dirty = true;
     const key = s.keyName ? (s.value || process.env[s.keyName] || '') : (process.env.OLLAMA_HOST || 'localhost');
-    let models = [];
-    try {
-      models = await features.fetchProviderModels(s.provider, key);
-    } catch (err) {
-      s.error = err.message;
-    }
+    const result = await features.checkProvider(s.provider, key);
     if (!this.setup || this.setup !== s) return;
-    if (!models.length) {
-      const router = require('../provider/router');
-      const catalog = require('../provider/catalog');
-      models = (router.MODEL_CHOICES[s.provider] || []).map((id) => ({
-        id,
-        free: s.provider === 'groq' || catalog.isFreeModelId(id),
-        tools: true,
-        context: 0,
-      }));
+    s.connected = Boolean(result.connected);
+    if (!result.ok) {
+      s.models = [];
+      s.error = result.error || 'Koneksi provider gagal.';
+      s.step = s.keyName ? 'key' : 'loading';
+      if (this.overlay) {
+        this.overlay.body = this.setupBody();
+        this.overlay.footer = s.keyName ? 'paste API key · Enter coba lagi · Esc batal' : 'ambil daftar model · Esc batal';
+      }
+      this.dirty = true;
+      return;
     }
     const catalog = require('../provider/catalog');
-    s.models = catalog.sortModels(models);
+    s.models = catalog.sortModels(result.models || []);
     s.index = 0;
     s.step = s.models.length ? 'model' : 'key';
     if (!s.models.length) s.error = s.error || 'Tidak ada model yang bisa dipilih.';
-    if (this.overlay) this.overlay.body = this.setupBody();
+    if (this.overlay) {
+      this.overlay.body = this.setupBody();
+      this.overlay.footer = s.step === 'model' ? '↑↓ pilih · angka lompat · Enter pakai · Esc batal' : 'paste API key · Enter coba lagi · Esc batal';
+    }
     this.dirty = true;
   }
 
@@ -3465,6 +3506,8 @@ class App {
           this.reloadEnv();
           s.value = '';
           s.existing = true;
+          s.connected = false;
+          s.error = '';
           this.loadSetupModels();
           continue;
         }
