@@ -781,6 +781,16 @@ async function finalAnswer(state, ctx, answer, options = {}) {
   };
 }
 
+function isHardStopReason(reason) {
+  return /^(?:Model error:|Semua provider(?: native)? gagal\.|Tidak ada provider|Kuota harian provider habis|Provider .* gagal)/i.test(String(reason || '').trim());
+}
+
+function isRetryableModelError(error) {
+  const message = String(error?.message || error || '');
+  if (/HTTP 4\d\d/.test(message)) return false;
+  return /timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|overloaded|502|503|504/i.test(message);
+}
+
 function blockerReport(state, reason) {
   const last = (state.steps || []).filter((step) => step && step.role && !NON_PROGRESS_TOOLS.has(step.role)).at(-1);
   const files = Array.from(new Set(state.savedFiles || [])).slice(-5);
@@ -790,7 +800,9 @@ function blockerReport(state, reason) {
     `Saya menghentikan loop karena ${headline}${budget && !headline.includes(budget) ? ` (${budget})` : ''}.`,
     last ? `Langkah terakhir: ${last.role} ${last.ok === false ? 'gagal' : 'selesai'}${last.summary ? ` — ${cap(last.summary, 180)}` : ''}` : '',
     files.length ? `File yang sudah disentuh: ${files.join(', ')}` : '',
-    'Batas otonomi tercapai. Status task, file aktif, dan langkah terakhir sudah disimpan; turn berikutnya melanjutkan dari titik ini tanpa mengulang pekerjaan yang selesai.',
+    isHardStopReason(reason)
+      ? 'Task dihentikan karena provider/model gagal. Status task, file aktif, dan langkah terakhir sudah disimpan; perbaiki provider lalu lanjutkan.'
+      : 'Batas otonomi tercapai. Status task, file aktif, dan langkah terakhir sudah disimpan; turn berikutnya melanjutkan dari titik ini tanpa mengulang pekerjaan yang selesai.',
   ].filter(Boolean).join('\n');
 }
 
@@ -812,6 +824,7 @@ async function finishBlocked(state, ctx, reason) {
   return {
     success: true,
     blocked: true,
+    retryable: !isHardStopReason(reason),
     error: reason,
     output,
     steps: state.steps,
@@ -1307,7 +1320,11 @@ async function runNative(input, ctx = {}) {
       } catch (err) {
         if (err.code === 'NATIVE_UNSUPPORTED') throw err;
         modelError = err;
-        if (attempt === 1) await new Promise((resolve) => setTimeout(resolve, 800));
+        if (attempt === 1 && isRetryableModelError(err)) {
+          await new Promise((resolve) => setTimeout(resolve, 800));
+        } else {
+          break;
+        }
       }
     }
     if (!response) {
@@ -1609,5 +1626,5 @@ module.exports = {
   isSimpleChat, isSmallTask, maxStepsFor, fastContext, needsActionTools,
   effectiveRequest, isActionRequest, actionGate, isFollowUpText,
   buildPrompt, normalizeDecision, estimateTokens, reasoningText,
-  freeProfileEnabled, freeContext,
+  freeProfileEnabled, freeContext, isHardStopReason, isRetryableModelError,
 };

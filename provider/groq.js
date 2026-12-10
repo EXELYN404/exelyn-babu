@@ -1,6 +1,7 @@
 'use strict';
 
 const https = require('https');
+const { usesCompletionTokens } = require('./openai_compat');
 
 const MODEL      = 'llama-3.3-70b-versatile';
 const MAX_TOKENS = 2048;
@@ -17,10 +18,12 @@ async function callOnce(prompt, options = {}) {
     ? [{ role: 'system', content: options.systemPrompt }, { role: 'user', content: prompt }]
     : [{ role: 'user', content: prompt }];
 
+  const model = options.model || MODEL;
+  const tokenLimit = options.maxTokens || MAX_TOKENS;
   const body = JSON.stringify({
-    model      : options.model || MODEL,
+    model,
     messages,
-    max_tokens : options.maxTokens || MAX_TOKENS,
+    [usesCompletionTokens(model) ? 'max_completion_tokens' : 'max_tokens']: tokenLimit,
     temperature: options.temperature ?? 0.7,
     stream     : false,
   });
@@ -81,10 +84,12 @@ async function stream(prompt, options = {}, onToken) {
     ? [{ role: 'system', content: options.systemPrompt }, { role: 'user', content: prompt }]
     : [{ role: 'user', content: prompt }];
 
+  const model = options.model || MODEL;
+  const tokenLimit = options.maxTokens || 1024;
   const body = JSON.stringify({
-    model      : options.model || MODEL,
+    model,
     messages,
-    max_tokens : options.maxTokens || 1024,
+    [usesCompletionTokens(model) ? 'max_completion_tokens' : 'max_tokens']: tokenLimit,
     temperature: options.temperature ?? 0.7,
     stream     : true,
   });

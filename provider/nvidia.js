@@ -105,7 +105,7 @@ async function call(prompt, options = {}) {
     '[nvidia] Gagal setelah ' + MAX_RETRY + 'x retry:',
     lastErr.message
   );
-  throw new Error('NVIDIA timeout, coba lagi nanti');
+  throw new Error(`NVIDIA gagal: ${safeErrorMessage(lastErr) || 'tidak ada respons'}`);
 }
 
 async function chat(messages, options = {}) {

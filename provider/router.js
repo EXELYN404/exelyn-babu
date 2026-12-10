@@ -124,6 +124,12 @@ function hasKey(provider) {
   return !!process.env[key];
 }
 
+function failureSummary(failures) {
+  return failures
+    .map(({ provider, error }) => `${provider}: ${safeErrorMessage(error).slice(0, 260)}`)
+    .join(' | ');
+}
+
 async function call(prompt, options = {}) {
   const provider = options.provider || currentProvider();
   if (!SUPPORTED.includes(provider)) {
@@ -151,14 +157,14 @@ async function call(prompt, options = {}) {
       : 'Tidak ada provider dengan API key. Isi .env atau jalankan /setup.');
   }
 
-  let lastError = null;
+  const failures = [];
   let attempt = 1;
   for (const candidate of candidates) {
     try {
       quota.record(candidate);
       return await tryProvider(candidate, attempt);
     } catch (err) {
-      lastError = err;
+      failures.push({ provider: candidate, error: err });
       if (candidate === provider) {
         console.log(`[router] ${candidate} gagal: ${safeErrorMessage(err).slice(0, 60)}, coba fallback...`);
       } else {
@@ -168,7 +174,7 @@ async function call(prompt, options = {}) {
     }
   }
 
-  throw new Error(`Semua provider gagal. ${lastError ? safeErrorMessage(lastError) : 'Cek API key dan koneksi internet.'}`);
+  throw new Error(`Semua provider gagal. ${failures.length ? failureSummary(failures) : 'Cek API key dan koneksi internet.'}`);
 }
 
 async function stream(prompt, options = {}, onToken) {
@@ -193,7 +199,7 @@ async function stream(prompt, options = {}, onToken) {
     if (onToken) onToken(token);
   };
 
-  let lastError = null;
+  const failures = [];
   for (const candidate of candidates) {
     try {
       quota.record(candidate);
@@ -212,13 +218,13 @@ async function stream(prompt, options = {}, onToken) {
       }
       return await p.stream(prompt, opts, emit);
     } catch (err) {
-      lastError = err;
+      failures.push({ provider: candidate, error: err });
       if (emitted) break;
       console.log(`[router] stream ${candidate} gagal: ${safeErrorMessage(err).slice(0, 60)}`);
     }
   }
 
-  throw new Error(`Semua provider gagal. ${lastError ? safeErrorMessage(lastError) : 'Cek API key dan koneksi internet.'}`);
+  throw new Error(`Semua provider gagal. ${failures.length ? failureSummary(failures) : 'Cek API key dan koneksi internet.'}`);
 }
 
 function hasAnyProvider() {
@@ -259,7 +265,7 @@ async function chat(messages, options = {}) {
     error.code = 'NATIVE_UNSUPPORTED';
     throw error;
   }
-  let lastError = null;
+  const failures = [];
   for (const candidate of candidates) {
     const module = require(`./${candidate}`);
     const model = options.model && candidate === provider
@@ -269,11 +275,12 @@ async function chat(messages, options = {}) {
       quota.record(candidate);
       return await module.chat(messages, { ...options, model });
     } catch (err) {
-      lastError = err;
+      failures.push({ provider: candidate, error: err });
     }
   }
-  const error = new Error(lastError?.message || 'Semua provider native gagal.');
-  error.code = 'NATIVE_UNSUPPORTED';
+  const lastError = failures.at(-1)?.error || null;
+  const error = new Error(`Semua provider native gagal. ${failures.length ? failureSummary(failures) : 'Tidak ada provider yang merespons.'}`);
+  error.code = failures.length ? 'PROVIDER_FAILED' : 'NATIVE_UNSUPPORTED';
   error.cause = lastError;
   throw error;
 }

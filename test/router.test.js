@@ -93,3 +93,73 @@ test('fallback providers do not receive the active provider model id', () => {
     else process.env.AI_PROVIDER = prevProvider;
   }
 });
+
+test('call reports every provider failure, not only the last fallback', async () => {
+  const prevProvider = process.env.AI_PROVIDER;
+  const prevGroq = process.env.GROQ_API_KEY;
+  const prevNvidia = process.env.NVIDIA_API_KEY;
+  process.env.AI_PROVIDER = 'groq';
+  process.env.GROQ_API_KEY = 'test-groq-key';
+  process.env.NVIDIA_API_KEY = 'test-nvidia-key';
+  const groq = require('../provider/groq');
+  const nvidia = require('../provider/nvidia');
+  const originalGroq = groq.call;
+  const originalNvidia = nvidia.call;
+  groq.call = async () => { throw new Error('HTTP 429: rate limit exceeded'); };
+  nvidia.call = async () => { throw new Error('NVIDIA HTTP 401: unauthorized'); };
+  try {
+    await assert.rejects(
+      () => router.call('halo'),
+      (err) => {
+        assert.match(err.message, /groq: HTTP 429: rate limit exceeded/);
+        assert.match(err.message, /nvidia: NVIDIA HTTP 401: unauthorized/);
+        return true;
+      }
+    );
+  } finally {
+    groq.call = originalGroq;
+    nvidia.call = originalNvidia;
+    if (prevProvider === undefined) delete process.env.AI_PROVIDER;
+    else process.env.AI_PROVIDER = prevProvider;
+    if (prevGroq === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = prevGroq;
+    if (prevNvidia === undefined) delete process.env.NVIDIA_API_KEY;
+    else process.env.NVIDIA_API_KEY = prevNvidia;
+  }
+});
+
+test('native chat reports every provider failure', async () => {
+  const prevProvider = process.env.AI_PROVIDER;
+  const prevGroq = process.env.GROQ_API_KEY;
+  const prevNvidia = process.env.NVIDIA_API_KEY;
+  process.env.AI_PROVIDER = 'groq';
+  process.env.GROQ_API_KEY = 'test-groq-key';
+  process.env.NVIDIA_API_KEY = 'test-nvidia-key';
+  const groq = require('../provider/groq');
+  const nvidia = require('../provider/nvidia');
+  const originalGroq = groq.chat;
+  const originalNvidia = nvidia.chat;
+  groq.chat = async () => { throw new Error('HTTP 400: tools unsupported'); };
+  nvidia.chat = async () => { throw new Error('NVIDIA: timeout (60s)'); };
+  try {
+    await assert.rejects(
+      () => router.chat([{ role: 'user', content: 'halo' }]),
+      (err) => {
+        assert.match(err.message, /Semua provider native gagal/);
+        assert.match(err.message, /groq: HTTP 400: tools unsupported/);
+        assert.match(err.message, /nvidia: NVIDIA: timeout \(60s\)/);
+        assert.equal(err.code, 'PROVIDER_FAILED');
+        return true;
+      }
+    );
+  } finally {
+    groq.chat = originalGroq;
+    nvidia.chat = originalNvidia;
+    if (prevProvider === undefined) delete process.env.AI_PROVIDER;
+    else process.env.AI_PROVIDER = prevProvider;
+    if (prevGroq === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = prevGroq;
+    if (prevNvidia === undefined) delete process.env.NVIDIA_API_KEY;
+    else process.env.NVIDIA_API_KEY = prevNvidia;
+  }
+});

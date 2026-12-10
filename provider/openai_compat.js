@@ -34,17 +34,23 @@ function requestJson(options, body) {
   });
 }
 
+function usesCompletionTokens(model) {
+  return /(?:^|\/)(?:gpt-oss|o[1-9](?:-|$)|deepseek-r1)/i.test(String(model || ''));
+}
+
 async function chat(messages, options = {}, config = {}) {
   const apiKey = process.env[config.keyEnv];
   if (!apiKey) throw new Error(`${config.keyEnv} belum di-set di .env`);
 
+  const model = options.model || config.model;
+  const tokenLimit = options.maxTokens || 2048;
   const payload = {
-    model: options.model || config.model,
+    model,
     messages,
-    max_tokens: options.maxTokens || 2048,
     temperature: options.temperature ?? 0.2,
     stream: false,
   };
+  payload[usesCompletionTokens(model) ? 'max_completion_tokens' : 'max_tokens'] = tokenLimit;
   if (Array.isArray(options.tools) && options.tools.length) {
     payload.tools = options.tools;
     payload.tool_choice = options.toolChoice || 'auto';
@@ -72,4 +78,4 @@ async function chat(messages, options = {}, config = {}) {
   };
 }
 
-module.exports = { chat, requestJson };
+module.exports = { chat, requestJson, usesCompletionTokens };
