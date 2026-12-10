@@ -1,6 +1,6 @@
 'use strict';
 
-const { c, palette, glyphs } = require('./theme');
+const { c, palette, glyphs, lineWithBg } = require('./theme');
 const {
   visibleWidth,
   truncateAnsi,
@@ -12,6 +12,7 @@ const {
   ellipsizeMiddle,
   stripAnsi,
 } = require('./text');
+const { renderBanner, compactBanner } = require('./banner');
 const TuiRenderer = require('../ui/TuiRenderer');
 const { stripSystemPromptLeak } = require('../utils/prompt_leak');
 
@@ -34,13 +35,68 @@ function compose(left, right, width) {
   return fit(left, Math.max(0, leftWidth - 1)) + ' ' + right;
 }
 
+function rule(width, color = palette.border) {
+  return c.fg(color) + glyphs.line.repeat(Math.max(0, width)) + c.reset;
+}
 
 function sectionTitle(label) {
   return c.faint(label.toUpperCase());
 }
 
-function renderHeader(state, width) {
-  return TuiRenderer.renderHeader(state, width);
+function renderHeader(state, width, compact) {
+  const status = state.status || {};
+  const version = status.version || '';
+  const provider = status.provider || 'n/a';
+  const model = status.model || 'default';
+  const online = status.online !== false;
+  const dot = online ? c.success(glyphs.dot) : c.error(glyphs.dot);
+  const clock = formatTime(new Date());
+  const mode = state.mode === 'crew' ? c.brandAltBold('CREW') : c.brandBold('CHAT');
+
+  if (width < 24) {
+    const left = c.brandBold(`${glyphs.brand} EXELYN BABU`);
+    const left2 = `${mode} ${c.faint('·')} ${c.muted(truncateAnsi(provider, Math.max(6, width - 8)))}`;
+    return [lineWithBg(compose(left, dot, width), width, palette.surface), lineWithBg(left2, width, palette.surfaceAlt)];
+  }
+
+  if (width < 60) {
+    const left = c.brandBold(`${glyphs.brand} EXELYN BABU`);
+    const right = `${dot} ${c.muted(clock)}`;
+    const left2 = `${mode} ${c.faint('·')} ${c.muted(truncateAnsi(`${provider} · ${model}`, Math.max(8, width - 12), '…'))}`;
+    return [lineWithBg(compose(left, right, width), width, palette.surface), lineWithBg(left2, width, palette.surfaceAlt)];
+  }
+
+  if (compact) {
+    const left = `${c.brandBold(`${glyphs.brand} EXELYN BABU`)} ${c.faint(version)}`;
+    const ctx = status.context ? ` ${c.faint('·')} ${c.faint('ctx')} ${c.text(`${status.context.percent}%`)}` : '';
+    const right =
+      width < 80
+        ? `${dot} ${c.muted(provider)} ${c.faint('·')} ${c.muted(clock)}${ctx}`
+        : `${dot} ${online ? c.success('online') : c.error('offline')} ${c.muted(provider)} ${c.faint('·')} ${c.muted(clock)}${ctx}`;
+    const right2 =
+      width < 72
+        ? `${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))}`
+        : `${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('·')} ${c.faint('skills')} ${c.text(String(status.memory?.skills ?? 0))}`;
+    const left2Budget = Math.max(12, width - visibleWidth(right2) - 1);
+    const left2 = truncateAnsi(
+      `${mode} ${c.faint('·')} ${c.muted(status.sessionTitle || 'sesi baru')} ${c.faint('·')} ${c.muted(model)}`,
+      left2Budget,
+      '…'
+    );
+    return [lineWithBg(compose(left, right, width), width, palette.surface), lineWithBg(compose(left2, right2, width), width, palette.surfaceAlt)];
+  }
+
+  const left = `${c.brandBold(`${glyphs.brand}  EXELYN BABU`)}  ${c.faint(version)}`;
+  const ctx = status.context ? `   ${c.faint('ctx')} ${c.text(`${status.context.percent}%`)}` : '';
+  const right = `${dot} ${online ? c.success('online') : c.error('offline')}   ${c.muted(provider)} ${c.faint('·')} ${c.muted(model)}${ctx}   ${c.faint(clock)}`;
+  const tabs =
+    (state.mode === 'crew' ? c.chipActive('Crew') : c.chip('Crew')) +
+    ' ' +
+    (state.mode === 'crew' ? c.chip('Chat') : c.chipActive('Chat')) +
+    '   ' +
+    c.muted(truncateAnsi(status.sessionTitle || 'sesi baru', 34));
+  const right2 = `${c.faint('memory')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('/')} ${c.text(String(status.memory?.long ?? 0))} ${c.faint('/')} ${c.text(String(status.memory?.skills ?? 0))}   ${c.faint('msgs')} ${c.text(String(status.sessionMessages ?? 0))}`;
+  return [lineWithBg(compose(left, right, width), width, palette.surface), lineWithBg(compose(tabs, right2, width), width, palette.surfaceAlt)];
 }
 
 function renderSidebar(state, width, height) {
@@ -110,10 +166,10 @@ function renderMarkdown(text, width) {
       if (!inCode) {
         inCode = true;
         codeLang = fence[1] || 'code';
-        lines.push(c.faint('```' + codeLang));
+        lines.push(`${c.faint('┌')} ${c.muted(codeLang)}`);
       } else {
         inCode = false;
-        lines.push(c.faint('```'));
+        lines.push(`${c.faint('└')}`);
       }
       continue;
     }
@@ -122,7 +178,7 @@ function renderMarkdown(text, width) {
       const codeWidth = Math.max(1, width - 4);
       const chunks = wrapText(raw, codeWidth, { preserveWhitespace: true });
       for (const chunk of chunks) {
-        lines.push(c.accent(chunk));
+        lines.push(`${c.border(glyphs.bar)} ${c.accent(chunk)}`);
       }
       continue;
     }
@@ -174,10 +230,9 @@ function renderMarkdown(text, width) {
     for (const chunk of chunks) lines.push(renderInline(chunk));
   }
 
-  if (inCode) lines.push(c.faint('```'));
+  if (inCode) lines.push(`${c.faint('└')}`);
   return lines;
 }
-
 
 function renderMessage(message, width, state) {
   if (message.role === 'tool') return TuiRenderer.renderToolCard(message, width, state);
@@ -212,33 +267,31 @@ function renderMessage(message, width, state) {
 
   let accent = TuiRenderer.colors.aiAccent;
   let bg = TuiRenderer.colors.blockAlt;
-  let label = c.exelynBold(`${glyphs.exelyn} EXELYN AGENT`);
+  let label = c.exelynBold(`${glyphs.exelyn} ${message.name || status.agentName || 'Exelyn Babu'}`);
   let meta = '';
   let bottomMeta = '';
 
   if (message.role === 'user') {
     accent = TuiRenderer.colors.userAccent;
     bg = TuiRenderer.colors.block;
-    label = c.userBold('YOU');
+    label = c.userBold(`${glyphs.user} You`);
     meta = time ? c.faint(time) : '';
   } else if (message.role === 'assistant') {
-    const name = message.name && !/^exelyn babu$/i.test(message.name) ? message.name : 'EXELYN AGENT';
-    label = c.exelynBold(`${glyphs.exelyn} ${name}`);
     bottomMeta = [status.provider || 'n/a', status.model || 'default', time].filter(Boolean).join(' · ');
   } else if (message.role === 'system') {
     accent = TuiRenderer.colors.noticeAccent;
     bg = TuiRenderer.colors.notice;
-    label = c.warn(`${glyphs.dot} ${message.guardrailBase ? 'GUARDRAIL' : 'SYSTEM'}`);
+    label = c.warn(`${glyphs.dot} ${message.guardrailBase ? 'GUARDRAIL' : 'system'}`);
     meta = time ? c.faint(time) : '';
   } else if (message.role === 'error') {
     accent = TuiRenderer.colors.errorAccent;
     bg = TuiRenderer.colors.notice;
-    label = c.error(`${glyphs.fail} ERROR`);
+    label = c.error(`${glyphs.fail} error`);
     meta = time ? c.faint(time) : '';
   } else if (message.role === 'plan') {
     accent = palette.brandAlt;
     bg = TuiRenderer.colors.block;
-    label = c.brandAlt(`${glyphs.brand} PLAN`);
+    label = c.brand(`${glyphs.brand} rencana`);
     meta = time ? c.faint(time) : '';
   } else if (message.role === 'crew') {
     accent = CREW_COLORS[message.name] || palette.crew;
@@ -248,7 +301,7 @@ function renderMessage(message, width, state) {
   } else if (message.role === 'thinking') {
     accent = palette.faint;
     bg = TuiRenderer.colors.blockAlt;
-    label = c.faint(`${glyphs.dot} THINKING`);
+    label = c.faint(`${glyphs.dot} berpikir`);
   }
 
   return TuiRenderer.renderBlock({ width, accent, bg, label, meta, bodyLines, bottomMeta });
@@ -292,17 +345,178 @@ function renderMessages(messages, width, state) {
   return lines;
 }
 
+function chipLine(items, width) {
+  const parts = [];
+  let used = 0;
+  for (const item of items) {
+    const piece = `${c.chip(item.name)} ${c.muted(item.label)}`;
+    const pieceWidth = visibleWidth(piece) + 3;
+    if (parts.length > 0 && used + pieceWidth > width - 2) break;
+    parts.push(piece);
+    used += pieceWidth;
+  }
+  return `  ${parts.join('   ')}`;
+}
 
 function renderWelcome(state, width) {
-  return TuiRenderer.renderWelcome(state, width);
+  const status = state.status || {};
+  const lines = [''];
+  lines.push(`  ${c.brand('terminal intelligence')} ${c.faint('·')} ${c.muted('crew multi-agent')} ${c.faint('·')} ${c.muted('memory')} ${c.faint('·')} ${c.muted('dev')} ${c.faint('·')} ${c.muted(status.provider || 'provider')}`);
+  lines.push('');
+  const workspace = status.workspace || process.cwd();
+  const tools = status.toolCount || 0;
+  lines.push(`  ${c.faint('workspace')} ${c.muted(ellipsizeMiddle(workspace, Math.max(16, width - 14)))}`);
+  if (width >= 48 && status.project) {
+    lines.push(`  ${c.faint('project')} ${c.text(status.project.id)} ${c.faint('·')} ${c.text(String(status.project.folders?.length || 0))} ${c.muted('folder')}`);
+  }
+  lines.push(
+    `  ${c.faint('agent')} ${c.success('siap')} ${c.faint('·')} ${c.text(String(tools))} ${c.muted('tools')} ${c.faint('·')} ${c.text(String(status.context?.percent ?? 0) + '%')} ${c.muted('context')} ${c.faint('·')} ${status.autoApprove ? c.warn('auto-approve') : c.muted('approval manual')}`
+  );
+  lines.push('');
+  lines.push(
+    chipLine(
+      [
+        { name: '/plan', label: 'rencana dulu' },
+        { name: '/todos', label: 'todo agent' },
+        { name: '/help', label: 'semua perintah' },
+        { name: '/settings', label: 'provider & model' },
+      ],
+      width
+    )
+  );
+  lines.push('');
+  if (width >= 64) {
+    lines.push(
+      `  ${c.faint('Ctrl+K')} ${c.muted('palette')}   ${c.faint('Ctrl+T')} ${c.muted('chat / crew')}   ${c.faint('Ctrl+O')} ${c.muted('tool output')}   ${c.faint('/exit')} ${c.muted('keluar')}`
+    );
+  } else {
+    lines.push(`  ${c.faint('Ctrl+K')} ${c.muted('palette')}   ${c.faint('/help')} ${c.muted('perintah')}`);
+  }
+  return lines;
 }
 
 function layoutInput(text, cursorIndex, width) {
-  return TuiRenderer.layoutInput(text, cursorIndex, width);
+  const safeWidth = Math.max(1, width);
+  const chars = Array.from(text || '');
+  let line = 0;
+  let col = 0;
+  const lines = [''];
+  let cursorLine = 0;
+  let cursorCol = 0;
+  let index = 0;
+
+  for (const char of chars) {
+    if (index === cursorIndex) {
+      cursorLine = line;
+      cursorCol = col;
+    }
+    if (char === '\n') {
+      lines.push('');
+      line++;
+      col = 0;
+    } else {
+      const charWidth = require('./text').charWidth(char);
+      if (col + charWidth > safeWidth) {
+        lines.push('');
+        line++;
+        col = 0;
+      }
+      lines[line] += char;
+      col += charWidth;
+    }
+    index += 1;
+  }
+  if (index === cursorIndex) {
+    cursorLine = line;
+    cursorCol = col;
+  }
+
+  return { lines, cursorLine, cursorCol };
+}
+
+function inputMatches(state) {
+  const text = state.input?.text || '';
+  if (!text.startsWith('/') || text.includes(' ')) return [];
+  const query = text.slice(1).toLowerCase();
+  const commands = state.commandList || [];
+  return commands
+    .filter((command) => command.name.startsWith(query) || (command.aliases || []).some((alias) => alias.startsWith(query)))
+    .slice(0, 6);
 }
 
 function renderInput(state, width) {
-  return TuiRenderer.renderInput(state, width);
+  const busy = state.busy;
+  const label = state.mode === 'crew' ? 'message · crew' : 'message';
+  const spinner = glyphs.spinner[state.spinner % glyphs.spinner.length];
+  const labelText = busy ? `${spinner} ${state.busyLabel || 'bekerja…'}` : label;
+  const borderColor = state.mode === 'crew' ? palette.brandAlt : palette.borderBright;
+  const topLabel = ` ${labelText} `;
+  const top = `${c.fg(borderColor)}${glyphs.top}${glyphs.line}${c.reset}${c.muted(topLabel)}${c.fg(borderColor)}${glyphs.line.repeat(Math.max(0, width - visibleWidth(topLabel) - 3))}${glyphs.cornerTopRight}${c.reset}`;
+
+  const innerWidth = Math.max(1, width - 6);
+  const text = state.input?.text || '';
+  const cursorIndex = state.input?.cursor ?? text.length;
+  const layout = layoutInput(text, cursorIndex, innerWidth);
+  const placeholder = busy ? 'Exelyn sedang bekerja…' : state.mode === 'crew' ? 'Tulis task buat tim crew…' : 'Tulis pesan…';
+  const content = [];
+
+  for (let i = 0; i < layout.lines.length; i++) {
+    const raw = layout.lines[i];
+    const shown = raw === '' && i === 0 && !text ? c.faint(placeholder) : raw;
+    const prompt = i === 0 ? c.user(glyphs.user) : ' ';
+    const padded = padAnsi(shown, innerWidth);
+    content.push(`${c.fg(borderColor)}${glyphs.bar}${c.reset} ${prompt} ${fit(padded, innerWidth)} ${c.fg(borderColor)}${glyphs.bar}${c.reset}`);
+  }
+
+  const bottom = `${c.fg(borderColor)}${glyphs.bottom}${glyphs.line.repeat(Math.max(0, width - 2))}${glyphs.cornerBottomRight}${c.reset}`;
+  const cursor = {
+    visible: !busy && state.screen === 'chat',
+    row: 0,
+    col: 4 + layout.cursorCol,
+  };
+  return { lines: [top, ...content, bottom], cursor, cursorLine: layout.cursorLine, innerWidth };
+}
+
+function renderStatus(state, width) {
+  const status = state.status || {};
+  const spinner = glyphs.spinner[state.spinner % glyphs.spinner.length];
+  let left;
+  if (state.busy) {
+    const steps = (state.steps || []).map((step) => {
+      const mark = step.status === 'done' ? c.success(glyphs.ok) : step.status === 'failed' ? c.error(glyphs.fail) : c.brand(glyphs.dot);
+      return `${mark} ${c.muted(step.role)}`;
+    });
+    const stepText = steps.length ? `  ${steps.join(c.faint(` ${glyphs.arrow} `))}` : '';
+    left = `${c.brand(spinner)} ${c.muted(state.busyLabel || 'bekerja…')}${stepText}`;
+  } else if (state.toast && state.toast.until > Date.now()) {
+    const kind = state.toast.kind || 'info';
+    const color = kind === 'error' ? c.error : kind === 'success' ? c.success : kind === 'warn' ? c.warn : c.brand;
+    left = `${color(glyphs.dot)} ${c.text(state.toast.text)}`;
+  } else {
+    const matches = inputMatches(state);
+    if (matches.length > 0) {
+      left = `${c.faint('tab')} ${matches.map((match) => c.brand(`/${match.name}`)).join(' ')}`;
+    } else if (width < 30) {
+      left = `${c.key('^K')} ${c.muted('palette')}`;
+    } else if (width < 52) {
+      left = `${c.key('^K')} ${c.muted('palette')}  ${c.key('/help')}`;
+    } else if (width < 112) {
+      left = `${c.key('^K')} ${c.muted('palette')}  ${c.key('^T')} ${c.muted('mode')}  ${c.key('^O')} ${c.muted('tool')}  ${c.key('/help')} ${c.muted('perintah')}`;
+    } else {
+      left = `${c.key('^K')} ${c.muted('palette')}   ${c.key('↑↓')} ${c.muted('scroll')}   ${c.key('^L')} ${c.muted('bersihkan')}   ${c.key('^T')} ${c.muted('mode')}   ${c.key('^O')} ${c.muted('tool')}   ${c.key('/help')} ${c.muted('perintah')}`;
+    }
+  }
+
+  const scroll = state.scroll > 0 ? `${c.faint('↑')} ${c.text(String(state.scroll))} ` : '';
+  const elapsed = state.elapsed ? `${c.faint('⏱')} ${c.text(`${state.elapsed}s`)} ` : '';
+  const ctx = status.context ? `${c.faint('ctx')} ${c.text(`${status.context.percent}%`)}` : '';
+  const todo = (status.todos || []).length
+    ? `${c.faint('todo')} ${c.text(`${status.todos.filter((item) => item.status === 'done').length}/${status.todos.length}`)}`
+    : '';
+  const right = width < 60
+    ? `${scroll}${elapsed}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))}`
+    : `${scroll}${elapsed}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('·')} ${c.faint('skills')} ${c.text(String(status.memory?.skills ?? 0))}${ctx ? ` ${c.faint('·')} ${ctx}` : ''}${todo ? ` ${c.faint('·')} ${todo}` : ''}`;
+  return lineWithBg(compose(left, right, width), width, palette.surface);
 }
 
 function overlayBox(state, width, height) {
@@ -384,55 +598,81 @@ function wrapStyledLine(line, width) {
   return chunks.map((chunk) => `${prefix}${chunk}\u001b[0m`);
 }
 
+function centerLine(line, width) {
+  return ' '.repeat(Math.max(0, Math.floor((width - visibleWidth(line)) / 2))) + line;
+}
+
+function renderPersistentBanner(state, width, height) {
+  const status = state.status || {};
+  const options = { version: status.version || '', provider: status.provider || '' };
+  const lines = width >= 50 && height >= 18
+    ? renderBanner(width, options)
+    : compactBanner(options);
+  return lines.map((line) => centerLine(line, width));
+}
 
 function renderFrame(state, size) {
   const width = Math.max(20, size.cols || 80);
   const height = Math.max(10, size.rows || 24);
-  const header = renderHeader(state, width);
+  const compact = width < 100;
+  const banner = renderPersistentBanner(state, width, height);
+  const bannerRule = banner.length > 1;
+  const top = banner.length + (bannerRule ? 1 : 0);
+  const header = renderHeader(state, width, compact);
   const input = renderInput(state, width);
+  const status = renderStatus(state, width);
   const inputHeight = input.lines.length;
-  const bodyTop = header.length + 1;
-  const inputTop = Math.max(bodyTop + 1, height - inputHeight);
-  const bodyHeight = Math.max(1, inputTop - bodyTop);
-  const sidebarWidth = width >= 104 ? 28 : 0;
-  const sideWidth = sidebarWidth ? sidebarWidth - 1 : 0;
-  const bodyWidth = sidebarWidth ? width - sideWidth - 2 : width;
-  const bodyLines = state.messages.length === 0
-    ? renderWelcome(state, bodyWidth)
-    : renderMessages(state.messages, bodyWidth, state);
+  const bodyTop = top + header.length + 1; // banner + header + rule
+  const bodyBottom = height - 1 - inputHeight; // exclusive
+  const bodyHeight = Math.max(1, bodyBottom - bodyTop);
+
+  const lines = new Array(height).fill('');
+  for (let i = 0; i < banner.length && i < height; i++) lines[i] = banner[i];
+  if (bannerRule && banner.length < height) lines[banner.length] = rule(width);
+  for (let i = 0; i < header.length && top + i < height; i++) lines[top + i] = header[i];
+  if (top + header.length < height) lines[top + header.length] = rule(width);
+
+  const sidebarWidth = !compact && width >= 104 ? 28 : 0;
+  const bodyWidth = sidebarWidth ? width - sidebarWidth - 1 : width;
+  let bodyLines;
+  if (state.messages.length === 0) {
+    bodyLines = renderWelcome(state, Math.max(20, bodyWidth - 4));
+  } else {
+    bodyLines = renderMessages(state.messages, bodyWidth, state);
+  }
 
   const maxScroll = Math.max(0, bodyLines.length - bodyHeight);
   const scroll = clamp(state.scroll || 0, 0, maxScroll);
   const start = state.messages.length === 0 ? 0 : Math.max(0, bodyLines.length - bodyHeight - scroll);
   const visibleBody = bodyLines.slice(start, start + bodyHeight);
 
-  const lines = new Array(height).fill(TuiRenderer.paintCanvas(width));
-  for (let index = 0; index < header.length && index < height; index += 1) lines[index] = header[index];
-
+  const topPad = 0;
   if (sidebarWidth) {
-    const sidebar = renderSidebar(state, sideWidth, bodyHeight);
-    for (let index = 0; index < bodyHeight; index += 1) {
-      const bodyLine = visibleBody[index] || TuiRenderer.paintCanvas(bodyWidth);
-      const sideLine = TuiRenderer.paintLine(sidebar[index] || '', sideWidth, TuiRenderer.colors.canvas);
-      lines[bodyTop + index] = `${sideLine}${c.border(glyphs.bar)} ${bodyLine}`;
+    const sidebar = renderSidebar(state, sidebarWidth - 2, bodyHeight);
+    for (let i = 0; i < bodyHeight; i++) {
+      const bodyLine = visibleBody[i - topPad] || '';
+      const sideLine = padAnsi(sidebar[i] || '', sidebarWidth - 2);
+      lines[bodyTop + i] = `${sideLine} ${c.border(glyphs.bar)} ${fit(bodyLine, bodyWidth)}`;
     }
   } else {
-    for (let index = 0; index < bodyHeight; index += 1) {
-      lines[bodyTop + index] = visibleBody[index] || TuiRenderer.paintCanvas(width);
+    for (let i = 0; i < bodyHeight; i++) {
+      lines[bodyTop + i] = fit(visibleBody[i - topPad] || '', bodyWidth);
     }
   }
 
-  for (let index = 0; index < input.lines.length && inputTop + index < height; index += 1) {
-    lines[inputTop + index] = input.lines[index];
+  const inputTop = bodyBottom;
+  for (let i = 0; i < input.lines.length; i++) {
+    if (inputTop + i < height - 1) lines[inputTop + i] = input.lines[i];
   }
+  lines[height - 1] = status;
 
   let cursor = input.cursor;
-  if (cursor.visible) cursor.row = inputTop + input.cursorLine;
+  if (cursor.visible) cursor.row = inputTop + 1 + input.cursorLine;
 
   if (state.overlay) {
     const overlay = overlayBox(state, width, bodyHeight);
-    for (let index = 0; index < bodyHeight; index += 1) {
-      if (overlay.lines[index] !== undefined) lines[bodyTop + index] = fit(overlay.lines[index], width);
+    for (let i = 0; i < bodyHeight; i++) {
+      if (overlay.lines[i] !== undefined) lines[bodyTop + i] = fit(overlay.lines[i], width);
     }
     if (overlay.cursor.visible) {
       cursor = overlay.cursor;
@@ -442,7 +682,8 @@ function renderFrame(state, size) {
     }
   }
 
-  return { lines: lines.map((line) => fit(line || '', width)), cursor };
+  const safeLines = lines.map((line) => fit(line || '', width));
+  return { lines: safeLines, cursor };
 }
 
 module.exports = {
@@ -451,6 +692,7 @@ module.exports = {
   renderWelcome,
   renderHeader,
   renderInput,
+  renderStatus,
   layoutInput,
   compose,
 };
