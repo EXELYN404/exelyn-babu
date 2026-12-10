@@ -21,7 +21,7 @@ test('TUI hides a leaked prompt in an assistant transcript', () => {
     session: { title: 'Sesi baru', updatedAt: new Date().toISOString(), messages: [] },
     sessions: [],
     input: { text: '', cursor: 0 },
-    status: { agentName: 'Exelyn Agent', version: 'v1.3.1', provider: 'nvidia', model: 'test', online: true, memory: { short: 0, long: 0, skills: 0 }, gateways: {} },
+    status: { agentName: 'Exelyn Agent', version: 'v1.3.2', provider: 'nvidia', model: 'test', online: true, memory: { short: 0, long: 0, skills: 0 }, gateways: {} },
   };
   const frame = renderFrame(state, { cols: 100, rows: 30 });
   const plain = frame.lines.join('\n');

@@ -20,6 +20,11 @@ const { stripSystemPromptLeak } = require('../utils/prompt_leak');
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_MAX_STEPS = 32;
 const SMALL_TASK_MAX_STEPS = 12;
+const FAST_TOOLS = [
+  'read_file', 'write_file', 'edit_file', 'list_files', 'search_files',
+  'run_command', 'run_script', 'todo_write', 'todo_read', 'web_search',
+  'fetch_url', 'skill_list', 'skill_view', 'calculator', 'time',
+];
 
 function isSmallTask(input, ctx = {}) {
   if (ctx.planOnly || ctx.goal || ctx.verifyCommand) return false;
@@ -34,6 +39,17 @@ function maxStepsFor(input, ctx = {}) {
   const configured = Number(ctx.maxSteps) || Number(process.env.EXELYN_MAX_STEPS);
   if (configured) return Math.max(1, Math.min(80, configured));
   return isSmallTask(input, ctx) ? SMALL_TASK_MAX_STEPS : DEFAULT_MAX_STEPS;
+}
+
+function fastContext(input, ctx = {}) {
+  if (ctx.fast === false) return { ...ctx, fast: false };
+  const fast = ctx.fast === true || isSmallTask(input, ctx);
+  if (!fast) return { ...ctx, fast: false };
+  return {
+    ...ctx,
+    fast: true,
+    tools: Array.isArray(ctx.tools) ? ctx.tools : FAST_TOOLS,
+  };
 }
 const MAX_CONTEXT_CHARS = Math.max(4000, Number(process.env.EXELYN_MAX_CONTEXT_CHARS) || 22000);
 
@@ -81,11 +97,11 @@ function historyText(history) {
     .join('\n');
 }
 
-function observationText(observations) {
+function observationText(observations, limit = 8, max = 3500) {
   if (!observations.length) return '(belum ada)';
   return observations
-    .slice(-8)
-    .map((item) => `[${item.step}] ${item.tool}(${JSON.stringify(item.args)})\n${cap(item.result, 3500)}`)
+    .slice(-limit)
+    .map((item) => `[${item.step}] ${item.tool}(${JSON.stringify(item.args)})\n${cap(item.result, max)}`)
     .join('\n\n');
 }
 
@@ -153,6 +169,7 @@ function runVerification(state, ctx, step) {
 
 async function completionGate(state, ctx, step) {
   if (ctx.planOnly) return { ok: true };
+  await flushDiagnostics(state, ctx, step);
   const pending = pendingTodos(state);
   if (pending.length && ctx.todoGate !== false && process.env.EXELYN_TODO_GATE !== '0') {
     return { ok: false, kind: 'todo', message: todoGateMessage(pending) };
@@ -187,10 +204,10 @@ function preloadSkills(query) {
 function buildPrompt(state, ctx) {
   const relevant = Array.isArray(ctx.memoryRelevant) ? ctx.memoryRelevant : [];
   const project = resolveProject(ctx);
-  const contextFiles = loadContextFiles(project ? projects.primary(project) : ROOT);
+  const contextFiles = ctx.fast ? '' : loadContextFiles(project ? projects.primary(project) : ROOT);
   const allowed = Array.isArray(ctx.tools) ? ctx.tools : null;
-  const skillIndex = skills.indexText(40);
-  const recommendedSkills = skills.recommendText(state.input, 8);
+  const skillIndex = ctx.fast ? skills.indexText(10) : skills.indexText(40);
+  const recommendedSkills = ctx.fast ? skills.recommendText(state.input, 3) : skills.recommendText(state.input, 8);
   const prompt = `Kamu menjalankan satu turn agent otonom. Balas HANYA satu objek JSON valid, tanpa markdown dan tanpa teks di luar JSON.
 
 PROTOKOL
@@ -223,7 +240,7 @@ SKILL RELEVAN UNTUK TASK INI (prioritaskan untuk dibaca dengan skill_view)
 ${recommendedSkills}
 
 SKILL PRELOAD (WAJIB diikuti; ini bukan saran opsional)
-${preloadSkills(state.input)}
+${ctx.fast ? '(task kecil; skill tidak di-preload)' : preloadSkills(state.input)}
 
 CONTEXT FILES
 ${contextFiles || '(tidak ada)'}
@@ -238,7 +255,7 @@ TODO
 ${todoText(state.todos)}
 
 OBSERVASI TOOL
-${observationText(state.observations)}
+${observationText(state.observations, ctx.fast ? 4 : 8, ctx.fast ? 1400 : 3500)}
 
 TASK USER
 ${state.input}
@@ -463,21 +480,35 @@ function diagnosticText(diagnostics) {
 
 async function diagnoseEdits(state, ctx, step, file, displayPath) {
   if (!file || ctx.lsp === false || process.env.EXELYN_LSP === '0') return;
-  const result = await lsp.diagnoseFile(file, { workspace: ctx.workspace });
-  if (result.skipped) return;
-  const diagnostics = result.diagnostics.map((item) => ({ ...item, file: displayPath || result.file }));
-  state.diagnostics = (state.diagnostics || []).filter((item) => item.file !== (displayPath || result.file));
-  state.diagnostics.push(...diagnostics);
-  if (!diagnostics.length) return;
-  const text = diagnosticText(diagnostics);
-  state.observations.push({ step, tool: 'lsp', args: { path: displayPath }, result: text });
-  if (ctx.onEvent) ctx.onEvent({
-    type: 'diagnostics',
-    ok: !diagnostics.some((item) => item.severity === 'error'),
-    file: displayPath || result.file,
-    diagnostics,
-    step,
-  });
+  if (ctx.lspImmediate === true) {
+    await flushDiagnostics(state, ctx, step, [{ file, displayPath }]);
+    return;
+  }
+  if (!state.pendingDiagnostics) state.pendingDiagnostics = new Map();
+  state.pendingDiagnostics.set(file, displayPath || file);
+}
+
+async function flushDiagnostics(state, ctx, step, extra = []) {
+  const pending = new Map(state.pendingDiagnostics || []);
+  for (const item of extra) pending.set(item.file, item.displayPath || item.file);
+  if (state.pendingDiagnostics) state.pendingDiagnostics.clear();
+  if (!pending.size) return;
+  for (const [file, displayPath] of pending) {
+    const result = await lsp.diagnoseFile(file, { workspace: ctx.workspace });
+    if (result.skipped) continue;
+    const diagnostics = result.diagnostics.map((item) => ({ ...item, file: displayPath }));
+    state.diagnostics = (state.diagnostics || []).filter((item) => item.file !== displayPath);
+    state.diagnostics.push(...diagnostics);
+    if (!diagnostics.length) continue;
+    state.observations.push({ step, tool: 'lsp', args: { path: displayPath }, result: diagnosticText(diagnostics) });
+    if (ctx.onEvent) ctx.onEvent({
+      type: 'diagnostics',
+      ok: !diagnostics.some((item) => item.severity === 'error'),
+      file: displayPath,
+      diagnostics,
+      step,
+    });
+  }
 }
 
 async function runJson(input, ctx = {}) {
@@ -498,6 +529,7 @@ async function runJson(input, ctx = {}) {
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
+  ctx = fastContext(state.input, ctx);
   await tools.refreshMcp();
 
   const maxSteps = ctx.planOnly
@@ -506,6 +538,7 @@ async function runJson(input, ctx = {}) {
   const project = resolveProject(ctx);
   const systemPrompt = buildSystemPrompt({
     role: 'agent',
+    compact: Boolean(ctx.fast),
     tone: ctx.tone || 'santai',
     mode: ctx.forceIntent || ctx.mode || 'chat',
     memoryRelevant: ctx.memoryRelevant || [],
@@ -703,14 +736,15 @@ function nativeSystemPrompt(ctx) {
   const context = [
     `PROJECT: ${project ? `${project.id} · ${project.name}` : '(default)'}`,
     project ? (project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n') : '',
-    loadContextFiles(project ? projects.primary(project) : ROOT) || '',
-    `SKILLS TERSEDIA (progressive disclosure):\n${skills.indexText(40)}`,
-    `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${skills.recommendText(ctx.input || '', 8)}`,
-    `SKILL PRELOAD (WAJIB diikuti):\n${preloadSkills(ctx.input || '')}`,
+    ctx.fast ? '' : (loadContextFiles(project ? projects.primary(project) : ROOT) || ''),
+    `SKILLS TERSEDIA (progressive disclosure):\n${ctx.fast ? skills.indexText(10) : skills.indexText(40)}`,
+    `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${ctx.fast ? skills.recommendText(ctx.input || '', 3) : skills.recommendText(ctx.input || '', 8)}`,
+    `SKILL PRELOAD (WAJIB diikuti):\n${ctx.fast ? '(task kecil; skill tidak di-preload)' : preloadSkills(ctx.input || '')}`,
     relevant.length ? `MEMORY RELEVAN:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
   ].filter(Boolean).join('\n\n');
   return cap(buildSystemPrompt({
     role: 'agent',
+    compact: Boolean(ctx.fast),
     tone: ctx.tone || 'santai',
     mode: ctx.forceIntent || ctx.mode || 'chat',
     memoryRelevant: relevant,
@@ -757,6 +791,22 @@ function parseToolArguments(raw) {
   }
 }
 
+function trimNativeMessages(messages, maxChars = 60000) {
+  const compact = messages.map((message, index) => {
+    if (!message || index === 0) return message;
+    const limit = message.role === 'tool' ? 4000 : 5000;
+    return { ...message, content: cap(message.content, limit) };
+  });
+  const size = compact.reduce((sum, message) => sum + String(message.content || '').length, 0);
+  if (size <= maxChars) return compact;
+  const system = compact[0];
+  const firstUser = compact.slice(1).find((message) => message.role === 'user');
+  const tail = compact.slice(-10);
+  while (tail[0] && tail[0].role === 'tool') tail.shift();
+  const prefix = firstUser && tail[0] !== firstUser ? [firstUser] : [];
+  return [system, ...prefix, ...tail];
+}
+
 async function runNative(input, ctx = {}) {
   const startedAt = Date.now();
   const state = {
@@ -775,6 +825,7 @@ async function runNative(input, ctx = {}) {
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
+  ctx = fastContext(state.input, ctx);
   await tools.refreshMcp();
 
   const maxSteps = ctx.planOnly
@@ -804,7 +855,7 @@ async function runNative(input, ctx = {}) {
     let modelError = null;
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        response = await provider.chat(messages, {
+        response = await provider.chat(trimNativeMessages(messages), {
           tools: nativeTools,
           toolChoice: ctx.planOnly ? 'none' : 'auto',
           maxTokens: 1800,
@@ -862,7 +913,55 @@ async function runNative(input, ctx = {}) {
       })),
     });
 
-    for (const call of messages.at(-1).tool_calls) {
+    const nativeCalls = messages.at(-1).tool_calls;
+    const parallelReady = nativeCalls.length > 1 && nativeCalls.every((call) => {
+      const spec = tools.get(call.function.name);
+      return spec && spec.risk === 'read' && !spec.approval && tools.isAllowed(spec, ctx);
+    });
+    if (parallelReady) {
+      const prepared = [];
+      for (const call of nativeCalls) {
+        const spec = tools.get(call.function.name);
+        const args = parseToolArguments(call.function.arguments);
+        const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
+        if (repeat.steer) {
+          const previous = guardrails.previous(state.guard, spec.name, args) || '(tidak tersedia)';
+          messages.push({ role: 'tool', tool_call_id: call.id, name: spec.name, tool_name: spec.name, content: `${repeat.message}\n${cap(previous, 2500)}` });
+          if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
+          state.steps.push({ role: spec.name, status: 'blocked', ok: false, summary: cap(repeat.message, 160) });
+          if (repeat.hardStop) return finishBlocked(state, ctx, repeat.message);
+          continue;
+        }
+        prepared.push({ call, spec, args, startedAt: Date.now() });
+        if (ctx.onEvent) ctx.onEvent({ type: 'tool_start', id: call.id, tool: spec.name, args, risk: spec.risk, step });
+      }
+      const executed = await Promise.all(prepared.map(async (item) => {
+        try {
+          const result = await executeWithTimeout(item.spec.name, item.args, { ...ctx, state });
+          return { ...item, ok: true, result, durationMs: Date.now() - item.startedAt };
+        } catch (err) {
+          return { ...item, ok: false, result: `ERROR: ${redactSecrets(err.message)}`, durationMs: Date.now() - item.startedAt };
+        }
+      }));
+      let hardStop = null;
+      for (const item of executed) {
+        const signature = `${item.spec.name}:${JSON.stringify(item.args)}`;
+        state.callResults.set(signature, item.result);
+        const failure = guardrails.recordResult(state.guard, item.spec.name, item.args, item.ok, item.result);
+        state.steps.push({ role: item.spec.name, status: item.ok ? 'done' : 'failed', ok: item.ok, summary: cap(item.result, 160), durationMs: item.durationMs });
+        state.observations.push({ step, tool: item.spec.name, args: item.args, result: cap(item.result, 5000) });
+        messages.push({ role: 'tool', tool_call_id: item.call.id, name: item.spec.name, tool_name: item.spec.name, content: cap(item.result, 10000) });
+        if (ctx.onEvent) {
+          ctx.onEvent({ type: 'tool_result', id: item.call.id, tool: item.spec.name, ok: item.ok, result: item.result, args: item.args, durationMs: item.durationMs, step });
+          if (failure.hardStop) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: failure.message, tool: item.spec.name, step });
+        }
+        if (failure.hardStop) hardStop = failure.message;
+      }
+      if (hardStop) return finishBlocked(state, ctx, hardStop);
+      continue;
+    }
+
+    for (const call of nativeCalls) {
       const spec = tools.get(call.function.name);
       const args = parseToolArguments(call.function.arguments);
       const toolId = call.id;

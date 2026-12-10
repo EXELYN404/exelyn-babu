@@ -323,3 +323,56 @@ test('two command timeouts hard-stop the loop instead of waiting again', () => {
   assert.equal(first.hardStop, false);
   assert.equal(second.hardStop, true);
 });
+
+test('native loop executes independent read tool calls in parallel', async () => {
+  const provider = require('../provider/router');
+  const originalChat = provider.chat;
+  const originalSupports = provider.supportsNativeTools;
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-native-parallel-'));
+  fs.writeFileSync(path.join(workspace, 'a.txt'), 'alpha');
+  fs.writeFileSync(path.join(workspace, 'b.txt'), 'beta');
+  let turn = 0;
+  provider.supportsNativeTools = () => true;
+  provider.chat = async () => {
+    turn += 1;
+    if (turn === 1) {
+      return {
+        content: null,
+        message: {},
+        tool_calls: [
+          { id: 'a', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.txt"}' } },
+          { id: 'b', type: 'function', function: { name: 'read_file', arguments: '{"path":"b.txt"}' } },
+        ],
+      };
+    }
+    return { content: 'alpha beta', tool_calls: [], message: {} };
+  };
+  try {
+    const result = await loop.run('Baca a.txt dan b.txt.', { workspace, maxSteps: 3 });
+    assert.equal(result.success, true);
+    assert.equal(result.steps.length, 2);
+    assert.match(result.observations.map((item) => item.result).join(' '), /alpha/);
+    assert.match(result.observations.map((item) => item.result).join(' '), /beta/);
+  } finally {
+    provider.chat = originalChat;
+    provider.supportsNativeTools = originalSupports;
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('small tasks use a compact prompt and a reduced tool list', async () => {
+  let prompt = '';
+  let systemPrompt = '';
+  const result = await loop.run('buat file otomiklab.py yaitu program pengecekan project otomatis berbasis termux-api', {
+    maxSteps: 1,
+    callModel: async (request) => {
+      prompt = request.prompt;
+      systemPrompt = request.systemPrompt;
+      return '{"action":"final","answer":"ok"}';
+    },
+  });
+  assert.equal(result.success, true);
+  assert.ok(prompt.length < 10000, `prompt too large: ${prompt.length}`);
+  assert.ok(systemPrompt.length < 4000, `system prompt too large: ${systemPrompt.length}`);
+  assert.doesNotMatch(prompt, /delegate_parallel/);
+});

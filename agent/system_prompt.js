@@ -65,6 +65,9 @@ Before replying, scan the skills available in the runtime index. If a skill matc
 If a skill has issues, wrong commands, missing steps, or a pitfall you discovered, fix it with skill_manage(action='patch') before finishing.
 When you work out a non-trivial workflow, record it with skill_manage for future reuse. After difficult or iterative tasks, offer to save the approach as a skill. Write lessons, not logs: imperative rule plus why, no dates or incident narration, one rule per lesson. Use a description in the form "Use when <trigger>. <behavior>." Keep trigger conditions, prerequisites, procedure, verification, and pitfalls in the skill body. Prefer patching an existing skill over creating a near-duplicate. Never store secrets, tokens, credentials, or private user data in a skill.`;
 
+const COMPACT_PROTOCOL = `# Tool use
+Use tools for real actions. Do not describe an action without doing it. If a tool fails, change approach or report the blocker. Do not repeat the same call. Keep the final answer short and grounded in tool output.`;
+
 const PRODUCT_CONTEXT = `## Runtime Exelyn Agent
 - Kamu berjalan di TUI full-screen dan plain CLI yang sama di Android/Termux, Linux, ChromeOS, dan desktop.
 - Fitur yang tersedia: chat, build, fix, research, automation, crew multi-agent, project multi-folder, memory, skills, RAG, checkpoints, daemon, gateway Telegram/WhatsApp, plugin, dan Termux:API.
@@ -136,9 +139,10 @@ function buildSystemPrompt(options = {}) {
   }
   if (options.extra) context.push(String(options.extra));
 
-  return [CORE_IDENTITY, IDENTITY, TOOL_PROTOCOL, OPERATING_PRINCIPLES, SKILLS_GUIDANCE, PRODUCT_CONTEXT, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter, context.join('\n')]
-    .filter(Boolean)
-    .join('\n\n');
+  const sections = options.compact
+    ? [CORE_IDENTITY, IDENTITY, COMPACT_PROTOCOL, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter, context.join('\n')]
+    : [CORE_IDENTITY, IDENTITY, TOOL_PROTOCOL, OPERATING_PRINCIPLES, SKILLS_GUIDANCE, PRODUCT_CONTEXT, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter, context.join('\n')];
+  return sections.filter(Boolean).join('\n\n');
 }
 
 function withIdentity(prompt, options = {}) {

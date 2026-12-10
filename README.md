@@ -42,7 +42,7 @@ npm start       # full-screen TUI
 Works on Linux, ChromeOS Linux, and Termux. The installer detects Termux and downloads the Termux package; otherwise it uses the Linux package.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.1/install-v1.3.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.2/install-v1.3.2.sh | bash
 ```
 
 Then continue setup:
@@ -69,7 +69,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.1/install-v1.3.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.2/install-v1.3.2.sh | bash
 exelyn-babu --plain
 ```
 
@@ -124,7 +124,7 @@ The original TUI shell stays intact: ASCII banner, `EXELYN BABU` header, sidebar
                  ░█▀▀░▄▀▄░█▀▀░█░░░░█░░█░█░░░█▀█░█░█░█▀▀░█░█░░█░
                  ░▀▀▀░▀░▀░▀▀▀░▀▀▀░░▀░░▀░▀░░░▀░▀░▀▀▀░▀▀▀░▀░▀░░▀░
 ────────────────────────────────────────────────────────────────────────────────
-◈ EXELYN BABU v1.3.1 ● online nvidia · 06.35 · ctx 12%
+◈ EXELYN BABU v1.3.2 ● online nvidia · 06.35 · ctx 12%
 CHAT · Sesi baru · exelyn-auto/free mem 3 · skills 2
 ────────────────────────────────────────────────────────────────────────────────
 
@@ -176,6 +176,15 @@ These run by default; no feature flag is needed to turn them on.
 - **Sandbox.** `run_command` and `run_script` automatically use Docker when the daemon is reachable and fall back to a scrubbed process environment otherwise. The host workspace is mounted at `/workspace` in Docker mode.
 - **Parallel worktree subagents.** `delegate_parallel` (or `delegate_task` with a `tasks` array) creates one git worktree per independent task, runs the subagents concurrently, commits each worktree, merges successful branches, and cleans the worktrees. Non-git workspaces fall back to sequential execution.
 - **Dynamic MCP tools.** Once `mcp.json` exists, each MCP tool is registered as `mcp__<server>__<tool>` and appears directly in the agent tool list. `mcp_list` and `mcp_call` remain as manual escape hatches.
+
+### Global speed
+
+- Task kecil memakai **15 tool inti** dan prompt system ringkas, bukan 102 tool + system prompt penuh.
+- Tool read-only yang independen dalam satu respons native dijalankan **paralel**, bukan satu per satu.
+- Riwayat native dipangkas dan output tool dibatasi supaya context tidak membengkak di task panjang.
+- LSP dijalankan sekali saat gate final, bukan setelah setiap edit.
+- Command timeout adaptif dan process group kill mencegah hang.
+- Judge hanya berjalan untuk task dengan minimal 2 langkah tool.
 
 ### Fast path for small tasks
 
