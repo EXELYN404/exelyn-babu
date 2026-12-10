@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO="EXELYN404/exelyn-babu"
-VERSION="${EXELYN_VERSION:-v1.7.1}"
+VERSION="${EXELYN_VERSION:-v1.7.2}"
 DEST="${EXELYN_HOME:-$HOME/.local/share/exelyn-babu}"
 
 IS_TERMUX=0

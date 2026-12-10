@@ -57,7 +57,7 @@ exelyn-babu           # full-screen TUI
 `releases/latest/download/install.sh` is the stable installer alias. Every new release publishes this alias again, so the command above always installs the newest version without editing the README. To pin a specific version:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.7.1/install-v1.7.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.7.2/install-v1.7.2.sh | bash
 ```
 
 No `npm install`, no build step. Node.js 18+ is required.
@@ -214,10 +214,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v1.7.1):
+To pin a release instead (example: v1.7.2):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.7.1/install-v1.7.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.7.2/install-v1.7.2.sh | bash
 ```
 
 For a git source checkout, update in place:
