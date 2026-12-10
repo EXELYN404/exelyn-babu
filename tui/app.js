@@ -716,6 +716,27 @@ class App {
         message.content = this.formatToolArgs(event.args);
       }
       this.state.busyLabel = event.ok ? `selesai ${event.tool}` : `gagal ${event.tool}`;
+    } else if (event.type === 'parallel_start') {
+      const tasks = Array.isArray(event.tasks) ? event.tasks : [];
+      this.showToast(`Parallel: ${tasks.length} subagent`, 'info', 3000);
+      this.state.busyLabel = `parallel ${tasks.length} subagent`;
+    } else if (event.type === 'parallel_done') {
+      const results = Array.isArray(event.results) ? event.results : [];
+      this.showToast(`Parallel selesai: ${results.filter((item) => item.ok).length}/${results.length}`, 'success', 3500);
+    } else if (event.type === 'diagnostics') {
+      const items = Array.isArray(event.diagnostics) ? event.diagnostics : [];
+      const text = items.length
+        ? items.map((item) => `${item.file}:${item.line}:${item.column} ${item.severity}: ${item.message}`).join('\n')
+        : String(event.message || 'Diagnostics tidak tersedia.');
+      this.addMessage({ role: 'system', content: `LSP diagnostics\n${text}` });
+      this.showToast(event.ok ? 'LSP bersih' : 'LSP menemukan error', event.ok ? 'success' : 'warn', 3500);
+    } else if (event.type === 'judge') {
+      if (event.ok) this.showToast('Judge: pass', 'success', 2500);
+      else {
+        const missing = Array.isArray(event.missing) && event.missing.length ? `\n- ${event.missing.join('\n- ')}` : '';
+        this.addMessage({ role: 'system', content: `Judge menolak jawaban\n${event.reason || 'Bukti belum cukup.'}${missing}` });
+        this.showToast('Judge: perbaiki dulu', 'warn', 3500);
+      }
     } else if (event.type === 'todo') {
       this.todos = Array.isArray(event.todos) ? event.todos : [];
       this.refreshStatus();

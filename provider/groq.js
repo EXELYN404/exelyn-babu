@@ -126,4 +126,13 @@ async function stream(prompt, options = {}, onToken) {
   });
 }
 
-module.exports = { call, stream };
+async function chat(messages, options = {}) {
+  return require('./openai_compat').chat(messages, options, {
+    keyEnv: 'GROQ_API_KEY',
+    hostname: 'api.groq.com',
+    path: '/openai/v1/chat/completions',
+    model: options.model || MODEL,
+  });
+}
+
+module.exports = { call, stream, chat };

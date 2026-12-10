@@ -74,3 +74,26 @@ test('MCP reports a missing config instead of spawning anything', async () => {
     else process.env.EXELYN_MCP_CONFIG = previous;
   }
 });
+
+test('MCP tools register dynamically with native schemas and execute directly', async () => {
+  const { dir, config } = tempServer();
+  const previous = process.env.EXELYN_MCP_CONFIG;
+  process.env.EXELYN_MCP_CONFIG = config;
+  const tools = require('../agent/modern_tools');
+  try {
+    const dynamic = await tools.refreshMcp({ force: true });
+    assert.ok(dynamic.some((tool) => tool.name === 'mcp__fake__echo'));
+    const tool = tools.get('mcp__fake__echo');
+    assert.equal(tool.mcp.server, 'fake');
+    const schemas = tools.nativeSchemas(['mcp__fake__echo'], { toolsets: 'all' });
+    assert.equal(schemas[0].function.name, 'mcp__fake__echo');
+    assert.equal(schemas[0].function.parameters.type, 'object');
+    const output = await tools.execute('mcp__fake__echo', { value: 7 }, { toolsets: 'all' });
+    assert.match(output, /"value":7/);
+  } finally {
+    mcp.closeAll();
+    if (previous == null) delete process.env.EXELYN_MCP_CONFIG;
+    else process.env.EXELYN_MCP_CONFIG = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

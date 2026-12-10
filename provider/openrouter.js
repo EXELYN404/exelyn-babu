@@ -129,4 +129,14 @@ async function stream(prompt, options = {}, onToken) {
   });
 }
 
-module.exports = { call, stream };
+async function chat(messages, options = {}) {
+  return require('./openai_compat').chat(messages, options, {
+    keyEnv: 'OPENROUTER_API_KEY',
+    hostname: 'openrouter.ai',
+    path: '/api/v1/chat/completions',
+    model: options.model || MODEL,
+    headers: { 'HTTP-Referer': 'https://github.com/exelyn-babu', 'X-Title': 'Exelyn Agent' },
+  });
+}
+
+module.exports = { call, stream, chat };

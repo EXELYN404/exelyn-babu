@@ -61,4 +61,13 @@ async function call(prompt, options = {}) {
   });
 }
 
-module.exports = { call };
+async function chat(messages, options = {}) {
+  return require('./openai_compat').chat(messages, options, {
+    keyEnv: 'OPENAI_API_KEY',
+    hostname: 'api.openai.com',
+    path: '/v1/chat/completions',
+    model: options.model || MODEL,
+  });
+}
+
+module.exports = { call, chat };

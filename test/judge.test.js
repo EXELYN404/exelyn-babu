@@ -1,0 +1,60 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const judge = require('../agent/judge');
+const loop = require('../agent/modern_loop');
+const provider = require('../provider/router');
+
+function fakeModel(responses) {
+  let index = 0;
+  return async () => {
+    const value = responses[Math.min(index, responses.length - 1)];
+    index += 1;
+    return value;
+  };
+}
+
+test('judge parser accepts fenced JSON and rejects malformed output', () => {
+  assert.deepEqual(judge.parseVerdict('```json\n{"verdict":"fail","reason":"x","missing":["test"]}\n```'), {
+    ok: false,
+    verdict: 'fail',
+    reason: 'x',
+    missing: ['test'],
+  });
+  assert.equal(judge.parseVerdict('not json'), null);
+});
+
+test('judge rejects a weak final answer and the loop continues until it passes', async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-judge-'));
+  fs.writeFileSync(path.join(workspace, 'a.txt'), 'bukti 42\n');
+  const originalCall = provider.call;
+  let calls = 0;
+  provider.call = async () => {
+    calls += 1;
+    if (calls === 1) return '{"verdict":"fail","reason":"belum menyebut bukti","missing":["baca file"]}';
+    return '{"verdict":"pass","reason":"cukup"}';
+  };
+  try {
+    const result = await loop.run('Baca a.txt lalu sebutkan isinya.', {
+      workspace,
+      maxSteps: 4,
+      callModel: fakeModel([
+        '{"action":"read_file","args":{"path":"a.txt"}}',
+        '{"action":"final","answer":"Isinya bukti 42."}',
+        '{"action":"final","answer":"Isinya bukti 42, sudah dibaca."}',
+      ]),
+    });
+    assert.equal(result.success, true);
+    assert.match(result.output, /bukti 42/);
+    assert.equal(calls, 2);
+    assert.ok(result.observations.some((item) => item.tool === 'judge'));
+  } finally {
+    provider.call = originalCall;
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});

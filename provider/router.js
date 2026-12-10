@@ -103,7 +103,7 @@ function hasKey(provider) {
 }
 
 async function call(prompt, options = {}) {
-  const provider = currentProvider();
+  const provider = options.provider || currentProvider();
   if (!SUPPORTED.includes(provider)) {
     throw new Error(`Provider "${provider}" tidak dikenal. Pilih: ${SUPPORTED.join(', ')}`);
   }
@@ -191,27 +191,51 @@ function hasAnyProvider() {
   return SUPPORTED.some((name) => name !== 'ollama' && hasKey(name)) || currentProvider() === 'ollama';
 }
 
-function supportsNativeTools() {
-  return (currentProvider() === 'nvidia' && hasKey('nvidia')) || currentProvider() === 'ollama';
+function providerHasNative(providerName) {
+  if (!hasKey(providerName)) return false;
+  try {
+    return typeof require(`./${providerName}`).chat === 'function';
+  } catch {
+    return false;
+  }
+}
+
+function supportsNativeTools(providerName) {
+  if (providerName) return providerHasNative(providerName);
+  const current = currentProvider();
+  return [current, ...(FALLBACK_ORDER[current] || [])].filter(hasKey).some(providerHasNative);
 }
 
 async function chat(messages, options = {}) {
   const provider = currentProvider();
-  if (provider === 'ollama') {
-    return require('./ollama').chat(messages, {
-      ...options,
-      model: options.model || getModel('default'),
-    });
+  if (!SUPPORTED.includes(provider)) {
+    throw new Error(`Provider "${provider}" tidak dikenal. Pilih: ${SUPPORTED.join(', ')}`);
   }
-  if (!supportsNativeTools()) {
+  const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])]
+    .filter((name) => name !== provider || hasKey(provider))
+    .filter(hasKey)
+    .filter(providerHasNative);
+  if (!candidates.length) {
     const error = new Error('Provider ini belum mendukung native tool calls.');
     error.code = 'NATIVE_UNSUPPORTED';
     throw error;
   }
-  return require('./nvidia').chat(messages, {
-    ...options,
-    model: options.model || getModel('default'),
-  });
+  let lastError = null;
+  for (const candidate of candidates) {
+    const module = require(`./${candidate}`);
+    const model = options.model && candidate === provider
+      ? options.model
+      : resolveModel(candidate, options.role);
+    try {
+      return await module.chat(messages, { ...options, model });
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  const error = new Error(lastError?.message || 'Semua provider native gagal.');
+  error.code = 'NATIVE_UNSUPPORTED';
+  error.cause = lastError;
+  throw error;
 }
 
 module.exports = { call, stream, chat, supportsNativeTools, getModel, resolveModel, currentProvider, hasKey, hasAnyProvider, ROLE_MODELS, MODEL_CHOICES, SUPPORTED };
