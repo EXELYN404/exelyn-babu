@@ -6,6 +6,8 @@ const { spawnSync } = require('child_process');
 
 const provider = require('../provider/router');
 const memory = require('../utils/memory_engine');
+const workingMemory = require('../utils/working_memory');
+const durableMemory = require('../utils/durable_memory');
 const { buildSystemPrompt } = require('./system_prompt');
 const tools = require('./modern_tools');
 const guardrails = require('./guardrails');
@@ -125,6 +127,25 @@ function historyText(history) {
     .join('\n');
 }
 
+function initialWorkingMemory(input, ctx = {}) {
+  return workingMemory.derive(
+    ctx.sessionMessages || ctx.history || [],
+    input,
+    ctx.workingMemory || null
+  );
+}
+
+function workingMemoryText(state, ctx = {}) {
+  const current = state?.workingMemory || ctx.workingMemory
+    || workingMemory.derive(ctx.sessionMessages || state?.history || [], state?.input || ctx.input || '', null);
+  const parts = [workingMemory.render(current)];
+  try {
+    const durable = durableMemory.promptBlock();
+    if (durable) parts.push(`## MEMORY PERSISTEN\n${durable}`);
+  } catch {}
+  return parts.filter(Boolean).join('\n\n');
+}
+
 function observationText(observations, limit = 8, max = 3500) {
   if (!observations.length) return '(belum ada)';
   return observations
@@ -196,7 +217,13 @@ function runVerification(state, ctx, step) {
 }
 
 const NON_PROGRESS_TOOLS = new Set(['todo_write', 'todo_read', 'todo_update', 'todo_clear', 'clarify', 'plan', 'protocol', 'judge', 'lsp', 'todo_gate', 'action_gate', 'verify']);
-const FOLLOW_UP = /^(ya|iya|yup|lanjut|terus|teruskan|gimana|bagaimana|mana|hasilnya|udah|sudah|selesai|kok|kenapa|masih)\b/i;
+const FOLLOW_UP = /^(ya|iya|yup|lanjut|terus|teruskan|gimana|bagaimana|mana|hasilnya|udah|sudah|selesai|kok|kenapa|masih|bisa|bisakah|dapat|boleh|tolong|mohon|ubah|ubahkan|ganti|gantikan|tambah|tambahkan|kurangi|hapus|hapuskan|jadikan|sekarang|tadi|yang tadi|itu|ini|file|program|game|aplikasi|kode|script|versi|animasi|interaktif|tampilan|ui)\b/i;
+const FOLLOW_UP_BUAT = /^buat(?:kan)?\b.*\b(jadi|menjadi|versi|animasi|interaktif|3d|ulang|lagi|tambahan|modifikasi)\b/i;
+
+function isFollowUpText(text) {
+  const value = String(text || '').trim();
+  return Boolean(value && (FOLLOW_UP.test(value) || FOLLOW_UP_BUAT.test(value)));
+}
 
 function lastActionRequest(history = []) {
   const users = (history || [])
@@ -213,7 +240,7 @@ function lastActionRequest(history = []) {
 
 function effectiveInput(input, history = []) {
   const current = String(input || '').trim();
-  if (current.length > 80 || !FOLLOW_UP.test(current)) return current;
+  if (current.length > 180 || !isFollowUpText(current)) return current;
   const previous = lastActionRequest(history);
   return previous ? `${previous}\n${current}` : current;
 }
@@ -372,6 +399,10 @@ PROTOKOL
 - Pertahankan markdown pada jawaban final. Jangan mengubah istilah teknis, kode, angka, atau nama file.
 - Jika user hanya ngobrol, jawab final langsung. Jangan memaksakan tool.
 - Jika butuh keputusan user yang mahal ditebak, tanya lewat jawaban final; jangan menebak.
+- WAJIB baca WORKING MEMORY sebelum memilih tool. File/artefak di sana adalah kelanjutan task yang sedang dikerjakan.
+- Kalau permintaan terbaru berbentuk lanjutan ("buat jadi...", "ubah", "tambah", "bisa tidak..."), ubah artefak yang sudah ada. Jangan mengganti topik, objek, atau membuat proyek baru kecuali user memintanya eksplisit.
+- Sebelum mengubah file lama, baca file itu dulu dan pertahankan fitur yang tidak diminta berubah.
+- Tulis "thought" maksimal 2 kalimat: file/target yang dipilih dan langkah berikutnya. Jangan menulis esai.
 
 TOOLS YANG TERSEDIA
 ${tools.describe(allowed, ctx)}
@@ -396,6 +427,8 @@ ${repoMapText || '(tidak tersedia)'}
 
 MEMORY RELEVAN
 ${relevant.length ? relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n') : '(tidak ada)'}
+
+${workingMemoryText(state, ctx) || '## WORKING MEMORY\n(belum ada task aktif)'}
 
 RIWAYAT PERCAKAPAN
 ${historyText(state.history)}
@@ -536,6 +569,10 @@ async function finalAnswer(state, ctx, answer, options = {}) {
     }
   }
   memory.saveShortTerm(state.input, text);
+  state.workingMemory = workingMemory.addAssistant(
+    workingMemory.mergeObservations(state.workingMemory, state.observations || []),
+    text
+  );
   const failed = (state.steps || []).filter((step) => step.status === 'failed');
   for (const key of state.loadedSkills || []) {
     skills.recordOutcome(
@@ -567,6 +604,7 @@ async function finalAnswer(state, ctx, answer, options = {}) {
     steps: state.steps,
     todos: state.todos,
     savedFiles: state.savedFiles || [],
+    workingMemory: state.workingMemory || null,
     observations: state.observations,
     diagnostics: state.diagnostics || [],
     judge: state.judgeVerdict || null,
@@ -690,6 +728,7 @@ async function runJson(input, ctx = {}) {
     loadedSkills: new Set(),
     guard: guardrails.create(ctx),
     autoSkills: Boolean(ctx.autoSkills),
+    workingMemory: initialWorkingMemory(String(input || '').trim(), ctx),
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
@@ -724,6 +763,9 @@ async function runJson(input, ctx = {}) {
       return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
     }
 
+    if (state.observations.length) {
+      state.workingMemory = workingMemory.mergeObservations(state.workingMemory, state.observations);
+    }
     if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: step === 1 ? 'Menganalisis permintaan...' : 'Meninjau hasil tool dan menentukan langkah...', step, done: false });
     let raw;
     try {
@@ -910,6 +952,7 @@ function nativeSystemPrompt(ctx) {
     `SKILL PRELOAD (WAJIB diikuti):\n${ctx.fast ? '(task kecil; skill tidak di-preload)' : preloadSkills(ctx.input || '')}`,
     !ctx.fast ? (() => { try { const map = require('./repo_map').summary(ctx, 20); return `REPO MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
     relevant.length ? `MEMORY RELEVAN:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
+    workingMemoryText({ workingMemory: ctx.workingMemory, input: ctx.input }, ctx),
   ].filter(Boolean).join('\n\n');
   return cap(buildSystemPrompt({
     role: 'agent',
@@ -919,6 +962,9 @@ function nativeSystemPrompt(ctx) {
     memoryRelevant: relevant,
     extra: [
       'Gunakan native tool calls. Jangan menampilkan JSON action ke user.',
+      'WAJIB baca WORKING MEMORY sebelum memilih tool. File/artefak di sana adalah kelanjutan task yang sedang dikerjakan.',
+      'Kalau permintaan terbaru berbentuk lanjutan ("buat jadi...", "ubah", "tambah", "bisa tidak..."), ubah artefak yang sudah ada. Jangan mengganti topik, objek, atau membuat proyek baru kecuali user memintanya eksplisit.',
+      'Sebelum mengubah file lama, baca file itu dulu dan pertahankan fitur yang tidak diminta berubah.',
       'Kalau user menyebut file, folder, perintah, repo, atau data yang harus dicek, WAJIB panggil tool yang relevan dulu. Jangan menjawab seolah sudah membaca atau menjalankan sesuatu.',
       'Jangan menulis "Tool akan...", "Proses berjalan", "sudah dikirim", atau "kamera aktif" sebelum tool benar-benar dipanggil. Untuk kamera/foto/Telegram, panggil take_photo, photo_to_telegram, atau telegram_photo sekarang.',
       'Jangan mengulang tool dengan argumen yang sama; pakai hasil sebelumnya.',
@@ -995,10 +1041,11 @@ async function runNative(input, ctx = {}) {
     loadedSkills: new Set(),
     guard: guardrails.create(ctx),
     autoSkills: Boolean(ctx.autoSkills),
+    workingMemory: initialWorkingMemory(String(input || '').trim(), ctx),
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
-  ctx = fastContext(state.input, ctx);
+  ctx = fastContext(state.input, { ...ctx, input: state.input, workingMemory: state.workingMemory });
   await tools.refreshMcp();
   routeTools(state, ctx);
 
@@ -1024,6 +1071,9 @@ async function runNative(input, ctx = {}) {
       return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
     }
 
+    if (state.observations.length) {
+      state.workingMemory = workingMemory.mergeObservations(state.workingMemory, state.observations);
+    }
     if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: step === 1 ? 'Menganalisis permintaan...' : 'Meninjau hasil tool dan menentukan langkah...', step, done: false });
     const nativeTools = tools.nativeSchemas(ctx.tools, ctx);
     let response;
@@ -1249,7 +1299,8 @@ function isSimpleChat(input, ctx = {}) {
   if (ctx.forceIntent === 'chat') return true;
   const text = String(input || '').trim().toLowerCase();
   if (!text || text.length > 140) return false;
-  if (FOLLOW_UP.test(text) && historyHasAction(ctx.history)) return false;
+  if (/^(bisa apa|kamu bisa apa|bisa bantu apa|apa yang bisa)\b/.test(text)) return true;
+  if (isFollowUpText(text) && historyHasAction(ctx.history)) return false;
   if (TASK_WORDS.test(text)) return false;
   if (/^(halo|hai|hi|hello|hey|pagi|siang|malam|selamat|assalam|salam|apa kabar|kabar|thanks|makasih|terima kasih|oke|ok|siap|siapa kamu|kamu siapa|bisa apa|kamu bisa apa|lagi apa)\b/i.test(text)) return true;
   return text.split(/\s+/).filter(Boolean).length <= 8;
@@ -1267,6 +1318,7 @@ async function runSimpleChat(input, ctx = {}) {
     loadedSkills: new Set(),
     guard: null,
     autoSkills: Boolean(ctx.autoSkills),
+    workingMemory: initialWorkingMemory(String(input || '').trim(), ctx),
     startedAt,
   };
   const systemPrompt = buildSystemPrompt({
@@ -1279,7 +1331,8 @@ async function runSimpleChat(input, ctx = {}) {
       'Jawab langsung ke user dengan hangat dan ringkas.',
       'JANGAN memanggil tool, JANGAN membuat todo, JANGAN mengaudit project, dan JANGAN menyebut protokol JSON.',
       'Kalau user hanya menyapa, balas sapaan dan tawarkan bantuan. Jangan mengerjakan task yang tidak diminta.',
-    ].join('\n'),
+      workingMemoryText(state, ctx),
+    ].filter(Boolean).join('\n'),
   });
   if (ctx.onEvent) ctx.onEvent({ type: 'start', input: state.input, maxSteps: 1, direct: true });
   const prompt = `Percakapan biasa. Balas langsung tanpa tool, tanpa todo, dan tanpa audit project.\n\nRIWAYAT:\n${historyText(state.history)}\n\nUSER:\n${state.input}\n\nJAWABAN:`;
@@ -1321,6 +1374,6 @@ async function run(input, ctx = {}) {
 module.exports = {
   run, runJson, runNative, runSimpleChat,
   isSimpleChat, isSmallTask, maxStepsFor, fastContext, needsActionTools,
-  effectiveRequest, isActionRequest, actionGate,
+  effectiveRequest, isActionRequest, actionGate, isFollowUpText,
   buildPrompt, normalizeDecision, estimateTokens, reasoningText,
 };

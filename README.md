@@ -8,7 +8,7 @@
 
 A full-screen AI coding agent for Termux, Linux, macOS, Windows, and any box you can SSH into.
 
-**132 tools · 20 toolsets · 528 skills · 660 capabilities · browser automation · vision · checkpoints · zero Electron**
+**133 tools · 20 toolsets · 528 skills · 661 capabilities · browser automation · vision · checkpoints · zero Electron**
 
 [![Release](https://img.shields.io/github/v/release/EXELYN404/exelyn-babu?style=for-the-badge&logo=github&label=release&color=111111)](https://github.com/EXELYN404/exelyn-babu/releases)
 [![Stars](https://img.shields.io/github/stars/EXELYN404/exelyn-babu?style=for-the-badge&logo=github&label=stars&color=111111)](https://github.com/EXELYN404/exelyn-babu/stargazers)
@@ -271,9 +271,9 @@ Core keys: `Ctrl+K` command palette, `Ctrl+T` Chat/Crew, `Ctrl+L` clear view, `A
 
 On Termux/Android, mouse tracking stays off by default so the soft keyboard keeps focus; use `Up`/`Down` while the input is empty, or `PgUp`/`PgDn`, for scrolling. Set `EXELYN_MOUSE=1` to force mouse-wheel tracking, or `EXELYN_MOUSE=0` to disable it everywhere.
 
-## 660 capabilities, loaded on demand
+## 661 capabilities, loaded on demand
 
-Exelyn now ships **660 capabilities**: 132 native tools and 528 imported skills. They are indexed by a capability router, not dumped into every prompt.
+Exelyn now ships **661 capabilities**: 133 native tools and 528 imported skills. They are indexed by a capability router, not dumped into every prompt.
 
 - **Capability catalog.** `agent/capabilities.js` indexes every tool and skill with kind, toolset, risk, source, and token cost.
 - **Tool router.** `agent/tool_router.js` ranks candidates for the request, always keeps a small essential set, and loads at most 28 schemas / ~12k tokens by default. Override with `EXELYN_TOOL_BUDGET` and `EXELYN_TOOL_TOKEN_BUDGET`.
@@ -387,7 +387,7 @@ Schedules persist in `memory/schedule.json`. The TUI starts the scheduler automa
 
 ### Global speed
 
-- Task kecil memakai **15 tool inti** dan prompt system ringkas; task besar memakai router yang memilih maksimal 28 schema, bukan seluruh katalog 660 capability.
+- Task kecil memakai **15 tool inti** dan prompt system ringkas; task besar memakai router yang memilih maksimal 28 schema, bukan seluruh katalog 661 capability.
 - Tool read-only yang independen dalam satu respons native dijalankan **paralel**, bukan satu per satu.
 - Riwayat native dipangkas dan output tool dibatasi supaya context tidak membengkak di task panjang.
 - LSP dijalankan sekali saat gate final, bukan setelah setiap edit.
@@ -595,6 +595,19 @@ Type `/help` for every command and shortcut. The command palette reads from the 
 | `/serve` · `/attach` · `/detach` | Remote daemon server, stream a session, then detach cleanly |
 | `/queue` | Inspect or clear messages queued while the agent is busy |
 
+## Working and durable memory
+
+Every turn now gets a `WORKING MEMORY` block before the transcript. It keeps the active goal, the latest follow-up, the files and commands touched, and the last verified result. If the user asks for a variation ("buat jadi 3D", "tambah animasi", "bisa tidak..."), the agent continues the same artifact instead of inventing a new project.
+
+Durable memory is file-based and explicit. The agent reads it on every turn and writes only durable facts, not transcripts:
+
+| File | Purpose | Write with |
+| --- | --- | --- |
+| `memory/MEMORY.md` | Environment quirks, project conventions, pitfalls, decisions | `memory_save` with `target="memory"` |
+| `memory/USER.md` | User name, role, language, preferences, recurring goals | `memory_save` with `target="user"` |
+
+`memory_read` inspects either file. The files are capped at 4,000 and 2,000 characters so they stay cheap to inject. Working memory is saved per project in `memory/working/<project>.json` and survives restarts. Session transcripts remain the source of truth for exact history.
+
 ## Autonomous mode
 
 Exelyn Babu can run deterministic maintenance jobs without an LLM token. Only actionable reports are sent to the TUI and the connected Telegram bot: failures, blocked runs, repairs, cleanups, restarts, and routines that actually ran. Clean no-op scans stay quiet, and opening the TUI never emits a boot report.
@@ -721,7 +734,7 @@ If the terminal is narrower than 60 columns, the layout drops the sidebar and ke
 flowchart LR
   TUI[TUI<br/>render · input · sessions] --> O[Orchestrator]
   O --> L[Modern agent loop]
-  L --> T[132 tools / 20 toolsets / 528 skills]
+  L --> T[133 tools / 20 toolsets / 528 skills]
   L --> M[Memory · RAG · profile]
   L --> S[Skills Hub]
   T --> G[Guardrails]

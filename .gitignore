@@ -13,6 +13,9 @@ memory/*.db
 memory/*.json
 memory/sessions/
 memory/autonomy/
+memory/working/
+memory/MEMORY.md
+memory/USER.md
 
 # Demo
 *.mp4
