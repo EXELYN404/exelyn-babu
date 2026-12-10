@@ -168,7 +168,9 @@ class App {
     this.toast = null;
     this.steps = [];
     this.assistantMessage = null;
-    this.autoApprove = process.env.EXELYN_AUTO_APPROVE === '1';
+    this.approvalMode = process.env.EXELYN_AUTO_APPROVE === '1' ? 'auto' : 'manual';
+    this.autoApprove = this.approvalMode !== 'manual';
+    this.fullAccess = this.approvalMode === 'bebas';
     this.cancelRequested = false;
     this.turnStartedAt = null;
     this.turnEndedAt = null;
@@ -202,6 +204,8 @@ class App {
       showThinking: this.showThinking,
       elapsed: 0,
       autoApprove: this.autoApprove,
+      approvalMode: this.approvalMode,
+      fullAccess: this.fullAccess,
     };
   }
 
@@ -287,6 +291,8 @@ class App {
       todos: this.todos,
       autoApprove: this.autoApprove,
     });
+    status.approvalMode = this.approvalMode;
+    status.fullAccess = this.fullAccess;
     this.state.status = status;
     this.state.sessions = sessions.listSessions();
     this.state.session = this.session;
@@ -305,6 +311,8 @@ class App {
     this.state.plan = this.plan;
     this.state.showThinking = this.showThinking;
     this.state.autoApprove = this.autoApprove;
+    this.state.approvalMode = this.approvalMode;
+    this.state.fullAccess = this.fullAccess;
     this.state.elapsed = this.turnStartedAt
       ? Math.max(0, Math.floor(((this.turnEndedAt || Date.now()) - this.turnStartedAt) / 1000))
       : 0;
@@ -574,6 +582,8 @@ class App {
         planOnly: Boolean(options.planOnly),
         history: this.session.messages.slice(0, -2).slice(-12),
         autoApprove: this.autoApprove,
+        fullAccess: this.fullAccess,
+        approvalMode: this.approvalMode,
         project,
         workspace: projects.primary(project),
         autoSkills: true,
@@ -792,7 +802,11 @@ class App {
       this.approvalResolver = null;
       this.closeOverlay();
       if (always) {
+        this.approvalMode = 'auto';
         this.autoApprove = true;
+        this.fullAccess = false;
+        this.state.approvalMode = 'auto';
+        this.state.fullAccess = false;
         this.refreshStatus();
       }
       if (resolve) resolve({ approved, always, reason: approved ? '' : 'Ditolak user.' });
@@ -905,6 +919,61 @@ class App {
     this.mode = mode;
     this.state.mode = mode;
     this.showToast(`Mode ${mode} aktif`, 'success');
+  }
+
+  approvalModeBody() {
+    const mark = (mode) => (this.approvalMode === mode ? c.success(glyphs.ok) : c.faint('·'));
+    return [
+      c.brandBold('MODE PERSETUJUAN'),
+      '',
+      `${mark('auto')} ${c.brand('auto')} ${c.muted('tool tulis/eksekusi otomatis disetujui, sandbox tetap aktif')}`,
+      `${mark('bebas')} ${c.error('bebas')} ${c.muted('seluruh akses: auto approve + proses host tanpa sandbox')}`,
+      `${mark('manual')} ${c.text('manual approve')} ${c.muted('minta izin setiap tool tulis/eksekusi')}`,
+      '',
+      `${c.faint('Aktif:')} ${c.strong(this.approvalMode)}`,
+      `${c.faint('Pilih:')} ${c.key('/mode auto')} ${c.faint('·')} ${c.key('/mode bebas')} ${c.faint('·')} ${c.key('/mode manual')}`,
+      c.faint('Atau ketik /mode lalu pilih dengan ↑↓ dan Enter.'),
+    ];
+  }
+
+  openApprovalMode() {
+    this.openItems('Mode persetujuan', [
+      { label: 'auto', description: 'Tool tulis/eksekusi otomatis disetujui; sandbox tetap aktif', action: 'set-approval-mode', value: 'auto', active: this.approvalMode === 'auto' },
+      { label: 'bebas', description: 'Seluruh akses: auto approve + proses host tanpa sandbox', action: 'set-approval-mode', value: 'bebas', active: this.approvalMode === 'bebas' },
+      { label: 'manual approve', description: 'Minta izin setiap tool tulis/eksekusi', action: 'set-approval-mode', value: 'manual', active: this.approvalMode === 'manual' },
+    ], '↑↓ pilih · ⏎ terapkan · esc tutup');
+  }
+
+  setApprovalMode(value) {
+    const mode = String(value || '').toLowerCase();
+    if (!['auto', 'bebas', 'manual'].includes(mode)) {
+      this.showToast('Pilih: auto, bebas, atau manual', 'warn');
+      return;
+    }
+    this.approvalMode = mode;
+    this.autoApprove = mode !== 'manual';
+    this.fullAccess = mode === 'bebas';
+    this.state.approvalMode = mode;
+    this.state.autoApprove = this.autoApprove;
+    this.state.fullAccess = this.fullAccess;
+    this.refreshStatus();
+    this.showToast(
+      mode === 'bebas'
+        ? 'Mode BEBAS aktif · seluruh akses diberikan ke agent'
+        : mode === 'auto'
+          ? 'Mode AUTO aktif · tool disetujui otomatis'
+          : 'Mode MANUAL aktif · approval diminta',
+      mode === 'bebas' ? 'warn' : mode === 'auto' ? 'success' : 'info',
+      5000
+    );
+  }
+
+  runApprovalMode(args) {
+    const value = String(args || '').trim().toLowerCase();
+    if (!value) return this.openApprovalMode();
+    if (value === 'status') return this.openBody('Mode persetujuan', this.approvalModeBody());
+    if (value === 'chat' || value === 'crew') return this.setMode(value);
+    return this.setApprovalMode(value);
   }
 
   scrollBy(delta) {
@@ -1169,6 +1238,11 @@ class App {
       this.setMode(item.value);
       return;
     }
+    if (item.action === 'set-approval-mode') {
+      this.closeOverlay();
+      this.setApprovalMode(item.value);
+      return;
+    }
     if (item.action === 'prefill') {
       this.closeOverlay();
       this.editor.setText(item.value);
@@ -1223,7 +1297,7 @@ class App {
       case 'exit':
         return this.quit();
       case 'mode':
-        return args ? this.setMode(args.split(/\s+/)[0]) : this.openBody('Mode', this.modeBody());
+        return this.runApprovalMode(args);
       case 'chat':
         if (!args) return this.showToast('Pakai: /chat <pesan>', 'warn');
         return this.runAgent(args, { forceIntent: 'chat', recordUser: true });
@@ -1407,13 +1481,7 @@ class App {
   }
 
   modeBody() {
-    return [
-      `${c.brand(`${glyphs.brand} Chat`)} ${c.muted('satu agent, pipeline otomatis (chat, build, fix, research, automation)')}`,
-      `${c.brandAlt(`${glyphs.crew} Crew`)} ${c.muted('tim PM, Architect, Builder, QA, Researcher dengan diskusi')}`,
-      '',
-      `${c.faint('Aktif sekarang:')} ${c.strong(this.mode)}`,
-      `${c.faint('Ganti:')} ${c.key('/mode chat')} ${c.faint('atau')} ${c.key('/mode crew')} ${c.faint('· Ctrl+T')}`,
-    ];
+    return this.approvalModeBody();
   }
 
 
@@ -1642,6 +1710,7 @@ class App {
       `${c.faint('model')} ${c.text(s.model || 'default')}`,
       `${c.faint('project')} ${c.text(s.project ? `${s.project.id} · ${s.project.name}` : '-')}`,
       `${c.faint('folders')} ${c.text(String(s.project?.folders?.length || 0))}`,
+      `${c.faint('approval')} ${s.approvalMode === 'bebas' ? c.error('bebas') : s.autoApprove ? c.warn('auto') : c.text('manual')}`,
       `${c.faint('memory')} ${c.text(`${s.memory?.short || 0} short · ${s.memory?.long || 0} long · ${s.memory?.skills || 0} skills`)}`,
       `${c.faint('tools')} ${c.text(String(s.toolCount || 0))} ${c.faint('· toolsets')} ${c.text(String(s.toolsetCount || 0))}`,
       `${c.faint('daemon')} ${s.daemon ? c.success('aktif') : c.faint('mati')}`,
@@ -1926,15 +1995,17 @@ class App {
   }
 
   runApprovals(args) {
-    const action = String(args || 'status').trim().toLowerCase();
-    if (action === 'on') this.autoApprove = true;
-    else if (action === 'off') this.autoApprove = false;
-    else if (action !== 'status') {
-      this.showToast('Pakai: /approvals [on|off|status]', 'warn');
+    const raw = String(args || '').trim().toLowerCase();
+    if (!raw) return this.openApprovalMode();
+    const action = raw;
+    if (action === 'on') return this.setApprovalMode('auto');
+    if (action === 'off') return this.setApprovalMode('manual');
+    if (action === 'bebas') return this.setApprovalMode('bebas');
+    if (action !== 'status') {
+      this.showToast('Pakai: /approvals [on|off|bebas|status]', 'warn');
       return;
     }
-    this.refreshStatus();
-    this.showToast(`Approval otomatis: ${this.autoApprove ? 'ON' : 'OFF'}`, this.autoApprove ? 'warn' : 'info');
+    return this.openBody('Mode persetujuan', this.approvalModeBody());
   }
 
   async runLearn(target) {

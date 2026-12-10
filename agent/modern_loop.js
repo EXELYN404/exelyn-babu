@@ -347,7 +347,7 @@ async function callModel(prompt, systemPrompt, ctx, maxTokens = 1400) {
 
 async function approve(spec, args, ctx) {
   if (!spec.approval) return { approved: true };
-  if (ctx.autoApprove || process.env.EXELYN_AUTO_APPROVE === '1') return { approved: true, always: true };
+  if (ctx.fullAccess || ctx.autoApprove || process.env.EXELYN_AUTO_APPROVE === '1') return { approved: true, always: true };
   if (typeof ctx.approve !== 'function') {
     return {
       approved: false,

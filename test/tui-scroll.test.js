@@ -115,3 +115,25 @@ test('thinking is active by default without running /thinking', () => {
     else process.env.EXELYN_THINKING = previous;
   }
 });
+
+test('/mode opens exactly three approval choices', () => {
+  const app = new App({ terminal: {} });
+  app.openApprovalMode();
+  assert.equal(app.overlay.type, 'items');
+  assert.deepEqual(app.overlay.items.map((item) => item.value), ['auto', 'bebas', 'manual']);
+});
+
+test('approval modes set auto approve and full access flags', () => {
+  const app = new App({ terminal: {} });
+  app.refreshStatus = () => {};
+  app.showToast = () => {};
+  app.setApprovalMode('auto');
+  assert.equal(app.autoApprove, true);
+  assert.equal(app.fullAccess, false);
+  app.setApprovalMode('bebas');
+  assert.equal(app.autoApprove, true);
+  assert.equal(app.fullAccess, true);
+  app.setApprovalMode('manual');
+  assert.equal(app.autoApprove, false);
+  assert.equal(app.fullAccess, false);
+});

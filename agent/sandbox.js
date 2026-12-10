@@ -36,7 +36,7 @@ function quote(value) {
 function run(command, options = {}) {
   const cwd = options.cwd || process.cwd();
   const timeout = Math.max(1000, Number(options.timeout) || 60000);
-  const selected = options.backend || backend();
+  const selected = options.fullAccess ? 'process' : (options.backend || backend());
   const detached = process.platform !== 'win32';
   const child = selected === 'docker'
     ? spawn('docker', [
@@ -50,7 +50,7 @@ function run(command, options = {}) {
     ], { stdio: ['ignore', 'pipe', 'pipe'], detached })
     : spawn(process.env.SHELL || '/bin/bash', ['-lc', command], {
       cwd,
-      env: safeEnv(options.env),
+      env: options.fullAccess ? { ...process.env, ...(options.env || {}) } : safeEnv(options.env),
       stdio: ['ignore', 'pipe', 'pipe'],
       detached,
     });

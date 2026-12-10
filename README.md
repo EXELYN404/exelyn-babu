@@ -42,7 +42,7 @@ npm start       # full-screen TUI
 Works on Linux, ChromeOS Linux, and Termux. The installer detects Termux and downloads the Termux package; otherwise it uses the Linux package.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.5/install-v1.3.5.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.6/install-v1.3.6.sh | bash
 ```
 
 Then continue setup:
@@ -69,7 +69,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.5/install-v1.3.5.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.3.6/install-v1.3.6.sh | bash
 exelyn-babu --plain
 ```
 
@@ -124,7 +124,7 @@ The original TUI shell stays intact: ASCII banner, `EXELYN BABU` header, sidebar
                  ░█▀▀░▄▀▄░█▀▀░█░░░░█░░█░█░░░█▀█░█░█░█▀▀░█░█░░█░
                  ░▀▀▀░▀░▀░▀▀▀░▀▀▀░░▀░░▀░▀░░░▀░▀░▀▀▀░▀▀▀░▀░▀░░▀░
 ────────────────────────────────────────────────────────────────────────────────
-◈ EXELYN BABU v1.3.5 ● online nvidia · 06.35 · ctx 12%
+◈ EXELYN BABU v1.3.6 ● online nvidia · 06.35 · ctx 12%
 CHAT · Sesi baru · exelyn-auto/free mem 3 · skills 2
 ────────────────────────────────────────────────────────────────────────────────
 
@@ -197,6 +197,18 @@ Thinking blocks are always visible by default and do not need `/thinking`. If th
 - Proses dijalankan di process group sendiri, jadi command yang menggantung ikut dibunuh.
 - Dua timeout `run_command`/`run_script` berturut-turut langsung hard-stop, bukan menunggu 120 detik lagi.
 - Judge dilewati untuk task dengan kurang dari 2 langkah tool; timeout judge 20 detik.
+
+### Approval modes
+
+Type `/mode` to open a three-choice picker:
+
+| Mode | Behavior |
+|---|---|
+| `auto` | Auto-approve write/exec tools; sandbox stays active. |
+| `bebas` | Full access: auto-approve, host process, full environment, absolute paths outside the project. |
+| `manual approve` | Ask before every write/exec tool. |
+
+Direct shortcuts: `/mode auto`, `/mode bebas`, `/mode manual`. `/approvals` is an alias. Write/exec approval remains manual by default until you choose `auto` or `bebas`.
 
 ### Automatic features
 

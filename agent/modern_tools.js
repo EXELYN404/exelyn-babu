@@ -36,6 +36,10 @@ function workspace(ctx = {}) {
 }
 
 function safePath(input, ctx = {}) {
+  if (ctx.fullAccess) {
+    const raw = String(input || '.').trim() || '.';
+    return path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(workspace(ctx), raw);
+  }
   return projects.resolvePath(input, projectFor(ctx));
 }
 
@@ -162,7 +166,7 @@ async function runCommand(args, ctx) {
   if (!command) throw new Error('command wajib diisi.');
   const cwd = safePath(args.cwd || '.', ctx);
   const timeout = commandTimeoutMs(command, args.timeout);
-  const result = await sandbox.run(command, { cwd, timeout, ctx });
+  const result = await sandbox.run(command, { cwd, timeout, ctx, fullAccess: Boolean(ctx.fullAccess) });
   const body = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
   const summary = `exit=${result.code == null ? 'signal' : result.code}${result.signal ? ` signal=${result.signal}` : ''}${result.killed ? ' (timeout/cancel)' : ''} [${result.backend}]\n${cap(body || '(tidak ada output)', 10000)}`;
   if (result.killed || result.code !== 0) {
@@ -499,13 +503,13 @@ async function runScript(args, ctx) {
   };
   const command = commands[ext];
   if (!command) throw new Error(`Ekstensi script tidak didukung: ${ext}`);
-  const docker = sandbox.backend() === 'docker';
+  const docker = !ctx.fullAccess && sandbox.backend() === 'docker';
   const scriptPath = docker ? path.basename(file) : file;
   const executable = docker && command[0] === process.execPath ? 'node' : command[0];
   const scriptArgs = command[1].map((item) => (item === file ? scriptPath : item));
   const shellCommand = [executable, ...scriptArgs].map(sandbox.quote).join(' ');
   const timeout = commandTimeoutMs(shellCommand, args.timeout);
-  const result = await sandbox.run(shellCommand, { cwd: path.dirname(file), timeout, ctx });
+  const result = await sandbox.run(shellCommand, { cwd: path.dirname(file), timeout, ctx, fullAccess: Boolean(ctx.fullAccess) });
   const output = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
   const summary = `exit=${result.code == null ? 'signal' : result.code}${result.killed ? ' (timeout/cancel)' : ''} [${result.backend}]\n${cap(output || '(tidak ada output)', 12000)}`;
   if (result.killed || result.code !== 0) {
