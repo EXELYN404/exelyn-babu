@@ -102,3 +102,16 @@ test('thinking events create a visible transcript block before tool cards', () =
   assert.equal(thinking.streaming, false);
   assert.ok(app.state.messages.some((message) => message.role === 'tool' && message.toolId === 't1'));
 });
+
+test('thinking is active by default without running /thinking', () => {
+  const previous = process.env.EXELYN_THINKING;
+  process.env.EXELYN_THINKING = '0';
+  try {
+    const app = new App({ terminal: {} });
+    assert.equal(app.showThinking, true);
+    assert.equal(app.state.showThinking, true);
+  } finally {
+    if (previous == null) delete process.env.EXELYN_THINKING;
+    else process.env.EXELYN_THINKING = previous;
+  }
+});

@@ -28,7 +28,7 @@ const COMMANDS = [
   { name: 'plan', aliases: ['rencana'], group: 'Agent', usage: '/plan <task>', description: 'Minta agent menyusun rencana sebelum eksekusi' },
   { name: 'todos', aliases: ['todo'], group: 'Agent', usage: '/todos', description: 'Lihat todo list agent' },
   { name: 'context', aliases: ['ctx'], group: 'Agent', usage: '/context', description: 'Lihat pemakaian context window' },
-  { name: 'thinking', aliases: ['think'], group: 'Agent', usage: '/thinking [on|off]', description: 'Tampilkan atau sembunyikan proses berpikir model' },
+  { name: 'thinking', aliases: ['think'], group: 'Agent', usage: '/thinking [on|off]', description: 'Sembunyikan/tampilkan thinking; default selalu aktif' },
   { name: 'compact', aliases: ['compress'], group: 'Agent', usage: '/compact', description: 'Ringkas riwayat sesi untuk menghemat context' },
   { name: 'rollback', aliases: ['checkpoints'], group: 'Agent', usage: '/rollback [id]', description: 'Lihat atau pulihkan checkpoint file' },
   { name: 'approvals', aliases: ['approve'], group: 'Agent', usage: '/approvals [on|off|status]', description: 'Atur izin otomatis untuk tool tulis/eksekusi' },
