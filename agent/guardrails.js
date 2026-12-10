@@ -122,14 +122,14 @@ function recordResult(state, name, args, ok, result) {
   const timedOut = /(timeout|timed out|ETIMEDOUT|\(timeout\/cancel\))/i.test(String(result || ''));
   if (timedOut && (name === 'run_command' || name === 'run_script')) {
     entry.timeouts = (entry.timeouts || 0) + 1;
-    if (entry.timeouts >= 2) {
-      state.stops += 1;
-      return {
-        hardStop: true,
-        count: entry.count,
-        message: `Hard stop: ${name} timeout dua kali. Perintah menggantung; jangan ulangi perintah yang sama. Gunakan alternatif atau laporkan blocker.`,
-      };
-    }
+    state.blocked.add(key);
+    return {
+      hardStop: false,
+      blocked: true,
+      timeout: true,
+      count: entry.count,
+      message: `${name} timeout. Perintah menggantung dan dihentikan. Jangan ulangi perintah yang sama; periksa input/stdin/loop, perbaiki kode, lalu jalankan ulang setelah edit.`,
+    };
   }
   const hardStop = state.config.failureHardStop && state.config.hardStop && entry.count >= state.config.failureHardStopAfter;
   if (hardStop) state.stops += 1;
@@ -140,6 +140,29 @@ function recordResult(state, name, args, ok, result) {
       ? `Hard stop: tool ${name} gagal ${entry.count} kali dengan argumen berbeda. Hentikan percobaan dan laporkan blocker.`
       : '',
   };
+}
+
+// An edit invalidates the previous command result. Let the agent rerun the
+// verification command after it changed the code, without letting an unchanged
+// hanging command loop forever.
+function clearAfterEdit(state) {
+  if (!state) return 0;
+  let cleared = 0;
+  const execPrefix = (key) => key.startsWith('run_command:') || key.startsWith('run_script:');
+  for (const key of [...state.calls.keys()]) {
+    if (!execPrefix(key)) continue;
+    state.calls.delete(key);
+    state.repeatSteers.delete(key);
+    state.blocked.delete(key);
+    cleared += 1;
+  }
+  for (const key of [...state.blocked]) {
+    if (!execPrefix(key)) continue;
+    state.blocked.delete(key);
+    cleared += 1;
+  }
+  for (const tool of ['run_command', 'run_script']) state.failures.delete(tool);
+  return cleared;
 }
 
 function previous(state, name, args) {
@@ -164,4 +187,4 @@ function stats(state) {
   };
 }
 
-module.exports = { resolveConfig, create, checkRepeat, recordResult, previous, signature, stats, isReadOnly };
+module.exports = { resolveConfig, create, checkRepeat, recordResult, clearAfterEdit, previous, signature, stats, isReadOnly };

@@ -11,6 +11,7 @@ const durableMemory = require('../utils/durable_memory');
 const { buildSystemPrompt } = require('./system_prompt');
 const tools = require('./modern_tools');
 const guardrails = require('./guardrails');
+const codingGuard = require('./coding_guard');
 const cache = require('./cache');
 const judge = require('./judge');
 const lsp = require('./lsp');
@@ -350,16 +351,18 @@ function failureGate(state, ctx) {
   if (!isActionRequest(state) || !expectsRepair(state)) return { ok: true };
   const failure = lastToolFailure(state);
   if (!failure) return { ok: true };
-  const detail = cap(failure.observation?.result || failure.step.summary || 'tanpa output', 900);
+  const raw = failure.observation?.result || failure.step.summary || 'tanpa output';
+  const detail = cap(raw, 900);
   return {
     ok: false,
     kind: 'failure',
     message: [
       `TOOL TERAKHIR GAGAL: ${failure.step.role}. Task belum selesai.`,
       'Jangan menjawab final, jangan menyalin error mentah ke chat, dan jangan mengulang perintah yang sama.',
+      codingGuard.repairText(raw),
       'Baca error di bawah, perbaiki file/argumen/strategi, lalu jalankan ulang sampai berhasil atau verifikasi lulus.',
       detail,
-    ].join('\n'),
+    ].filter(Boolean).join('\n'),
   };
 }
 
@@ -368,11 +371,12 @@ function failureRecoveryHint(tool, result) {
   const runtime = /(Traceback \(most recent call last\)|EOFError|SyntaxError|ModuleNotFoundError|ImportError|TypeError|ValueError|IndentationError|command not found|No such file or directory)/i.test(text);
   return [
     `[AGENT RECOVERY] ${tool} gagal. Task belum selesai.`,
+    codingGuard.repairText(text),
     runtime
       ? 'Ini error runtime. Perbaiki kode/file yang relevan, lalu jalankan ulang. Untuk program interaktif, jangan biarkan menunggu stdin tanpa default: deteksi stdin non-TTY, sediakan argumen/default, atau ubah loop input agar bisa diuji.'
       : 'Jangan final dan jangan mengulang argumen yang sama. Ubah file, argumen, atau strategi lalu coba lagi.',
     'Jangan menampilkan error mentah ini sebagai jawaban akhir; gunakan sebagai bukti untuk langkah perbaikan.',
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 function allowFreshRead(state, name, args, repeat) {
@@ -427,6 +431,8 @@ async function completionGate(state, ctx, step, answer = '') {
   if (!verification.ok) return verification;
   const failure = failureGate(state, ctx);
   if (!failure.ok) return failure;
+  const coding = codingGuard.codingGate(state, ctx, effectiveRequest(state));
+  if (!coding.ok) return coding;
   return actionGate(state, ctx, answer);
 }
 
@@ -444,8 +450,12 @@ function recordGate(state, ctx, step, gate) {
     state.observations.push({ step, tool: 'failure_gate', args: {}, result: gate.message });
     state.mustAct = true;
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'failure', message: gate.message, step });
+  } else if (gate.kind === 'coding') {
+    state.observations.push({ step, tool: 'coding_gate', args: {}, result: gate.message });
+    state.mustAct = true;
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'coding', message: gate.message, step });
   }
-  if (gate.kind === 'action' || gate.kind === 'todo' || gate.kind === 'lsp' || gate.kind === 'verify') {
+  if (gate.kind === 'action' || gate.kind === 'todo' || gate.kind === 'lsp' || gate.kind === 'verify' || gate.kind === 'coding') {
     state.mustAct = true;
   }
 }
@@ -498,6 +508,8 @@ PROTOKOL
 - WAJIB baca WORKING MEMORY sebelum memilih tool. File/artefak di sana adalah kelanjutan task yang sedang dikerjakan.
 - Kalau permintaan terbaru berbentuk lanjutan ("buat jadi...", "ubah", "tambah", "bisa tidak..."), ubah artefak yang sudah ada. Jangan mengganti topik, objek, atau membuat proyek baru kecuali user memintanya eksplisit.
 - Sebelum mengubah file lama, baca file itu dulu dan pertahankan fitur yang tidak diminta berubah.
+- TASK CODING: jangan audit seluruh repo. Baca hanya file yang relevan, lalu edit. Setelah edit wajib jalankan verifikasi (syntax check/test/script). Jika error, baca traceback file:line, perbaiki akar masalah, lalu jalankan ulang. Jangan final sebelum verifikasi lulus.
+- Jika perintah timeout atau menggantung, jangan ulangi perintah yang sama. Periksa input/stdin/loop, perbaiki kode, lalu jalankan ulang setelah edit.
 - Tulis "thought" maksimal 2 kalimat: file/target yang dipilih dan langkah berikutnya. Jangan menulis esai.
 
 TOOLS YANG TERSEDIA
@@ -531,6 +543,8 @@ ${historyText(state.history)}
 
 TODO
 ${todoText(state.todos)}
+
+${codingGuard.buildPromptBlock(state, ctx, effectiveRequest(state)) || ''}
 
 STATUS EKSEKUSI
 ${state.mustAct ? 'TASK BELUM SELESAI. Jangan jawab final. Panggil tool untuk memperbaiki dan verifikasi hasilnya.' : 'Belum ada status gagal yang aktif.'}
@@ -1023,6 +1037,7 @@ async function runJson(input, ctx = {}) {
     const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
     if (ok && EDIT_TOOLS.has(spec.name) && args.path) {
       state.savedFiles.push(String(args.path));
+      guardrails.clearAfterEdit(state.guard);
       let absolute = null;
       try { absolute = tools.safePath(args.path, ctx); } catch {}
       await diagnoseEdits(state, ctx, step, absolute, String(args.path));
@@ -1106,6 +1121,7 @@ function nativeSystemPrompt(ctx) {
     !ctx.fast ? (() => { try { const map = require('./repo_map').summary(ctx, 20); return `REPO MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
     relevant.length ? `MEMORY RELEVAN:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
     workingMemoryText({ workingMemory: ctx.workingMemory, input: ctx.input }, ctx),
+    ctx.codingContext || '',
   ].filter(Boolean).join('\n\n');
   return cap(buildSystemPrompt({
     role: 'agent',
@@ -1209,6 +1225,7 @@ async function runNative(input, ctx = {}) {
     ? 1
     : maxStepsFor(state.input, ctx);
   const project = resolveProject(ctx);
+  ctx.codingContext = codingGuard.buildPromptBlock(state, ctx, state.input);
   const systemPrompt = nativeSystemPrompt(ctx);
   const messages = [
     { role: 'system', content: systemPrompt },
@@ -1407,6 +1424,7 @@ async function runNative(input, ctx = {}) {
       const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
       if (ok && EDIT_TOOLS.has(spec.name) && args.path) {
         state.savedFiles.push(String(args.path));
+        guardrails.clearAfterEdit(state.guard);
         let absolute = null;
         try { absolute = tools.safePath(args.path, ctx); } catch {}
         await diagnoseEdits(state, ctx, step, absolute, String(args.path));

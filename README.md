@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./assets/banner.svg" alt="EXELYN BABU" width="472">
+<img src="./assets/banner.svg" alt="EXELYN AGENT" width="472">
 
 # EXELYN BABU
 
@@ -57,7 +57,7 @@ exelyn-babu           # full-screen TUI
 `releases/latest/download/install.sh` is the stable installer alias. Every new release publishes this alias again, so the command above always installs the newest version without editing the README. To pin a specific version:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.7.2/install-v1.7.2.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.7.3/install-v1.7.3.sh | bash
 ```
 
 No `npm install`, no build step. Node.js 18+ is required.
@@ -214,10 +214,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v1.7.2):
+To pin a release instead (example: v1.7.3):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.7.2/install-v1.7.2.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.7.3/install-v1.7.3.sh | bash
 ```
 
 For a git source checkout, update in place:
@@ -502,9 +502,10 @@ This prevents a stale todo from an earlier task from trapping a new greeting lik
 The loop follows the same pattern used by Hermes, OpenCode, Codex, and Claude Code: observe, plan, act, verify, then continue. It is not a single model call.
 
 - **TODO gate.** The agent may not return a final answer while its todo list still has `pending` or `in_progress` items. It gets the unfinished list back and must continue or mark a real blocker.
-- **Verification gate.** Set `EXELYN_VERIFY_COMMAND` to a deterministic check such as `npm test` or `bash scripts/check.sh`. The final answer is rejected until that command exits 0. Output is fed back into the loop.
-- **Bounded persistence.** The default budget is 32 steps, configurable up to 80 with `EXELYN_MAX_STEPS`. The loop keeps working inside that budget instead of stopping after the first plausible answer.
-- **Repeat recovery.** Repeating the same tool and arguments returns the previous result and asks the model to change strategy. Hard stops are opt-in with `EXELYN_REPEAT_HARD_STOP=1`.
+- **Coding completion gate.** For coding tasks, a final answer is rejected until the agent has edited a code file, run a verification command after that edit, and the changed file passes a syntax check. Audit-only turns cannot finish a coding task.
+- **Verification gate.** Set `EXELYN_VERIFY_COMMAND` to a deterministic check such as `npm test` or `bash scripts/check.sh`. The final answer is rejected until that command exits 0. Output is fed back into the loop. Project commands are also detected from `package.json`, `pytest.ini`, `pyproject.toml`, and `Makefile` and shown in the coding context.
+- **Bounded persistence.** The default budget is 48 steps, configurable up to 80 with `EXELYN_MAX_STEPS`. If work is still unfinished, the loop extends itself up to 4 recovery rounds of 24 steps (hard cap 200) instead of asking the user to type `lanjut`.
+- **Repeat recovery.** Repeating the same tool and arguments returns the previous result and asks the model to change strategy. Read-only tools may be retried after an edit so the agent can inspect its own change. A hanging command is blocked for that exact call, not turned into a turn-ending hard stop; the agent must fix the code and rerun it after editing.
 - **Compaction and checkpoints.** Context is capped, old observations are trimmed, and file writes create checkpoints.
 
 Useful environment variables:
@@ -513,6 +514,9 @@ Useful environment variables:
 EXELYN_MAX_STEPS=48
 EXELYN_VERIFY_COMMAND="npm test"
 EXELYN_VERIFY_TIMEOUT_MS=180000
+EXELYN_RECOVERY_ROUNDS=4
+EXELYN_RECOVERY_STEPS=24
+EXELYN_AUTO_CONTINUE_ROUNDS=2
 EXELYN_REPEAT_HARD_STOP=1   # opt in to hard stop on repeats
 ```
 
