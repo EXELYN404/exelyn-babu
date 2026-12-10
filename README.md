@@ -231,37 +231,29 @@ Remove the PATH line added to `~/.bashrc` or `~/.zshrc` if you no longer need it
 
 ## See it in action
 
-A real frame from the full-screen TUI. The transcript is rendered as clean blocks, while the banner, sidebar, input box, status bar, and every shortcut stay in one stable frame.
+The preview above is the 160×42 layout: a fixed banner, a two-line status header, a 28-column sidebar, and one transcript rail. Only the conversation moves.
 
-```text
-                 ░█▀▀░█░█░█▀▀░█░░░█░█░█▀█░░░█▀█░█▀▀░█▀▀░█▀█░▀█▀
-                 ░█▀▀░▄▀▄░█▀▀░█░░░░█░░█░█░░░█▀█░█░█░█▀▀░█░█░░█░
-                 ░▀▀▀░▀░▀░▀▀▀░▀▀▀░░▀░░▀░▀░░░▀░▀░▀▀▀░▀▀▀░▀░▀░░▀░
-────────────────────────────────────────────────────────────────────────────────
-◈ EXELYN BABU v1.4.0 ● online nvidia · 06.35 · ctx 12%
-CHAT · Sesi baru · exelyn-auto/free mem 3 · skills 2
-────────────────────────────────────────────────────────────────────────────────
+| Region | What it tells you |
+| --- | --- |
+| Header | Provider, model, context percentage, clock, session, memory, message count |
+| Sidebar | Session, mode, project roots, approval mode, plan state, plugins, Termux tools, daemon |
+| `› You` | Your message, timestamped |
+| `◆ Exelyn Babu` | Assistant answer with provider, model, and timestamp footer |
+| `✓ list_files …` | Collapsed tool card; `Ctrl+O` expands the output |
+| `● GUARDRAIL` | Repeat detector stepped in before another identical call |
+| `╭─ message ─╮` | The only input; `Alt+Enter` inserts a newline |
+| Bottom rail | `^K` palette, `^T` mode, `^O` tool, `/help`, live memory/skills/context |
 
-┃  › You 06.35
-┃  buat workspace baru bernama "LAB"
+### The loop behind the frame
 
-┃  ◆ Exelyn Babu
-┃  Folder LAB sudah dibuat.
-┃
-┃  • siap digunakan
-┃  • tetap di workspace default
-┃  nvidia · exelyn-auto/free · 06.35
-
-┃  ✓ list_files path=".", depth=2 • 0.0s [Ctrl+O untuk lihat output]
-
-┃  ● GUARDRAIL 06.35
-┃  Guardrail: Tool make_dir sudah dipanggil 1 kali dengan argumen yang sama.
-
-╭─ message ────────────────────────────────────────────────────────────────────╮
-│ › Tulis pesan…                                                               │
-╰──────────────────────────────────────────────────────────────────────────────╯
-^K palette  ^T mode  ^O tool  /help perintah mem 3 · skills 2 · ctx 12%
-```
+| Step | Action | What happens |
+| --- | --- | --- |
+| 1 | `/plan-mode on` | The agent reads files and returns a numbered plan. Write tools wait for approval. |
+| 2 | `Enter` on the diff | Only selected hunks are written. `Space` toggles a hunk, `a` selects all, `r` rejects. |
+| 3 | `Ctrl+O` | Expands the last tool card instead of leaving a wall of output in the transcript. |
+| 4 | `/undo` | Restores every file changed by the last turn from its checkpoint. |
+| 5 | `/rollback` | Lists older checkpoints and restores one by index. |
+| 6 | `/schedule add setiap senin 09:00 \| cek dependency dan buat laporan #slack` | Persists a recurring job in `memory/schedule.json` and reports the result in the TUI. |
 
 Tool output stays collapsed by default. `Ctrl+O` expands or collapses the last tool card. Guardrail/system messages use the existing amber notice color, and code fences keep the original TUI style.
 
