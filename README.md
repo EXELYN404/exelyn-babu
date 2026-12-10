@@ -42,7 +42,7 @@ npm start       # full-screen TUI
 Works on Linux, ChromeOS Linux, and Termux. The installer detects Termux and downloads the Termux package; otherwise it uses the Linux package.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.12/install-v1.2.12.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.13/install-v1.2.13.sh | bash
 ```
 
 Then continue setup:
@@ -69,7 +69,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.12/install-v1.2.12.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.2.13/install-v1.2.13.sh | bash
 exelyn-babu --plain
 ```
 
@@ -124,7 +124,7 @@ The original TUI shell stays intact: ASCII banner, `EXELYN BABU` header, sidebar
                  ░█▀▀░▄▀▄░█▀▀░█░░░░█░░█░█░░░█▀█░█░█░█▀▀░█░█░░█░
                  ░▀▀▀░▀░▀░▀▀▀░▀▀▀░░▀░░▀░▀░░░▀░▀░▀▀▀░▀▀▀░▀░▀░░▀░
 ────────────────────────────────────────────────────────────────────────────────
-◈ EXELYN BABU v1.2.12 ● online nvidia · 06.35 · ctx 12%
+◈ EXELYN BABU v1.2.13 ● online nvidia · 06.35 · ctx 12%
 CHAT · Sesi baru · exelyn-auto/free mem 3 · skills 2
 ────────────────────────────────────────────────────────────────────────────────
 
@@ -165,6 +165,23 @@ On Termux/Android, mouse tracking stays off by default so the soft keyboard keep
 The agent preloads the two most relevant skills plus `verification-before-completion` into its prompt, so the workflow is used even when the model does not call `skill_view` first. Full skill text remains available through `skill_view`; `/skills` lists installed skills and `/hub` shows the catalog.
 
 Only `SKILL.md` instructions are vendored. Bundled scripts from the source repositories are not executed. Attribution and license metadata live in each skill and in `skills/README.md`.
+
+## MCP
+
+Exelyn can connect to MCP servers over stdio:
+
+```bash
+cp mcp.json.example mcp.json
+# edit mcp.json: command, args, env
+/mcp                 # list tools exposed by configured servers
+```
+
+The agent gets two tools:
+
+- `mcp_list` — list every configured server and tool
+- `mcp_call` — call `{server, tool, args}`; this needs approval because it can execute external actions
+
+`mcp.json` is ignored by git because it may contain credentials. Only `mcp.json.example` is tracked.
 
 ## Thinking and chat renderer
 

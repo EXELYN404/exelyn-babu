@@ -12,6 +12,7 @@ const checkpoints = require('./checkpoints');
 const memory = require('../utils/memory_engine');
 const projects = require('../utils/projects');
 const skills = require('./skills');
+const mcp = require('./mcp');
 const toolsets = require('./toolsets');
 const cache = require('./cache');
 const { redactSecrets } = require('../utils/redact');
@@ -1013,6 +1014,29 @@ async function takePhoto(args, ctx) {
 }
 
 
+async function mcpList() {
+  const result = await mcp.listTools();
+  if (result.missing) return `MCP belum dikonfigurasi. Buat ${result.file} (contoh: mcp.json.example).`;
+  if (!result.servers.length) return `Tidak ada MCP server di ${result.file}.`;
+  const lines = [`MCP server: ${result.servers.join(', ')}`];
+  for (const tool of result.tools) {
+    if (tool.error) {
+      lines.push(`- ${tool.server}: ERROR ${tool.error}`);
+    } else if (tool.name) {
+      lines.push(`- ${tool.server}/${tool.name}${tool.description ? ` — ${tool.description}` : ''}`);
+    }
+  }
+  return cap(lines.join('\n'), 12000);
+}
+
+async function mcpCall(args) {
+  const server = String(args.server || '').trim();
+  const name = String(args.tool || args.name || '').trim();
+  const input = args.args && typeof args.args === 'object' ? args.args : {};
+  if (!server || !name) throw new Error('server dan tool wajib diisi.');
+  return cap(await mcp.callTool(server, name, input), 12000);
+}
+
 const BASE_TOOLS = [
   {
     name: 'read_file',
@@ -1274,6 +1298,9 @@ const EXTRA_TOOLS = [
   tool('count_tokens', 'utility', 'Estimasi token teks.', '{"text":"..."}', 'read', countTokens),
   tool('tool_list', 'utility', 'Daftar tool yang aktif di sesi ini.', '{}', 'read', toolList, { cache: false }),
 
+  tool('mcp_list', 'mcp', 'Daftar tool dari MCP server yang dikonfigurasi di mcp.json.', '{}', 'read', mcpList, { cache: false }),
+  tool('mcp_call', 'mcp', 'Panggil tool MCP. Butuh approval.', '{"server":"...","tool":"...","args":{}}', 'exec', mcpCall, { cache: false }),
+
   tool('toolset_list', 'utility', 'Daftar toolset dinamis dan status aktif.', '{}', 'read', toolsetList, { cache: false }),
   tool('toolset_enable', 'utility', 'Aktifkan toolset.', '{"name":"media"}', 'write', toolsetEnable),
   tool('toolset_disable', 'utility', 'Matikan toolset.', '{"name":"media"}', 'write', toolsetDisable),
@@ -1366,6 +1393,9 @@ const NATIVE_PROPERTIES = {
   paths: { type: 'array', items: { type: 'string' }, description: 'Daftar path.' },
   folders: { type: 'array', items: { type: 'object' }, description: 'Daftar folder project.' },
   project: { type: 'string', description: 'ID project.' },
+  server: { type: 'string', description: 'Nama MCP server.' },
+  tool: { type: 'string', description: 'Nama tool MCP.' },
+  args: { type: 'object', description: 'Argumen tool MCP.' },
   ref: { type: 'string', description: 'Git ref/branch.' },
   message: { type: 'string', description: 'Pesan commit/SMS.' },
   action: { type: 'string', description: 'Aksi tool.' },

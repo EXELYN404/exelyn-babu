@@ -42,6 +42,7 @@ const COMMANDS = [
   { name: 'ls', aliases: ['list'], group: 'Pengetahuan', usage: '/ls [dir]', description: 'Lihat isi direktori' },
 
   // Tools
+  { name: 'mcp', aliases: ['mcp-list'], group: 'Tools', usage: '/mcp', description: 'Daftar tool dari MCP server di mcp.json' },
   { name: 'tools', aliases: ['plugins'], group: 'Tools', usage: '/tools', description: 'Daftar built-in tool, toolsets, plugin, dan Termux:API' },
   { name: 'tool', aliases: ['run'], group: 'Tools', usage: '/tool <nama> <input>', description: 'Jalankan plugin atau tool Termux:API' },
   { name: 'toolsets', aliases: ['toolset-list'], group: 'Tools', usage: '/toolsets', description: 'Lihat toolset dinamis dan status aktif' },

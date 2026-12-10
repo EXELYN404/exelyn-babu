@@ -986,6 +986,24 @@ class App {
     this.dirty = true;
   }
 
+  async openMcp() {
+    this.showToast('Memuat MCP…', 'info', 2000);
+    const result = await require('../agent/mcp').listTools();
+    const lines = [`config: ${result.file}`];
+    if (result.missing) {
+      lines.push('', 'MCP belum dikonfigurasi.', 'Salin mcp.json.example menjadi mcp.json lalu isi server.');
+    } else if (!result.tools.length) {
+      lines.push('', 'Tidak ada tool dari server MCP.');
+    } else {
+      lines.push('', `server: ${result.servers.join(', ')}`, '');
+      for (const tool of result.tools) {
+        if (tool.error) lines.push(c.error(`${tool.server}: ${tool.error}`));
+        else lines.push(`${c.brand(tool.server)}${c.faint('/')}${c.text(tool.name)} ${c.muted(tool.description || '')}`);
+      }
+    }
+    this.openBody('MCP', lines);
+  }
+
   openBody(title, body, footer = '↑↓ scroll · esc tutup') {
     this.openOverlay({ type: 'body', title, body, footer });
   }
@@ -1215,6 +1233,8 @@ class App {
         return this.compactContext();
       case 'thinking':
         return this.runThinking(args);
+      case 'mcp':
+        return this.openMcp();
       case 'rollback':
         return this.runRollback(args);
       case 'approvals':

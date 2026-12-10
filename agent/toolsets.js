@@ -20,6 +20,7 @@ const TOOLSETS = {
   agent: { label: 'Agent', description: 'Delegasi, klarifikasi, dan utilitas agent.' },
   media: { label: 'Media', description: 'TTS, kamera, clipboard, notifikasi, dan info device (Termux).' },
   utility: { label: 'Utility', description: 'Hash, base64, JSON, regex, diff, dan token counter.' },
+  mcp: { label: 'MCP', description: 'Tool dari MCP server via stdio (mcp.json).' },
   cache: { label: 'Cache', description: 'Statistik dan pembersihan cache.' },
 };
 
