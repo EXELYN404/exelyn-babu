@@ -49,9 +49,15 @@ Every capability is reachable from the TUI: chat, build, fix, research, automati
 The installer detects Termux, downloads the matching tarball, installs into `~/.local/share/exelyn-babu`, adds an `exelyn-babu` command to your PATH, and reuses an existing `.env` when it finds one.
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.3/install-v1.5.3.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 exelyn-babu --plain   # type: setup
 exelyn-babu           # full-screen TUI
+```
+
+`releases/latest/download/install.sh` is the stable installer alias. Every new release publishes this alias again, so the command above always installs the newest version without editing the README. To pin a specific version:
+
+```bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.3/install-v1.5.3.sh | bash
 ```
 
 No `npm install`, no build step. Node.js 18+ is required.
@@ -84,7 +90,7 @@ Use Termux from **F-Droid**, not the old Play Store build.
 
 ```bash
 pkg update && pkg install -y nodejs-lts git curl
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.3/install-v1.5.3.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 exelyn-babu --plain   # type: setup
 exelyn-babu
 ```
@@ -197,7 +203,10 @@ exelyn-babu --help
 ### Update
 
 ```bash
-# one-line install
+# always the latest release
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
+
+# pinned version (example: v1.5.3)
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.5.3/install-v1.5.3.sh | bash
 
 # source install
