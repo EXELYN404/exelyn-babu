@@ -376,3 +376,19 @@ test('small tasks use a compact prompt and a reduced tool list', async () => {
   assert.ok(systemPrompt.length < 4000, `system prompt too large: ${systemPrompt.length}`);
   assert.doesNotMatch(prompt, /delegate_parallel/);
 });
+
+test('native loop emits a visible thinking event even when the provider has no reasoning field', async () => {
+  const provider = require('../provider/router');
+  const originalChat = provider.chat;
+  const originalSupports = provider.supportsNativeTools;
+  const events = [];
+  provider.supportsNativeTools = () => true;
+  provider.chat = async () => ({ content: 'Saya cek dulu.', tool_calls: [], message: {} });
+  try {
+    await loop.run('cek status project', { onEvent: (event) => events.push(event) });
+    assert.ok(events.some((event) => event.type === 'thinking' && /Menganalisis|Meninjau/.test(event.text)));
+  } finally {
+    provider.chat = originalChat;
+    provider.supportsNativeTools = originalSupports;
+  }
+});

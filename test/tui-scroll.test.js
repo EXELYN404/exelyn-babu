@@ -86,3 +86,19 @@ test('arrow keys scroll the transcript after chat messages exist', () => {
   app.handleData('\u001b[B');
   assert.equal(app.state.scroll, 6);
 });
+
+test('thinking events create a visible transcript block before tool cards', () => {
+  const app = new App({ terminal: {} });
+  app.session = { messages: [] };
+  app.state.messages = [];
+  app.saveSession = () => {};
+  app.busy = true;
+  app.assistantMessage = app.addMessage({ role: 'assistant', content: '', streaming: true });
+  app.handleAgentEvent({ type: 'thinking', text: 'Saya cek file dulu.' });
+  const thinking = app.state.messages.find((message) => message.role === 'thinking');
+  assert.ok(thinking);
+  assert.equal(thinking.content, 'Saya cek file dulu.');
+  app.handleAgentEvent({ type: 'tool_start', id: 't1', tool: 'read_file', args: { path: 'a' } });
+  assert.equal(thinking.streaming, false);
+  assert.ok(app.state.messages.some((message) => message.role === 'tool' && message.toolId === 't1'));
+});
