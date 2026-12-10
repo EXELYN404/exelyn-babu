@@ -640,6 +640,10 @@ class App {
     } else if (event.type === 'todo') {
       this.todos = Array.isArray(event.todos) ? event.todos : [];
       this.refreshStatus();
+    } else if (event.type === 'todo_gate') {
+      this.state.busyLabel = 'todo belum selesai · lanjut';
+    } else if (event.type === 'verification') {
+      this.showToast(event.ok ? 'Verifikasi lulus' : 'Verifikasi gagal · lanjut', event.ok ? 'success' : 'warn', 3500);
     } else if (event.type === 'skill_created') {
       this.showToast(`Skill baru: ${event.name}`, 'success', 4000);
     } else if (event.type === 'skill_updated') {

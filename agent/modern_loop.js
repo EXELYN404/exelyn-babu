@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const provider = require('../provider/router');
 const memory = require('../utils/memory_engine');
@@ -15,7 +16,7 @@ const { redactSecrets } = require('../utils/redact');
 const { stripSystemPromptLeak } = require('../utils/prompt_leak');
 
 const ROOT = path.resolve(__dirname, '..');
-const DEFAULT_MAX_STEPS = 8;
+const DEFAULT_MAX_STEPS = 32;
 const MAX_CONTEXT_CHARS = Math.max(4000, Number(process.env.EXELYN_MAX_CONTEXT_CHARS) || 22000);
 
 function estimateTokens(text) {
@@ -75,6 +76,80 @@ function todoText(todos) {
   return todos.map((todo) => `[${todo.status}] ${todo.id}. ${todo.content}`).join('\n');
 }
 
+function pendingTodos(state) {
+  return (state.todos || []).filter((todo) => todo.status !== 'done' && todo.status !== 'blocked');
+}
+
+function todoGateMessage(pending) {
+  return [
+    'TODO BELUM SELESAI. Jangan menjawab final sebelum semua item selesai atau ditandai blocked.',
+    ...pending.map((todo) => `- [${todo.status}] ${todo.id}. ${todo.content}`),
+    '',
+    'Lanjutkan dengan satu langkah konkret: pilih satu todo, jalankan tool yang diperlukan, lalu panggil todo_write untuk memperbarui statusnya. Jika ada blocker nyata, tandai todo itu blocked dan jelaskan buktinya.',
+  ].join('\n');
+}
+
+function verificationCommand(ctx) {
+  if (ctx.verifyCommand === false) return '';
+  return String(ctx.verifyCommand || process.env.EXELYN_VERIFY_COMMAND || '').trim();
+}
+
+function runVerification(state, ctx, step) {
+  const command = verificationCommand(ctx);
+  if (!command) return { ok: true, skipped: true };
+  const cwd = ctx.workspace || projects.primary(resolveProject(ctx)) || process.cwd();
+  const started = Date.now();
+  let result;
+  try {
+    result = spawnSync(command, {
+      shell: true,
+      cwd,
+      encoding: 'utf8',
+      timeout: Math.max(5000, Number(ctx.verifyTimeoutMs || process.env.EXELYN_VERIFY_TIMEOUT_MS) || 120000),
+      env: { ...process.env, CI: '1' },
+    });
+  } catch (err) {
+    const message = `Verifikasi gagal: ${command} (${redactSecrets(err.message)})`;
+    state.observations.push({ step, tool: 'verify', args: { command }, result: message });
+    if (ctx.onEvent) ctx.onEvent({ type: 'verification', ok: false, command, output: message, step });
+    return { ok: false, message, kind: 'verify' };
+  }
+  const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
+  const ok = result.status === 0;
+  const message = ok
+    ? `Verifikasi lulus: ${command}`
+    : `Verifikasi gagal: ${command} (exit ${result.status == null ? 'timeout' : result.status})\n${cap(redactSecrets(output), 3000)}`;
+  state.observations.push({ step, tool: 'verify', args: { command }, result: message });
+  if (ctx.onEvent) {
+    ctx.onEvent({
+      type: 'verification',
+      ok,
+      command,
+      output: cap(redactSecrets(output), 3000),
+      durationMs: Date.now() - started,
+      step,
+    });
+  }
+  return { ok, message, kind: 'verify' };
+}
+
+async function completionGate(state, ctx, step) {
+  if (ctx.planOnly) return { ok: true };
+  const pending = pendingTodos(state);
+  if (pending.length && ctx.todoGate !== false && process.env.EXELYN_TODO_GATE !== '0') {
+    return { ok: false, kind: 'todo', message: todoGateMessage(pending) };
+  }
+  return runVerification(state, ctx, step);
+}
+
+function recordGate(state, ctx, step, gate) {
+  if (gate.kind !== 'todo') return;
+  state.observations.push({ step, tool: 'todo_gate', args: {}, result: gate.message });
+  if (ctx.onEvent) {
+    ctx.onEvent({ type: 'todo_gate', message: gate.message, step, ok: false });
+  }
+}
+
 function buildPrompt(state, ctx) {
   const relevant = Array.isArray(ctx.memoryRelevant) ? ctx.memoryRelevant : [];
   const project = resolveProject(ctx);
@@ -93,6 +168,8 @@ PROTOKOL
 - Jangan memanggil tool yang sama dengan argumen yang sama dua kali. Kalau hasilnya sudah ada, pakai hasil itu.
 - Kalau task butuh lebih dari satu langkah, tulis todo dulu dengan todo_write, lalu kerjakan satu tool per turn.
 - Kalau sudah cukup, jawab final. Jangan memanggil tool yang tidak perlu.
+- Kamu bekerja sampai selesai. JANGAN menjawab final selama masih ada todo berstatus pending atau in_progress.
+- Setelah setiap tool, perbarui todo_write. Jika tool berulang, ganti strategi dan jangan mengulang argumen yang sama.
 - Pertahankan markdown pada jawaban final. Jangan mengubah istilah teknis, kode, angka, atau nama file.
 - Jika user hanya ngobrol, jawab final langsung. Jangan memaksakan tool.
 - Jika butuh keputusan user yang mahal ditebak, tanya lewat jawaban final; jangan menebak.
@@ -342,7 +419,7 @@ async function runJson(input, ctx = {}) {
 
   const maxSteps = ctx.planOnly
     ? 1
-    : Math.max(1, Math.min(20, Number(ctx.maxSteps) || Number(process.env.EXELYN_MAX_STEPS) || DEFAULT_MAX_STEPS));
+    : Math.max(1, Math.min(80, Number(ctx.maxSteps) || Number(process.env.EXELYN_MAX_STEPS) || DEFAULT_MAX_STEPS));
   const project = resolveProject(ctx);
   const systemPrompt = buildSystemPrompt({
     role: 'agent',
@@ -378,6 +455,11 @@ async function runJson(input, ctx = {}) {
     if (decision.thought && ctx.onEvent) ctx.onEvent({ type: 'thought', text: decision.thought, step });
 
     if (decision.action === 'final') {
+      const gate = await completionGate(state, ctx, step);
+      if (!gate.ok) {
+        recordGate(state, ctx, step, gate);
+        continue;
+      }
       const result = await finalAnswer(state, ctx, decision.answer);
       if (result) return result;
       state.observations.push({ step, tool: 'protocol', args: {}, result: 'Jawaban final kosong. Tulis jawaban final yang berisi hasil untuk user.' });
@@ -497,6 +579,12 @@ async function runJson(input, ctx = {}) {
     return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
   }
 
+  const budgetGate = await completionGate(state, ctx, maxSteps);
+  if (!budgetGate.ok) {
+    recordGate(state, ctx, maxSteps, budgetGate);
+    return finishBlocked(state, ctx, budgetGate.message);
+  }
+
   const finalPrompt = `Task user: ${state.input}
 
 Kamu sudah mencapai batas langkah. Buat jawaban final untuk user berdasarkan observasi berikut. Jangan memanggil tool lagi. Jangan mengarang hasil yang tidak ada. Pertahankan markdown dan detail teknis.
@@ -544,6 +632,7 @@ function nativeSystemPrompt(ctx) {
       'Kalau user menyebut file, folder, perintah, repo, atau data yang harus dicek, WAJIB panggil tool yang relevan dulu. Jangan menjawab seolah sudah membaca atau menjalankan sesuatu.',
       'Jangan mengulang tool dengan argumen yang sama; pakai hasil sebelumnya.',
       'Kalau task panjang, buat todo dulu dan perbarui statusnya.',
+      'Kamu bekerja sampai selesai. Jangan menjawab final selama masih ada todo pending atau in_progress. Setelah setiap tool, perbarui todo_write.',
       ctx.planOnly ? 'MODE PLAN ONLY: jangan memanggil tool. Jawab dengan rencana langkah yang konkret.' : '',
       context,
     ].filter(Boolean).join('\n\n'),
@@ -581,7 +670,7 @@ async function runNative(input, ctx = {}) {
 
   const maxSteps = ctx.planOnly
     ? 1
-    : Math.max(1, Math.min(20, Number(ctx.maxSteps) || Number(process.env.EXELYN_MAX_STEPS) || DEFAULT_MAX_STEPS));
+    : Math.max(1, Math.min(80, Number(ctx.maxSteps) || Number(process.env.EXELYN_MAX_STEPS) || DEFAULT_MAX_STEPS));
   const project = resolveProject(ctx);
   const systemPrompt = nativeSystemPrompt(ctx);
   const messages = [
@@ -630,6 +719,12 @@ async function runNative(input, ctx = {}) {
     const calls = Array.isArray(response.tool_calls) ? response.tool_calls.filter((call) => call?.function?.name) : [];
     const content = String(response.content || '').trim();
     if (!calls.length) {
+      const gate = await completionGate(state, ctx, step);
+      if (!gate.ok) {
+        recordGate(state, ctx, step, gate);
+        messages.push({ role: 'user', content: gate.message });
+        continue;
+      }
       if (content) return finalAnswer(state, ctx, content);
       return { success: false, error: 'Model tidak menghasilkan jawaban atau tool call.', steps: state.steps, output: null };
     }
@@ -716,6 +811,12 @@ async function runNative(input, ctx = {}) {
     if (ctx.isCancelled && ctx.isCancelled()) {
       return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
     }
+  }
+
+  const budgetGate = await completionGate(state, ctx, maxSteps);
+  if (!budgetGate.ok) {
+    recordGate(state, ctx, maxSteps, budgetGate);
+    return finishBlocked(state, ctx, budgetGate.message);
   }
 
   try {
