@@ -44,14 +44,20 @@ function normalizeGroq(raw = {}) {
   };
 }
 
+const NVIDIA_CONTEXT = {
+  'nvidia/nemotron-3.5-super-vl-120b-a12b': 1000000,
+  'nvidia/nemotron-3-ultra-550b-a55b': 1000000,
+};
+
 function normalizeNvidia(raw = {}) {
+  const id = String(raw.id || '');
   return {
-    id: String(raw.id || ''),
-    name: String(raw.id || ''),
+    id,
+    name: id,
     provider: 'nvidia',
     free: true,
     tools: true,
-    context: Number(raw.context_window || raw.context_length || 0),
+    context: Number(raw.context_window || raw.context_length || NVIDIA_CONTEXT[id] || 0),
     active: true,
   };
 }
@@ -94,11 +100,26 @@ function normalizeOllama(raw = {}) {
   };
 }
 
+const PINNED_MODELS = {
+  nvidia: [
+    'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    'nvidia/nemotron-3-ultra-550b-a55b',
+  ],
+};
+
+function pinnedRank(model) {
+  const list = PINNED_MODELS[model.provider] || [];
+  const index = list.indexOf(model.id);
+  return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+}
+
 function sortModels(models = []) {
   return [...models].sort((a, b) => {
     if (a.free !== b.free) return a.free ? -1 : 1;
     if (a.tools !== b.tools) return a.tools ? -1 : 1;
     if (a.active !== b.active) return a.active ? -1 : 1;
+    const pinned = pinnedRank(a) - pinnedRank(b);
+    if (pinned !== 0) return pinned;
     if (a.context !== b.context) return b.context - a.context;
     return String(a.id).localeCompare(String(b.id));
   });
@@ -192,6 +213,7 @@ function clearCache() {
 
 module.exports = {
   CACHE_TTL_MS,
+  PINNED_MODELS,
   isFreeModelId,
   hasTools,
   normalizeOpenRouter,

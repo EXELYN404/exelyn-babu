@@ -72,6 +72,8 @@ function resolveModel(providerName, role) {
 
 const MODEL_CHOICES = {
   nvidia: [
+    'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    'nvidia/nemotron-3-ultra-550b-a55b',
     auto.ALIAS,
     'meta/llama-3.3-70b-instruct',
     'nvidia/nemotron-3.5-lightning-30b-a3b',
