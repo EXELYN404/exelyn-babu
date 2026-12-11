@@ -1,6 +1,6 @@
 {
   "name": "exelyn-babu",
-  "version": "2.11.0",
+  "version": "2.12.0",
   "description": "EXELYN BABU — terminal intelligence agent (TUI)",
   "main": "main.js",
   "scripts": {
@@ -27,7 +27,8 @@
     "tui": "node main.js",
     "setup:cli": "node setup.js",
     "benchmark:gate": "node scripts/benchmark-gate.js",
-    "benchmark:run": "node scripts/benchmark-gate.js --run --update-baseline"
+    "benchmark:run": "node scripts/benchmark-gate.js --run --update-baseline",
+    "benchmark:long": "node scripts/long-horizon-bench.js"
   },
   "engines": {
     "node": ">=20"
