@@ -3,6 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const oauth = require('./mcp_oauth');
 const { spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -64,6 +65,11 @@ function allowedTools(config) {
   return new Set(config.allowTools.map(String));
 }
 
+function deniedTools(config) {
+  if (!Array.isArray(config.denyTools) || !config.denyTools.length) return null;
+  return new Set(config.denyTools.map(String));
+}
+
 function isReadOnlyName(name) {
   return /^(get|list|read|search|fetch|query|describe|inspect|status|whoami|me|resolve|lookup|check|find|view)(?:_|$)/i.test(String(name || ''));
 }
@@ -108,10 +114,13 @@ class HttpClient {
     return this.ready;
   }
 
-  headers() {
+  async headers() {
+    let auth = {};
+    try { auth = await oauth.headers(this.config); } catch (err) { this.lastError = err.message; }
     return {
       'Content-Type': 'application/json',
       Accept: 'application/json, text/event-stream',
+      ...auth,
       ...(this.config.headers && typeof this.config.headers === 'object' ? this.config.headers : {}),
       ...(this.sessionId ? { 'Mcp-Session-Id': this.sessionId } : {}),
     };
@@ -123,7 +132,7 @@ class HttpClient {
     try {
       const response = await fetch(this.url, {
         method: 'POST',
-        headers: this.headers(),
+        headers: await this.headers(),
         body: JSON.stringify(message),
         signal: controller.signal,
       });
@@ -283,6 +292,10 @@ class StdioClient {
     } catch {
       return;
     }
+    if (message.id != null && message.method) {
+      this.handleServerRequest(message);
+      return;
+    }
     if (message.id == null) return;
     const pending = this.pending.get(message.id);
     if (!pending) return;
@@ -290,6 +303,22 @@ class StdioClient {
     clearTimeout(pending.timer);
     if (message.error) pending.reject(new Error(message.error.message || JSON.stringify(message.error)));
     else pending.resolve(message.result || {});
+  }
+
+  async handleServerRequest(message) {
+    if (message.method !== 'sampling/createMessage') {
+      try {
+        this.write({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: `Metode server tidak didukung: ${message.method}` } });
+      } catch {}
+      return;
+    }
+    const sampling = require('./mcp_sampling');
+    const result = await sampling.handle(message, this.config, { server: this.name });
+    try {
+      this.write(result.ok
+        ? { jsonrpc: '2.0', id: message.id, result: result.result }
+        : { jsonrpc: '2.0', id: message.id, error: { code: -32000, message: result.error } });
+    } catch {}
   }
 
   rejectAll(err) {
@@ -354,6 +383,8 @@ async function listTools() {
       const allow = allowedTools(config || {});
       for (const tool of tools) {
         if (allow && !allow.has(tool.name)) continue;
+        const deny = deniedTools(config || {});
+        if (deny && deny.has(tool.name)) continue;
         result.push({
           server: name,
           name: tool.name,
@@ -375,6 +406,8 @@ async function callTool(server, tool, args = {}) {
   const config = serverConfig(server);
   const allow = allowedTools(config);
   if (allow && !allow.has(tool)) throw new Error(`Tool ${server}/${tool} tidak ada di allowTools.`);
+  const deny = deniedTools(config);
+  if (deny && deny.has(tool)) throw new Error(`Tool ${server}/${tool} diblokir oleh denyTools.`);
   if (config.readOnly === true) {
     const explicit = Array.isArray(config.readOnlyTools) ? config.readOnlyTools : [];
     let readOnlyHint = false;

@@ -176,6 +176,8 @@ async function status(options = {}) {
   const tg = await telegram.detect({ config: cfg, validate: Boolean(options.validateTelegram) });
   const local = model.detect();
   const tx = termux.status();
+  let engine = null;
+  try { engine = require('./engine').status(); } catch {}
   return {
     enabled: enabled(),
     started,
@@ -190,6 +192,7 @@ async function status(options = {}) {
     reports: store.listReports(8),
     incidents: incidents.list(8),
     state: store.state(),
+    engine,
   };
 }
 
@@ -205,6 +208,7 @@ function formatStatus(statusValue) {
     `Model    : ${s.model.available ? `${s.model.modelName || s.model.url} (${s.model.mode})` : 'tidak aktif'} · ${s.model.reason || 'siap'}`,
     `Termux   : ${s.termux.termux ? `baterai ${s.termux.battery?.percentage ?? '?'}% · ${s.termux.battery?.charging ? 'charging' : 'battery'}` : 'bukan Termux'}`,
     '',
+    `Engine   : ${s.engine?.started ? 'AKTIF' : 'siap'} · job ${s.engine?.jobs?.total || 0} · kanban ${s.engine?.kanban?.total || 0}`,
     `Job      : ${s.jobs.length} terakhir`,
     ...s.jobs.slice(0, 5).map((job) => `- ${job.id} ${job.feature} ${job.status} ${job.durationMs || 0}ms`),
     `Incident : ${s.incidents.length} terakhir`,

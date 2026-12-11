@@ -15,6 +15,11 @@ const sessions = require('./sessions');
 const projects = require('../utils/projects');
 const skills = require('../agent/skills');
 const autonomy = require('../agent/autonomy');
+const autonomyEngine = require('../agent/autonomy/engine');
+const kanban = require('../agent/kanban');
+const batch = require('../agent/batch');
+const delegation = require('../agent/delegation');
+const trajectory = require('../agent/trajectory');
 const toolsets = require('../agent/toolsets');
 const cache = require('../agent/cache');
 const { renderBanner } = require('./banner');
@@ -263,6 +268,7 @@ class App {
     });
     try {
       autonomy.start();
+      if (!/^(0|false|off|no)$/i.test(String(process.env.EXELYN_AUTONOMY || ''))) autonomyEngine.start();
     } catch (err) {
       this.showToast(`Autonomy gagal start: ${redactSecrets(err.message)}`, 'warn', 5000);
     }
@@ -2063,6 +2069,7 @@ class App {
     if (this.schedulerTimer) clearInterval(this.schedulerTimer);
     if (this.attachTimer) clearInterval(this.attachTimer);
     try { autonomy.stop(); } catch {}
+    try { autonomyEngine.stop(); } catch {}
     try { this.autonomyOff?.(); } catch {}
     try {
       this.saveSession();
@@ -2549,6 +2556,18 @@ class App {
         return this.runGateway(args);
       case 'autonomy':
         return this.runAutonomy(args);
+      case 'engine':
+        return this.runEngine(args);
+      case 'kanban':
+        return this.runKanban(args);
+      case 'batch':
+        return this.runBatch(args);
+      case 'delegate':
+        return this.runDelegate(args);
+      case 'cron':
+        return this.runCron(args);
+      case 'trajectory':
+        return this.runTrajectory(args);
       case 'jobs':
         return this.runAutonomy('jobs');
       case 'watchdog':
@@ -3577,6 +3596,228 @@ class App {
     }
     this.refreshStatus();
     this.showToast(result.ok ? `Model ${result.role}: ${result.model}` : result.error, result.ok ? 'success' : 'error');
+  }
+
+  async runEngine(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || 'status').toLowerCase();
+    if (action === 'start') autonomyEngine.start();
+    else if (action === 'stop') autonomyEngine.stop();
+    else if (action === 'recover') {
+      const result = autonomyEngine.recover();
+      this.showToast(`Recovery: ${result.jobs.length} job, ${result.cards.length} card`, 'success');
+    }
+    const status = autonomyEngine.status(this.session?.id);
+    this.openBody('Autonomy engine', autonomyEngine.format(status).split('\n'));
+  }
+
+  runKanban(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || 'list').toLowerCase();
+    if (action === 'add') {
+      const rest = parts.join(' ');
+      const split = rest.indexOf('|');
+      const title = split === -1 ? rest : rest.slice(0, split).trim();
+      const prompt = split === -1 ? rest : rest.slice(split + 1).trim();
+      const result = kanban.create({ title, prompt: prompt || title, baseWorkspace: this.currentWorkspace() });
+      this.showToast(result.ok ? `Card dibuat: ${result.card.id}` : result.error, result.ok ? 'success' : 'warn');
+      return;
+    }
+    if (action === 'run') {
+      const id = parts[0];
+      if (!id) return this.showToast('Pakai: /kanban run <id>', 'warn');
+      this.showToast(`Menjalankan ${id}...`, 'info');
+      kanban.runCard(id, { onEvent: (event) => this.mergeActivity([`[kanban] ${event.type || ''} ${event.tool || ''}`]) })
+        .then((result) => {
+          this.showToast(result.ok ? `Card ${id} selesai` : `Card ${id} gagal`, result.ok ? 'success' : 'error', 5000);
+          this.refreshStatus();
+        })
+        .catch((err) => this.showToast(err.message, 'error', 5000));
+      return;
+    }
+    if (action === 'review') {
+      const id = parts[0];
+      const decision = parts[1] || 'approve';
+      const note = parts.slice(2).join(' ');
+      const result = kanban.review(id, decision, note);
+      this.showToast(result.ok ? `Card ${id}: ${result.card.column}` : result.error, result.ok ? 'success' : 'warn');
+      return;
+    }
+    if (action === 'merge') {
+      const result = kanban.merge(parts[0], { cwd: this.currentWorkspace() });
+      this.showToast(result.ok ? `Merged ${result.branch}` : result.error, result.ok ? 'success' : 'error', 5000);
+      return;
+    }
+    if (action === 'worker') {
+      const result = parts[0] === 'stop' ? kanban.stopWorker() : kanban.startWorker();
+      this.showToast(result.already ? 'Worker sudah aktif' : `Worker Kanban ${parts[0] || 'start'}`, 'success');
+      return;
+    }
+    if (action === 'show') {
+      const card = kanban.get(parts[0]);
+      if (!card) return this.showToast('Card tidak ditemukan.', 'warn');
+      return this.openBody(`Card ${card.id}`, [
+        `${card.title}`,
+        `column ${card.column} · priority ${card.priority} · attempts ${card.attempts}`,
+        card.deps.length ? `deps ${card.deps.join(', ')}` : 'tanpa dependency',
+        card.jobId ? `job ${card.jobId}` : 'belum ada job',
+        card.baseWorkspace ? `base ${card.baseWorkspace}` : '',
+        card.reviewNotes ? `review: ${card.reviewNotes}` : '',
+        card.artifacts?.length ? `artifacts: ${card.artifacts.join(', ')}` : '',
+        '',
+        card.prompt,
+      ].filter(Boolean));
+    }
+    const board = kanban.board();
+    const lines = kanban.COLUMNS.map((column) => {
+      const cards = board.cards.filter((card) => card.column === column);
+      return `${c.key(column)} (${cards.length})${cards.length ? `\n${cards.map((card) => `  ${card.id} ${card.title}`).join('\n')}` : ''}`;
+    });
+    this.openBody('Kanban', [`${board.total} card`, '', ...lines]);
+  }
+
+  async runBatch(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || '').toLowerCase();
+    if (!action) return this.showToast('Pakai: /batch run <file> | /batch text <prompt>', 'warn');
+    let result;
+    if (action === 'run') {
+      const file = parts.join(' ');
+      if (!file) return this.showToast('File batch wajib diisi.', 'warn');
+      result = await batch.runFile(file, { concurrency: 2, workspace: this.currentWorkspace() });
+    } else if (action === 'text') {
+      const text = parts.join(' ');
+      result = await batch.run([text], { concurrency: 1, workspace: this.currentWorkspace() });
+    } else if (action === 'eval') {
+      const runId = parts.shift();
+      if (!runId) {
+        const items = batch.listResults(20);
+        return this.openBody('Batch results', items.length ? items.map((item) => `${item.runId} · ${item.updatedAt}`) : [c.faint('Belum ada hasil batch.')]);
+      }
+      const criteria = {};
+      for (const item of parts) {
+        const [key, ...value] = item.split('=');
+        if (key === 'contains') criteria.contains = value.join('=');
+        else if (key === 'not') criteria.notContains = value.join('=');
+        else if (key === 'min') criteria.minLength = Number(value.join('=')) || 0;
+      }
+      const evaluated = batch.evaluateRun(runId, criteria);
+      if (evaluated.error) return this.showToast(evaluated.error, 'warn');
+      return this.openBody('Batch eval', [`${evaluated.passed}/${evaluated.total} lulus · ${evaluated.failed} gagal`, ...evaluated.checks.map((check) => `${check.ok ? 'OK' : 'FAIL'} ${check.jobId || ''}`)]);
+    } else {
+      return this.showToast('Aksi batch tidak dikenal.', 'warn');
+    }
+    const lines = [
+      `run ${result.runId || '-'} · ${result.passed || 0}/${result.total || 0} lulus`,
+      ...(result.results || []).map((item) => `${item.ok ? 'OK' : 'FAIL'} ${item.jobId || ''} ${String(item.output || item.error || '').slice(0, 500)}`),
+    ];
+    this.openBody('Batch', lines);
+  }
+
+  runDelegate(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || 'status').toLowerCase();
+    if (action === 'add') {
+      const prompt = parts.join(' ');
+      const result = delegation.enqueue(prompt, { workspace: this.currentWorkspace() });
+      this.showToast(result.ok ? `Job dibuat: ${result.job.id}` : result.error, result.ok ? 'success' : 'warn');
+      return;
+    }
+    if (action === 'run') {
+      const id = parts[0];
+      if (!id) return this.showToast('Pakai: /delegate run <id>', 'warn');
+      this.showToast(`Menjalankan ${id}...`, 'info');
+      delegation.runJob(id, { workspace: this.currentWorkspace(), onEvent: (event) => this.mergeActivity([`[delegate] ${event.type || ''} ${event.tool || ''}`]) })
+        .then((result) => {
+          this.showToast(result.ok ? `Delegasi ${id} selesai` : `Delegasi ${id} gagal`, result.ok ? 'success' : 'error', 5000);
+          this.refreshStatus();
+        })
+        .catch((err) => this.showToast(err.message, 'error', 5000));
+      return;
+    }
+    if (action === 'steer') {
+      const id = parts.shift();
+      const result = delegation.steer(id, parts.join(' '));
+      this.showToast(result.ok ? `Steering dikirim ke ${id}` : result.error, result.ok ? 'success' : 'warn');
+      return;
+    }
+    if (action === 'cancel') {
+      const result = delegation.cancel(parts[0]);
+      this.showToast(result.ok ? `Dibatalkan: ${parts[0]}` : result.error, result.ok ? 'success' : 'warn');
+      return;
+    }
+    if (action === 'resume') {
+      const result = delegation.resume(parts[0]);
+      this.showToast(result.ok ? `Dikembalikan ke antrean: ${parts[0]}` : result.error, result.ok ? 'success' : 'warn');
+      return;
+    }
+    if (action === 'transcript') {
+      const items = delegation.transcript(parts[0], 100);
+      return this.openBody(`Transcript ${parts[0]}`, items.map((item) => `${new Date(item.ts).toLocaleTimeString('id-ID')} ${item.type || ''} ${item.tool || ''} ${String(item.result || item.output || item.error || '').slice(0, 240)}`));
+    }
+    const status = delegation.status(20);
+    this.openBody('Delegation', [
+      `running ${status.running} · worker ${status.worker ? 'aktif' : 'off'}`,
+      `jobs ${status.summary.total}`,
+      ...status.jobs.map((job) => `${job.id} ${job.state} ${job.title}`.slice(0, 180)),
+    ]);
+  }
+
+  runCron(args) {
+    const scheduler = require('../agent/scheduler');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || 'list').toLowerCase();
+    if (action === 'add') {
+      const rest = parts.join(' ');
+      const split = rest.indexOf('|');
+      if (split === -1) return this.showToast('Pakai: /cron add <expr> | <task>', 'warn');
+      const expression = rest.slice(0, split).trim();
+      let task = rest.slice(split + 1).trim();
+      const tz = task.match(/--tz\s+(\S+)/);
+      if (tz) task = task.replace(tz[0], '').trim();
+      try {
+        const job = scheduler.add(expression, task, { timezone: tz ? tz[1] : scheduler.DEFAULT_TIMEZONE });
+        this.showToast(`Jadwal cron dibuat: ${job.id}`, 'success');
+      } catch (err) {
+        this.showToast(err.message, 'error');
+      }
+      return;
+    }
+    if (action === 'remove') {
+      const removed = scheduler.remove(parts[0]);
+      this.showToast(removed ? `Jadwal dihapus: ${parts[0]}` : 'Jadwal tidak ditemukan.', removed ? 'success' : 'warn');
+      return;
+    }
+    if (action === 'pause' || action === 'resume') {
+      const result = scheduler[action](parts[0]);
+      this.showToast(result.ok ? `Jadwal ${action}: ${parts[0]}` : result.error, result.ok ? 'success' : 'warn');
+      return;
+    }
+    if (action === 'history') {
+      const items = scheduler.history(parts[0]);
+      return this.openBody('Riwayat cron', items.length ? items.map((item) => `${new Date(item.at).toLocaleString('id-ID')} ${item.ok ? 'ok' : 'gagal'} ${item.output}`) : [c.faint('Belum ada riwayat.')]);
+    }
+    const jobs = scheduler.list();
+    this.openBody('Cron', jobs.length ? jobs.map((job) => `${job.id} ${job.scheduleText}${job.timezone ? ` (${job.timezone})` : ''} · next ${job.nextRun ? new Date(job.nextRun).toLocaleString('id-ID') : '-'} · ${job.task}`) : [c.faint('Belum ada jadwal cron.')]);
+  }
+
+  runTrajectory(args) {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || 'list').toLowerCase();
+    if (action === 'show') {
+      const items = trajectory.read(parts[0], 200);
+      return this.openBody(`Trajectory ${parts[0]}`, items.map((item) => `${new Date(item.ts).toLocaleTimeString('id-ID')} ${item.type || ''} ${item.tool || ''} ${String(item.result || item.output || item.error || '').slice(0, 240)}`));
+    }
+    if (action === 'export') {
+      const result = trajectory.exportTrajectory(parts[0]);
+      return this.openBody('Trajectory export', [`file ${result.file}`, `${result.entries} entri`]);
+    }
+    if (action === 'compress') {
+      const result = trajectory.compress(parts[0]);
+      return this.openBody('Trajectory compress', [`file ${result.file}`, `${result.before} -> ${result.after} entri`]);
+    }
+    const items = trajectory.list(50);
+    this.openBody('Trajectory', items.length ? items.map((item) => `${item.id} · ${item.size} byte · ${item.updatedAt}`) : [c.faint('Belum ada trajectory.')]);
   }
 
   async runAutonomy(args) {

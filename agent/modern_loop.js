@@ -28,12 +28,13 @@ const FAST_TOOLS = [
   'read_file', 'write_file', 'edit_file', 'list_files', 'search_files',
   'run_command', 'run_script', 'todo_write', 'todo_read', 'web_search',
   'fetch_url', 'skill_list', 'skill_view', 'tool_search', 'capability_list', 'calculator', 'time',
+  'engine_status', 'engine_recover', 'job_create', 'job_list', 'job_steer', 'job_cancel', 'job_transcript', 'kanban_add', 'kanban_list', 'kanban_review', 'batch_run',
 ];
 
 // Fast turns still need the tools the request actually asks for. Restricting a
 // camera/Telegram/SMS turn to file tools made the model narrate an action it
 // could not call, so those domains keep the full registry.
-const ACTION_TOOL_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device)\b/i;
+const ACTION_TOOL_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device|otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron)\b/i;
 
 function needsActionTools(input) {
   return ACTION_TOOL_HINTS.test(String(input || ''));
@@ -947,6 +948,13 @@ async function runJson(input, ctx = {}) {
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
+  const resume = ctx.resume && typeof ctx.resume === 'object' ? ctx.resume : null;
+  if (resume) {
+    if (Array.isArray(resume.observations)) state.observations = resume.observations;
+    if (Array.isArray(resume.steps)) state.steps = resume.steps;
+    if (Array.isArray(resume.savedFiles)) state.savedFiles = resume.savedFiles;
+    if (Array.isArray(resume.todos)) state.todos = resume.todos;
+  }
   ctx = freeContext(state.input, fastContext(state.input, ctx));
   await refreshMcpQuickly();
   routeTools(state, ctx);
@@ -973,8 +981,14 @@ async function runJson(input, ctx = {}) {
 
   if (ctx.onEvent) ctx.onEvent({ type: 'start', input: state.input, maxSteps });
 
-  for (let step = 1; step <= maxSteps; step++) {
+  const startStep = resume ? Math.max(1, Number(resume.step) + 1) : 1;
+  if (resume) maxSteps = Math.max(maxSteps, startStep + Math.max(4, maxSteps - startStep + 1));
+  for (let step = startStep; step <= maxSteps; step++) {
     if (step === maxSteps) maxSteps = extendBudget(state, ctx, maxSteps);
+    for (const message of takeSteeringMessages(ctx)) {
+      state.observations.push({ step: step - 1, tool: 'steering', args: {}, result: message.content });
+    }
+    persistCheckpoint(state, ctx, step - 1, []);
     if (ctx.isCancelled && ctx.isCancelled()) {
       return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
     }
@@ -1275,6 +1289,31 @@ function trimNativeMessages(messages, maxChars = 60000) {
   return [system, ...prefix, ...tail];
 }
 
+function persistCheckpoint(state, ctx, step, messages) {
+  if (typeof ctx.onCheckpoint !== 'function') return;
+  try {
+    ctx.onCheckpoint({
+      step,
+      messages: messages.slice(-40),
+      observations: state.observations.slice(-20),
+      steps: state.steps.slice(-40),
+      savedFiles: state.savedFiles.slice(-50),
+      todos: state.todos,
+      summary: state.observations.at(-1)?.result?.slice(0, 500) || '',
+    });
+  } catch {}
+}
+
+function takeSteeringMessages(ctx) {
+  if (typeof ctx.takeSteering !== 'function') return [];
+  try {
+    const items = ctx.takeSteering() || [];
+    return items.map((item) => ({ role: 'user', content: `[STEERING] ${item.text || item}` }));
+  } catch {
+    return [];
+  }
+}
+
 async function runNative(input, ctx = {}) {
   const startedAt = Date.now();
   const state = {
@@ -1308,20 +1347,33 @@ async function runNative(input, ctx = {}) {
   const project = resolveProject(ctx);
   ctx.codingContext = codingGuard.buildPromptBlock(state, ctx, state.input);
   const systemPrompt = nativeSystemPrompt(ctx);
-  const messages = [
-    { role: 'system', content: systemPrompt },
-    ...state.history
-      .filter((message) => message && ['user', 'assistant'].includes(message.role) && String(message.content || '').trim())
-      .slice(-12)
-      .map((message) => ({ role: message.role, content: String(message.content) })),
-    { role: 'user', content: state.input },
-  ];
+  const resume = ctx.resume && typeof ctx.resume === 'object' ? ctx.resume : null;
+  if (resume) {
+    if (Array.isArray(resume.observations)) state.observations = resume.observations;
+    if (Array.isArray(resume.steps)) state.steps = resume.steps;
+    if (Array.isArray(resume.savedFiles)) state.savedFiles = resume.savedFiles;
+    if (Array.isArray(resume.todos)) state.todos = resume.todos;
+  }
+  const messages = Array.isArray(resume?.messages) && resume.messages.length
+    ? [...resume.messages]
+    : [
+        { role: 'system', content: systemPrompt },
+        ...state.history
+          .filter((message) => message && ['user', 'assistant'].includes(message.role) && String(message.content || '').trim())
+          .slice(-12)
+          .map((message) => ({ role: message.role, content: String(message.content) })),
+        { role: 'user', content: state.input },
+      ];
   cache.warm({ ctx, systemPrompt, toolsDescription: tools.describe(ctx.tools, ctx), contextFiles: loadContextFiles(project ? projects.primary(project) : ROOT) });
 
   if (ctx.onEvent) ctx.onEvent({ type: 'start', input: state.input, maxSteps, native: true });
 
-  for (let step = 1; step <= maxSteps; step++) {
+  const startStep = resume ? Math.max(1, Number(resume.step) + 1) : 1;
+  if (resume) maxSteps = Math.max(maxSteps, startStep + Math.max(4, maxSteps - startStep + 1));
+  for (let step = startStep; step <= maxSteps; step++) {
     if (step === maxSteps) maxSteps = extendBudget(state, ctx, maxSteps);
+    for (const message of takeSteeringMessages(ctx)) messages.push(message);
+    persistCheckpoint(state, ctx, step - 1, messages);
     if (ctx.isCancelled && ctx.isCancelled()) {
       return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
     }

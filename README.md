@@ -45,7 +45,7 @@ The installer selects the right package, installs into `~/.local/share/exelyn-ba
 To pin a release instead:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.9.0/install-v1.9.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.0.0/install-v2.0.0.sh | bash
 ```
 
 ### From source
@@ -108,7 +108,8 @@ exelyn-babu --help
 - **Reviewable edits.** Approve writes and commands, inspect diffs, and restore a turn or checkpoint with `/undo` and `/rollback`.
 - **Project awareness.** Sessions, project maps, working memory, and durable notes keep context across tasks.
 - **Reusable skills.** Save workflows as skills, load them on demand, and keep prompts compact.
-- **Multiple providers.** NVIDIA NIM, Groq, OpenRouter, Gemini, OpenAI, and local Ollama, with automatic fallback.
+- **Multiple providers.** NVIDIA NIM, Groq, OpenRouter, Gemini, OpenAI, local Ollama, and any OpenAI-compatible local server, with automatic fallback.
+- **Durable autonomy.** Jobs, Kanban cards, delegation, cron schedules, batches, trajectories, recovery, and live steering share one local engine.
 - **Free-model mode.** Free models use a smaller tool profile and a lower context budget; paid models keep the full tool surface.
 - **Automation.** Background tasks, schedules, multi-agent crews, and messaging gateways are available from the TUI.
 - **Mobile-ready.** The layout adapts to narrow Termux screens without dropping core functionality.
@@ -123,6 +124,7 @@ exelyn-babu --help
 | Google Gemini | `GEMINI_API_KEY` | Gemini models |
 | OpenAI | `OPENAI_API_KEY` | Paid models |
 | Ollama | — | Local models via `OLLAMA_HOST` and `OLLAMA_PORT` |
+| Local OpenAI-compatible | — | LM Studio, vLLM, llama.cpp, or any `/v1/chat/completions` server |
 
 `/setup` is the recommended way to configure a provider. It fetches the provider catalog, marks free and tool-capable models, and locks the selected model to the current session so the agent does not switch models mid-task. Change it deliberately with `/model`.
 
@@ -173,6 +175,12 @@ Type `/help` for the full command list and shortcuts. The most used commands:
 | `/skills` · `/hub` | List, load, or install skills |
 | `/toolsets` · `/toolsearch` | Inspect and search available tools |
 | `/mcp health` | Check MCP server health |
+| `/engine` | Start, stop, or inspect the durable autonomy engine |
+| `/kanban` | Multi-agent board with dependencies and review |
+| `/delegate` | Background subagents with steering and transcripts |
+| `/cron` | Cron expressions with timezone and history |
+| `/batch` | Local batch runs with bounded concurrency |
+| `/trajectory` | Inspect, export, and compress local traces |
 | `/setup` · `/provider` · `/model` | Reconfigure provider and model |
 | `/quota` | Show daily provider usage |
 | `/daemon` · `/crew-daemon` | Background task and crew queues |
@@ -180,13 +188,67 @@ Type `/help` for the full command list and shortcuts. The most used commands:
 | `/doctor` · `/logs` | Environment checks and agent logs |
 | `/update` · `/check-update` | Update from Git |
 
+## Durable autonomy
+
+The autonomy engine starts with the TUI. It keeps work in `memory/jobs/`, `memory/kanban/`, and `memory/trajectories/` so a restart does not lose queued or running work.
+
+- `/engine status` shows jobs, workers, schedules, the active goal, and the active loop. `/engine recover` reclaims expired leases.
+- `/delegate add <prompt>` creates a durable subagent job. `/delegate run <id>` starts it, `/delegate steer <id> <message>` redirects it, and `/delegate transcript <id>` shows the live transcript.
+- `/kanban add <title> | <prompt>` creates a card. Cards wait for dependencies, move through `ready → running → review → done`, accept `/kanban review <id> approve|changes`, and merge their worktree with `/kanban merge <id>`.
+- `/cron add <expr> | <task>` accepts standard five- or six-field cron expressions and uses `EXELYN_TIMEZONE` when set.
+- `/batch run <file>` runs one prompt per line with bounded concurrency; `/batch text <prompt>` runs a single item; `/batch eval <run> contains=... min=...` checks stored results.
+- `/trajectory` stores redacted local traces for inspection, export, and compression.
+
+The same capabilities are available to the model through `engine_*`, `job_*`, `kanban_*`, and `batch_run` tools, so a task can create and supervise its own background work.
+
+Local OpenAI-compatible servers use:
+
+```env
+AI_PROVIDER=local
+EXELYN_LLM_URL=http://127.0.0.1:1234/v1
+EXELYN_LLM_MODEL=local-model
+EXELYN_LLM_API_KEY=
+EXELYN_LLM_CACHE=1
+```
+
+MCP OAuth uses a static token, an environment token, or a token endpoint:
+
+```json
+{
+  "servers": {
+    "hosted-tools": {
+      "url": "https://example.com/mcp",
+      "oauth": {
+        "tokenEnv": "HOSTED_MCP_TOKEN"
+      }
+    }
+  }
+}
+```
+
+For refresh-token or client-credentials flows, set `tokenUrl`, `clientId`, `clientSecret`, and `refreshToken` (or `scope`) in the same `oauth` object. Tokens are cached until shortly before expiry.
+
+MCP sampling is opt-in per server in `mcp.json`:
+
+```json
+{
+  "servers": {
+    "local-tools": {
+      "command": "node",
+      "args": ["server.js"],
+      "sampling": { "enabled": true, "requireApproval": false, "maxTokens": 1024 }
+    }
+  }
+}
+```
+
 ## Configuration
 
 Common environment variables:
 
 | Variable | Description |
 | --- | --- |
-| `AI_PROVIDER` | Active provider: `nvidia`, `groq`, `openrouter`, `gemini`, `openai`, or `ollama` |
+| `AI_PROVIDER` | Active provider: `nvidia`, `groq`, `openrouter`, `gemini`, `openai`, `ollama`, or `local` |
 | `EXELYN_MODEL` | Model for the active provider |
 | `MODEL_<ROLE>` | Override a role model, for example `MODEL_BUILDER` |
 | `EXELYN_FREE_PROFILE` | Set `0` to disable the compact free-model profile |
@@ -194,6 +256,15 @@ Common environment variables:
 | `EXELYN_TURN_TIMEOUT_MS` | Turn timeout; `0` disables it |
 | `EXELYN_HOME` | Install or data directory for packaged builds |
 | `EXELYN_CHROMIUM` | Chromium path for browser tools |
+| `EXELYN_LLM_URL` | OpenAI-compatible local server base URL |
+| `EXELYN_LLM_MODEL` | Model name sent to the local server |
+| `EXELYN_LLM_API_KEY` | Optional bearer token for the local server |
+| `EXELYN_LLM_CACHE` | Set `1` to cache deterministic local responses |
+| `EXELYN_TIMEZONE` | Timezone for cron schedules; defaults to the system zone |
+| `EXELYN_JOBS_DIR` | Override durable job storage |
+| `EXELYN_KANBAN_DIR` | Override Kanban storage |
+| `EXELYN_TRAJECTORY_DIR` | Override trajectory storage |
+| `EXELYN_BATCH_DIR` | Override batch result storage |
 | `OLLAMA_THINK` | `0` disables reasoning output for local Ollama models |
 | `OLLAMA_NUM_PREDICT` | Output token limit per Ollama request |
 | `OLLAMA_NUM_CTX` | Ollama context window |
@@ -208,10 +279,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v1.9.0):
+To pin a release instead (example: v2.0.0):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.9.0/install-v1.9.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.0.0/install-v2.0.0.sh | bash
 ```
 
 For a Git checkout:

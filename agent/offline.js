@@ -35,7 +35,7 @@ function guard(tool) {
 }
 
 function providerAllowed(provider) {
-  return !isEnabled() || provider === 'ollama';
+  return !isEnabled() || provider === 'ollama' || provider === 'local';
 }
 
 module.exports = { isEnabled, setEnabled, status, guard, providerAllowed, NETWORK_TOOLS };

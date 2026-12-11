@@ -55,6 +55,11 @@ skills/.backups/
 skills/.curator_backups/
 skills/.pending/
 memory/goals/
+memory/mcp_audit.jsonl
+memory/trajectories/
+memory/kanban/
+memory/jobs/
+memory/batches/
 memory/loops/
 memory/review_state.json
 .exelyn/scratch/

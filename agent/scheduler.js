@@ -6,6 +6,9 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const FILE = path.join(ROOT, 'memory', 'schedule.json');
 const running = new Set();
+let timer = null;
+const cron = require('./cron');
+const DEFAULT_TIMEZONE = process.env.EXELYN_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 const DAYS = { minggu: 0, sunday: 0, senin: 1, monday: 1, selasa: 2, tuesday: 2, rabu: 3, wednesday: 3, kamis: 4, thursday: 4, jumat: 5, friday: 5, sabtu: 6, saturday: 6 };
 
 function load() {
@@ -21,7 +24,12 @@ function save(jobs) {
 }
 
 function parse(text) {
-  const raw = String(text || '').toLowerCase();
+  const raw = String(text || '').toLowerCase().trim();
+  const cronText = raw.startsWith('cron:') ? raw.slice(5).trim() : raw;
+  if (/^[\w*/,\-?]+(?:\s+[\w*/,\-?]+){4,5}$/.test(cronText)) {
+    cron.parse(cronText);
+    return { type: 'cron', expression: cronText, timezone: DEFAULT_TIMEZONE };
+  }
   const time = raw.match(/(?:pukul|jam|at)?\s*(\d{1,2})[:.](\d{2})/);
   const hour = time ? Number(time[1]) : 9;
   const minute = time ? Number(time[2]) : 0;
@@ -39,6 +47,10 @@ function parse(text) {
 function nextRun(schedule, from = Date.now()) {
   if (!schedule) return 0;
   if (schedule.type === 'interval') return from + schedule.everyMs;
+  if (schedule.type === 'cron') {
+    const value = cron.next(schedule.expression, new Date(from), schedule.timezone || DEFAULT_TIMEZONE);
+    return value ? value.getTime() : 0;
+  }
   const date = new Date(from);
   if (schedule.type === 'weekly') {
     date.setHours(schedule.hour || 0, schedule.minute || 0, 0, 0);
@@ -54,9 +66,12 @@ function nextRun(schedule, from = Date.now()) {
 
 function add(text, task, options = {}) {
   const schedule = parse(text);
+  const timezone = options.timezone || DEFAULT_TIMEZONE;
+  if (schedule.type === 'cron') schedule.timezone = timezone;
   const job = {
     id: `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
     scheduleText: String(text || '').trim(),
+    timezone,
     task: String(task || '').trim(),
     schedule,
     channel: options.channel || '',
@@ -135,9 +150,20 @@ async function runDue(options = {}) {
 }
 
 function start(options = {}) {
-  const timer = setInterval(() => runDue(options).catch(() => {}), 30000);
+  if (timer) return timer;
+  timer = setInterval(() => runDue(options).catch(() => {}), Math.max(5000, Number(options.intervalMs) || 30000));
   timer.unref?.();
   return timer;
 }
 
-module.exports = { FILE, parse, nextRun, add, list, remove, mark, update, pause, resume, history, runDue, start };
+function stop() {
+  if (timer) clearInterval(timer);
+  timer = null;
+  return { ok: true };
+}
+
+function started() {
+  return Boolean(timer);
+}
+
+module.exports = { FILE, DEFAULT_TIMEZONE, parse, nextRun, add, list, remove, mark, update, pause, resume, history, runDue, start, stop, started };
