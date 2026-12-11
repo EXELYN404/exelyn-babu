@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./assets/banner.svg" alt="EXELYN AGENT — banner TUI" width="472">
+<img src="./assets/banner-tui.svg" alt="EXELYN AGENT — banner TUI" width="472">
 
 # EXELYN BABU
 
