@@ -48,7 +48,7 @@ exelyn-babu           # TUI
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.14.0/install-v2.14.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.14.1/install-v2.14.1.sh | bash
 ```
 
 From source:
@@ -73,7 +73,7 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/ins
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.14.0/install-v2.14.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.14.1/install-v2.14.1.sh | bash
 ```
 
 For a source checkout:
