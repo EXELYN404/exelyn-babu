@@ -14,6 +14,7 @@ const {
 } = require('./text');
 const { renderBanner, compactBanner } = require('./banner');
 const TuiRenderer = require('../ui/TuiRenderer');
+const { highlightCodeLine } = require('../ui/syntax');
 const { stripSystemPromptLeak } = require('../utils/prompt_leak');
 
 const CREW_COLORS = {
@@ -165,39 +166,6 @@ function renderInline(text) {
   out = out.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, (_, pre, italic) => pre + c.italicText(c.text(italic)));
   out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => `${c.text(label)} ${c.faint(`(${url})`)}`);
   return out;
-}
-
-const CODE_KEYWORDS = new Set([
-  'const', 'let', 'var', 'function', 'return', 'if', 'else', 'for', 'while', 'class', 'new',
-  'import', 'from', 'export', 'default', 'async', 'await', 'try', 'catch', 'throw', 'finally',
-  'def', 'lambda', 'None', 'True', 'False', 'and', 'or', 'not', 'in', 'is', 'with', 'as',
-  'echo', 'cd', 'npm', 'npx', 'node', 'git', 'sudo', 'curl', 'bash', 'sh', 'fi', 'then', 'do', 'done',
-]);
-
-function codeTokenStyle(token) {
-  if (/^\/\/|^#|^--/.test(token)) return c.faint(token);
-  if (/^["'`]/.test(token)) return c.success(token);
-  if (/^\d/.test(token)) return c.brandAlt(token);
-  if (CODE_KEYWORDS.has(token)) return c.brand(token);
-  return c.muted(token);
-}
-
-function highlightCodeLine(line, lang) {
-  const source = String(line == null ? '' : line);
-  if (lang === 'diff') {
-    if (source.startsWith('+')) return c.success(source);
-    if (source.startsWith('-')) return c.error(source);
-    if (source.startsWith('@@')) return c.brandAlt(source);
-    return c.muted(source);
-  }
-  const pattern = /(\/\/[^\n]*|#[^\n]*|--[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:const|let|var|function|return|if|else|for|while|class|new|import|from|export|default|async|await|try|catch|throw|finally|def|lambda|None|True|False|and|or|not|in|is|with|as|echo|cd|npm|npx|node|git|sudo|curl|bash|sh|fi|then|do|done)\b|\b\d+(?:\.\d+)?\b|[{}()[\];,])/g;
-  return source
-    .split(pattern)
-    .map((part, index) => {
-      if (!part) return '';
-      return index % 2 === 0 ? c.accent(part) : codeTokenStyle(part);
-    })
-    .join('');
 }
 
 function renderCodeBlock(codeLines, lang, width) {
@@ -489,7 +457,12 @@ function renderMessage(message, width, state) {
     return renderThinking(message, width, state);
   }
 
-  if (message.role === 'assistant' || message.role === 'plan') {
+  if (message.role === 'activity') {
+    const lines = Array.isArray(message.lines) && message.lines.length
+      ? message.lines
+      : String(displayContent || '').split('\n');
+    bodyLines = lines.filter(Boolean).map((line) => c.muted(line));
+  } else if (message.role === 'assistant' || message.role === 'plan') {
     bodyLines = renderMarkdown(displayContent || '', innerWidth);
   } else if (message.role === 'diff') {
     bodyLines = message.diff
@@ -576,6 +549,11 @@ function renderMessage(message, width, state) {
     bg = TuiRenderer.colors.block;
     label = `${c.fg(accent)}${glyphs.crew} ${message.name || 'Crew'}${c.reset}`;
     meta = time ? c.faint(time) : '';
+  } else if (message.role === 'activity') {
+    accent = palette.info;
+    bg = TuiRenderer.colors.blockAlt;
+    label = c.info(`${glyphs.dot} activity`);
+    meta = message.streaming ? c.faint('live') : '';
   }
 
   return TuiRenderer.renderBlock({ width, accent, bg, label, meta, bodyLines, bottomMeta });
@@ -597,6 +575,7 @@ function messageCacheKey(message, width, state) {
     message.streaming ? 1 : 0,
     message.expanded ? 1 : 0,
     message.toolStatus || '',
+    message.startedAt || 0,
     message.approval ? `${message.approval.status || ''}|${message.approval.index ?? -1}|${(message.approval.selected || []).join(',')}` : '',
     message.diff ? `${message.diff.added || 0}|${message.diff.removed || 0}|${(message.diff.hunks || []).length}` : '',
     message.content == null ? 0 : String(message.content).length,

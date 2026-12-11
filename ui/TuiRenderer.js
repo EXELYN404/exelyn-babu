@@ -1,6 +1,7 @@
 'use strict';
 
 const { c, palette, glyphs, lineWithBg } = require('../tui/theme');
+const { highlightCodeLine, detectLanguage } = require('./syntax');
 const {
   visibleWidth,
   truncateAnsi,
@@ -126,7 +127,7 @@ function asText(value) {
   }
 }
 
-function pushTextLines(lines, text, width, maxLines, color, numbered = false) {
+function pushTextLines(lines, text, width, maxLines, color, numbered = false, lang = '') {
   const rows = String(text == null ? '' : text).replace(/\r/g, '').split('\n');
   const shown = rows.slice(0, maxLines);
   const numberWidth = String(rows.length).length;
@@ -136,18 +137,22 @@ function pushTextLines(lines, text, width, maxLines, color, numbered = false) {
       : '';
     const available = Math.max(8, width - visibleWidth(prefix));
     const wrapped = wrapText(stripAnsi(shown[index]), available, { preserveWhitespace: true });
-    for (const chunk of (wrapped.length ? wrapped : [''])) lines.push(`${prefix}${color(chunk)}`);
+    for (const chunk of (wrapped.length ? wrapped : [''])) {
+      lines.push(`${prefix}${lang ? highlightCodeLine(chunk, lang) : color(chunk)}`);
+    }
   }
   if (rows.length > maxLines) lines.push(c.faint(`… ${rows.length - maxLines} baris lagi`));
 }
 
-function pushDiffLines(lines, text, marker, width, maxLines, color) {
+function pushDiffLines(lines, text, marker, width, maxLines, color, lang = '') {
   const rows = String(text == null ? '' : text).replace(/\r/g, '').split('\n').slice(0, maxLines);
   for (const row of rows) {
     const prefix = `${color(marker)} `;
     const available = Math.max(8, width - visibleWidth(prefix));
     const wrapped = wrapText(stripAnsi(row), available, { preserveWhitespace: true });
-    for (const chunk of (wrapped.length ? wrapped : [''])) lines.push(`${prefix}${color(chunk)}`);
+    for (const chunk of (wrapped.length ? wrapped : [''])) {
+      lines.push(`${prefix}${lang ? highlightCodeLine(chunk, lang) : color(chunk)}`);
+    }
   }
 }
 
@@ -165,7 +170,7 @@ function previewBody(message, width, expanded) {
     if (file) lines.push(`${c.faint('file')} ${c.strong(file)}`);
     if (content) {
       lines.push(c.faint('─── kode ───'));
-      pushTextLines(lines, content, width, max, c.text, true);
+      pushTextLines(lines, content, width, max, c.text, true, detectLanguage(file));
     } else if (result) {
       pushTextLines(lines, result, width, max, c.muted);
     }
@@ -179,8 +184,9 @@ function previewBody(message, width, expanded) {
     if (file) lines.push(`${c.faint('file')} ${c.strong(file)}`);
     if (oldText || newText) {
       lines.push(c.faint('─── diff ───'));
-      if (oldText) pushDiffLines(lines, oldText, '-', width, Math.max(4, Math.floor(max / 2)), c.error);
-      if (newText) pushDiffLines(lines, newText, '+', width, Math.max(4, Math.floor(max / 2)), c.success);
+      const lang = detectLanguage(file);
+      if (oldText) pushDiffLines(lines, oldText, '-', width, Math.max(4, Math.floor(max / 2)), c.error, lang);
+      if (newText) pushDiffLines(lines, newText, '+', width, Math.max(4, Math.floor(max / 2)), c.success, lang);
     }
     return lines;
   }
@@ -199,7 +205,8 @@ function previewBody(message, width, expanded) {
 
   if (['read_file', 'read_json', 'head_file', 'tail_file'].includes(name) && result) {
     lines.push(c.faint(`─── ${name} ───`));
-    pushTextLines(lines, result, width, max, c.muted, true);
+    const file = asText(argValue(args, 'path', 'file', 'filename', 'target'));
+    pushTextLines(lines, result, width, max, c.muted, true, detectLanguage(file));
     return lines;
   }
 
@@ -240,9 +247,14 @@ function renderToolCard(message, width, state = {}) {
   const inner = blockInnerWidth(width);
   const status = message.toolStatus || 'running';
   const accent = status === 'failed' ? colors.errorAccent : status === 'done' ? colors.toolAccent : palette.brand;
+  const liveSeconds = status === 'running' && message.startedAt
+    ? Math.max(0, (Date.now() - message.startedAt) / 1000)
+    : null;
   const duration = message.durationMs != null
     ? ` • ${(message.durationMs / 1000).toFixed(1)}s`
-    : status !== 'running' ? ' • 0.0s' : '';
+    : liveSeconds != null
+      ? ` • ${liveSeconds.toFixed(1)}s live`
+      : status !== 'running' ? ' • 0.0s' : '';
   const expanded = message.expanded === false ? false : Boolean(message.expanded) || status === 'failed';
   const preview = previewBody(message, inner, expanded);
   const hasPreview = preview.length > 0;
@@ -260,6 +272,8 @@ function renderToolCard(message, width, state = {}) {
   const bodyLines = [];
   if (hasPreview) {
     bodyLines.push(...preview);
+  } else if (status === 'running') {
+    bodyLines.push(c.faint('berjalan… menunggu output'));
   } else if (expanded) {
     const result = String(message.result || '').trim();
     if (result) {

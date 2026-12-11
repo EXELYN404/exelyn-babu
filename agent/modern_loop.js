@@ -913,6 +913,19 @@ async function executeWithTimeout(name, args, ctx) {
   }
 }
 
+function toolContext(ctx, state, id, tool, step) {
+  return {
+    ...ctx,
+    state,
+    onToolOutput: (chunk, stream) => {
+      if (!ctx.onEvent) return;
+      const text = String(chunk == null ? '' : chunk).slice(0, 4000);
+      if (!text) return;
+      ctx.onEvent({ type: 'tool_output', id, tool, chunk: text, stream: stream || 'stdout', step });
+    },
+  };
+}
+
 const EDIT_TOOLS = new Set(['write_file', 'edit_file', 'append_file', 'prepend_file', 'write_json', 'replace_in_files']);
 
 function diagnosticText(diagnostics) {
@@ -1150,7 +1163,7 @@ async function runJson(input, ctx = {}) {
     let result;
     let ok = true;
     try {
-      result = await executeWithTimeout(spec.name, args, { ...ctx, state });
+      result = await executeWithTimeout(spec.name, args, toolContext(ctx, state, toolId, spec.name, step));
     } catch (err) {
       ok = false;
       result = `ERROR: ${redactSecrets(err.message)}`;
@@ -1551,7 +1564,7 @@ async function runNative(input, ctx = {}) {
       }
       const executed = await Promise.all(prepared.map(async (item) => {
         try {
-          const result = await executeWithTimeout(item.spec.name, item.args, { ...ctx, state });
+          const result = await executeWithTimeout(item.spec.name, item.args, toolContext(ctx, state, item.call.id, item.spec.name, step));
           return { ...item, ok: true, result, durationMs: Date.now() - item.startedAt };
         } catch (err) {
           return { ...item, ok: false, result: `ERROR: ${redactSecrets(err.message)}`, durationMs: Date.now() - item.startedAt };
@@ -1633,7 +1646,7 @@ async function runNative(input, ctx = {}) {
       let result;
       let ok = true;
       try {
-        result = await executeWithTimeout(spec.name, args, { ...ctx, state });
+        result = await executeWithTimeout(spec.name, args, toolContext(ctx, state, toolId, spec.name, step));
       } catch (err) {
         ok = false;
         result = `ERROR: ${redactSecrets(err.message)}`;

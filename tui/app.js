@@ -31,7 +31,7 @@ const { contextInfo, compactMessages } = require('../utils/context');
 const workingMemory = require('../utils/working_memory');
 
 const ROOT = path.resolve(__dirname, '..');
-const INTERNAL_EVENT_TYPES = new Set(['guardrail', 'judge', 'todo_gate', 'verification', 'diagnostics', 'skill_created', 'skill_updated']);
+const INTERNAL_EVENT_TYPES = new Set(['guardrail', 'judge', 'todo_gate', 'verification', 'diagnostics', 'skill_created', 'skill_updated', 'skill_installed', 'ci_wait', 'ci_failure']);
 const HISTORY_FILE = path.join(ROOT, 'memory', 'tui_history.json');
 
 const SHORTCUTS = [
@@ -199,6 +199,7 @@ class App {
     this.showThinking = true;
     this.thinkingMessage = null;
     this.thinkingStartedAt = 0;
+    this.activityMessage = null;
     this.toolMessages = new Map();
     this.pendingApproval = null;
     this.waitingForUser = false;
@@ -661,7 +662,7 @@ class App {
       ...message,
     };
     this.session.messages.push(entry);
-    this.state.messages.push(entry);
+    if (this.state.messages !== this.session.messages) this.state.messages.push(entry);
     if (this.session.title === 'Sesi baru' && entry.role === 'user') {
       this.session.title = sessions.deriveTitle(entry.content);
       this.state.status.sessionTitle = this.session.title;
@@ -765,6 +766,7 @@ class App {
     this.plan = [];
     this.thinkingMessage = null;
     this.thinkingStartedAt = 0;
+    this.activityMessage = null;
     this.toolMessages.clear();
     this.state.busyLabel = `menghubungi ${features.currentProvider()}`;
 
@@ -925,6 +927,7 @@ class App {
         this.busy = false;
         this.state.busy = false;
         try { this.finishThinking(); } catch {}
+        try { this.finishActivity(); } catch {}
         let logs = [];
         try { logs = this.capture.stop(); } catch {}
         try { this.mergeActivity(logs); } catch {}
@@ -1010,6 +1013,57 @@ class App {
     this.dirty = true;
   }
 
+  pushActivity(text, kind = 'info') {
+    const value = stripSystemPromptLeak(String(text == null ? '' : text).replace(/\s+/g, ' ').trim());
+    if (!value) return;
+    if (!this.activityMessage) {
+      this.activityMessage = this.addMessage({ role: 'activity', content: '', lines: [], streaming: true });
+    }
+    const mark = kind === 'error' ? '✗' : kind === 'warn' ? '!' : kind === 'ok' ? '✓' : '·';
+    this.activityMessage.lines.push(`${mark} ${value}`);
+    if (this.activityMessage.lines.length > 10) this.activityMessage.lines.shift();
+    this.activityMessage.content = this.activityMessage.lines.join('\n');
+    this.dirty = true;
+  }
+
+  finishActivity() {
+    if (!this.activityMessage) return;
+    this.activityMessage.streaming = false;
+    this.activityMessage = null;
+    this.dirty = true;
+  }
+
+  internalEventLine(event) {
+    const one = (value, max = 180) => truncateAnsi(String(value == null ? '' : value).replace(/\s+/g, ' ').trim(), max);
+    switch (event.type) {
+      case 'guardrail':
+        return { text: `${event.kind || 'guardrail'}${event.message ? `: ${one(event.message)}` : ''}`, kind: event.kind === 'hard_stop' ? 'error' : 'warn' };
+      case 'judge':
+        return { text: event.ok ? `judge lolos${event.reason ? `: ${one(event.reason)}` : ''}` : `judge menolak: ${one(event.reason || 'bukti belum cukup')}`, kind: event.ok ? 'ok' : 'warn' };
+      case 'todo_gate':
+        return { text: one(event.message || 'todo belum selesai'), kind: 'warn' };
+      case 'verification': {
+        const first = String(event.output || '').split('\n').find((line) => line.trim());
+        return { text: `${event.ok ? 'verifikasi lulus' : 'verifikasi gagal'}: ${one(event.command || '')}${first ? ` · ${one(first, 100)}` : ''}`, kind: event.ok ? 'ok' : 'error' };
+      }
+      case 'diagnostics': {
+        const count = Array.isArray(event.diagnostics) ? event.diagnostics.length : 0;
+        const first = count ? event.diagnostics[0] : null;
+        return { text: `diagnostik ${event.file || ''}${count ? `: ${count}${first?.message ? ` · ${one(first.message, 100)}` : ''}` : `: ${one(event.message || 'ok')}`}`, kind: event.ok === false ? 'warn' : 'info' };
+      }
+      case 'skill_created':
+      case 'skill_updated':
+      case 'skill_installed':
+        return { text: `skill ${event.type.split('_').pop()}: ${one(event.name || event.skill || '')}`, kind: 'ok' };
+      case 'ci_wait':
+        return { text: `CI menunggu: ${one(event.message || event.status || '')}`, kind: 'info' };
+      case 'ci_failure':
+        return { text: `CI gagal: ${one(event.message || event.status || '')}`, kind: 'error' };
+      default:
+        return null;
+    }
+  }
+
   runThinking(args) {
     const value = String(args || '').trim().toLowerCase();
     if (!value || value === 'menu') {
@@ -1044,6 +1098,8 @@ class App {
       return;
     }
     if (INTERNAL_EVENT_TYPES.has(event.type)) {
+      const line = this.internalEventLine(event);
+      if (line) this.pushActivity(line.text, line.kind);
       if (this.traceId) {
         try { require('../agent/trace').append(this.traceId, event); } catch {}
       }
@@ -1053,6 +1109,7 @@ class App {
     if (event.type === 'start') {
       this.thinkingMessage = null;
       this.thinkingStartedAt = 0;
+      this.activityMessage = null;
       this.state.busyLabel = event.direct ? 'menjawab langsung' : `merencanakan · max ${event.maxSteps} langkah`;
     } else if (event.type === 'thinking' || event.type === 'thought') {
       const thought = stripSystemPromptLeak(String(event.text || '').trim());
@@ -1078,25 +1135,42 @@ class App {
         toolId: event.id,
         toolStatus: 'running',
         startedAt: Date.now(),
+        result: '',
       });
       this.toolMessages.set(event.id, message);
       this.state.busyLabel = `menjalankan ${event.tool}`;
+    } else if (event.type === 'tool_output') {
+      const message = this.toolMessages.get(event.id);
+      if (message) {
+        const chunk = String(event.chunk || '');
+        if (chunk) {
+          message.result = `${message.result || ''}${chunk}`;
+          if (message.result.length > 20000) message.result = message.result.slice(-20000);
+          message.toolStatus = 'running';
+          message.toolStream = event.stream || 'stdout';
+          this.state.busyLabel = `output ${event.tool || 'tool'} · ${message.result.length} char`;
+        }
+      }
+      this.dirty = true;
     } else if (event.type === 'tool_result') {
       const message = this.toolMessages.get(event.id);
       if (message) {
         message.toolStatus = event.ok ? 'done' : 'failed';
         message.durationMs = event.durationMs || 0;
-        message.result = String(event.result || '');
+        const result = String(event.result || '');
+        if (result) message.result = result;
         message.toolArgs = event.args && typeof event.args === 'object' ? event.args : message.toolArgs;
         message.content = this.formatToolArgs(event.args);
       }
       this.state.busyLabel = event.ok ? `selesai ${event.tool}` : `gagal ${event.tool}`;
     } else if (event.type === 'parallel_start') {
       const tasks = Array.isArray(event.tasks) ? event.tasks : [];
+      this.pushActivity(`parallel ${tasks.length} subagent`, 'info');
       this.showToast(`Parallel: ${tasks.length} subagent`, 'info', 3000);
       this.state.busyLabel = `parallel ${tasks.length} subagent`;
     } else if (event.type === 'parallel_done') {
       const results = Array.isArray(event.results) ? event.results : [];
+      this.pushActivity(`parallel selesai: ${results.filter((item) => item.ok).length}/${results.length}`, 'ok');
       this.showToast(`Parallel selesai: ${results.filter((item) => item.ok).length}/${results.length}`, 'success', 3500);
     } else if (event.type === 'todo') {
       this.todos = Array.isArray(event.todos) ? event.todos : [];
@@ -1113,8 +1187,10 @@ class App {
       this.addMessage({ role: 'system', content: `Goal turn ${event.round}: ${event.reason || 'melanjutkan'}` });
       this.state.busyLabel = `goal turn ${event.round}`;
     } else if (event.type === 'loop_tick') {
+      this.pushActivity(`loop tick ${event.tick}`, 'info');
       this.showToast(`Loop tick ${event.tick}`, 'info', 3000);
     } else if (event.type === 'loop_result') {
+      this.pushActivity(`loop tick ${event.tick}: ${event.ok ? 'ok' : 'gagal'}`, event.ok ? 'ok' : 'warn');
       this.showToast(`Loop tick ${event.tick}: ${event.ok ? 'ok' : 'gagal'}`, event.ok ? 'success' : 'warn', 3500);
     } else if (event.type === 'budget_stop') {
       const summary = event.budget

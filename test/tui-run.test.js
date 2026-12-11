@@ -84,3 +84,27 @@ test('assistant_reset clears streamed partial content', () => {
   assert.equal(app.assistantMessage.content, '');
   assert.equal(app.promptLeakBlocked, false);
 });
+
+test('tool_output events update a running tool card before it finishes', () => {
+  const app = makeApp();
+  app.handleAgentEvent({ type: 'tool_start', id: 't1', tool: 'run_command', args: { command: 'npm test' } });
+  const message = app.toolMessages.get('t1');
+  app.handleAgentEvent({ type: 'tool_output', id: 't1', tool: 'run_command', chunk: 'baris satu\n', stream: 'stdout' });
+  assert.equal(message.toolStatus, 'running');
+  assert.match(message.result, /baris satu/);
+  app.handleAgentEvent({ type: 'tool_output', id: 't1', tool: 'run_command', chunk: 'baris dua\n', stream: 'stdout' });
+  assert.match(message.result, /baris satu\nbaris dua/);
+  app.handleAgentEvent({ type: 'tool_result', id: 't1', tool: 'run_command', ok: true, result: 'exit=0\nbaris satu\nbaris dua', durationMs: 12 });
+  assert.equal(message.toolStatus, 'done');
+  assert.match(message.result, /exit=0/);
+});
+
+test('internal agent events are written to a live activity card', () => {
+  const app = makeApp();
+  app.handleAgentEvent({ type: 'guardrail', kind: 'recovery', message: 'melanjutkan otomatis 12 langkah' });
+  const activity = app.session.messages.find((message) => message.role === 'activity');
+  assert.ok(activity);
+  assert.match(activity.content, /recovery/);
+  assert.match(activity.content, /melanjutkan otomatis/);
+  assert.equal(activity.streaming, true);
+});
