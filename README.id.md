@@ -31,6 +31,7 @@ Sebagian besar agent berhenti saat command selesai. Exelyn dibangun untuk bagian
 - **Konteks repo hybrid.** Auto-context menggabungkan path/simbol, isi file, dan indeks semantik, lalu memilih enam file terbaik. Referensi eksplisit tetap bisa dipakai (`@file:path:10-40`, `@folder:path`, `@diff`, `@staged`, `@url:...`). Output tool lama dipangkas, dan kompaksi terjadi di batas task tanpa kehilangan plan atau bukti.
 - **Skill intelligence.** 723 skill kurasi dipilih dengan BM25, trigger task/path, dan filter tool/profile. Prompt hanya memuat ringkasan; `skill_view` dan `invoke_skill` memuat prosedur lengkap saat dibutuhkan, dan `skill_run` menjalankan script pendukung dengan approval.
 - **Pekerjaan web terverifikasi.** Task web memakai task frame, audit sumber, dan pengecekan render Chromium di 390/768/1440 px. Gate menahan jawaban final sampai temuan high diperbaiki.
+- **Telemetri Telegram live.** Balasan Telegram menampilkan thinking, aktivitas tool, output terminal, dan jawaban final secara streaming dengan edit HTML ter-throttle, reasoning yang bisa dilipat, dan pagination otomatis di bawah batas 4.096 karakter.
 - **Cepat dan pulih dengan batas.** Prompt cache, watchdog token pertama, fallback provider, pemangkasan output, dan critic deterministik menjaga turn normal tetap cepat. Recovery dibatasi, butuh bukti baru, dan melaporkan blocker alih-alih looping.
 - **Provider-agnostic, local-first.** Provider hosted, Ollama lokal, dan server OpenAI-compatible memakai alur yang sama. Kunci disimpan di vault lokal; sandbox Docker opsional.
 
