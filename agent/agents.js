@@ -33,7 +33,9 @@ function parse(text, file) {
     name,
     description: String(meta.description || ''),
     model: String(meta.model || ''),
-    tools: Array.isArray(meta.tools) ? meta.tools : null,
+    tools: Array.isArray(meta.tools) ? meta.tools : (meta.tools ? String(meta.tools).split(',').map((item) => item.trim()).filter(Boolean) : null),
+    skills: Array.isArray(meta.skills) ? meta.skills : (meta.skills ? String(meta.skills).split(',').map((item) => item.trim()).filter(Boolean) : []),
+    maxSteps: Number(meta.max_steps || meta.maxSteps) || 0,
     approval: String(meta.approval || 'inherit'),
     body: body.trim(),
     file,
@@ -44,7 +46,9 @@ function dirs(ctx = {}) {
   const list = [];
   if (ctx.agentsDir) list.push(ctx.agentsDir);
   list.push(path.join(ROOT, '.exelyn', 'agents'));
+  list.push(path.join(ROOT, '.agents', 'agents'));
   list.push(path.join(process.env.HOME || ROOT, '.config', 'exelyn', 'agents'));
+  list.push(path.join(process.env.HOME || ROOT, '.agents', 'agents'));
   return Array.from(new Set(list));
 }
 
@@ -78,6 +82,8 @@ function format(agent) {
     `@${agent.name}${agent.description ? ` · ${agent.description}` : ''}`,
     agent.model ? `model: ${agent.model}` : '',
     agent.tools?.length ? `tools: ${agent.tools.join(', ')}` : '',
+    agent.skills?.length ? `skills: ${agent.skills.join(', ')}` : '',
+    agent.maxSteps ? `max_steps: ${agent.maxSteps}` : '',
     agent.approval !== 'inherit' ? `approval: ${agent.approval}` : '',
     '',
     agent.body,

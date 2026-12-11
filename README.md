@@ -53,7 +53,7 @@ The installer selects the right package, installs into `~/.local/share/exelyn-ba
 To pin a release instead:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.7.0/install-v2.7.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.8.0/install-v2.8.0.sh | bash
 ```
 
 ### From source
@@ -112,13 +112,14 @@ exelyn-babu --help
 ## Features
 
 - **Menyelesaikan pekerjaan, bukan hanya menjawab.** Agent menyusun rencana, menjalankan tool, memverifikasi hasil, dan melanjutkan dengan strategi baru saat menemui blocker. Turn panjang tetap dibatasi langkah, budget, dan checkpoint.
-- **Skill intelligence.** 719 skill kurasi dari pustaka publik dipilih dengan BM25, trigger task, dan filter tool/profile. Prompt hanya memuat ringkasan; `skill_view` dan `invoke_skill` memuat prosedur lengkap saat dibutuhkan.
+- **Skill intelligence.** 719 skill kurasi dari pustaka publik dipilih dengan BM25, trigger task, trigger path, dan filter tool/profile. Prompt hanya memuat ringkasan; `skill_view` dan `invoke_skill` memuat prosedur lengkap, sedangkan `skill_run` menjalankan script pendukung di folder skill dengan approval.
 - **Tool discovery yang dapat dipercaya.** `tool_search`, `tool_describe`, dan `tool_call` membuat model menemukan tool yang tepat, melihat skema, dan menjalankan batch dengan validasi argumen wajib.
 - **Paralel dan tahan gangguan.** Read-only berjalan paralel; penulisan independen dapat berjalan bersamaan setelah approval. Turn yang terputus dipulihkan dari checkpoint lokal.
 - **Memori yang belajar.** Setiap catatan punya sumber, keyakinan, dan masa berlaku. Reviewer mempelajari turn sukses maupun gagal, lalu memperbarui memory atau skill tanpa mengulang kesalahan yang sama.
-- **Otonomi dengan kendali.** Job, Kanban, delegasi, cron, dan batch berjalan lokal; hasil, transcript, steering, budget, policy, dan approval tetap terlihat dan dapat dihentikan.
-- **Cepat di terminal nyata.** Cache prompt, watchdog token pertama, fallback provider, pemotongan konteks yang mempertahankan hasil terbaru, dan profil model gratis menjaga latensi tetap rendah.
-- **Aman secara default.** Approval untuk write/command, sandbox Docker opsional, policy path/command/tool, redaksi secret, serta audit lokal.
+- **Otonomi dengan kendali.** Job, Kanban, delegasi, cron, dan batch berjalan lokal; hasil, transcript, steering, budget, policy, dan approval tetap terlihat dan dapat dihentikan. Delegasi menerima skema output JSON dan memvalidasi hasil subagent sebelum dikembalikan ke parent.
+- **Konteks yang sadar isi dan otomatis.** Workspace dipindai otomatis untuk file yang relevan dengan permintaan, lalu snippet terbaik dimasukkan ke prompt tanpa perlu mengetik `@file`. Referensi eksplisit tetap tersedia: `@file:path`, `@file:path:10-40`, `@folder:path`, `@diff`, `@staged`, dan `@url:https://...`. Output tool lama dipangkas lebih dulu, lalu konteks besar diringkas otomatis tanpa mengulang pekerjaan yang sudah selesai.
+- **Cepat di terminal nyata.** Cache prompt, watchdog token pertama, fallback provider, pemangkasan output tool, kondensasi bertahap, dan profil model gratis menjaga latensi tetap rendah. Critic berjalan deterministik secara default sehingga tidak menambah panggilan model di setiap turn.
+- **Aman secara default.** Approval untuk write/command, analisis risiko untuk perintah destruktif dan eksfiltrasi kredensial, sandbox Docker opsional, policy path/command/tool, redaksi secret, serta audit lokal.
 - **Kualitas yang dapat diukur.** Impact-aware tests, replay/fork, undo/redo, security pack, SBOM, dan benchmark gate sebelum rilis.
 - **Model-agnostic.** Provider hosted, Ollama lokal, dan server OpenAI-compatible memakai alur yang sama.
 
@@ -286,7 +287,8 @@ These features are local-first and work without a hosted service.
 - **Policy engine.** `.exelyn/policy.json` can deny or require approval for tools, command regexes, paths, and risk classes. Every decision is appended to `.exelyn/audit/policy.jsonl`, and approval decisions are handled by the normal TUI or remote approval queue.
 - **Memory provenance.** Each durable note records its source, confidence, verification time, and optional expiry. Expired notes are excluded from prompts; `/memory doctor` reports stale, low-confidence, duplicate, and expired entries, and `/memory prune` removes expired entries.
 - **Contract blackboard.** `/blackboard add <title> | <prompt> | <criterion1;criterion2>` creates a task. Workers submit output and evidence; `review` only approves when all acceptance checks pass. Tasks can run through the durable delegation engine.
-- **Fast turns.** Chat and read-only turns skip the extra judge model call; mutating coding turns still get the independent check. MCP discovery runs in the background after a short 300 ms window instead of blocking every step. Judge results are cached for repeated answers.
+- **Fast turns.** Chat and read-only turns skip the extra judge model call; mutating coding turns still get the independent check. MCP discovery runs in the background after a short 300 ms window instead of blocking every step. Judge results are cached for repeated answers. Old tool output is pruned before condensation, and the critic is deterministic unless explicitly enabled, so normal turns do not pay for an extra model call.
+- **Bounded recovery.** Repeated action-gate/protocol blockers stop after two observations, recovery extensions require new evidence, and total recovery is capped (`EXELYN_RECOVERY_MAX_TOTAL`, default 64). A stuck task no longer spends dozens of extra model calls before reporting a blocker.
 - **Benchmark gate.** `/benchmark run` stores latency, token, and pass-rate results. `/benchmark baseline` records the current run as the baseline. `npm run benchmark:gate` fails when pass rate drops or latency/token use regresses beyond the configured threshold.
 
 ## Configuration
@@ -362,10 +364,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v2.7.0):
+To pin a release instead (example: v2.8.0):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.7.0/install-v2.7.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.8.0/install-v2.8.0.sh | bash
 ```
 
 For a Git checkout:
