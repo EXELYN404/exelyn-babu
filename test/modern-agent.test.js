@@ -681,20 +681,158 @@ test('simple chat streams its answer without duplicating the final text', async 
   }
 });
 
-test('modern loop hard-stops a blocked repeated write instead of filling the turn', async () => {
+test('modern loop recovers after a blocked repeated write and finishes with a new approach', async () => {
   const workspace = tempWorkspace();
   const events = [];
+  const repeated = '{"action":"write_file","args":{"path":"landing.html","content":"<html></html>"}}';
   const result = await loop.run('Buat landing page.', {
     workspace,
-    maxSteps: 12,
+    maxSteps: 20,
+    judge: false,
+    codingGate: false,
+    lsp: false,
+    autoSkills: false,
     autoApprove: true,
     onEvent: (event) => events.push(event),
-    callModel: fakeModel(Array.from({ length: 12 }, () => (
-      '{"action":"write_file","args":{"path":"landing.html","content":"<html></html>"}}'
-    ))),
+    callModel: fakeModel([
+      repeated,
+      repeated,
+      repeated,
+      repeated,
+      repeated,
+      repeated,
+      '{"action":"write_file","args":{"path":"landing.html","content":"<html><body>baru</body></html>"}}',
+      '{"action":"final","answer":"Landing page selesai dibuat dengan pendekatan baru."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.blocked, undefined);
+  assert.match(result.output, /pendekatan baru/);
+  assert.ok(events.some((event) => event.type === 'recovery'));
+  assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'hard_stop'));
+  assert.match(fs.readFileSync(path.join(workspace, 'landing.html'), 'utf8'), /baru/);
+});
+
+test('modern loop reports a blocker only after recovery attempts are exhausted', async () => {
+  const workspace = tempWorkspace();
+  const events = [];
+  const repeated = '{"action":"write_file","args":{"path":"landing.html","content":"<html></html>"}}';
+  const result = await loop.run('Buat landing page.', {
+    workspace,
+    maxSteps: 20,
+    judge: false,
+    codingGate: false,
+    lsp: false,
+    autoSkills: false,
+    autoApprove: true,
+    recoveryAttempts: 2,
+    onEvent: (event) => events.push(event),
+    callModel: fakeModel(Array.from({ length: 20 }, () => repeated)),
   });
   assert.equal(result.blocked, true);
-  assert.equal(result.retryable, false);
+  assert.equal(result.retryable, true);
+  assert.ok(events.filter((event) => event.type === 'recovery' && event.kind === 'repeat').length >= 2);
   assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'hard_stop'));
-  assert.ok(events.filter((event) => event.type === 'tool_start').length < 12);
+});
+
+test('native loop recovers from a repeated tool and completes the task', async () => {
+  const provider = require('../provider/router');
+  const workspace = tempWorkspace();
+  const original = {
+    chat: provider.chat,
+    currentProvider: provider.currentProvider,
+  };
+  let call = 0;
+  provider.currentProvider = () => 'nvidia';
+  provider.chat = async () => {
+    call += 1;
+    if (call <= 6) {
+      return {
+        content: null,
+        tool_calls: [{
+          id: `call-${call}`,
+          type: 'function',
+          function: { name: 'write_file', arguments: JSON.stringify({ path: 'landing.html', content: '<html></html>' }) },
+        }],
+      };
+    }
+    if (call === 7) {
+      return {
+        content: null,
+        tool_calls: [{
+          id: 'call-7',
+          type: 'function',
+          function: { name: 'write_file', arguments: JSON.stringify({ path: 'landing.html', content: '<html><body>native baru</body></html>' }) },
+        }],
+      };
+    }
+    return { content: 'Landing page native selesai.', tool_calls: [] };
+  };
+  const events = [];
+  try {
+    const result = await loop.runNative('Buat landing page.', {
+      workspace,
+      maxSteps: 20,
+      judge: false,
+      codingGate: false,
+      lsp: false,
+      autoSkills: false,
+      autoApprove: true,
+      onEvent: (event) => events.push(event),
+    });
+    assert.equal(result.success, true);
+    assert.equal(result.blocked, undefined);
+    assert.match(result.output, /native selesai/);
+    assert.ok(events.some((event) => event.type === 'recovery'));
+    assert.match(fs.readFileSync(path.join(workspace, 'landing.html'), 'utf8'), /native baru/);
+  } finally {
+    provider.chat = original.chat;
+    provider.currentProvider = original.currentProvider;
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('modern loop recovers from a failure hard stop by switching strategy', async () => {
+  const workspace = tempWorkspace();
+  const events = [];
+  const result = await loop.run('Perbaiki dua file yang hilang.', {
+    workspace,
+    maxSteps: 20,
+    judge: false,
+    codingGate: false,
+    lsp: false,
+    autoSkills: false,
+    autoApprove: true,
+    failureHardStop: true,
+    failureHardStopAfter: 2,
+    onEvent: (event) => events.push(event),
+    callModel: fakeModel([
+      '{"action":"read_file","args":{"path":"hilang-a.txt"}}',
+      '{"action":"read_file","args":{"path":"hilang-b.txt"}}',
+      '{"action":"write_file","args":{"path":"hasil.txt","content":"berhasil"}}',
+      '{"action":"final","answer":"File hasil.txt sudah dibuat setelah recovery."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.blocked, undefined);
+  assert.match(result.output, /setelah recovery/);
+  assert.ok(events.some((event) => event.type === 'recovery' && event.kind === 'failure'));
+  assert.match(fs.readFileSync(path.join(workspace, 'hasil.txt'), 'utf8'), /berhasil/);
+});
+
+test('modern loop retries a transient model error instead of stopping', async () => {
+  let calls = 0;
+  const result = await loop.runJson('Jawab task ini.', {
+    maxSteps: 10,
+    judge: false,
+    callModel: async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('timeout sementara');
+      return '{"action":"final","answer":"Selesai setelah model pulih."}';
+    },
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.blocked, undefined);
+  assert.match(result.output, /model pulih/);
+  assert.equal(calls, 2);
 });

@@ -16,9 +16,16 @@ function hasMutation(state = {}) {
     || (state.observations || []).some((item) => MUTATING.test(String(item.tool || '')));
 }
 
+function hasPassingVerification(state = {}) {
+  const latest = [...(state.observations || [])].reverse().find((item) => item.tool === 'verify');
+  return Boolean(latest && /^Verifikasi lulus/i.test(String(latest.result || '')));
+}
+
 function shouldEvaluate(state, ctx = {}) {
+  const fast = ctx.judgeFast !== false && process.env.EXELYN_JUDGE_FAST !== '0';
   if (!enabled(ctx) || ctx.isSubagent || ctx.planOnly || ctx.judgeFast === false) return false;
   if ((state.steps || []).length < Math.max(1, Number(process.env.EXELYN_JUDGE_MIN_STEPS) || 2)) return false;
+  if (fast && hasPassingVerification(state)) return false;
   if (ctx.judgeChat === false && !hasMutation(state) && !state.judgeFeedback) return false;
   return true;
 }
@@ -110,4 +117,4 @@ async function evaluate(state, answer, ctx = {}) {
   return verdict;
 }
 
-module.exports = { enabled, shouldEvaluate, hasMutation, judgeModel, buildPrompt, parseVerdict, evaluate };
+module.exports = { enabled, shouldEvaluate, hasMutation, hasPassingVerification, judgeModel, buildPrompt, parseVerdict, evaluate };

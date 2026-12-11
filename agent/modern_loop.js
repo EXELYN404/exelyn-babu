@@ -433,7 +433,7 @@ function canRecover(state, ctx) {
 
 function extendBudget(state, ctx, maxSteps) {
   const configuredRounds = ctx.autoContinueRounds ?? process.env.EXELYN_RECOVERY_ROUNDS;
-  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : 2;
+  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : 4;
   if ((state.recoveryRounds || 0) >= rounds) return maxSteps;
   if (!canRecover(state, ctx)) return maxSteps;
   state.recoveryRounds = (state.recoveryRounds || 0) + 1;
@@ -450,6 +450,97 @@ function extendBudget(state, ctx, maxSteps) {
     });
   }
   return next;
+}
+
+const TERMINAL_MODEL_ERROR = /^(?:Model error:\s*)?(?:Semua provider|Tidak ada provider|Kuota harian provider|Provider .* gagal)/i;
+
+function isTerminalModelError(message) {
+  return TERMINAL_MODEL_ERROR.test(String(message || '').trim());
+}
+
+function recoveryLimit(ctx = {}) {
+  const configured = ctx.recoveryAttempts ?? process.env.EXELYN_RECOVERY_ATTEMPTS;
+  const value = Number(configured);
+  return Number.isFinite(value) && value > 0 ? Math.min(20, value) : 6;
+}
+
+function recoveryDirectiveText(details, attempt, max) {
+  return [
+    `[RECOVERY OTOMATIS ${attempt}/${max}]`,
+    `Pendekatan sebelumnya tidak bisa dilanjutkan: ${details.reason}`,
+    details.tool ? `Tool ${details.tool} dengan argumen yang sama diblokir untuk sisa turn.` : '',
+    'Jangan mengulang tool, perintah, atau argumen yang sama. Jangan berhenti dan jangan menjawab final selama task belum selesai.',
+    'Pilih langkah berbeda: tool lain, argumen berbeda, baca error, perbaiki file, atau tulis rencana baru lalu jalankan.',
+    'Task tetap aktif. Lanjutkan sampai todo selesai dan verifikasi lulus; kalau ada blocker nyata, jelaskan bukti teknisnya.',
+  ].filter(Boolean).join('\n');
+}
+
+function switchRecoveryModel(state, ctx, step) {
+  if (ctx.recoveryModelSwitch === false || typeof ctx.callModel === 'function') return '';
+  const current = ctx.model || provider.getModel('default');
+  const next = provider.nextModel(current, { provider: provider.currentProvider() });
+  if (!next || next === current) return '';
+  ctx.model = next;
+  state.observations.push({
+    step,
+    tool: 'recovery',
+    args: { model: next },
+    result: `Model dialihkan ke ${next} untuk memecah loop.`,
+  });
+  return next;
+}
+
+function recover(state, ctx, step, details = {}) {
+  const limit = recoveryLimit(ctx);
+  const attempt = (state.recoveryAttempts || 0) + 1;
+  state.recoveryAttempts = attempt;
+  if (attempt > limit) {
+    state.recoveryExhausted = true;
+    return false;
+  }
+  state.mustAct = true;
+  state.recoveryDirective = recoveryDirectiveText(details, attempt, limit);
+  if (Array.isArray(details.messages)) details.messages.push({ role: 'user', content: state.recoveryDirective });
+  if (details.tool && details.args) guardrails.block(state.guard, details.tool, details.args);
+  const switched = switchRecoveryModel(state, ctx, step);
+  if (ctx.onEvent) {
+    ctx.onEvent({
+      type: 'recovery',
+      kind: details.kind || 'strategy',
+      attempt,
+      max: limit,
+      tool: details.tool || null,
+      model: switched || null,
+      message: `Mencoba pendekatan lain (${attempt}/${limit})${switched ? ` dengan ${switched}` : ''}.`,
+      step,
+    });
+  }
+  return true;
+}
+
+function ensureRecoveryBudget(state, ctx, step, maxSteps) {
+  if (ctx.maxSteps) return maxSteps;
+  const configuredMin = Number(ctx.recoveryMinSteps ?? process.env.EXELYN_RECOVERY_MIN_STEPS);
+  const minRemaining = Number.isFinite(configuredMin) && configuredMin > 0 ? configuredMin : 6;
+  if (maxSteps - step >= minRemaining) return maxSteps;
+  const configuredExtra = Number(ctx.autoContinueSteps ?? process.env.EXELYN_RECOVERY_STEPS);
+  const extra = Number.isFinite(configuredExtra) && configuredExtra > 0 ? configuredExtra : 12;
+  const next = Math.min(200, maxSteps + extra);
+  if (next > maxSteps && ctx.onEvent) {
+    ctx.onEvent({
+      type: 'recovery',
+      kind: 'budget',
+      message: `Menambah ${next - maxSteps} langkah agar task bisa selesai.`,
+      step,
+    });
+  }
+  return next;
+}
+
+function resetRecovery(state) {
+  state.recoveryAttempts = 0;
+  state.recoveryDirective = '';
+  state.recoveryExhausted = false;
 }
 
 async function completionGate(state, ctx, step, answer = '') {
@@ -584,6 +675,7 @@ ${codingGuard.buildPromptBlock(state, ctx, effectiveRequest(state)) || ''}
 
 STATUS EKSEKUSI
 ${state.mustAct ? 'TASK BELUM SELESAI. Jangan jawab final. Panggil tool untuk memperbaiki dan verifikasi hasilnya.' : 'Belum ada status gagal yang aktif.'}
+${state.recoveryDirective ? `\n${state.recoveryDirective}` : ''}
 ${state.lastFailure ? `Kegagalan terakhir: ${state.lastFailure.tool} — ${cap(state.lastFailure.result, 700)}` : ''}
 ${state.judgeFeedback ? `Judge menolak jawaban final sebelumnya:\n${cap(state.judgeFeedback, 1200)}` : ''}
 
@@ -809,6 +901,10 @@ function isHardStopReason(reason) {
   return /^(?:Model error:|Semua provider(?: native)? gagal\.|Tidak ada provider|Kuota harian provider habis|Provider .* gagal|Budget |Hard stop:|Tool .* diblokir)/i.test(String(reason || '').trim());
 }
 
+function isRecoverableStopReason(reason) {
+  return /^(?:Hard stop:|Tool .* diblokir)/i.test(String(reason || '').trim());
+}
+
 function budgetReason(ctx) {
   if (!ctx || !ctx.budget || typeof ctx.budget.check !== 'function') return '';
   const result = ctx.budget.check();
@@ -832,9 +928,11 @@ function blockerReport(state, reason) {
     files.length ? `File yang sudah disentuh: ${files.join(', ')}` : '',
     /^Budget /i.test(String(reason || ''))
       ? 'Budget turn tercapai. Status task dan checkpoint sudah disimpan; naikkan limit dengan /budget atau lanjutkan di turn berikutnya.'
-      : isHardStopReason(reason)
-        ? 'Task dihentikan karena provider/model gagal. Status task, file aktif, dan langkah terakhir sudah disimpan; perbaiki provider lalu lanjutkan.'
-        : 'Batas otonomi tercapai. Status task, file aktif, dan langkah terakhir sudah disimpan; turn berikutnya melanjutkan dari titik ini tanpa mengulang pekerjaan yang selesai.',
+      : isRecoverableStopReason(reason)
+        ? `Agent sudah mencoba ${state.recoveryAttempts || 0} pendekatan lain tetapi belum menemukan langkah yang berhasil. Status task, file aktif, dan langkah terakhir sudah disimpan; turn berikutnya melanjutkan dari titik ini.`
+        : isHardStopReason(reason)
+          ? 'Task dihentikan karena provider/model gagal. Status task, file aktif, dan langkah terakhir sudah disimpan; perbaiki provider lalu lanjutkan.'
+          : 'Batas otonomi tercapai. Status task, file aktif, dan langkah terakhir sudah disimpan; turn berikutnya melanjutkan dari titik ini tanpa mengulang pekerjaan yang selesai.',
   ].filter(Boolean).join('\n');
 }
 
@@ -856,7 +954,7 @@ async function finishBlocked(state, ctx, reason) {
   return {
     success: true,
     blocked: true,
-    retryable: !isHardStopReason(reason),
+    retryable: !isHardStopReason(reason) || isRecoverableStopReason(reason),
     error: reason,
     output,
     steps: state.steps,
@@ -928,6 +1026,7 @@ function toolContext(ctx, state, id, tool, step) {
 }
 
 const EDIT_TOOLS = new Set(['write_file', 'edit_file', 'append_file', 'prepend_file', 'write_json', 'replace_in_files']);
+const RECOVERY_PROGRESS_TOOLS = new Set([...EDIT_TOOLS, 'run_command', 'run_script', 'git_commit', 'git_push', 'delete_file']);
 
 function diagnosticText(diagnostics) {
   return diagnostics
@@ -987,6 +1086,9 @@ async function runJson(input, ctx = {}) {
     mustAct: false,
     lastFailure: null,
     recoveryRounds: 0,
+    recoveryAttempts: 0,
+    recoveryDirective: '',
+    recoveryExhausted: false,
     turnId: ctx.turnId || ('turn-' + Date.now().toString(36)),
     startedAt,
   };
@@ -1055,6 +1157,10 @@ async function runJson(input, ctx = {}) {
     } catch (err) {
       const reason = `Model error: ${redactSecrets(err.message)}`;
       if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: reason, step });
+      if (!isTerminalModelError(reason) && recover(state, ctx, step, { reason, kind: 'model' })) {
+        maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
+        continue;
+      }
       return finishBlocked(state, ctx, reason);
     }
 
@@ -1142,6 +1248,10 @@ async function runJson(input, ctx = {}) {
       });
       if (previousSucceeded) state.lastFailure = null;
       if (repeat.hardStop) {
+        if (recover(state, ctx, step, { reason: repeat.message, kind: 'repeat', tool: spec.name, args })) {
+          maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
+          continue;
+        }
         return finishBlocked(state, ctx, repeat.message);
       }
       continue;
@@ -1196,7 +1306,10 @@ async function runJson(input, ctx = {}) {
     });
     if (ok) {
       state.lastFailure = null;
-      if (!NON_PROGRESS_TOOLS.has(spec.name)) state.mustAct = false;
+      if (!NON_PROGRESS_TOOLS.has(spec.name)) {
+        state.mustAct = false;
+        if (RECOVERY_PROGRESS_TOOLS.has(spec.name)) resetRecovery(state);
+      }
     } else {
       state.lastFailure = { tool: spec.name, args, result: cap(result, 900), step };
       state.mustAct = true;
@@ -1207,6 +1320,10 @@ async function runJson(input, ctx = {}) {
       if (failure.hardStop) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: failure.message, tool: spec.name, step });
     }
     if (failure.hardStop) {
+      if (recover(state, ctx, step, { reason: failure.message, kind: 'failure', tool: spec.name, args })) {
+        maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
+        continue;
+      }
       return finishBlocked(state, ctx, failure.message);
     }
   }
@@ -1381,6 +1498,9 @@ async function runNative(input, ctx = {}) {
     mustAct: false,
     lastFailure: null,
     recoveryRounds: 0,
+    recoveryAttempts: 0,
+    recoveryDirective: '',
+    recoveryExhausted: false,
     turnId: ctx.turnId || ('turn-' + Date.now().toString(36)),
     startedAt,
   };
@@ -1418,7 +1538,7 @@ async function runNative(input, ctx = {}) {
 
   const startStep = resume ? Math.max(1, Number(resume.step) + 1) : 1;
   if (resume) maxSteps = Math.max(maxSteps, startStep + Math.max(4, maxSteps - startStep + 1));
-  for (let step = startStep; step <= maxSteps; step++) {
+  agentLoop: for (let step = startStep; step <= maxSteps; step++) {
     if (step === maxSteps) maxSteps = extendBudget(state, ctx, maxSteps);
     for (const message of takeSteeringMessages(ctx)) messages.push(message);
     persistCheckpoint(state, ctx, step - 1, messages);
@@ -1478,6 +1598,10 @@ async function runNative(input, ctx = {}) {
     if (!response) {
       const reason = `Model error: ${redactSecrets(modelError?.message || 'tidak ada respons')}`;
       if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: reason, step });
+      if (!isTerminalModelError(reason) && recover(state, ctx, step, { reason, kind: 'model', messages })) {
+        maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
+        continue agentLoop;
+      }
       return finishBlocked(state, ctx, reason);
     }
 
@@ -1534,9 +1658,14 @@ async function runNative(input, ctx = {}) {
     });
     if (parallelReady) {
       const prepared = [];
+      let blockedHardStop = null;
       for (const call of nativeCalls) {
         const spec = tools.get(call.function.name);
         const args = parseToolArguments(call.function.arguments);
+        if (blockedHardStop) {
+          messages.push({ role: 'tool', tool_call_id: call.id, name: spec.name, tool_name: spec.name, content: 'Tidak dijalankan karena agent beralih ke pendekatan lain.' });
+          continue;
+        }
         const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
         if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
           const previous = guardrails.previous(state.guard, spec.name, args);
@@ -1548,12 +1677,27 @@ async function runNative(input, ctx = {}) {
           if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
           state.steps.push({ role: spec.name, status: previousSucceeded ? 'done' : 'blocked', ok: previousSucceeded, summary: cap(previousSucceeded ? 'Menggunakan hasil sebelumnya yang sudah sukses.' : repeat.message, 160) });
           if (previousSucceeded) state.lastFailure = null;
-          if (repeat.hardStop) return finishBlocked(state, ctx, repeat.message);
+          if (repeat.hardStop) {
+            blockedHardStop = { reason: repeat.message, tool: spec.name, args };
+            continue;
+          }
           continue;
         }
         prepared.push({ call, spec, args, startedAt: Date.now() });
-        if (ctx.budget && typeof ctx.budget.tool === 'function') ctx.budget.tool(spec.name);
-        if (ctx.onEvent) ctx.onEvent({ type: 'tool_start', id: call.id, tool: spec.name, args, risk: spec.risk, step });
+      }
+      if (blockedHardStop) {
+        for (const item of prepared) {
+          messages.push({ role: 'tool', tool_call_id: item.call.id, name: item.spec.name, tool_name: item.spec.name, content: 'Tidak dijalankan karena agent beralih ke pendekatan lain.' });
+        }
+        if (recover(state, ctx, step, { ...blockedHardStop, kind: 'repeat', messages })) {
+          maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
+          continue agentLoop;
+        }
+        return finishBlocked(state, ctx, blockedHardStop.reason);
+      }
+      for (const item of prepared) {
+        if (ctx.budget && typeof ctx.budget.tool === 'function') ctx.budget.tool(item.spec.name);
+        if (ctx.onEvent) ctx.onEvent({ type: 'tool_start', id: item.call.id, tool: item.spec.name, args: item.args, risk: item.spec.risk, step });
       }
       const executed = await Promise.all(prepared.map(async (item) => {
         try {
@@ -1575,7 +1719,10 @@ async function runNative(input, ctx = {}) {
         messages.push({ role: 'tool', tool_call_id: item.call.id, name: item.spec.name, tool_name: item.spec.name, content: `${cap(item.result, 10000)}${recovery}` });
         if (item.ok) {
           state.lastFailure = null;
-          if (!NON_PROGRESS_TOOLS.has(item.spec.name)) state.mustAct = false;
+          if (!NON_PROGRESS_TOOLS.has(item.spec.name)) {
+            state.mustAct = false;
+            if (RECOVERY_PROGRESS_TOOLS.has(item.spec.name)) resetRecovery(state);
+          }
         } else {
           state.lastFailure = { tool: item.spec.name, args: item.args, result: cap(item.result, 900), step };
           state.mustAct = true;
@@ -1584,10 +1731,16 @@ async function runNative(input, ctx = {}) {
           ctx.onEvent({ type: 'tool_result', id: item.call.id, tool: item.spec.name, ok: item.ok, result: item.result, args: item.args, durationMs: item.durationMs, step });
           if (failure.hardStop) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: failure.message, tool: item.spec.name, step });
         }
-        if (failure.hardStop) hardStop = failure.message;
+        if (failure.hardStop) hardStop = { reason: failure.message, tool: item.spec.name, args: item.args };
       }
       mergeDiscovered(state, ctx);
-      if (hardStop) return finishBlocked(state, ctx, hardStop);
+      if (hardStop) {
+        if (recover(state, ctx, step, { ...hardStop, kind: 'failure', messages })) {
+          maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
+          continue agentLoop;
+        }
+        return finishBlocked(state, ctx, hardStop.reason);
+      }
       continue;
     }
 
@@ -1618,6 +1771,10 @@ async function runNative(input, ctx = {}) {
         state.steps.push({ role: spec.name, status: previousSucceeded ? 'done' : 'blocked', ok: previousSucceeded, summary: cap(previousSucceeded ? 'Menggunakan hasil sebelumnya yang sudah sukses.' : repeat.message, 160) });
         if (previousSucceeded) state.lastFailure = null;
         if (repeat.hardStop) {
+          if (recover(state, ctx, step, { reason: repeat.message, kind: 'repeat', tool: spec.name, args, messages })) {
+            maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
+            continue agentLoop;
+          }
           return finishBlocked(state, ctx, repeat.message);
         }
         continue;
@@ -1663,7 +1820,10 @@ async function runNative(input, ctx = {}) {
       messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: `${cap(result, 10000)}${recovery}` });
       if (ok) {
         state.lastFailure = null;
-        if (!NON_PROGRESS_TOOLS.has(spec.name)) state.mustAct = false;
+        if (!NON_PROGRESS_TOOLS.has(spec.name)) {
+          state.mustAct = false;
+          if (RECOVERY_PROGRESS_TOOLS.has(spec.name)) resetRecovery(state);
+        }
       } else {
         state.lastFailure = { tool: spec.name, args, result: cap(result, 900), step };
         state.mustAct = true;
@@ -1671,6 +1831,10 @@ async function runNative(input, ctx = {}) {
       if (ctx.onEvent) ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok, result, args, durationMs, step });
       if (failure.hardStop) {
         if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: failure.message, tool: spec.name, step });
+        if (recover(state, ctx, step, { reason: failure.message, kind: 'failure', tool: spec.name, args, messages })) {
+          maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
+          continue agentLoop;
+        }
         return finishBlocked(state, ctx, failure.message);
       }
     }

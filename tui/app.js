@@ -31,7 +31,7 @@ const { contextInfo, compactMessages } = require('../utils/context');
 const workingMemory = require('../utils/working_memory');
 
 const ROOT = path.resolve(__dirname, '..');
-const INTERNAL_EVENT_TYPES = new Set(['guardrail', 'judge', 'todo_gate', 'verification', 'diagnostics', 'skill_created', 'skill_updated', 'skill_installed', 'ci_wait', 'ci_failure']);
+const INTERNAL_EVENT_TYPES = new Set(['guardrail', 'recovery', 'judge', 'todo_gate', 'verification', 'diagnostics', 'skill_created', 'skill_updated', 'skill_installed', 'ci_wait', 'ci_failure']);
 const HISTORY_FILE = path.join(ROOT, 'memory', 'tui_history.json');
 
 const SHORTCUTS = [
@@ -760,6 +760,7 @@ class App {
     this.planSteps = [];
     this.pendingPlan = null;
     this.turnStartedAt = Date.now();
+    this.turnLastActivity = this.turnStartedAt;
     this.turnEndedAt = null;
     this.steps = [];
     this.todos = [];
@@ -845,9 +846,13 @@ class App {
         budget: turnBudget,
         approve: (request) => this.requestApproval(request),
         onEvent: (event) => {
-          if (this.turnId === turnId) this.handleAgentEvent(event);
+          if (this.turnId === turnId) {
+            this.turnLastActivity = Date.now();
+            this.handleAgentEvent(event);
+          }
         },
         onToken: (token) => {
+          this.turnLastActivity = Date.now();
           turnBudget.add(token);
           if (this.turnId !== turnId || this.promptLeakBlocked || !assistant.streaming) return;
           const next = assistant.content + token;
@@ -867,13 +872,13 @@ class App {
           new Promise((_, reject) => {
             const arm = () => {
               timer = setTimeout(() => {
-                if (this.waitingForUser) {
+                if (this.waitingForUser || Date.now() - this.turnLastActivity < this.turnTimeoutMs) {
                   arm();
                   return;
                 }
                 timedOut = true;
                 this.cancelRequested = true;
-                reject(new Error(`Turn timeout setelah ${this.turnTimeoutLabel()}. Provider tidak merespons; coba lagi.`));
+                reject(new Error(`Turn timeout setelah ${this.turnTimeoutLabel()} tanpa aktivitas. Provider tidak merespons; coba lagi.`));
               }, this.turnTimeoutMs);
             };
             arm();
@@ -1038,6 +1043,8 @@ class App {
     switch (event.type) {
       case 'guardrail':
         return null;
+      case 'recovery':
+        return { text: one(event.message || 'menyesuaikan pendekatan...'), kind: 'info' };
       case 'judge':
         return { text: event.ok ? `judge lolos${event.reason ? `: ${one(event.reason)}` : ''}` : `judge menolak: ${one(event.reason || 'bukti belum cukup')}`, kind: event.ok ? 'ok' : 'warn' };
       case 'todo_gate':

@@ -63,6 +63,25 @@ test('judge rejects a weak final answer and the loop continues until it passes',
   }
 });
 
+test('judge skips the extra LLM call when verification already passed', () => {
+  const state = {
+    steps: [{ role: 'write_file', status: 'done' }, { role: 'run_command', status: 'done' }],
+    observations: [{ tool: 'verify', result: 'Verifikasi lulus: npm test' }],
+  };
+  assert.equal(judge.hasPassingVerification(state), true);
+  assert.equal(judge.shouldEvaluate(state, {}), false);
+  const failedLater = { ...state, observations: [...state.observations, { tool: 'verify', result: 'Verifikasi gagal: npm test (exit 1)' }] };
+  assert.equal(judge.hasPassingVerification(failedLater), false);
+  const previous = process.env.EXELYN_JUDGE_FAST;
+  process.env.EXELYN_JUDGE_FAST = '0';
+  try {
+    assert.equal(judge.shouldEvaluate(state, {}), true);
+  } finally {
+    if (previous == null) delete process.env.EXELYN_JUDGE_FAST;
+    else process.env.EXELYN_JUDGE_FAST = previous;
+  }
+});
+
 test('judge and LSP stay enabled even when old opt-out variables are set', () => {
   const judge = require('../agent/judge');
   const lsp = require('../agent/lsp');

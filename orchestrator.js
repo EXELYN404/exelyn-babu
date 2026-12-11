@@ -53,7 +53,7 @@ async function run(input, ctx = {}) {
     });
 
     const configuredAutoRounds = ctx.autoContinueRounds ?? process.env.EXELYN_AUTO_CONTINUE_ROUNDS;
-    const autoRounds = Number.isFinite(Number(configuredAutoRounds)) ? Math.max(0, Number(configuredAutoRounds)) : 1;
+    const autoRounds = Number.isFinite(Number(configuredAutoRounds)) ? Math.max(0, Number(configuredAutoRounds)) : 3;
     for (let round = 1; result?.blocked && result.retryable !== false && round <= autoRounds; round++) {
       if (ctx.autoContinue === false || (typeof ctx.isCancelled === 'function' && ctx.isCancelled())) break;
       if (ctx.onEvent) {
@@ -65,11 +65,23 @@ async function run(input, ctx = {}) {
       }
       const previous = {
         role: 'assistant',
-        content: `[STATUS TURN SEBELUMNYA — LANJUTKAN, JANGAN ULANG]\n${String(result.output || result.error || '').slice(0, 4000)}`,
+        content: [
+          `[RECOVERY ROUND ${round}/${autoRounds}] [STATUS TURN SEBELUMNYA — LANJUTKAN, JANGAN ULANG]`,
+          `Pendekatan sebelumnya belum menyelesaikan task: ${String(result.error || 'blocker').slice(0, 1200)}`,
+          'Jangan mengulang tool/argumen yang sama. Pilih pendekatan atau model lain, lalu lanjutkan sampai task benar-benar selesai.',
+          String(result.output || '').slice(0, 4000),
+        ].join('\n'),
       };
       const nextHistory = [...history, previous];
+      const recoveryModel = typeof ctx.callModel === 'function'
+        ? ctx.model
+        : require('./provider/router').nextModel(ctx.model || require('./provider/router').getModel('default'), {
+          provider: require('./provider/router').currentProvider(),
+        });
       result = await modernLoop.run(input, {
         ...ctx,
+        model: recoveryModel || ctx.model,
+        recoveryRound: round,
         history: nextHistory,
         sessionMessages: [...(Array.isArray(ctx.sessionMessages) ? ctx.sessionMessages : []), previous],
         memoryRelevant: relevant,
