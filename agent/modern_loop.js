@@ -727,6 +727,16 @@ async function finalAnswer(state, ctx, answer, options = {}) {
     text
   );
   const failed = (state.steps || []).filter((step) => step.status === 'failed');
+  let scratchInfo = null;
+  try {
+    const scratch = require('./workspace_scratch');
+    scratchInfo = scratch.status(state.turnId, ctx.workspace);
+    if (scratchInfo.exists) {
+      if (failed.length) scratch.keep(state.turnId, ctx.workspace);
+      else if (ctx.keepScratch !== true && ctx.autoScratch !== false) scratch.cleanup(state.turnId, ctx.workspace);
+      scratchInfo = scratch.status(state.turnId, ctx.workspace);
+    }
+  } catch {}
   for (const key of state.loadedSkills || []) {
     skills.recordOutcome(
       key,
@@ -759,6 +769,8 @@ async function finalAnswer(state, ctx, answer, options = {}) {
     savedFiles: state.savedFiles || [],
     workingMemory: state.workingMemory || null,
     observations: state.observations,
+    loadedSkills: Array.from(state.loadedSkills || []),
+    scratch: scratchInfo,
     diagnostics: state.diagnostics || [],
     judge: state.judgeVerdict || null,
     skill: createdSkill,
@@ -931,6 +943,7 @@ async function runJson(input, ctx = {}) {
     mustAct: false,
     lastFailure: null,
     recoveryRounds: 0,
+    turnId: ctx.turnId || ('turn-' + Date.now().toString(36)),
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
@@ -1281,6 +1294,7 @@ async function runNative(input, ctx = {}) {
     mustAct: false,
     lastFailure: null,
     recoveryRounds: 0,
+    turnId: ctx.turnId || ('turn-' + Date.now().toString(36)),
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
@@ -1638,6 +1652,7 @@ async function runSimpleChat(input, ctx = {}) {
     guard: null,
     autoSkills: Boolean(ctx.autoSkills),
     workingMemory: initialWorkingMemory(String(input || '').trim(), ctx),
+    turnId: ctx.turnId || ('turn-' + Date.now().toString(36)),
     startedAt,
   };
   const systemPrompt = buildSystemPrompt({
@@ -1703,6 +1718,15 @@ async function runSimpleChat(input, ctx = {}) {
 }
 
 async function run(input, ctx = {}) {
+  const hooks = require('./hooks');
+  const pre = await hooks.preTurn(input, ctx);
+  if (pre.block) return { success: false, error: pre.reason || 'Turn diblokir hook.', output: null, steps: [], observations: [] };
+  const result = await runInner(input, ctx);
+  hooks.postTurn(input, result, ctx);
+  return result;
+}
+
+async function runInner(input, ctx = {}) {
   if (isSimpleChat(input, ctx)) return runSimpleChat(input, ctx);
   const nativeEnabled = ctx.nativeTools !== false;
   if (

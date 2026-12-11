@@ -365,10 +365,19 @@ async function fetchUrl(args) {
 
 function memorySave(args) {
   const content = redactSecrets(String(args.content || '').trim());
-  if (!content) throw new Error('content wajib diisi.');
   const target = String(args.target || '').toLowerCase();
+  const requestedMode = String(args.mode || 'append').toLowerCase();
+  if (!content && requestedMode !== 'remove') throw new Error('content wajib diisi.');
   if (target === 'memory' || target === 'user') {
-    const mode = String(args.mode || 'append').toLowerCase();
+    const mode = requestedMode;
+    if (mode === 'patch') {
+      const saved = durableMemory.patch(target, args.old_text, content);
+      return `Dipatch di ${target === 'user' ? 'USER.md' : 'MEMORY.md'} (${saved.length}/${saved.limit}).`;
+    }
+    if (mode === 'remove') {
+      const saved = durableMemory.remove(target, args.old_text);
+      return `Dihapus dari ${target === 'user' ? 'USER.md' : 'MEMORY.md'} (${saved.length}/${saved.limit}).`;
+    }
     const saved = mode === 'replace'
       ? durableMemory.write(target, content)
       : durableMemory.append(target, content);
@@ -399,28 +408,15 @@ function memorySearch(args) {
 }
 
 function sessionSearch(args) {
-  const query = String(args.query || '').trim().toLowerCase();
+  const query = String(args.query || '').trim();
   if (!query) throw new Error('query wajib diisi.');
-  const dir = path.join(ROOT, 'memory', 'sessions');
-  if (!fs.existsSync(dir)) return 'Belum ada sesi tersimpan.';
-  const results = [];
-  for (const file of fs.readdirSync(dir).filter((name) => name.endsWith('.json'))) {
-    let session;
-    try {
-      session = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
-    } catch {
-      continue;
-    }
-    for (const message of session.messages || []) {
-      const content = String(message.content || '');
-      if (content.toLowerCase().includes(query)) {
-        results.push(`${session.title || session.id} · ${message.role}: ${content.replace(/\s+/g, ' ').slice(0, 300)}`);
-        if (results.length >= 10) break;
-      }
-    }
-    if (results.length >= 10) break;
-  }
-  return results.length ? results.join('\n') : 'Tidak ada sesi yang cocok.';
+  const index = require('./session_index');
+  const result = index.search(query, {
+    sessionId: args.session_id || args.sessionId || '',
+    offset: Number(args.offset) || 0,
+    limit: Number(args.limit) || 10,
+  });
+  return index.format(result);
 }
 
 function normalizeTodos(value) {
@@ -474,22 +470,22 @@ function skillView(args, ctx = {}) {
   return cap(`# ${skill.name}\n${skill.description}\n\n${skill.body}`, 12000);
 }
 
-function skillManage(args) {
-  const result = skills.manage(args);
+function skillManage(args, ctx = {}) {
+  const result = require('./skill_store').manage(args, { ...ctx, actor: ctx.actor || 'agent' });
   if (!result.ok) throw new Error(result.error || 'Skill manage gagal.');
-  const lines = result.results.map((item) => `${item.action} ${item.name || item.slug || ''}${item.file ? ` -> ${item.file}` : ''}`);
+  const lines = (result.results || []).map((item) => `${item.action} ${item.name || item.slug || ''}${item.file ? ` -> ${item.file}` : ''}`);
   return lines.join('\n');
 }
 
-function skillSave(args) {
-  const result = skills.save({
+function skillSave(args, ctx = {}) {
+  const result = require('./skill_store').save({
     name: args.name,
     description: args.description,
     tags: args.tags,
     content: args.content || args.body,
     version: args.version,
     author: args.author,
-  });
+  }, { ...ctx, actor: 'user' });
   if (!result.ok) throw new Error(result.error);
   return `Skill disimpan: ${result.skill.name} (${result.skill.slug})`;
 }
@@ -935,9 +931,14 @@ function todoClear(args, ctx) {
 }
 
 function skillDelete(args) {
-  const result = skills.remove(args.name || args.id || args.slug);
+  if (args.hard) {
+    const result = skills.remove(args.name || args.id || args.slug);
+    if (!result.ok) throw new Error(result.error);
+    return `Skill dihapus permanen: ${result.removed}`;
+  }
+  const result = require('./skill_store').archive(args.name || args.id || args.slug, 'skill_delete_tool');
   if (!result.ok) throw new Error(result.error);
-  return `Skill dihapus: ${result.removed}`;
+  return `Skill diarsipkan: ${result.archived} (bisa dipulihkan dengan /curator restore)`;
 }
 
 function skillSearch(args) {
@@ -969,6 +970,54 @@ function skillBundleView(args) {
   if (!result.ok) throw new Error(result.error);
   if (!result.skills.length) return `Bundle ${result.bundle.name} tidak punya skill yang terpasang.`;
   return result.skills.map((skill) => `# ${skill.name}\n${skill.body}`).join('\n\n---\n\n');
+}
+
+function scratchWrite(args, ctx = {}) {
+  const turnId = ctx.state?.turnId || ctx.turnId;
+  const result = require('./workspace_scratch').write(turnId, ctx.workspace, args.path, args.content);
+  return `Scratch file ditulis: ${result.relative} (${result.dir})`;
+}
+
+async function scratchRun(args, ctx = {}) {
+  const turnId = ctx.state?.turnId || ctx.turnId;
+  const cwd = args.cwd ? require('path').resolve(ctx.workspace || process.cwd(), args.cwd) : undefined;
+  const result = await require('./workspace_scratch').run(turnId, ctx.workspace, args.path, args.args || [], {
+    timeout: args.timeout,
+    command: args.command,
+    cwd,
+  });
+  const lines = [`exit ${result.code == null ? 'error' : result.code}`];
+  if (result.stdout) lines.push(`stdout:\n${result.stdout}`);
+  if (result.stderr) lines.push(`stderr:\n${result.stderr}`);
+  return lines.join('\n');
+}
+
+function scratchKeep(args, ctx = {}) {
+  const turnId = ctx.state?.turnId || ctx.turnId;
+  const result = require('./workspace_scratch').keep(turnId, ctx.workspace);
+  return `Scratch dipertahankan: ${result.dir}`;
+}
+
+function scratchCleanup(args, ctx = {}) {
+  const turnId = ctx.state?.turnId || ctx.turnId;
+  const result = require('./workspace_scratch').cleanup(turnId, ctx.workspace, { force: args.force === true });
+  return result.kept ? `Scratch dipertahankan: ${result.dir}` : `Scratch dibersihkan (${result.removed} file).`;
+}
+
+function scratchStatus(args, ctx = {}) {
+  const turnId = ctx.state?.turnId || ctx.turnId;
+  const result = require('./workspace_scratch').status(turnId, ctx.workspace);
+  if (!result.exists) return 'Scratch turn ini kosong.';
+  return `Scratch: ${result.dir}\nkeep=${result.keep}\nfiles:\n${result.files.join('\n') || '(none)'}`;
+}
+
+async function codeExec(args, ctx = {}) {
+  const result = await require('./code_exec').run(args.code, {
+    language: args.language,
+    timeout: args.timeout,
+    cwd: ctx.workspace,
+  });
+  return require('./code_exec').format(result);
 }
 
 function projectList() {
@@ -1407,7 +1456,7 @@ const BASE_TOOLS = [
   {
     name: 'memory_save',
     description: 'Simpan fakta/preferensi. target=memory untuk catatan agent, target=user untuk profil user; tanpa target masuk memory jangka panjang.',
-    args: '{"content":"...","target":"memory|user","mode":"append|replace","type":"fact","tags":["..."]}',
+    args: '{"content":"...","target":"memory|user","mode":"append|replace|patch|remove","old_text":"...","type":"fact","tags":["..."]}',
     risk: 'read',
     run: memorySave,
   },
@@ -1427,8 +1476,8 @@ const BASE_TOOLS = [
   },
   {
     name: 'session_search',
-    description: 'Cari percakapan lama di sesi tersimpan.',
-    args: '{"query":"..."}',
+    description: 'Cari percakapan lama di sesi tersimpan. Gunakan offset untuk hasil berikutnya.',
+    args: '{"query":"...","session_id":"...","offset":0,"limit":10}',
     risk: 'read',
     run: sessionSearch,
   },
@@ -1470,7 +1519,7 @@ const BASE_TOOLS = [
   {
     name: 'delegate_task',
     description: 'Serahkan subtask ke subagent dengan konteks terisolasi.',
-    args: '{"task":"...","max_steps":3,"tools":["read_file","search_files"]}',
+    args: '{"task":"...","max_steps":5,"tools":["read_file","search_files"],"tasks":[{"task":"...","model":"...","schema":{}}]}',
     risk: 'read',
     run: delegateTask,
   },
@@ -1788,12 +1837,19 @@ const EXTRA_TOOLS = [
   tool('memory_delete', 'memory', 'Hapus memory berdasarkan id. Butuh approval.', '{"id":"..."}', 'write', memoryDelete),
 
   tool('skill_manage', 'skills', 'Buat/ubah/hapus skill: create, edit, patch, delete, write_file, remove_file. Butuh approval.', '{"action":"create","name":"...","content":"---\\nname: ...\\ndescription: ...\\n---\\n# ...","category":"...","file_path":"references/...","file_content":"...","old_string":"...","new_string":"..."}', 'write', skillManage),
-  tool('skill_delete', 'skills', 'Hapus skill. Butuh approval.', '{"name":"..."}', 'write', skillDelete),
+  tool('skill_delete', 'skills', 'Arsipkan skill (hard=true untuk hapus permanen). Butuh approval.', '{"name":"...","hard":false}', 'write', skillDelete),
   tool('skill_search', 'skills', 'Cari skill berdasarkan teks.', '{"query":"...","limit":20}', 'read', skillSearch, { cache: false }),
   tool('skill_install', 'skills', 'Pasang skill dari katalog/URL/path. Butuh approval.', '{"source":"systematic-debugging"}', 'write', skillInstall),
   tool('skill_export', 'skills', 'Ekspor skill sebagai markdown.', '{"name":"..."}', 'read', skillExport, { cache: false }),
   tool('skill_bundle_list', 'skills', 'Daftar bundle skill.', '{}', 'read', skillBundleList, { cache: false }),
   tool('skill_bundle_view', 'skills', 'Baca semua skill dalam bundle.', '{"name":"engineering"}', 'read', skillBundleView, { cache: false }),
+
+  tool('scratch_write', 'file', 'Tulis file sementara di scratch turn ini. File scratch dibersihkan otomatis saat turn sukses.', '{"path":"test.js","content":"..."}', 'write', scratchWrite, { cache: false }),
+  tool('scratch_run', 'terminal', 'Jalankan file scratch turn ini (.js/.py/.sh) dan kembalikan stdout/stderr.', '{"path":"test.js","args":[],"timeout":120000}', 'exec', scratchRun, { cache: false }),
+  tool('scratch_keep', 'file', 'Pertahankan scratch turn ini (jangan dibersihkan otomatis).', '{}', 'read', scratchKeep, { cache: false }),
+  tool('scratch_cleanup', 'file', 'Bersihkan scratch turn ini. Hanya file yang dicatat manifest yang dihapus.', '{"force":false}', 'read', scratchCleanup, { cache: false }),
+  tool('scratch_status', 'file', 'Lihat file scratch turn ini.', '{}', 'read', scratchStatus, { cache: false }),
+  tool('code_exec', 'terminal', 'Jalankan potongan kode JavaScript/Python di sandbox lokal atau RPC eksternal. Butuh approval.', '{"language":"javascript","code":"...","timeout":30000}', 'exec', codeExec, { cache: false }),
 
   tool('todo_update', 'todo', 'Perbarui status/isi todo.', '{"id":1,"status":"done"}', 'read', todoUpdate, { cache: false }),
   tool('todo_clear', 'todo', 'Bersihkan todo list.', '{}', 'read', todoClear, { cache: false }),
@@ -2007,6 +2063,7 @@ const NATIVE_PROPERTIES = {
   old_string: { type: 'string', description: 'Teks lama untuk patch.' },
   new_string: { type: 'string', description: 'Teks pengganti untuk patch.' },
   operations: { type: 'array', items: { type: 'object' }, description: 'Batch operasi skill_manage.' },
+  hard: { type: 'boolean', description: 'Hapus skill permanen alih-alih mengarsipkan.' },
   destination: { type: 'string', description: 'Path tujuan.' },
   paths: { type: 'array', items: { type: 'string' }, description: 'Daftar path.' },
   folders: { type: 'array', items: { type: 'object' }, description: 'Daftar folder project.' },
@@ -2170,13 +2227,20 @@ async function execute(name, args, ctx = {}) {
   }
   const verdict = require('./access_policy').evaluate(name, normalized, ctx);
   if (verdict.decision === 'deny') throw new Error(verdict.reason);
+  const hooks = require('./hooks');
+  const preHook = await hooks.preToolUse(name, normalized, ctx);
+  if (preHook.block) throw new Error(preHook.reason || `Tool ${name} diblokir hook.`);
   const cacheable = tool.cache !== false && tool.risk === 'read';
   if (cacheable) {
     const hit = cache.getTool(name, normalized, ctx);
-    if (hit != null) return hit;
+    if (hit != null) {
+      hooks.postToolUse(name, normalized, hit, ctx);
+      return hit;
+    }
   }
   const raw = await tool.run(normalized, ctx);
   const result = cap(redactSecrets(raw == null ? '' : String(raw)), 12000);
+  hooks.postToolUse(name, normalized, result, ctx);
   if (cacheable) cache.setTool(name, normalized, ctx, result);
   if (tool.risk !== 'read') {
     if (tool.name.startsWith('skill_') || tool.name.startsWith('project_')) cache.clear();

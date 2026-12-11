@@ -91,6 +91,7 @@ function saveSession(session) {
     session.messages = session.messages.slice(-MAX_MESSAGES);
   }
   writeJson(path.join(SESSION_DIR, `${session.id}.json`), session);
+  try { require('../agent/session_index').appendSession(session); } catch {}
   const index = loadIndex();
   const entry = index.find((item) => item.id === session.id);
   const meta = {

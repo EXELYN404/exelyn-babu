@@ -43,6 +43,11 @@ const COMMANDS = [
   { name: 'thinking', aliases: ['think'], group: 'Agent', usage: '/thinking [on|off]', description: 'Sembunyikan/tampilkan thinking; default selalu aktif' },
   { name: 'compact', aliases: ['compress'], group: 'Agent', usage: '/compact', description: 'Ringkas riwayat sesi untuk menghemat context' },
   { name: 'rollback', aliases: ['checkpoints'], group: 'Agent', usage: '/rollback [id]', description: 'Lihat atau pulihkan checkpoint file' },
+  { name: 'goal', aliases: ['goals'], group: 'Agent', usage: '/goal [status|pause|resume|clear|gate <cmd>] <objective>', description: 'Goal lintas turn dengan judge dan quality gate' },
+  { name: 'loop', aliases: ['loops'], group: 'Agent', usage: '/loop [status|stop|pause|resume] <interval> <prompt>', description: 'Jalankan prompt berulang dengan stop condition' },
+  { name: 'scratch', aliases: [], group: 'Agent', usage: '/scratch [status|keep|cleanup]', description: 'Kelola scratch/verification workspace turn ini' },
+  { name: 'review', aliases: ['bg-review'], group: 'Agent', usage: '/review [pending|approve <id>|reject <id>]', description: 'Review memory/skill yang menunggu approval' },
+  { name: 'curator', aliases: ['skill-curator'], group: 'Tools', usage: '/curator [status|run|pin|unpin|lock|unlock|archive|restore|ledger|backups|rollback]', description: 'Rawat siklus hidup skill: stale, archive, pin, lock, ledger' },
   { name: 'approvals', aliases: ['approve'], group: 'Agent', usage: '/approvals', description: 'Alias mode persetujuan' },
 
   // Repository workflow

@@ -18,10 +18,13 @@ const MAX_SKILL_CONTENT = 100000;
 // changes so the agent never works from a stale skill list.
 let listCache = null;
 let listCacheFingerprint = null;
+let listFingerprintAt = 0;
+const LIST_FINGERPRINT_TTL = Math.max(500, Number(process.env.EXELYN_SKILL_SCAN_TTL_MS) || 2000);
 
 function invalidateListCache() {
   listCache = null;
   listCacheFingerprint = null;
+  listFingerprintAt = 0;
 }
 
 function statMtime(target) {
@@ -144,6 +147,7 @@ function readSkillFile(file) {
       failures: Number(meta.failures) || 0,
       quality: meta.quality == null || meta.quality === '' ? null : Number(meta.quality),
       lastUsed: meta.last_used || '',
+      createdBy: String(meta.created_by || ''),
       auto: String(meta.auto || '').toLowerCase() === 'true',
       body,
       content,
@@ -215,8 +219,12 @@ function legacySkills() {
 }
 
 function list() {
+  if (listCache && Date.now() - listFingerprintAt < LIST_FINGERPRINT_TTL) return listCache.slice();
   const fingerprint = listFingerprint();
-  if (listCache && listCacheFingerprint === fingerprint) return listCache.slice();
+  if (listCache && listCacheFingerprint === fingerprint) {
+    listFingerprintAt = Date.now();
+    return listCache.slice();
+  }
   const items = [];
   const seen = new Set();
   for (const item of installedFiles().map(readSkillFile).filter(Boolean)) {
@@ -232,6 +240,7 @@ function list() {
   }
   listCache = items.sort((a, b) => a.name.localeCompare(b.name));
   listCacheFingerprint = fingerprint;
+  listFingerprintAt = Date.now();
   return listCache.slice();
 }
 
@@ -292,6 +301,7 @@ function save(args = {}) {
     failures: args.failures != null ? Number(args.failures) : (onDisk?.failures || 0),
     quality: args.quality != null ? Number(args.quality) : (onDisk?.quality ?? 1),
     last_used: args.lastUsed || onDisk?.lastUsed || '',
+    created_by: args.createdBy || onDisk?.createdBy || 'user',
     auto: args.auto != null ? Boolean(args.auto) : Boolean(onDisk?.auto),
     category: targetCategory || '',
   };
@@ -418,11 +428,19 @@ function safeSupportPath(skill, filePath) {
   return path.join(path.dirname(skill.file), ...parts);
 }
 
-function manageOne(op = {}) {
+function manageOne(op = {}, ctx = {}) {
   const action = String(op.action || '').trim().toLowerCase();
   const name = String(op.name || '').trim();
   if (!action) return { ok: false, error: 'action wajib diisi.' };
   if (!name) return { ok: false, error: 'name wajib diisi.' };
+  const existing = find(name);
+  const store = require('./skill_store');
+  if (existing && store.isLocked(existing.slug)) {
+    return { ok: false, error: `Skill ${existing.name} terkunci. Buka lock lewat /curator unlock ${existing.slug}.` };
+  }
+  if (existing && ['patch', 'edit'].includes(action) && ctx.readSkills && !ctx.readSkills.has(existing.slug) && !ctx.forceSkillWrite) {
+    return { ok: false, error: `Read-before-write: panggil skill_view(${existing.slug}) sebelum ${action}.` };
+  }
   if (action === 'create' || action === 'edit') {
     const content = String(op.content || '').trim();
     if (!content) return { ok: false, error: 'content wajib diisi.' };
@@ -477,10 +495,11 @@ function manageOne(op = {}) {
   return { ok: false, error: `Action tidak dikenal: ${action}. Gunakan create, edit, patch, delete, write_file, remove_file.` };
 }
 
-function manage(args = {}) {
+function manage(args = {}, ctx = {}) {
   const operations = Array.isArray(args.operations) ? args.operations : [args];
   const snapshots = [];
   const results = [];
+  const scoped = { ...ctx, readSkills: ctx.readSkills || ctx.state?.loadedSkills };
   for (const op of operations) {
     const skill = find(op.name);
     snapshots.push({
@@ -489,7 +508,7 @@ function manage(args = {}) {
       content: skill?.file ? fs.readFileSync(skill.file, 'utf8') : null,
     });
     try {
-      results.push(manageOne(op));
+      results.push(manageOne(op, scoped));
     } catch (err) {
       results.push({ ok: false, error: err.message });
     }
@@ -537,6 +556,9 @@ function recordOutcome(key, outcome = 'view', note = '') {
   };
   fs.writeFileSync(skill.file, formatFrontmatter(nextMeta) + nextBody + '\n', 'utf8');
   invalidateListCache();
+  try {
+    require('./skill_store').bump(skill.slug, outcome === 'view' ? 'view' : 'use');
+  } catch {}
   return { ok: true, skill: readSkillFile(skill.file) };
 }
 
@@ -726,6 +748,7 @@ function autoCreate({ input, output, observations, steps, project, enabled = tru
       version: bumpVersion(existing.version),
       author: existing.author || 'Exelyn Babu',
       trigger: existing.trigger,
+      createdBy: 'agent',
       auto: true,
       quality: Number((successes / (successes + failureCount)).toFixed(2)),
       uses: existing.uses,
@@ -733,6 +756,9 @@ function autoCreate({ input, output, observations, steps, project, enabled = tru
       failures: failureCount,
       content: `${existing.body}${addition}`,
     });
+    if (result.ok) {
+      try { require('./skill_store').setProvenance(result.skill.slug, 'agent'); } catch {}
+    }
     return result.ok
       ? { created: false, updated: true, existing: true, name: result.skill.name, slug: result.skill.slug, file: result.skill.file }
       : { created: false, error: result.error };
@@ -744,12 +770,16 @@ function autoCreate({ input, output, observations, steps, project, enabled = tru
     tags: ['auto', 'procedural', project?.id || 'default'],
     trigger: title,
     author: 'Exelyn Babu',
+    createdBy: 'agent',
     auto: true,
     quality: failures.length ? Number((1 / (1 + failures.length)).toFixed(2)) : 1,
     successes: 1,
     failures: failures.length,
     content: body,
   });
+  if (result.ok) {
+    try { require('./skill_store').setProvenance(result.skill.slug, 'agent'); } catch {}
+  }
   return result.ok
     ? { created: true, name: result.skill.name, slug: result.skill.slug, file: result.skill.file }
     : { created: false, error: result.error };
@@ -774,6 +804,7 @@ module.exports = {
   HUB_FILE,
   BUNDLE_DIR,
   CATALOG_DIR,
+  invalidateListCache,
   slugify,
   parseFrontmatter,
   formatFrontmatter,

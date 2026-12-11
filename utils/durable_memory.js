@@ -57,6 +57,34 @@ function append(name, content) {
   return write(item.key, next);
 }
 
+function patch(name, oldText, newText) {
+  const item = target(name);
+  const needle = String(oldText || '').trim();
+  if (!needle) throw new Error('old_text wajib diisi.');
+  const current = read(item.key);
+  if (!current.includes(needle)) throw new Error(`old_text tidak ditemukan di ${item.title}.md.`);
+  const next = current.replace(needle, String(newText || '').trim());
+  return write(item.key, next);
+}
+
+function remove(name, oldText) {
+  const item = target(name);
+  const needle = String(oldText || '').trim();
+  if (!needle) throw new Error('old_text wajib diisi.');
+  const current = read(item.key);
+  const lines = current.split('\n');
+  const kept = lines.filter((line) => !line.toLowerCase().includes(needle.toLowerCase()));
+  if (kept.length === lines.length) throw new Error(`old_text tidak ditemukan di ${item.title}.md.`);
+  return write(item.key, kept.join('\n'));
+}
+
+function entries(name = 'memory') {
+  return read(name)
+    .split('\n')
+    .filter((line) => line.trim().startsWith('- '))
+    .map((line) => line.replace(/^\s*-\s*/, '').trim());
+}
+
 function status(name = 'memory') {
   const item = target(name);
   const content = read(item.key);
@@ -74,4 +102,4 @@ function promptBlock() {
   return parts.join('\n\n');
 }
 
-module.exports = { TARGETS, read, write, append, status, promptBlock };
+module.exports = { TARGETS, read, write, append, patch, remove, entries, status, promptBlock };
