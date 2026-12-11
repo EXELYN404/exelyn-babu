@@ -130,10 +130,13 @@ ATURAN:
   }
 
   try {
-    const model =
+    const configured =
       process.env.MODEL_THINKER ||
       process.env.EXELYN_MODEL ||
-      'exelyn-auto/free';
+      'nvidia/nemotron-3.5-lightning-30b-a3b';
+    const model = String(configured).toLowerCase() === 'exelyn-auto/free'
+      ? 'nvidia/nemotron-3.5-lightning-30b-a3b'
+      : configured;
     const result = await nvidia.chat(messages, {
       model,
       tools: buildTools(),

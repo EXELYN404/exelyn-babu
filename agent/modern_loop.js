@@ -86,6 +86,9 @@ function freeContext(input, ctx = {}) {
     next.toolTokenBudget = Math.min(Number(next.toolTokenBudget) || 6000, 6000);
   }
   next.skillLimit = Math.min(Number(next.skillLimit) || 2, 2);
+  // The free profile favors turnaround time: a second judge call is the largest
+  // avoidable latency after the model has already produced a verified answer.
+  if (next.judge !== true) next.judge = false;
   if (next.maxSteps == null && !process.env.EXELYN_MAX_STEPS) {
     next.maxSteps = isSmallTask(input, next) ? 16 : 24;
   }

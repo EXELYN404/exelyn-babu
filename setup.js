@@ -26,6 +26,73 @@ const c = {
 const rl  = readline.createInterface({ input: process.stdin, output: process.stdout });
 const ask = (q) => new Promise(resolve => rl.question(q, a => resolve(a.trim())));
 
+// Arrow-key picker for interactive terminals. Non-TTY runs keep the numeric
+// fallback so scripts and CI can still drive the wizard.
+async function select(label, items, options = {}) {
+  const defaultIndex = Math.max(0, Math.min(Number(options.defaultIndex) || 0, items.length - 1));
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    log(label);
+    items.forEach((item, index) => log(`  ${c.bold}${index + 1}.${c.reset} ${item.label}${item.hint ? ` ${c.dim}${item.hint}${c.reset}` : ''}`));
+    const input = await ask(`  Pilih [1-${items.length}]${options.defaultLabel ? ` atau Enter ${options.defaultLabel}` : ''}: `);
+    const picked = Number.parseInt(input, 10) - 1;
+    return Number.isInteger(picked) && picked >= 0 && picked < items.length ? picked : defaultIndex;
+  }
+
+  return new Promise((resolve) => {
+    const stdin = process.stdin;
+    const stdout = process.stdout;
+    const wasRaw = stdin.isRaw;
+    let index = defaultIndex;
+    rl.pause();
+    stdin.setRawMode(true);
+    stdin.resume();
+
+    const width = Math.max(24, Math.min(110, (stdout.columns || 80) - 2));
+    const fit = (text) => {
+      const plain = String(text);
+      return plain.length > width ? `${plain.slice(0, width - 1)}…` : plain;
+    };
+    const rows = items.length + 2;
+    const draw = (first = false) => {
+      if (!first) stdout.write(`\x1b[${rows}A`);
+      stdout.write(`${fit(label)}\x1b[K\n`);
+      items.forEach((item, itemIndex) => {
+        const mark = itemIndex === index ? `${c.cyan}›${c.reset}` : ' ';
+        stdout.write(`${mark} ${fit(item.label)}${item.hint ? `  ${c.dim}${fit(item.hint)}${c.reset}` : ''}\x1b[K\n`);
+      });
+      stdout.write(`${c.dim}↑↓ pilih · Enter konfirmasi · Esc batal${c.reset}\x1b[K\n`);
+    };
+    const cleanup = () => {
+      stdin.removeListener('data', onData);
+      if (stdin.isTTY) stdin.setRawMode(Boolean(wasRaw));
+      rl.resume();
+    };
+    const finish = (value) => {
+      cleanup();
+      stdout.write('\n');
+      resolve(value);
+    };
+    const onData = (buffer) => {
+      const key = buffer.toString();
+      if (key === '\u0003') {
+        cleanup();
+        stdout.write('\n');
+        process.exit(130);
+      }
+      if (key === '\r' || key === '\n') return finish(index);
+      if (key === '\u001b') return finish(-1);
+      if (key === '\u001b[A' || key === 'k') index = Math.max(0, index - 1);
+      else if (key === '\u001b[B' || key === 'j') index = Math.min(items.length - 1, index + 1);
+      else if (key === '\u001b[5~') index = Math.max(0, index - 10);
+      else if (key === '\u001b[6~') index = Math.min(items.length - 1, index + 10);
+      else return;
+      draw();
+    };
+    draw(true);
+    stdin.on('data', onData);
+  });
+}
+
 function clear()   { process.stdout.write('\x1bc'); }
 function nl()      { console.log(); }
 function log(msg)  { console.log(`  ${msg}`); }
@@ -118,7 +185,7 @@ async function testProvider(id, apiKey, model) {
 // ─── Provider list ────────────────────────────────────────────────
 const PROVIDERS = [
   { id: 'groq',       name: 'Groq',          free: true,  keyName: 'GROQ_API_KEY',       hint: 'console.groq.com → API Keys',           defaultModel: 'llama-3.3-70b-versatile',              models: ['llama-3.3-70b-versatile','llama-3.1-8b-instant','mixtral-8x7b-32768','deepseek-r1-distill-llama-70b'] },
-  { id: 'nvidia',     name: 'NVIDIA NIM',    free: true,  keyName: 'NVIDIA_API_KEY',     hint: 'build.nvidia.com → Get API Key',        defaultModel: 'exelyn-auto/free',                     testModel: 'nvidia/nemotron-3.5-bolt-e4b', models: ['exelyn-auto/free','meta/llama-3.3-70b-instruct','nvidia/nemotron-3.5-lightning-30b-a3b','nvidia/nemotron-3.5-bolt-e4b','poolside/laguna-xs-2.1'] },
+  { id: 'nvidia',     name: 'NVIDIA NIM',    free: true,  keyName: 'NVIDIA_API_KEY',     hint: 'build.nvidia.com → Get API Key',        defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b', testModel: 'nvidia/nemotron-3.5-bolt-e4b', models: ['nvidia/nemotron-3.5-lightning-30b-a3b','nvidia/nemotron-3.5-bolt-e4b','meta/llama-3.3-70b-instruct','poolside/laguna-xs-2.1'] },
   { id: 'openrouter', name: 'OpenRouter',    free: true,  keyName: 'OPENROUTER_API_KEY', hint: 'openrouter.ai → Keys',                  defaultModel: 'nvidia/nemotron-3-ultra-550b-a55b:free', models: ['nvidia/nemotron-3-ultra-550b-a55b:free','meta/muse-ember-1.1:free','scaledown/toolcall:free','nvidia/nemotron-3.5-lightning:free','google/gemma-4-31b-it:free','openrouter/free'] },
   { id: 'gemini',     name: 'Google Gemini', free: true,  keyName: 'GEMINI_API_KEY',     hint: 'aistudio.google.com → Get API Key',     defaultModel: 'gemini-2.5-flash',                     models: ['gemini-2.5-flash','gemini-2.0-flash','gemini-1.5-pro'] },
   { id: 'github',     name: 'GitHub Models', free: true,  keyName: 'GITHUB_TOKEN',       hint: 'github.com/settings/tokens → models:read', defaultModel: 'openai/gpt-4o-mini',                 models: ['openai/gpt-4o-mini','openai/gpt-4o','meta/llama-3.3-70b-instruct'] },
@@ -139,7 +206,7 @@ const CREW_AGENTS = [
 
 // ─── Install dependencies ──────────────────────────────────────────
 async function installDeps() {
-  header(1, 6, 'Install Dependencies');
+  header(1, 7, 'Install Dependencies');
   nl();
 
   // Cek node version
@@ -181,7 +248,7 @@ async function installDeps() {
 
 // ─── Identitas ────────────────────────────────────────────────────
 async function setupIdentity(env) {
-  header(2, 6, 'Identitas');
+  header(2, 7, 'Identitas');
   nl();
 
   const agentName = await ask(`  ${c.cyan}Nama agent${c.reset} ${c.dim}(default: Exelyn Babu)${c.reset}: `);
@@ -231,16 +298,16 @@ async function chooseMainModel(primary, apiKey, env) {
   if (!models.some((model) => model.id === primary.defaultModel)) {
     models.unshift({ id: primary.defaultModel, free: primary.free, tools: true, context: 0 });
   }
-  const limit = Math.min(models.length, 40);
-  log(`${c.bold}Model ${primary.name}${c.reset} ${c.dim}(${models.length} tersedia, gratis di atas)${c.reset}`);
-  for (let i = 0; i < limit; i++) {
-    const model = models[i];
-    log(`  ${c.bold}${i + 1}.${c.reset} ${c.cyan}${model.id.padEnd(42)}${c.reset} ${modelBadge(model)}`);
-  }
-  if (models.length > limit) dim(`  ... ${models.length - limit} model lainnya tidak ditampilkan`);
-  nl();
-  const input = await ask(`  Pilih model utama [1-${limit}] atau Enter default (${primary.defaultModel}): `);
-  const chosen = models[parseInt(input, 10) - 1] || models.find((model) => model.id === primary.defaultModel) || models[0];
+  const defaultModelIndex = Math.max(0, models.findIndex((model) => model.id === primary.defaultModel));
+  const chosenIndex = await select(
+    `${c.bold}Model ${primary.name}${c.reset} ${c.dim}(${models.length} tersedia, gratis di atas)${c.reset}`,
+    models.map((model) => ({
+      label: `${c.cyan}${model.id}${c.reset}`,
+      hint: modelBadge(model).replace(/\x1b\[[0-9;]*m/g, ''),
+    })),
+    { defaultIndex: defaultModelIndex, defaultLabel: `default ${primary.defaultModel}` }
+  );
+  const chosen = models[chosenIndex] || models.find((model) => model.id === primary.defaultModel) || models[0];
   if (chosen.tools === false) {
     warn('Model ini tidak melaporkan dukungan tools. Agent mungkin memakai protokol JSON yang lebih rapuh.');
   }
@@ -253,20 +320,22 @@ async function chooseMainModel(primary, apiKey, env) {
 
 // ─── Provider setup ───────────────────────────────────────────────
 async function setupProvider(env) {
-  header(3, 6, 'AI Provider');
+  header(3, 7, 'AI Provider');
   nl();
 
-  // Tampilkan list
-  PROVIDERS.forEach((p, i) => {
-    const badge   = p.free ? `${c.green}GRATIS${c.reset}` : `${c.yellow}BAYAR${c.reset} `;
-    const hasKey  = p.keyName ? !!env[p.keyName] : true;
-    const mark    = hasKey ? `${c.green}✓${c.reset}` : `${c.dim}○${c.reset}`;
-    log(`${mark} ${c.bold}${i+1}.${c.reset} ${c.cyan}${p.name.padEnd(16)}${c.reset} [${badge}]  ${c.dim}${p.id === 'groq' ? '⚡ Rekomendasi' : ''}${c.reset}`);
-  });
-
-  nl();
-  const choice  = await ask(`  ${c.bold}Pilih provider utama [1-${PROVIDERS.length}]: ${c.reset}`);
-  const primary = PROVIDERS[parseInt(choice) - 1] || PROVIDERS[0];
+  const providerIndex = await select(
+    `${c.bold}Pilih provider utama${c.reset}`,
+    PROVIDERS.map((provider) => {
+      const badge = provider.free ? `${c.green}GRATIS${c.reset}` : `${c.yellow}BAYAR${c.reset}`;
+      const hasKey = provider.keyName ? Boolean(env[provider.keyName]) : true;
+      return {
+        label: `${hasKey ? `${c.green}✓${c.reset}` : `${c.dim}○${c.reset}`} ${c.cyan}${provider.name}${c.reset}`,
+        hint: `[${badge}] ${provider.id === 'groq' ? '⚡ Rekomendasi' : provider.id}`,
+      };
+    }),
+    { defaultIndex: Math.max(0, PROVIDERS.findIndex((provider) => provider.id === (env.AI_PROVIDER || 'groq'))) }
+  );
+  const primary = PROVIDERS[providerIndex] || PROVIDERS[0];
   nl();
 
   // Input key untuk provider yang dipilih
@@ -311,7 +380,7 @@ async function setupProvider(env) {
     env.OLLAMA_MODEL = chosenModel.id;
   }
 
-  if (primary.keyName && ['groq', 'openrouter'].includes(primary.id)) {
+  if (primary.keyName) {
     chosenModel = await chooseMainModel(primary, apiKey || env[primary.keyName], env);
   }
 
@@ -321,16 +390,25 @@ async function setupProvider(env) {
 
   // Provider fallback (opsional)
   nl();
-  const addFallback = await ask(`  Tambah provider fallback? ${c.dim}(y/N)${c.reset}: `);
-  if (addFallback.toLowerCase() === 'y') {
+  const addFallback = await select(
+    'Tambah provider fallback?',
+    [{ label: 'Tidak', hint: 'lewati' }, { label: 'Ya', hint: 'pilih provider cadangan' }],
+    { defaultIndex: 0 }
+  );
+  if (addFallback === 1) {
     const others = PROVIDERS.filter(p => p.id !== primary.id);
-    others.forEach((p, i) => {
-      const badge = p.free ? `${c.green}GRATIS${c.reset}` : `${c.yellow}BAYAR${c.reset}`;
-      log(`  ${c.bold}${i+1}.${c.reset} ${c.cyan}${p.name.padEnd(14)}${c.reset} [${badge}]`);
-    });
-    nl();
-    const fbChoice = await ask(`  Pilih fallback [1-${others.length}] atau Enter untuk skip: `);
-    const fallback = others[parseInt(fbChoice) - 1];
+    const fallbackIndex = await select(
+      'Pilih provider fallback',
+      [
+        { label: 'Lewati', hint: 'tanpa fallback' },
+        ...others.map((p) => ({
+          label: `${c.cyan}${p.name}${c.reset}`,
+          hint: p.free ? 'GRATIS' : 'BAYAR',
+        })),
+      ],
+      { defaultIndex: 0 }
+    );
+    const fallback = others[fallbackIndex - 1];
     if (fallback?.keyName) {
       dim(fallback.hint);
       const fbKey = await ask(`  ${fallback.keyName}= `);
@@ -349,7 +427,7 @@ async function setupProvider(env) {
 
 // ─── Model per crew agent ─────────────────────────────────────────
 async function setupCrewModels(env, primary) {
-  header(4, 6, 'Model per Crew Agent');
+  header(4, 7, 'Model per Crew Agent');
   nl();
   log(`Provider: ${c.cyan}${primary.name}${c.reset}`);
   nl();
@@ -357,20 +435,17 @@ async function setupCrewModels(env, primary) {
   log(`${c.dim}Kosongkan untuk pakai default: ${primary.defaultModel}${c.reset}`);
   nl();
 
-  const allModels = primary.models || [primary.defaultModel];
-  const models = allModels.slice(0, 40);
-
-  models.forEach((m, i) => {
-    log(`  ${c.dim}${i+1}. ${m}${c.reset}`);
-  });
-  if (allModels.length > models.length) dim(`  ... ${allModels.length - models.length} model lainnya tidak ditampilkan`);
-  nl();
+  const models = primary.models || [primary.defaultModel];
 
   for (const agent of CREW_AGENTS) {
-    const existing = env[agent.key] ? ` ${c.dim}(sekarang: ${env[agent.key]})${c.reset}` : '';
-    const input    = await ask(`  ${c.cyan}${agent.name.padEnd(20)}${c.reset}${c.dim}(${agent.desc})${c.reset}${existing}\n  Nomor model [1-${models.length}] atau Enter default: `);
-    const idx      = parseInt(input) - 1;
-    env[agent.key] = (idx >= 0 && models[idx]) ? models[idx] : (env[agent.key] || primary.defaultModel);
+    const current = env[agent.key] || primary.defaultModel;
+    const defaultIndex = Math.max(0, models.indexOf(current));
+    const idx = await select(
+      `${c.cyan}${agent.name}${c.reset} ${c.dim}(${agent.desc})${c.reset}`,
+      models.map((model) => ({ label: `${c.dim}${model}${c.reset}` })),
+      { defaultIndex, defaultLabel: `default ${current}` }
+    );
+    env[agent.key] = models[idx] || current;
     ok(`${agent.name}: ${c.dim}${env[agent.key]}${c.reset}`);
     nl();
   }
@@ -378,13 +453,17 @@ async function setupCrewModels(env, primary) {
 
 // ─── Gateway ──────────────────────────────────────────────────────
 async function setupGateway(env) {
-  header(5, 6, 'Gateway (Opsional)');
+  header(5, 7, 'Gateway (Opsional)');
   nl();
   log('Gateway memungkinkan Exelyn Babu diakses via Telegram atau WhatsApp.');
   nl();
 
-  const tg = await ask(`  Aktifkan Telegram Gateway? ${c.dim}(y/N)${c.reset}: `);
-  if (tg.toLowerCase() === 'y') {
+  const tg = await select(
+    'Aktifkan Telegram Gateway?',
+    [{ label: 'Tidak', hint: 'lewati' }, { label: 'Ya', hint: 'hubungkan bot Telegram' }],
+    { defaultIndex: 0 }
+  );
+  if (tg === 1) {
     dim('Buat bot di @BotFather di Telegram, copy token-nya');
     const token = await ask(`  TELEGRAM_BOT_TOKEN= `);
     if (token) {
@@ -400,12 +479,23 @@ async function setupGateway(env) {
   }
 
   nl();
-  const wa = await ask(`  Aktifkan WhatsApp Gateway? ${c.dim}(y/N)${c.reset}: `);
-  if (wa.toLowerCase() === 'y') {
+  const wa = await select(
+    'Aktifkan WhatsApp Gateway?',
+    [{ label: 'Tidak', hint: 'lewati' }, { label: 'Ya', hint: 'hubungkan WhatsApp' }],
+    { defaultIndex: 0 }
+  );
+  if (wa === 1) {
     dim('Butuh Twilio account atau whatsapp-web.js');
-    const waMode = await ask(`  Mode: 1. Twilio  2. whatsapp-web.js [1/2]: `);
-    env.WA_MODE    = waMode === '2' ? 'wwebjs' : 'twilio';
-    if (waMode !== '2') {
+    const waMode = await select(
+      'Pilih mode WhatsApp',
+      [
+        { label: 'Twilio', hint: 'butuh account SID dan token' },
+        { label: 'whatsapp-web.js', hint: 'scan QR di terminal' },
+      ],
+      { defaultIndex: 0 }
+    );
+    env.WA_MODE = waMode === 1 ? 'wwebjs' : 'twilio';
+    if (waMode !== 1) {
       const sid    = await ask(`  TWILIO_ACCOUNT_SID= `);
       const token  = await ask(`  TWILIO_AUTH_TOKEN= `);
       const number = await ask(`  TWILIO_WHATSAPP_NUMBER= `);
@@ -428,9 +518,25 @@ async function setupGateway(env) {
   }
 }
 
+// ─── Mode persetujuan ─────────────────────────────────────────────
+async function setupApproval(env) {
+  header(6, 7, 'Mode Persetujuan');
+  nl();
+  log('Pilih seberapa sering agent meminta izin sebelum menulis file atau menjalankan perintah.');
+  nl();
+  const modes = [
+    { label: `${c.cyan}Otomatis${c.reset}`, hint: 'disetujui otomatis di dalam sandbox', value: 'auto' },
+    { label: `${c.cyan}Manual${c.reset}`, hint: 'setiap tool tulis/eksekusi meminta izin', value: 'manual' },
+    { label: `${c.cyan}Penuh${c.reset}`, hint: 'akses host penuh tanpa sandbox', value: 'full' },
+  ];
+  const choice = await select('Pilih mode persetujuan', modes, { defaultIndex: 0 });
+  env.EXELYN_APPROVAL_MODE = modes[choice]?.value || 'auto';
+  ok(`Mode persetujuan: ${c.cyan}${env.EXELYN_APPROVAL_MODE}${c.reset}`);
+}
+
 // ─── Summary ──────────────────────────────────────────────────────
 async function showSummary(env, primary) {
-  header(6, 6, 'Selesai!');
+  header(7, 7, 'Selesai!');
   nl();
   saveEnv(env);
   ok('.env tersimpan');
@@ -444,6 +550,7 @@ async function showSummary(env, primary) {
   log(`  Model    : ${c.dim}${env.EXELYN_MODEL || primary.defaultModel}${c.reset}`);
   log(`  Model PM : ${c.dim}${env.CREW_MODEL_PM || primary.defaultModel}${c.reset}`);
   log(`  Builder  : ${c.dim}${env.CREW_MODEL_BUILDER || primary.defaultModel}${c.reset}`);
+  log(`  Approval : ${c.cyan}${env.EXELYN_APPROVAL_MODE || 'manual'}${c.reset}`);
   if (env.TELEGRAM_GATEWAY === 'true') log(`  Telegram : ${c.green}Aktif${c.reset}`);
   if (env.WA_GATEWAY === 'true')       log(`  WhatsApp : ${c.green}Aktif${c.reset}`);
   nl();
@@ -477,6 +584,7 @@ async function main() {
     }},
     '4': { label: 'Gateway (Telegram / WhatsApp)',     fn: () => setupGateway(env) },
     '5': { label: 'Full Setup (semua langkah)',        fn: null },
+    '6': { label: 'Mode persetujuan',                  fn: () => setupApproval(env) },
   };
 
   const FLAG_MAP = {
@@ -485,17 +593,19 @@ async function main() {
     '--models'   : '3',
     '--gateway'  : '4',
     '--full'     : '5',
+    '--approval' : '6',
   };
 
   let choice = FLAG_MAP[arg] || null;
 
   if (!choice) {
-    console.log(`  ${c.cyan}${c.bold}Mau setup bagian apa?${c.reset}\n`);
-    Object.entries(MENU).forEach(([k, v]) => {
-      console.log(`  ${c.bold}${k}.${c.reset} ${v.label}`);
-    });
-    console.log();
-    choice = await ask(`  Pilih [1-5]: `);
+    const keys = Object.keys(MENU);
+    const index = await select(
+      `${c.cyan}${c.bold}Mau setup bagian apa?${c.reset}`,
+      keys.map((key) => ({ label: MENU[key].label, hint: key })),
+      { defaultIndex: 0 }
+    );
+    choice = keys[index] || null;
   }
 
   if (!MENU[choice]) {
@@ -510,6 +620,7 @@ async function main() {
     const primary = await setupProvider(env);
     await setupCrewModels(env, primary);
     await setupGateway(env);
+    await setupApproval(env);
     await showSummary(env, primary);
   } else {
     console.log(`\n  ${c.cyan}${c.bold}Setup: ${MENU[choice].label}${c.reset}\n`);

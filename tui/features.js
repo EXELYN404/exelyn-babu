@@ -38,6 +38,13 @@ function hasProviderKey(id = currentProvider()) {
   return Boolean(vault.getKey(id));
 }
 
+function hasConfiguredProvider() {
+  return registry.list().some((provider) => {
+    if (provider.local || provider.id === 'custom') return false;
+    return hasProviderKey(provider.id);
+  });
+}
+
 function saveProviderKey(id, key) {
   return vault.setKey(id, key);
 }
@@ -80,8 +87,8 @@ function providerPolicy() {
 
 function resolveModel(role = 'default') {
   const envKey = `MODEL_${String(role).toUpperCase()}`;
-  if (process.env[envKey]) return process.env[envKey];
-  if (process.env.EXELYN_MODEL) return process.env.EXELYN_MODEL;
+  const configured = process.env[envKey] || process.env.EXELYN_MODEL;
+  if (configured && configured !== 'exelyn-auto/free') return configured;
   try {
     const router = require('../provider/router');
     return router.getModel(role);
@@ -306,7 +313,7 @@ function listModelChoices() {
 function setGlobalModel(model) {
   if (!model) return { ok: false, error: 'Model tidak boleh kosong' };
   const provider = currentProvider();
-  writeEnv({ EXELYN_MODEL: model });
+  writeEnv({ EXELYN_MODEL: model, MODEL_DEFAULT: model });
   return { ok: true, provider, model };
 }
 
@@ -647,6 +654,7 @@ module.exports = {
   currentProvider,
   providerKeyName,
   hasProviderKey,
+  hasConfiguredProvider,
   saveProviderKey,
   removeProviderKey,
   hydrateProviderKeys,

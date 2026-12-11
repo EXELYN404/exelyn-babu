@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="472" height="57" viewBox="0 0 472 57" role="img" aria-label="EXELYN AGENT">
 <defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="472" y2="0">
-<stop offset="0" stop-color="#13e8ff"/><stop offset=".32" stop-color="#2a8cff"/>
-<stop offset=".63" stop-color="#ff9d00"/><stop offset="1" stop-color="#ff4a12"/>
+<stop offset="0" stop-color="#47e4d5"/><stop offset=".32" stop-color="#174859"/>
+<stop offset=".63" stop-color="#fb952c"/><stop offset="1" stop-color="#fdcf5e"/>
 </linearGradient></defs>
 <g fill="url(#g)" shape-rendering="crispEdges">
 <rect x="4" y="4" width="7" height="7"/>

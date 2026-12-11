@@ -66,15 +66,15 @@ test('generic model normalization keeps free and capability metadata', () => {
   assert.equal(model.tools, true);
 });
 
-test('hub.models applies free-first ordering without touching the network', async () => {
+test('hub.models shows every model with free models first by default', async () => {
   const original = catalog.fetchModels;
   catalog.fetchModels = async () => [
     { id: 'paid/model', free: false, tools: true, context: 1000 },
     { id: 'free/model:free', free: true, tools: true, context: 1000 },
   ];
   try {
-    const list = await hub.models('openrouter', { freeOnly: false, allowPaid: true });
-    assert.equal(list[0].id, 'free/model:free');
+    const list = await hub.models('openrouter');
+    assert.deepEqual(list.map((model) => model.id), ['free/model:free', 'paid/model']);
     assert.equal(list[0].provider, 'openrouter');
   } finally {
     catalog.fetchModels = original;

@@ -63,21 +63,45 @@ test('stream fails fast when no provider has an API key', async () => {
 });
 
 test('resolveModel returns the provider default model', () => {
-  assert.equal(router.resolveModel('nvidia', 'chatter'), 'meta/llama-3.3-70b-instruct');
+  assert.equal(router.resolveModel('nvidia', 'chatter'), 'nvidia/nemotron-3.5-lightning-30b-a3b');
 });
 
-test('resolveModel accepts exelyn-auto/free for NVIDIA only', () => {
+test('the removed exelyn-auto alias falls back to the provider default', () => {
   const previous = process.env.EXELYN_MODEL;
   process.env.EXELYN_MODEL = 'exelyn-auto/free';
   try {
-    assert.equal(router.resolveModel('nvidia', 'chatter'), 'exelyn-auto/free');
+    assert.equal(router.resolveModel('nvidia', 'chatter'), 'nvidia/nemotron-3.5-lightning-30b-a3b');
     assert.equal(router.resolveModel('groq', 'chatter'), 'llama-3.3-70b-versatile');
-    assert.ok(router.MODEL_CHOICES.nvidia.includes('exelyn-auto/free'));
+    assert.ok(!router.MODEL_CHOICES.nvidia.includes('exelyn-auto/free'));
   } finally {
     if (previous === undefined) delete process.env.EXELYN_MODEL;
     else process.env.EXELYN_MODEL = previous;
   }
 });
+test('removed alias is ignored even when passed explicitly', async () => {
+  const prevProvider = process.env.AI_PROVIDER;
+  const prevKey = process.env.NVIDIA_API_KEY;
+  process.env.AI_PROVIDER = 'nvidia';
+  process.env.NVIDIA_API_KEY = 'test-nvidia-key';
+  const nvidia = require('../provider/nvidia');
+  const original = nvidia.chat;
+  let seen = null;
+  nvidia.chat = async (messages, options) => {
+    seen = options.model;
+    return { content: 'ok', tool_calls: [] };
+  };
+  try {
+    await router.chat([{ role: 'user', content: 'hi' }], { provider: 'nvidia', model: 'exelyn-auto/free' });
+    assert.equal(seen, 'nvidia/nemotron-3.5-lightning-30b-a3b');
+  } finally {
+    nvidia.chat = original;
+    if (prevProvider === undefined) delete process.env.AI_PROVIDER;
+    else process.env.AI_PROVIDER = prevProvider;
+    if (prevKey === undefined) delete process.env.NVIDIA_API_KEY;
+    else process.env.NVIDIA_API_KEY = prevKey;
+  }
+});
+
 test('fallback providers do not receive the active provider model id', () => {
   const prevModel = process.env.EXELYN_MODEL;
   const prevProvider = process.env.AI_PROVIDER;

@@ -160,7 +160,7 @@ async function startPkceFlow(providerId, options = {}) {
         const code = callback.searchParams.get('code');
         const returnedState = callback.searchParams.get('state');
         res.writeHead(200, { 'Content-Type': 'text/html' });
-        res.end('<html><body style="font-family:sans-serif;background:#070B12;color:#e6f1ff"><h2>OAuth selesai. Kembali ke terminal.</h2></body></html>');
+        res.end('<html><body style="font-family:sans-serif;background:#131a26;color:#e2e8f0"><h2 style="color:#47e4d5">OAuth selesai. Kembali ke terminal.</h2></body></html>');
         clearTimeout(timer);
         server.close();
         if (error) reject(new Error(error));

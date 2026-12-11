@@ -53,7 +53,7 @@ The installer selects the right package, installs into `~/.local/share/exelyn-ba
 To pin a release instead:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.3.0/install-v2.3.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.4.0/install-v2.4.0.sh | bash
 ```
 
 ### From source
@@ -141,7 +141,7 @@ exelyn-babu --help
 
 | Provider | Key | Notes |
 | --- | --- | --- |
-| NVIDIA NIM | `NVIDIA_API_KEY` | Supports the `exelyn-auto/free` fallback chain |
+| NVIDIA NIM | `NVIDIA_API_KEY` | Fast NVIDIA NIM models, free tier |
 | Groq | `GROQ_API_KEY` | Free tier; fast tool-capable models |
 | OpenRouter | `OPENROUTER_API_KEY` | Free `:free` models; OAuth PKCE supported |
 | Google Gemini | `GEMINI_API_KEY` | Free tier; vision-capable models |
@@ -154,11 +154,13 @@ exelyn-babu --help
 | Local OpenAI-compatible | — | LM Studio, vLLM, llama.cpp, or any `/v1/chat/completions` server |
 | Custom | `EXELYN_CUSTOM_API_KEY` | Any OpenAI-compatible base URL |
 
-`/setup` and `/provider` are the recommended way to configure a provider. They fetch the live catalog, mark free and tool-capable models, and keep the selected model stable for the session. Paste a key directly with `/provider add <id> <key>`, or use `/auth <id>` for an official OAuth flow. `/models` lists every model with free models first. `/provider auto` detects environment keys and local servers automatically.
+`/setup` and `/provider` are the recommended way to configure a provider. Choose with the arrow keys, then Enter. They fetch the live catalog, show every model with free models first, mark tool-capable models, and keep the selected model stable for the session. Paste a key directly with `/provider add <id> <key>`, or use `/auth <id>` for an official OAuth flow. `/models` lists every model with free models first. `/provider auto` detects environment keys and local servers automatically.
 
-API keys are stored in the local vault, not in `.env`. Environment variables remain supported as a fallback. Set `EXELYN_FREE_ONLY=0` and `EXELYN_ALLOW_PAID=1` only when you deliberately want paid models.
+Every selection screen in the TUI uses arrow-key navigation. The command palette is grouped by category, and long lists use Page Up/Page Down. Only free-text inputs such as commit messages, search queries, and API keys are typed.
 
-Provider calls are bounded so one slow endpoint cannot stall the whole turn: 30 seconds per request, 45 seconds for the complete fallback chain, and timeouts are not retried. Raise `EXELYN_REQUEST_TIMEOUT_MS` or `EXELYN_FALLBACK_DEADLINE_MS` for slow local models.
+API keys are stored in the local vault, not in `.env`. Environment variables remain supported as a fallback. The model picker always shows all models from the provider, free models first; `EXELYN_FREE_ONLY` and `EXELYN_ALLOW_PAID` only control automatic fallback selection.
+
+Provider calls are bounded so one slow endpoint cannot stall the whole turn: 20 seconds per request, 30 seconds for the complete fallback chain, and timeouts are not retried. Raise `EXELYN_REQUEST_TIMEOUT_MS` or `EXELYN_FALLBACK_DEADLINE_MS` for slow local models.
 
 Free models automatically use the compact `free` profile. Set `EXELYN_FREE_PROFILE=0` to disable it.
 
@@ -169,7 +171,7 @@ Minimal `.env`:
 ```env
 AI_PROVIDER=nvidia
 NVIDIA_API_KEY=nvapi-...
-EXELYN_MODEL=exelyn-auto/free
+EXELYN_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
 ```
 
 Local Ollama:
@@ -313,9 +315,9 @@ Common environment variables:
 | `MODEL_<ROLE>` | Override a role model, for example `MODEL_BUILDER` |
 | `EXELYN_FREE_ONLY` | Default `1`; keep provider fallback on free-tier providers |
 | `EXELYN_ALLOW_PAID` | Set `1` only when you want paid models and paid fallback |
-| `EXELYN_REQUEST_TIMEOUT_MS` | Per-provider request timeout; default `30000` |
+| `EXELYN_REQUEST_TIMEOUT_MS` | Per-provider request timeout; default `20000` |
 | `EXELYN_PROMPT_CACHE` | Set `0` to disable exact prompt-response caching; enabled by default |
-| `EXELYN_FIRST_TOKEN_TIMEOUT_MS` | Abort a stream with no first token after this long; default `15000`, `0` disables |
+| `EXELYN_FIRST_TOKEN_TIMEOUT_MS` | Abort a stream with no first token after this long; default `12000`, `0` disables |
 | `EXELYN_PROMPT_CACHE_TTL_MS` | Prompt cache TTL; default `300000` |
 | `EXELYN_PROMPT_CACHE_ENTRIES` | Maximum prompt cache entries; default `240` |
 | `EXELYN_SEMANTIC_INDEX` | Override the semantic index file path |
@@ -323,9 +325,8 @@ Common environment variables:
 | `EXELYN_GITHUB_TOKEN` | Optional GitHub token override for CI and PR features |
 | `EXELYN_REMOTE_URL` | Default URL for `/remote-run` |
 | `EXELYN_PROVIDER_RETRIES` | Retries per provider request; default `2` |
-| `EXELYN_FALLBACK_DEADLINE_MS` | Total fallback deadline; default `45000` |
-| `EXELYN_AUTO_TOTAL_TIMEOUT_MS` | Total timeout for the `exelyn-auto/free` model chain |
-| `EXELYN_JUDGE_TIMEOUT_MS` | Independent final-answer judge timeout; default `5000` |
+| `EXELYN_FALLBACK_DEADLINE_MS` | Total fallback deadline; default `30000` |
+| `EXELYN_JUDGE_TIMEOUT_MS` | Independent final-answer judge timeout; default `4000` |
 | `EXELYN_FREE_PROFILE` | Set `0` to disable the compact free-model profile |
 | `EXELYN_QUOTA_<PROVIDER>` | Daily request limit; `0` means unlimited |
 | `EXELYN_TURN_TIMEOUT_MS` | Turn timeout; `0` disables it |
@@ -368,10 +369,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v2.3.0):
+To pin a release instead (example: v2.4.0):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.3.0/install-v2.3.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.4.0/install-v2.4.0.sh | bash
 ```
 
 For a Git checkout:

@@ -12,8 +12,8 @@ const {
 const ACCENT = '┃';
 
 // The TUI uses 256-color ANSI so it survives older Termux terminals while
-// still giving each block a distinct surface. These are deliberately close to
-// the #16161e / #1e2030 palette used by modern terminal UIs.
+// still giving each block a distinct surface. The surfaces and accents follow
+// the Axo mascot: slate body, teal gills, amber check badge, terminal lights.
 const colors = {
   block: palette.surface,
   blockAlt: palette.surfaceAlt,

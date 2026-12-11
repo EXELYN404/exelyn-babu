@@ -22,7 +22,7 @@ function loadArt() {
 
 const ART = loadArt();
 
-const COLORS = [51, 45, 39, 33, 27, 21, 214, 208, 202];
+const COLORS = [44, 80, 73, 37, 23, 208, 214, 221, 221];
 
 function paint(line) {
   return gradient(COLORS, line);

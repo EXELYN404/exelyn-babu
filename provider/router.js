@@ -1,6 +1,5 @@
 'use strict';
 
-const auto = require('./exelyn_auto');
 const catalog = require('./catalog');
 const quota = require('./quota');
 const policy = require('./policy');
@@ -17,6 +16,17 @@ function providerModule(name) {
   return require(`./${MODULE_NAMES[name] || name}`);
 }
 
+function requestTimeout(options = {}) {
+  return Math.max(5000, Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 20000);
+}
+
+const LEGACY_AUTO_MODEL = 'exelyn-auto/free';
+
+function explicitModel(options = {}) {
+  const model = String(options.model || '').trim();
+  return model.toLowerCase() === LEGACY_AUTO_MODEL ? '' : model;
+}
+
 function currentProvider() {
   if (require('../agent/offline').isEnabled()) return 'ollama';
   return process.env.AI_PROVIDER || 'nvidia';
@@ -24,14 +34,14 @@ function currentProvider() {
 
 const ROLE_MODELS = {
   nvidia: {
-    builder   : 'meta/llama-3.3-70b-instruct',
-    checker   : 'meta/llama-3.3-70b-instruct',
-    researcher: 'meta/llama-3.3-70b-instruct',
-    thinker   : 'meta/llama-3.3-70b-instruct',
-    planner   : 'meta/llama-3.3-70b-instruct',
-    chatter   : 'meta/llama-3.3-70b-instruct',
-    decider   : 'meta/llama-3.3-70b-instruct',
-    default   : 'meta/llama-3.3-70b-instruct',
+    builder   : 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    checker   : 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    researcher: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    thinker   : 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    planner   : 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    chatter   : 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    decider   : 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    default   : 'nvidia/nemotron-3.5-lightning-30b-a3b',
   },
   groq: {
     builder   : 'llama-3.3-70b-versatile',
@@ -73,12 +83,12 @@ for (const [id, model] of Object.entries(registry.defaults())) {
 
 function resolveModel(providerName, role) {
   const roleKey = `MODEL_${String(role || 'default').toUpperCase()}`;
-  const configured = process.env[roleKey] || process.env.EXELYN_MODEL;
+  let configured = process.env[roleKey] || process.env.EXELYN_MODEL;
+  // The old test-only virtual model was removed. Ignore stale .env values so
+  // an upgrade does not keep sending an unknown model id to every request.
+  if (String(configured || '').trim().toLowerCase() === LEGACY_AUTO_MODEL) configured = '';
   const providerModels = ROLE_MODELS[providerName] || ROLE_MODELS.nvidia;
   if (configured) {
-    if (auto.isAutoModel(configured) && providerName !== 'nvidia') {
-      return providerModels[role] || providerModels.default;
-    }
     // EXELYN_MODEL belongs to the active provider. A fallback provider must use
     // its own role model instead of receiving a model id it cannot serve.
     if (providerName === currentProvider()) return configured;
@@ -89,12 +99,11 @@ function resolveModel(providerName, role) {
 
 const MODEL_CHOICES = {
   nvidia: [
-    'nvidia/nemotron-3.5-super-vl-120b-a12b',
-    'nvidia/nemotron-3-ultra-550b-a55b',
-    auto.ALIAS,
-    'meta/llama-3.3-70b-instruct',
     'nvidia/nemotron-3.5-lightning-30b-a3b',
     'nvidia/nemotron-3.5-bolt-e4b',
+    'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    'nvidia/nemotron-3-ultra-550b-a55b',
+    'meta/llama-3.3-70b-instruct',
   ],
   groq: [
     'llama-3.3-70b-versatile',
@@ -173,11 +182,12 @@ async function call(prompt, options = {}) {
 
   const tryProvider = async (providerName, attempt, timeoutMs) => {
     const p = providerModule(providerName);
-    const model = options.model && providerName === provider
-      ? options.model
+    const requested = explicitModel(options);
+    const model = requested && providerName === provider
+      ? requested
       : resolveModel(providerName, options.role);
 
-    const opts = { ...options, model, timeoutMs: timeoutMs || options.timeoutMs || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 30000, totalTimeoutMs: options.totalTimeoutMs || timeoutMs || Number(process.env.EXELYN_AUTO_TOTAL_TIMEOUT_MS) || 30000 };
+    const opts = { ...options, model, timeoutMs: timeoutMs || requestTimeout(options), totalTimeoutMs: options.totalTimeoutMs || timeoutMs || requestTimeout(options) };
     const cachePayload = { prompt, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature };
     const cached = promptCache.get('call', providerName, model, cachePayload, opts);
     if (cached != null) return cached;
@@ -202,7 +212,7 @@ async function call(prompt, options = {}) {
 
   const failures = [];
   let attempt = 1;
-  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 45000);
+  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 30000);
   for (const candidate of candidates) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
@@ -211,7 +221,8 @@ async function call(prompt, options = {}) {
     }
     try {
       quota.record(candidate);
-      return await withDeadline(tryProvider(candidate, attempt, Math.min(remaining, Number(options.timeoutMs) || 30000)), Math.min(remaining, Number(options.timeoutMs) || 30000));
+      const attemptTimeout = Math.min(remaining, Number(options.timeoutMs) || requestTimeout(options));
+      return await withDeadline(tryProvider(candidate, attempt, attemptTimeout), attemptTimeout);
     } catch (err) {
       failures.push({ provider: candidate, error: err });
       if (debugEnabled()) {
@@ -249,7 +260,7 @@ async function stream(prompt, options = {}, onToken) {
   };
 
   const failures = [];
-  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 45000);
+  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 30000);
   for (const candidate of candidates) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
@@ -259,10 +270,11 @@ async function stream(prompt, options = {}, onToken) {
     try {
       quota.record(candidate);
       const p = providerModule(candidate);
-      const model = options.model && candidate === provider
-        ? options.model
+      const requested = explicitModel(options);
+      const model = requested && candidate === provider
+        ? requested
         : resolveModel(candidate, options.role);
-      const opts = { ...options, model, timeoutMs: Math.min(remaining, Number(options.timeoutMs) || 30000), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || 30000) };
+      const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)) };
       const cachePayload = { prompt, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature };
       const cached = promptCache.get('stream', candidate, model, cachePayload, opts);
       if (cached != null) {
@@ -337,22 +349,23 @@ async function chat(messages, options = {}) {
     throw error;
   }
   const failures = [];
-  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 45000);
+  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 30000);
   for (const candidate of candidates) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     const module = providerModule(candidate);
-    const model = options.model && candidate === provider
-      ? options.model
+    const requested = explicitModel(options);
+    const model = requested && candidate === provider
+      ? requested
       : resolveModel(candidate, options.role);
-    const opts = { ...options, model, timeoutMs: Math.min(remaining, Number(options.timeoutMs) || 30000) };
+    const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)) };
     const cachePayload = { messages, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature, toolChoice: options.toolChoice, tools: options.tools || null };
     const cacheOptions = { ...opts, cacheTools: true };
     const cached = promptCache.get('chat', candidate, model, cachePayload, cacheOptions);
     if (cached != null) return cached;
     try {
       quota.record(candidate);
-      const result = await withDeadline(module.chat(messages, opts), Math.min(remaining, Number(options.timeoutMs) || 30000));
+      const result = await withDeadline(module.chat(messages, opts), Math.min(remaining, requestTimeout(options)));
       promptCache.set('chat', candidate, model, cachePayload, result, cacheOptions);
       return result;
     } catch (err) {
@@ -384,16 +397,17 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
     throw error;
   }
   const failures = [];
-  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 45000);
+  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 30000);
   for (const candidate of candidates) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     const module = providerModule(candidate);
-    const model = options.model && candidate === provider
-      ? options.model
+    const requested = explicitModel(options);
+    const model = requested && candidate === provider
+      ? requested
       : resolveModel(candidate, options.role);
     try {
-      const opts = { ...options, model, timeoutMs: Math.min(remaining, Number(options.timeoutMs) || 30000), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || 30000) };
+      const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)) };
       const cachePayload = { messages, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature, toolChoice: options.toolChoice, tools: options.tools || null };
       const cacheOptions = { ...opts, cacheTools: true };
       const cached = promptCache.get('chatStream', candidate, model, cachePayload, cacheOptions);
