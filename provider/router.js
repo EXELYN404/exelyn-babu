@@ -6,6 +6,7 @@ const quota = require('./quota');
 const policy = require('./policy');
 const registry = require('./registry');
 const vault = require('./vault');
+const promptCache = require('./prompt_cache');
 const { redactSecrets, safeErrorMessage } = require('../utils/redact');
 const { debugEnabled } = require('../utils/debug');
 
@@ -177,10 +178,15 @@ async function call(prompt, options = {}) {
       : resolveModel(providerName, options.role);
 
     const opts = { ...options, model, timeoutMs: timeoutMs || options.timeoutMs || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 30000, totalTimeoutMs: options.totalTimeoutMs || timeoutMs || Number(process.env.EXELYN_AUTO_TOTAL_TIMEOUT_MS) || 30000 };
+    const cachePayload = { prompt, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature };
+    const cached = promptCache.get('call', providerName, model, cachePayload, opts);
+    if (cached != null) return cached;
     if (debugEnabled()) {
       console.log(`[router] Attempt ${attempt}/6 via ${providerName}, model: ${redactSecrets(model)}`);
     }
-    return await p.call(prompt, opts);
+    const result = await p.call(prompt, opts);
+    promptCache.set('call', providerName, model, cachePayload, result, opts);
+    return result;
   };
 
   const keyed = [provider, ...(FALLBACK_ORDER[provider] || [])]
@@ -257,15 +263,24 @@ async function stream(prompt, options = {}, onToken) {
         ? options.model
         : resolveModel(candidate, options.role);
       const opts = { ...options, model, timeoutMs: Math.min(remaining, Number(options.timeoutMs) || 30000), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || 30000) };
+      const cachePayload = { prompt, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature };
+      const cached = promptCache.get('stream', candidate, model, cachePayload, opts);
+      if (cached != null) {
+        emit(cached);
+        return cached;
+      }
       if (!p.stream) {
         const result = await p.call(prompt, opts);
         for (const word of result.split(' ')) {
           emit(word + ' ');
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
+        promptCache.set('stream', candidate, model, cachePayload, result, opts);
         return result;
       }
-      return await p.stream(prompt, opts, emit);
+      const result = await p.stream(prompt, opts, emit);
+      promptCache.set('stream', candidate, model, cachePayload, result, opts);
+      return result;
     } catch (err) {
       failures.push({ provider: candidate, error: err });
       if (emitted) break;
@@ -330,9 +345,16 @@ async function chat(messages, options = {}) {
     const model = options.model && candidate === provider
       ? options.model
       : resolveModel(candidate, options.role);
+    const opts = { ...options, model, timeoutMs: Math.min(remaining, Number(options.timeoutMs) || 30000) };
+    const cachePayload = { messages, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature, toolChoice: options.toolChoice, tools: options.tools || null };
+    const cacheOptions = { ...opts, cacheTools: true };
+    const cached = promptCache.get('chat', candidate, model, cachePayload, cacheOptions);
+    if (cached != null) return cached;
     try {
       quota.record(candidate);
-      return await withDeadline(module.chat(messages, { ...options, model, timeoutMs: Math.min(remaining, Number(options.timeoutMs) || 30000) }), Math.min(remaining, Number(options.timeoutMs) || 30000));
+      const result = await withDeadline(module.chat(messages, opts), Math.min(remaining, Number(options.timeoutMs) || 30000));
+      promptCache.set('chat', candidate, model, cachePayload, result, cacheOptions);
+      return result;
     } catch (err) {
       failures.push({ provider: candidate, error: err });
     }
@@ -371,17 +393,29 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
       ? options.model
       : resolveModel(candidate, options.role);
     try {
-      quota.record(candidate);
       const opts = { ...options, model, timeoutMs: Math.min(remaining, Number(options.timeoutMs) || 30000), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || 30000) };
+      const cachePayload = { messages, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature, toolChoice: options.toolChoice, tools: options.tools || null };
+      const cacheOptions = { ...opts, cacheTools: true };
+      const cached = promptCache.get('chatStream', candidate, model, cachePayload, cacheOptions);
+      if (cached != null) {
+        if (cached.content && typeof onDelta === 'function') {
+          try { onDelta(cached.content); } catch {}
+        }
+        return cached;
+      }
+      quota.record(candidate);
+      let result;
       if (typeof module.chatStream === 'function') {
-        return await module.chatStream(messages, opts, onDelta, onReset);
+        result = await module.chatStream(messages, opts, onDelta, onReset);
+      } else {
+        result = await module.chat(messages, opts);
+        if (result?.content && typeof onDelta === 'function') {
+          try {
+            onDelta(result.content);
+          } catch {}
+        }
       }
-      const result = await module.chat(messages, opts);
-      if (result?.content && typeof onDelta === 'function') {
-        try {
-          onDelta(result.content);
-        } catch {}
-      }
+      promptCache.set('chatStream', candidate, model, cachePayload, result, cacheOptions);
       return result;
     } catch (err) {
       failures.push({ provider: candidate, error: err });

@@ -80,8 +80,24 @@ function createAccumulator(onDelta) {
 // forwarded as they arrive so the UI can render before the turn finishes.
 function chatStream(options = {}) {
   const { hostname, port, path, headers = {}, payload, onDelta, timeoutMs = 120000 } = options;
+  const configuredFirstToken = Number(process.env.EXELYN_FIRST_TOKEN_TIMEOUT_MS);
+  const firstTokenMs = Number.isFinite(configuredFirstToken)
+    ? Math.max(0, configuredFirstToken)
+    : Math.min(timeoutMs, 15000);
   return new Promise((resolve, reject) => {
     const body = JSON.stringify({ ...payload, stream: true });
+    let firstTimer = null;
+    let settled = false;
+    const clearFirstTimer = () => {
+      if (firstTimer) clearTimeout(firstTimer);
+      firstTimer = null;
+    };
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearFirstTimer();
+      fn(value);
+    };
     const req = https.request(
       {
         hostname,
@@ -101,6 +117,7 @@ function chatStream(options = {}) {
         const acc = createAccumulator(onDelta);
 
         res.on('data', (chunk) => {
+          clearFirstTimer();
           const value = chunk.toString();
           raw += value;
           if (!ok) return;
@@ -108,25 +125,32 @@ function chatStream(options = {}) {
         });
 
         res.on('end', () => {
+          clearFirstTimer();
           if (!ok) {
-            reject(new Error(errorMessage(status, raw)));
+            finish(reject, new Error(errorMessage(status, raw)));
             return;
           }
           const result = acc.finish();
           if (!result.content && !result.tool_calls.length) {
-            reject(new Error('Respons stream kosong'));
+            finish(reject, new Error('Respons stream kosong'));
             return;
           }
-          resolve(result);
+          finish(resolve, result);
         });
 
-        res.on('error', reject);
+        res.on('error', (err) => finish(reject, err));
       }
     );
-    req.on('error', reject);
+    req.on('error', (err) => finish(reject, err));
     req.setTimeout(timeoutMs, () =>
       req.destroy(new Error(`Stream timeout (${Math.round(timeoutMs / 1000)}s)`))
     );
+    if (firstTokenMs > 0) {
+      firstTimer = setTimeout(() => {
+        req.destroy(new Error(`Stream first token timeout (${Math.round(firstTokenMs / 1000)}s)`));
+      }, firstTokenMs);
+      firstTimer.unref?.();
+    }
     req.write(body);
     req.end();
   });

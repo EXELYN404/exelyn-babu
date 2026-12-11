@@ -444,6 +444,52 @@ function sessionSearch(args) {
   return index.format(result);
 }
 
+function semanticSearch(args, ctx = {}) {
+  const query = String(args.query || args.input || '').trim();
+  if (!query) throw new Error('query wajib diisi.');
+  const index = require('./semantic_index');
+  const result = index.search(query, { workspace: workspace(ctx), limit: Math.min(20, Number(args.limit) || 8) });
+  return index.format(result);
+}
+
+async function ciStatus(args, ctx = {}) {
+  const ci = require('./ci_autofix');
+  const result = await ci.status(workspace(ctx), { branch: args.branch });
+  return ci.format(result);
+}
+
+async function prReviewTool(args, ctx = {}) {
+  const review = require('./pr_review');
+  const result = await review.review({
+    cwd: workspace(ctx),
+    number: Number(args.number || args.pr) || 0,
+    ai: args.ai !== false,
+    post: args.post === true,
+  });
+  return review.format(result);
+}
+
+function recall(args) {
+  const index = require('./session_index');
+  const id = String(args.session_id || args.sessionId || args.id || '').trim();
+  if (id) return index.formatDigest(index.digest(id));
+  const query = String(args.query || '').trim();
+  if (!query) throw new Error('query atau session_id wajib diisi.');
+  const result = index.search(query, { limit: Number(args.limit) || 10 });
+  return index.format(result);
+}
+
+async function securityScan(args, ctx = {}) {
+  const security = require('./security_pack');
+  const report = await security.scan(workspace(ctx), {
+    audit: args.audit !== false,
+    license: args.license !== false,
+    sbom: args.sbom !== false,
+    writeSbom: args.write_sbom !== false,
+  });
+  return security.format(report);
+}
+
 function normalizeTodos(value) {
   const list = Array.isArray(value) ? value : [];
   return list.slice(0, 30).map((item, index) => {
@@ -1720,6 +1766,41 @@ const BASE_TOOLS = [
     run: sessionSearch,
   },
   {
+    name: 'recall',
+    description: 'Cari sesi lama atau buat digest sesi untuk melanjutkan pekerjaan tanpa mengulang konteks.',
+    args: '{"query":"...","session_id":"...","limit":10}',
+    risk: 'read',
+    run: recall,
+  },
+  {
+    name: 'semantic_search',
+    description: 'Cari kode dan dokumen berdasarkan makna, bukan hanya nama symbol. Index dibuat otomatis saat pertama dipakai.',
+    args: '{"query":"...","limit":8}',
+    risk: 'read',
+    run: semanticSearch,
+  },
+  {
+    name: 'ci_status',
+    description: 'Lihat status workflow GitHub Actions terakhir untuk branch ini.',
+    args: '{"branch":"..."}',
+    risk: 'read',
+    run: ciStatus,
+  },
+  {
+    name: 'pr_review',
+    description: 'Review pull request GitHub: diff, risiko, test yang hilang, dan temuan keamanan.',
+    args: '{"number":1,"post":false,"ai":true}',
+    risk: 'read',
+    run: prReviewTool,
+  },
+  {
+    name: 'security_scan',
+    description: 'Scan secret, dependency vulnerability, lisensi copyleft, dan buat SBOM.',
+    args: '{"audit":true,"license":true,"sbom":true}',
+    risk: 'read',
+    run: securityScan,
+  },
+  {
     name: 'todo_write',
     description: 'Buat/ganti todo list untuk task multi-langkah.',
     args: '{"todos":[{"content":"...","status":"pending"}]}',
@@ -2145,6 +2226,11 @@ const BASE_META = {
   memory_read: { toolset: 'memory', cache: false },
   memory_search: { toolset: 'memory', cache: false },
   session_search: { toolset: 'memory', cache: false },
+  recall: { toolset: 'memory', cache: false },
+  semantic_search: { toolset: 'code', cache: false },
+  ci_status: { toolset: 'agent', cache: false },
+  pr_review: { toolset: 'agent', cache: false },
+  security_scan: { toolset: 'agent', cache: false },
   todo_write: { toolset: 'todo', cache: false },
   todo_read: { toolset: 'todo', cache: false },
   skill_list: { toolset: 'skills', cache: false },

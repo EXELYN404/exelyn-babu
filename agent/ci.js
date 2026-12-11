@@ -9,6 +9,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: exelyn-ci-\${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -25,6 +30,7 @@ jobs:
           node-version: \${{ matrix.node-version }}
           cache: npm
       - run: npm ci
+      - run: npm run lint --if-present
       - run: npm test
 `;
 

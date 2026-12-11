@@ -17,12 +17,17 @@ const MAX_SKILL_CONTENT = 100000;
 // turn. Cache the parsed index and invalidate it on writes or directory
 // changes so the agent never works from a stale skill list.
 let listCache = null;
+let recommendCache = new Map();
+let indexCache = new Map();
 let listCacheFingerprint = null;
 let listFingerprintAt = 0;
 const LIST_FINGERPRINT_TTL = Math.max(500, Number(process.env.EXELYN_SKILL_SCAN_TTL_MS) || 2000);
 
 function invalidateListCache() {
   listCache = null;
+  recommendCache = new Map();
+  indexCache = new Map();
+  try { require('./capabilities').invalidate(); } catch {}
   listCacheFingerprint = null;
   listFingerprintAt = 0;
 }
@@ -351,6 +356,9 @@ const CORE_SKILLS = [
 ];
 
 function indexText(limit = 30) {
+  const key = String(limit);
+  const hit = indexCache.get(key);
+  if (hit && Date.now() - hit.at < 30000) return hit.value;
   const items = list();
   if (!items.length) return '(belum ada skill)';
   const bySlug = new Map(items.map((skill) => [skill.slug, skill]));
@@ -363,7 +371,9 @@ function indexText(limit = 30) {
     }
   }
   ordered.push(...bySlug.values());
-  return ordered.slice(0, limit).map((skill) => `- ${skill.slug}: ${String(skill.description || skill.name).slice(0, 180)}`).join('\n');
+  const value = ordered.slice(0, limit).map((skill) => `- ${skill.slug}: ${String(skill.description || skill.name).slice(0, 180)}`).join('\n');
+  indexCache.set(key, { at: Date.now(), value });
+  return value;
 }
 
 function terms(query) {
@@ -374,6 +384,9 @@ function terms(query) {
 }
 
 function recommend(query, limit = 8) {
+  const cacheKey = `${limit}\n${String(query || '').slice(0, 500)}`;
+  const hit = recommendCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < 30000) return hit.value.slice();
   const words = [...new Set(terms(query))];
   const items = list();
   if (!words.length) {
@@ -382,7 +395,7 @@ function recommend(query, limit = 8) {
       .sort((a, b) => (b.quality || 0) - (a.quality || 0) || b.uses - a.uses || a.name.localeCompare(b.name))
       .slice(0, limit);
   }
-  return items
+  const value = items
     .map((skill) => {
       const name = skill.name.toLowerCase();
       const desc = skill.description.toLowerCase();
@@ -402,6 +415,9 @@ function recommend(query, limit = 8) {
     .sort((a, b) => b.score - a.score || a.skill.name.localeCompare(b.skill.name))
     .slice(0, limit)
     .map((item) => item.skill);
+  recommendCache.set(cacheKey, { at: Date.now(), value });
+  if (recommendCache.size > 80) recommendCache.delete(recommendCache.keys().next().value);
+  return value.slice();
 }
 
 function recommendText(query, limit = 8) {
