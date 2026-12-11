@@ -26,7 +26,7 @@ const { renderBanner } = require('./banner');
 const { c, glyphs } = require('./theme');
 const { truncateAnsi, formatRelative, wrapText } = require('./text');
 const { redactSecrets } = require('../utils/redact');
-const { containsSystemPrompt, stripSystemPromptLeak } = require('../utils/prompt_leak');
+const { createStreamingLeakDetector, stripSystemPromptLeak } = require('../utils/prompt_leak');
 const { contextInfo, compactMessages } = require('../utils/context');
 const workingMemory = require('../utils/working_memory');
 
@@ -299,7 +299,17 @@ class App {
     }
     this.render();
     this.timer = setInterval(() => this.tick(), 80);
+    this.warmLocalIndexes();
     return true;
+  }
+
+  warmLocalIndexes() {
+    const schedule = (delay, task) => {
+      const timer = setTimeout(() => { try { task(); } catch {} }, delay);
+      timer.unref?.();
+    };
+    schedule(2000, () => require('../agent/skills').list());
+    schedule(4000, () => require('../agent/repo_map').ensure({ workspace: this.currentWorkspace() }));
   }
 
   installSignals() {
@@ -796,6 +806,7 @@ class App {
       });
       this.assistantMessage = assistant;
       this.promptLeakBlocked = false;
+      this.promptLeakDetector = createStreamingLeakDetector();
       this.capture.start();
       this.render();
       this.traceId = require('../agent/trace').newSessionId('tui');
@@ -871,8 +882,9 @@ class App {
           turnBudget.add(token);
           if (this.turnId !== turnId || this.promptLeakBlocked || !assistant.streaming) return;
           const next = assistant.content + token;
-          if (containsSystemPrompt(next)) {
+          if (this.promptLeakDetector.push(token)) {
             this.promptLeakBlocked = true;
+            this.promptLeakDetector.reset();
             assistant.content = '[system prompt disembunyikan]';
           } else {
             assistant.content = next;
@@ -1115,6 +1127,7 @@ class App {
       if (this.assistantMessage && this.assistantMessage.streaming) {
         this.assistantMessage.content = '';
         this.promptLeakBlocked = false;
+        this.promptLeakDetector = createStreamingLeakDetector();
         this.dirty = true;
       }
       return;
@@ -2893,6 +2906,7 @@ class App {
     try { autonomy.stop(); } catch {}
     try { autonomyEngine.stop(); } catch {}
     try { this.autonomyOff?.(); } catch {}
+    try { require('../agent/auto_context').stopWorker(); } catch {}
     try {
       sessions.flushSessions();
       if (this.session) sessions.saveSession(this.session, { index: false });

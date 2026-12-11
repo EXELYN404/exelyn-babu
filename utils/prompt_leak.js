@@ -30,4 +30,27 @@ function stripSystemPromptLeak(value) {
   return containsSystemPrompt(text) ? BLOCKED : text;
 }
 
-module.exports = { INTERNAL_MARKERS, BLOCKED, containsSystemPrompt, stripSystemPromptLeak };
+// Streaming answers arrive token by token. Keep a small tail so a marker split
+// across chunks is still detected without rescanning the whole answer.
+function createStreamingLeakDetector(windowSize = 1024) {
+  const size = Math.max(128, Number(windowSize) || 1024);
+  let tail = '';
+  return {
+    push(chunk) {
+      const scan = `${tail}${String(chunk == null ? '' : chunk)}`;
+      tail = scan.slice(-size);
+      return containsSystemPrompt(scan);
+    },
+    reset() {
+      tail = '';
+    },
+  };
+}
+
+module.exports = {
+  INTERNAL_MARKERS,
+  BLOCKED,
+  containsSystemPrompt,
+  stripSystemPromptLeak,
+  createStreamingLeakDetector,
+};

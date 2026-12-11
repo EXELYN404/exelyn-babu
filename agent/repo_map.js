@@ -12,6 +12,7 @@ const MAX_FILE_BYTES = 300 * 1024;
 const summaryCache = new Map();
 const ensureCache = new Map();
 const SUMMARY_TTL_MS = 60000;
+const ENSURE_TTL_MS = Math.max(60000, Number(process.env.EXELYN_REPO_MAP_TTL_MS) || 300000);
 
 const EXTENSIONS = new Set([
   '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs',
@@ -139,7 +140,7 @@ function save(index) {
 function ensure(ctx = {}) {
   const root = projectRoot(ctx);
   const cached = ensureCache.get(root);
-  if (cached && Date.now() - cached.at < SUMMARY_TTL_MS) return cached.index;
+  if (cached && Date.now() - cached.at < ENSURE_TTL_MS) return cached.index;
   const index = load(root);
   let changed = false;
   if (index.root !== root) {

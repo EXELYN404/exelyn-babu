@@ -13,6 +13,9 @@ const MAX_CANDIDATES = Math.max(10, Number(process.env.EXELYN_AUTO_CONTEXT_CANDI
 const MIN_SCORE = Math.max(1, Number(process.env.EXELYN_AUTO_CONTEXT_MIN_SCORE) || 3);
 const MANIFESTS = ['package.json', 'pyproject.toml', 'requirements.txt', 'Cargo.toml', 'go.mod'];
 const HYBRID = process.env.EXELYN_HYBRID_CONTEXT !== '0';
+// Semantic search loads and scans the full semantic index. Large workspaces can
+// spend seconds there, so keep it opt-in and use repo-map symbols by default.
+const SEMANTIC = /^(1|true|yes|on)$/i.test(String(process.env.EXELYN_AUTO_CONTEXT_SEMANTIC || ''));
 
 const STOPWORDS = new Set([
   'yang', 'dan', 'atau', 'untuk', 'dengan', 'dari', 'pada', 'ini', 'itu', 'saya', 'kamu',
@@ -221,13 +224,15 @@ function discover(input, ctx = {}) {
     const semanticResults = [];
     const symbolResults = [];
     if (HYBRID) {
-      try {
-        const semantic = require('./semantic_index');
-        const result = semantic.search(text, { workspace: root, limit: 10 });
-        semanticResults.push(...(result.results || []));
-        hybrid.semantic = semanticResults.length;
-        hybrid.builtAt = Date.parse(result.builtAt || '') || 0;
-      } catch {}
+      if (SEMANTIC) {
+        try {
+          const semantic = require('./semantic_index');
+          const result = semantic.search(text, { workspace: root, limit: 10 });
+          semanticResults.push(...(result.results || []));
+          hybrid.semantic = semanticResults.length;
+          hybrid.builtAt = Date.parse(result.builtAt || '') || 0;
+        } catch {}
+      }
       try {
         const repo = require('./repo_map');
         const seen = new Set();
@@ -303,4 +308,85 @@ function discover(input, ctx = {}) {
   });
 }
 
-module.exports = { discover, enabled, tokens, explicitFiles, readText };
+let worker = null;
+let workerSeq = 0;
+const workerPending = new Map();
+
+function workerContext(ctx = {}) {
+  return {
+    workspace: ctx.workspace,
+    project: ctx.project,
+    autoContext: ctx.autoContext,
+    autoContextCompact: ctx.autoContextCompact,
+    fast: ctx.fast,
+  };
+}
+
+function failWorker(error) {
+  const failure = error instanceof Error ? error : new Error(String(error || 'auto context worker gagal'));
+  for (const pending of workerPending.values()) {
+    clearTimeout(pending.timer);
+    pending.reject(failure);
+  }
+  workerPending.clear();
+  if (worker) worker.unref();
+}
+
+function ensureWorker() {
+  if (worker) return worker;
+  const { Worker } = require('worker_threads');
+  worker = new Worker(path.join(__dirname, 'auto_context_worker.js'));
+  worker.unref();
+  worker.on('message', (message) => {
+    const pending = workerPending.get(message?.id);
+    if (!pending) return;
+    workerPending.delete(message.id);
+    clearTimeout(pending.timer);
+    if (message.ok) pending.resolve(message.result);
+    else pending.reject(new Error(message.error || 'auto context worker gagal'));
+    if (worker && !workerPending.size) worker.unref();
+  });
+  worker.on('error', (err) => {
+    worker = null;
+    failWorker(err);
+  });
+  worker.on('exit', (code) => {
+    if (worker) worker = null;
+    if (code !== 0) failWorker(new Error(`auto context worker berhenti (${code})`));
+  });
+  return worker;
+}
+
+function stopWorker() {
+  if (!worker) return;
+  const current = worker;
+  worker = null;
+  current.removeAllListeners();
+  current.terminate().catch(() => {});
+  failWorker(new Error('auto context worker dihentikan.'));
+}
+
+function discoverAsync(input, ctx = {}) {
+  if (process.env.EXELYN_AUTO_CONTEXT_WORKER === '0') return Promise.resolve(discover(input, ctx));
+  const id = ++workerSeq;
+  const timeoutMs = Math.max(1000, Number(process.env.EXELYN_AUTO_CONTEXT_TIMEOUT_MS) || 8000);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      workerPending.delete(id);
+      stopWorker();
+      resolve({ changed: false, text: '', files: [], chars: 0, hybrid: { semantic: 0, symbols: 0, builtAt: 0 }, timeout: true });
+    }, timeoutMs);
+    workerPending.set(id, { resolve, reject, timer });
+    try {
+      const active = ensureWorker();
+      active.ref();
+      active.postMessage({ id, input, ctx: workerContext(ctx) });
+    } catch (err) {
+      workerPending.delete(id);
+      clearTimeout(timer);
+      reject(err);
+    }
+  });
+}
+
+module.exports = { discover, discoverAsync, stopWorker, enabled, tokens, explicitFiles, readText };

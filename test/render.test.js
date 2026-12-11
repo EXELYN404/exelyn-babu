@@ -579,3 +579,21 @@ test('read_file cards highlight source code with syntax colors', () => {
   assert.match(plain, /def halo/);
   assert.notEqual(raw, plain);
 });
+
+test('long streaming answers render only a bounded tail', () => {
+  const lines = Array.from({ length: 4000 }, (_, index) => `line-${index} = ${index};`);
+  const state = baseState({
+    busy: true,
+    messages: [{
+      role: 'assistant',
+      name: 'Exelyn Babu',
+      content: `\`\`\`js\n${lines.join('\n')}\n\`\`\``,
+      streaming: true,
+    }],
+  });
+  const frame = renderFrame(state, { cols: 100, rows: 32 });
+  assertFrame(frame, 100, 32);
+  const plain = stripAnsi(frame.lines.join('\n'));
+  assert.match(plain, /line-3999/);
+  assert.doesNotMatch(plain, /line-0 = 0/);
+});

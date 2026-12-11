@@ -127,25 +127,42 @@ function asText(value) {
   }
 }
 
+function firstLines(text, maxLines) {
+  const source = String(text == null ? '' : text).replace(/\r/g, '');
+  const limit = Math.max(1, maxLines);
+  const rows = [];
+  let cursor = 0;
+  while (rows.length < limit) {
+    const end = source.indexOf('\n', cursor);
+    if (end === -1) {
+      rows.push(source.slice(cursor));
+      cursor = source.length;
+      break;
+    }
+    rows.push(source.slice(cursor, end));
+    cursor = end + 1;
+  }
+  return { rows, truncated: cursor < source.length };
+}
+
 function pushTextLines(lines, text, width, maxLines, color, numbered = false, lang = '') {
-  const rows = String(text == null ? '' : text).replace(/\r/g, '').split('\n');
-  const shown = rows.slice(0, maxLines);
-  const numberWidth = String(rows.length).length;
-  for (let index = 0; index < shown.length; index += 1) {
+  const { rows, truncated } = firstLines(text, maxLines);
+  const numberWidth = String(Math.max(rows.length, 1)).length;
+  for (let index = 0; index < rows.length; index += 1) {
     const prefix = numbered
       ? `${c.faint(String(index + 1).padStart(numberWidth))} ${c.faint(glyphs.bar)} `
       : '';
     const available = Math.max(8, width - visibleWidth(prefix));
-    const wrapped = wrapText(stripAnsi(shown[index]), available, { preserveWhitespace: true });
+    const wrapped = wrapText(stripAnsi(rows[index]), available, { preserveWhitespace: true });
     for (const chunk of (wrapped.length ? wrapped : [''])) {
       lines.push(`${prefix}${lang ? highlightCodeLine(chunk, lang) : color(chunk)}`);
     }
   }
-  if (rows.length > maxLines) lines.push(c.faint(`… ${rows.length - maxLines} baris lagi`));
+  if (truncated) lines.push(c.faint('… output dipotong'));
 }
 
 function pushDiffLines(lines, text, marker, width, maxLines, color, lang = '') {
-  const rows = String(text == null ? '' : text).replace(/\r/g, '').split('\n').slice(0, maxLines);
+  const { rows } = firstLines(text, maxLines);
   for (const row of rows) {
     const prefix = `${color(marker)} `;
     const available = Math.max(8, width - visibleWidth(prefix));
