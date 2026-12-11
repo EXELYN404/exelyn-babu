@@ -58,3 +58,49 @@ test('router.chatStream tries the next model in the same provider', () => withGr
     groq.chatStream = original;
   }
 }));
+
+test('router.chatStream falls through a slow model to the next model', () => withGroq(async () => {
+  const groq = require('../provider/groq');
+  const original = groq.chatStream;
+  const models = [];
+  groq.chatStream = async (messages, options) => {
+    models.push(options.model);
+    if (models.length === 1) throw new Error('Stream first token timeout (12s)');
+    return { content: 'cepat', tool_calls: [], message: { content: 'cepat' } };
+  };
+  try {
+    const result = await router.chatStream([{ role: 'user', content: 'stream timeout fallback' }], {}, () => {}, () => {});
+    assert.equal(result.content, 'cepat');
+    assert.deepEqual(models, ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant']);
+  } finally {
+    groq.chatStream = original;
+  }
+}));
+
+test('router.call prefers a fast model for small tasks when the configured model is slow', async () => {
+  const previousProvider = process.env.AI_PROVIDER;
+  const previousModel = process.env.EXELYN_MODEL;
+  const previousKey = process.env.NVIDIA_API_KEY;
+  process.env.AI_PROVIDER = 'nvidia';
+  process.env.EXELYN_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
+  process.env.NVIDIA_API_KEY = 'test-nvidia-key';
+  const nvidia = require('../provider/nvidia');
+  const original = nvidia.call;
+  const models = [];
+  nvidia.call = async (prompt, options) => {
+    models.push(options.model);
+    return 'cepat';
+  };
+  try {
+    assert.equal(await router.call('buat landing page', { fast: true }), 'cepat');
+    assert.equal(models[0], 'nvidia/nemotron-3.5-lightning-30b-a3b');
+  } finally {
+    nvidia.call = original;
+    if (previousProvider === undefined) delete process.env.AI_PROVIDER;
+    else process.env.AI_PROVIDER = previousProvider;
+    if (previousModel === undefined) delete process.env.EXELYN_MODEL;
+    else process.env.EXELYN_MODEL = previousModel;
+    if (previousKey === undefined) delete process.env.NVIDIA_API_KEY;
+    else process.env.NVIDIA_API_KEY = previousKey;
+  }
+});

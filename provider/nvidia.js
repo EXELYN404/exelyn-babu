@@ -18,7 +18,7 @@ function tokenBudget(model, requested) {
 }
 
 function shouldFallbackModel(err) {
-  return /respons stream kosong|reasoning kehabisan token|finish_reason=length|HTTP (?:400|404|422)|model.*(?:not found|unsupported|invalid)/i.test(
+  return /respons stream kosong|reasoning kehabisan token|finish_reason=length|HTTP (?:400|404|422)|model.*(?:not found|unsupported|invalid)|(?:stream|request|first token|provider) timeout|timed out|timeout setelah|deadline/i.test(
     String(err && err.message ? err.message : err)
   );
 }
@@ -301,8 +301,11 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
   if (!apiKey) throw new Error('NVIDIA_API_KEY belum di-set di .env');
 
   const requested = options.model || MODEL;
-  const models = [requested, MODEL, 'nvidia/nemotron-3.5-bolt-e4b', 'nvidia/nemotron-3-ultra-550b-a55b']
+  let models = [requested, MODEL, 'nvidia/nemotron-3.5-bolt-e4b', 'nvidia/nemotron-3-ultra-550b-a55b']
     .filter((model, index, list) => list.indexOf(model) === index);
+  if (options.fast && /(?:ultra|550b|large|pro)/i.test(requested)) {
+    models = [MODEL, ...models.filter((model) => model !== MODEL)];
+  }
   let lastError;
   for (let index = 0; index < models.length; index++) {
     const model = models[index];
@@ -322,7 +325,8 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
       return { ...result, model: payload.model };
     } catch (err) {
       lastError = err;
-      if (shouldFallbackModel(err)) {
+      const timedOut = /timeout|timed out|deadline/i.test(String(err && err.message ? err.message : err));
+      if (shouldFallbackModel(err) && !timedOut) {
         if (typeof onReset === 'function') {
           try { onReset(); } catch {}
         }
