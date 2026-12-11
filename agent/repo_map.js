@@ -10,7 +10,8 @@ const crypto = require('crypto');
 const MAX_FILES = 4000;
 const MAX_FILE_BYTES = 300 * 1024;
 const summaryCache = new Map();
-const SUMMARY_TTL_MS = 3000;
+const ensureCache = new Map();
+const SUMMARY_TTL_MS = 60000;
 
 const EXTENSIONS = new Set([
   '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs',
@@ -137,6 +138,8 @@ function save(index) {
 
 function ensure(ctx = {}) {
   const root = projectRoot(ctx);
+  const cached = ensureCache.get(root);
+  if (cached && Date.now() - cached.at < SUMMARY_TTL_MS) return cached.index;
   const index = load(root);
   let changed = false;
   if (index.root !== root) {
@@ -169,6 +172,7 @@ function ensure(ctx = {}) {
     save(index);
     summaryCache.clear();
   }
+  ensureCache.set(root, { at: Date.now(), index });
   return index;
 }
 
@@ -187,6 +191,7 @@ function updateFile(file, ctx = {}) {
   index.generatedAt = Date.now();
   save(index);
   summaryCache.clear();
+  ensureCache.delete(root);
   return index;
 }
 
