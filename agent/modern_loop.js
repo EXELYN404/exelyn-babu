@@ -1041,15 +1041,24 @@ async function runJson(input, ctx = {}) {
     const args = tools.normalizeToolArgs(spec.name, decision.args && typeof decision.args === 'object' ? decision.args : {});
     const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
     if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
-      const previous = guardrails.previous(state.guard, spec.name, args) || '(hasil sebelumnya tidak tersedia)';
+      const previous = guardrails.previous(state.guard, spec.name, args);
+      const previousSucceeded = previous != null && !/^(ERROR|DITOLAK):/i.test(String(previous));
       state.observations.push({
         step,
         tool: spec.name,
         args,
-        result: `${repeat.message}\n${cap(previous, 2500)}`,
+        result: previousSucceeded
+          ? `${repeat.message}\nHASIL SEBELUMNYA (SUKSES, tidak dijalankan ulang):\n${cap(previous, 2500)}`
+          : `${repeat.message}\n${cap(previous || '(hasil sebelumnya tidak tersedia)', 2500)}`,
       });
       if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
-      state.steps.push({ role: spec.name, status: 'blocked', ok: false, summary: cap(repeat.message, 160) });
+      state.steps.push({
+        role: spec.name,
+        status: previousSucceeded ? 'done' : 'blocked',
+        ok: previousSucceeded,
+        summary: cap(previousSucceeded ? 'Menggunakan hasil sebelumnya yang sudah sukses.' : repeat.message, 160),
+      });
+      if (previousSucceeded) state.lastFailure = null;
       if (repeat.hardStop) {
         return finishBlocked(state, ctx, repeat.message);
       }
@@ -1080,7 +1089,8 @@ async function runJson(input, ctx = {}) {
     const durationMs = Date.now() - toolStarted;
     state.callResults.set(signature, result);
     const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
-    if (ok && EDIT_TOOLS.has(spec.name) && args.path) {
+    const wroteViaCommand = ok && spec.name === 'run_command' && args.path && /^File ditulis:/i.test(String(result));
+    if (ok && (EDIT_TOOLS.has(spec.name) || wroteViaCommand) && args.path) {
       state.savedFiles.push(String(args.path));
       guardrails.clearAfterEdit(state.guard);
       let absolute = null;
@@ -1385,10 +1395,15 @@ async function runNative(input, ctx = {}) {
         const args = parseToolArguments(call.function.arguments);
         const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
         if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
-          const previous = guardrails.previous(state.guard, spec.name, args) || '(tidak tersedia)';
-          messages.push({ role: 'tool', tool_call_id: call.id, name: spec.name, tool_name: spec.name, content: `${repeat.message}\n${cap(previous, 2500)}` });
+          const previous = guardrails.previous(state.guard, spec.name, args);
+          const previousSucceeded = previous != null && !/^(ERROR|DITOLAK):/i.test(String(previous));
+          const body = previousSucceeded
+            ? `${repeat.message}\nHASIL SEBELUMNYA (SUKSES, tidak dijalankan ulang):\n${cap(previous, 2500)}`
+            : `${repeat.message}\n${cap(previous || '(tidak tersedia)', 2500)}`;
+          messages.push({ role: 'tool', tool_call_id: call.id, name: spec.name, tool_name: spec.name, content: body });
           if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
-          state.steps.push({ role: spec.name, status: 'blocked', ok: false, summary: cap(repeat.message, 160) });
+          state.steps.push({ role: spec.name, status: previousSucceeded ? 'done' : 'blocked', ok: previousSucceeded, summary: cap(previousSucceeded ? 'Menggunakan hasil sebelumnya yang sudah sukses.' : repeat.message, 160) });
+          if (previousSucceeded) state.lastFailure = null;
           if (repeat.hardStop) return finishBlocked(state, ctx, repeat.message);
           continue;
         }
@@ -1447,10 +1462,15 @@ async function runNative(input, ctx = {}) {
       }
       const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
       if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
-        const previous = guardrails.previous(state.guard, spec.name, args) || '(tidak tersedia)';
-        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: `${repeat.message}\n${cap(previous, 2500)}` });
+        const previous = guardrails.previous(state.guard, spec.name, args);
+        const previousSucceeded = previous != null && !/^(ERROR|DITOLAK):/i.test(String(previous));
+        const body = previousSucceeded
+          ? `${repeat.message}\nHASIL SEBELUMNYA (SUKSES, tidak dijalankan ulang):\n${cap(previous, 2500)}`
+          : `${repeat.message}\n${cap(previous || '(tidak tersedia)', 2500)}`;
+        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: body });
         if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
-        state.steps.push({ role: spec.name, status: 'blocked', ok: false, summary: cap(repeat.message, 160) });
+        state.steps.push({ role: spec.name, status: previousSucceeded ? 'done' : 'blocked', ok: previousSucceeded, summary: cap(previousSucceeded ? 'Menggunakan hasil sebelumnya yang sudah sukses.' : repeat.message, 160) });
+        if (previousSucceeded) state.lastFailure = null;
         if (repeat.hardStop) {
           return finishBlocked(state, ctx, repeat.message);
         }
@@ -1480,7 +1500,8 @@ async function runNative(input, ctx = {}) {
       const durationMs = Date.now() - toolStarted;
       state.callResults.set(signature, result);
       const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
-      if (ok && EDIT_TOOLS.has(spec.name) && args.path) {
+      const wroteViaCommand = ok && spec.name === 'run_command' && args.path && /^File ditulis:/i.test(String(result));
+      if (ok && (EDIT_TOOLS.has(spec.name) || wroteViaCommand) && args.path) {
         state.savedFiles.push(String(args.path));
         guardrails.clearAfterEdit(state.guard);
         let absolute = null;

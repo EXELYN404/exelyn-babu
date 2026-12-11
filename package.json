@@ -28,7 +28,7 @@
     "setup:cli": "node setup.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "dependencies": {
     "axios": "^1.16.0",
@@ -56,19 +56,32 @@
       "banner exelyn.txt",
       "skills/**/*",
       "mcp.catalog.json",
-      "mcp.json.example"
+      "mcp.json.example",
+      "package.json"
+    ],
+    "scripts": [
+      "provider/*.js",
+      "agent/**/*.js",
+      "core/*.js",
+      "commands/*.js",
+      "gateway/*.js",
+      "server/*.js",
+      "tui/*.js",
+      "ui/*.js",
+      "utils/*.js",
+      "tools/*.js",
+      "tools/**/*.js"
     ],
     "targets": [
-      "node18-linux-arm64"
-    ],
-    "output": "bin/exelyn-babu"
+      "node22-linux-arm64"
+    ]
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@yao-pkg/pkg": "^6.26.3",
     "eslint": "^10.3.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.5",
-    "pkg": "^5.8.1",
     "prettier": "^3.8.3"
   }
 }

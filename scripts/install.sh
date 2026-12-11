@@ -30,17 +30,17 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 if ! command -v node >/dev/null 2>&1; then
   if [ "$IS_TERMUX" -eq 1 ]; then
-    die "Node.js 18+ is required. Run: pkg update && pkg install nodejs-lts"
+    die "Node.js 20+ is required. Run: pkg update && pkg install nodejs-lts"
   fi
-  die "Node.js 18+ is required. Install it first: https://nodejs.org"
+  die "Node.js 20+ is required. Install it first: https://nodejs.org"
 fi
 NODE_BIN="$(command -v node)"
 NODE_MAJOR="$("$NODE_BIN" -p "process.versions.node.split('.')[0]")"
-if [ "$NODE_MAJOR" -lt 18 ]; then
+if [ "$NODE_MAJOR" -lt 20 ]; then
   if [ "$IS_TERMUX" -eq 1 ]; then
-    die "Node.js 18+ is required (found $("$NODE_BIN" -v)). Run: pkg install nodejs-lts"
+    die "Node.js 20+ is required (found $("$NODE_BIN" -v)). Run: pkg install nodejs-lts"
   fi
-  die "Node.js 18+ is required (found $("$NODE_BIN" -v))."
+  die "Node.js 20+ is required (found $("$NODE_BIN" -v))."
 fi
 
 case "$(uname -s)" in

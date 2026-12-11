@@ -129,6 +129,41 @@ test('modern loop continues after repeated identical calls and reaches a final a
   assert.ok(!events.some((event) => event.type === 'guardrail' && event.kind === 'hard_stop'));
 });
 
+test('modern loop reuses a successful repeated write/run result instead of reporting a failure', async () => {
+  const workspace = tempWorkspace();
+  const events = [];
+  const result = await loop.run('Buat hello.js lalu jalankan dua kali.', {
+    workspace,
+    maxSteps: 5,
+    autoApprove: true,
+    onEvent: (event) => events.push(event),
+    callModel: fakeModel([
+      '{"action":"write_file","args":{"path":"hello.js","content":"console.log(\\"halo\\")"}}',
+      '{"action":"run_command","args":{"command":"node hello.js"}}',
+      '{"action":"run_command","args":{"command":"node hello.js"}}',
+      '{"action":"final","answer":"Program berhasil dijalankan dan mencetak halo."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.blocked, undefined);
+  assert.equal(fs.readFileSync(path.join(workspace, 'hello.js'), 'utf8'), 'console.log("halo")');
+  assert.equal(result.steps.filter((step) => step.status === 'blocked').length, 0);
+  assert.ok(result.steps.some((step) => step.role === 'run_command' && step.ok === true));
+  assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'repeat'));
+});
+
+test('run_command accepts write arguments when a local model uses the wrong tool name', async () => {
+  const workspace = tempWorkspace();
+  const tools = require('../agent/modern_tools');
+  const output = await tools.execute('run_command', {
+    command: '',
+    path: 'fallback.txt',
+    content: 'halo',
+  }, { workspace, autoApprove: true });
+  assert.match(output, /File ditulis: fallback\.txt/);
+  assert.equal(fs.readFileSync(path.join(workspace, 'fallback.txt'), 'utf8'), 'halo');
+});
+
 test('modern loop reports different tool failures instead of returning an empty error', async () => {
   const workspace = tempWorkspace();
   const result = await loop.run('Baca tiga file yang tidak ada.', {

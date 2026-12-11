@@ -4,11 +4,9 @@ echo "Compiling EXELYN BABU ke single binary..."
 # Cek dependencies
 command -v node >/dev/null 2>&1 || { echo "Node.js required!"; exit 1; }
 
-# Install pkg globally
-npm install -g pkg 2>/dev/null || npm install --save-dev pkg
 
 # Compile
-npx pkg . --targets node18-linux-arm64 --output bin/exelyn-babu
+node node_modules/@yao-pkg/pkg/lib-es5/bin.js . --targets node22-linux-arm64 --output bin/exelyn-babu
 
 if [ -f bin/exelyn-babu ]; then
     chmod +x bin/exelyn-babu
