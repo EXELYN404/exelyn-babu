@@ -1,0 +1,9 @@
+{
+  "pack": "openhands-repo",
+  "source": "https://github.com/OpenHands/OpenHands",
+  "commit": "73d5cea",
+  "license": "MIT",
+  "imported": 8,
+  "skipped": 0,
+  "generatedAt": "2026-12-11T15:32:49.105Z"
+}

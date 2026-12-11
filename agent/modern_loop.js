@@ -11,6 +11,7 @@ const durableMemory = require('../utils/durable_memory');
 const { buildSystemPrompt } = require('./system_prompt');
 const tools = require('./modern_tools');
 const guardrails = require('./guardrails');
+const stuckDetector = require('./stuck_detector');
 const codingGuard = require('./coding_guard');
 const cache = require('./cache');
 const judge = require('./judge');
@@ -27,7 +28,7 @@ const SMALL_TASK_MAX_STEPS = 24;
 const FAST_TOOLS = [
   'read_file', 'write_file', 'edit_file', 'list_files', 'search_files',
   'run_command', 'run_script', 'todo_write', 'todo_read', 'web_search',
-  'fetch_url', 'skill_list', 'skill_view', 'tool_search', 'capability_list', 'calculator', 'time',
+  'fetch_url', 'skill_list', 'skill_view', 'invoke_skill', 'tool_search', 'tool_describe', 'capability_list', 'calculator', 'time',
 ];
 
 // Fast turns still need the tools the request actually asks for. Restricting a
@@ -118,7 +119,7 @@ function routeTools(state, ctx) {
   return routing;
 }
 
-const MAX_CONTEXT_CHARS = Math.max(4000, Number(process.env.EXELYN_MAX_CONTEXT_CHARS) || 22000);
+const MAX_CONTEXT_CHARS = Math.max(8000, Number(process.env.EXELYN_MAX_CONTEXT_CHARS) || 36000);
 
 function estimateTokens(text) {
   return Math.ceil(String(text || '').length / 4);
@@ -127,6 +128,15 @@ function estimateTokens(text) {
 function cap(text, max) {
   const value = String(text == null ? '' : text);
   return value.length > max ? `${value.slice(0, max)}\n… (${value.length - max} karakter dipotong)` : value;
+}
+
+function capPreserveTail(text, max) {
+  const value = String(text == null ? '' : text);
+  if (value.length <= max) return value;
+  const marker = `\n… (${value.length - max} karakter di tengah dipotong; awal dan akhir dipertahankan) …\n`;
+  const room = Math.max(0, max - marker.length);
+  const head = Math.floor(room * 0.35);
+  return `${value.slice(0, head)}${marker}${value.slice(-(room - head))}`;
 }
 
 function resolveProject(ctx = {}) {
@@ -189,6 +199,16 @@ function observationText(observations, limit = 8, max = 3500) {
     .slice(-limit)
     .map((item) => `[${item.step}] ${item.tool}(${JSON.stringify(item.args)})\n${cap(item.result, max)}`)
     .join('\n\n');
+}
+
+function olderObservationText(observations, keep = 8, limit = 12) {
+  const older = observations.slice(0, Math.max(0, observations.length - keep));
+  if (!older.length) return '';
+  return older.slice(-limit).map((item) => {
+    const args = cap(JSON.stringify(item.args || {}), 120);
+    const result = String(item.result || '').replace(/\s+/g, ' ').trim();
+    return `[${item.step}] ${item.tool}(${args}) => ${cap(result, 280)}`;
+  }).join('\n');
 }
 
 function todoText(todos) {
@@ -421,6 +441,34 @@ function allowFreshRead(state, name, args, repeat) {
   return Boolean(target && (state.savedFiles || []).some((file) => String(file) === target));
 }
 
+function parallelWriteTargets(spec, args = {}) {
+  const values = [];
+  for (const key of ['path', 'file', 'from', 'to', 'source', 'destination']) {
+    if (typeof args[key] === 'string' && args[key].trim()) values.push(args[key].trim());
+  }
+  for (const key of ['paths', 'files']) {
+    if (Array.isArray(args[key])) values.push(...args[key].filter((value) => typeof value === 'string' && value.trim()));
+  }
+  if (!values.length) return null;
+  return values.map((value) => path.resolve(value).replace(/\\/g, '/'));
+}
+
+function canParallelWrites(calls, ctx = {}) {
+  if (!ctx.autoApprove || ctx.parallelWrites === false) return false;
+  const seen = new Set();
+  for (const call of calls) {
+    const spec = tools.get(call.function.name);
+    if (!spec || spec.risk !== 'write' || !tools.isAllowed(spec, ctx)) return false;
+    const targets = parallelWriteTargets(spec, parseToolArguments(call.function.arguments));
+    if (!targets) return false;
+    for (const target of targets) {
+      if (seen.has(target)) return false;
+      seen.add(target);
+    }
+  }
+  return true;
+}
+
 function canRecover(state, ctx) {
   if (ctx.planOnly || ctx.autoContinue === false || ctx.maxSteps) return false;
   if (!isActionRequest(state)) return false;
@@ -469,6 +517,7 @@ function recoveryDirectiveText(details, attempt, max) {
     `[RECOVERY OTOMATIS ${attempt}/${max}]`,
     `Pendekatan sebelumnya tidak bisa dilanjutkan: ${details.reason}`,
     details.tool ? `Tool ${details.tool} dengan argumen yang sama diblokir untuk sisa turn.` : '',
+    details.hint || '',
     'Jangan mengulang tool, perintah, atau argumen yang sama. Jangan berhenti dan jangan menjawab final selama task belum selesai.',
     'Pilih langkah berbeda: tool lain, argumen berbeda, baca error, perbaiki file, atau tulis rencana baru lalu jalankan.',
     'Task tetap aktif. Lanjutkan sampai todo selesai dan verifikasi lulus; kalau ada blocker nyata, jelaskan bukti teknisnya.',
@@ -516,6 +565,20 @@ function recover(state, ctx, step, details = {}) {
     });
   }
   return true;
+}
+
+function recoverIfStuck(state, ctx, step, messages) {
+  const stuck = stuckDetector.detect(state.observations);
+  if (!stuck) return { stuck: false, recovered: false };
+  const recovered = recover(state, ctx, step, {
+    reason: stuck.reason,
+    hint: stuck.hint,
+    kind: 'stuck',
+    tool: stuck.tool,
+    args: stuck.args,
+    messages,
+  });
+  return { stuck, recovered };
 }
 
 function ensureRecoveryBudget(state, ctx, step, maxSteps) {
@@ -604,8 +667,13 @@ function buildPrompt(state, ctx) {
   const project = resolveProject(ctx);
   const contextFiles = ctx.fast ? '' : loadContextFiles(project ? projects.primary(project) : ROOT);
   const allowed = Array.isArray(ctx.tools) ? ctx.tools : null;
-  const skillIndex = ctx.fast ? skills.indexText(10) : skills.indexText(25);
-  const recommendedSkills = ctx.fast ? skills.recommendText(state.input, 3) : skills.recommendText(state.input, 8);
+  const skillContext = {
+    availableTools: allowed || undefined,
+    availableToolsets: (() => { try { return require('./toolsets').enabled(ctx); } catch { return undefined; } })(),
+  };
+  const skillIndex = skills.promptBlock(state.input, { ...skillContext, limit: ctx.fast ? 10 : 55, descriptionLimit: ctx.fast ? 110 : 220 });
+  const recommendedSkills = ctx.fast ? skills.recommendText(state.input, 3, 120) : skills.recommendText(state.input, 8);
+  const triggeredSkills = skills.triggeredBlock(state.input, { ...skillContext, limit: 3, maxChars: ctx.fast ? 1600 : 3500 });
   let repoMapText = '';
   if (!ctx.fast) {
     try {
@@ -627,7 +695,8 @@ PROTOKOL
 - Kalau sudah cukup, jawab final. Jangan memanggil tool yang tidak perlu.
 - Kamu bekerja sampai selesai. JANGAN menjawab final selama masih ada todo berstatus pending atau in_progress.
 - TODO di bagian TODO adalah satu-satunya todo aktif untuk turn ini. Jangan menyalin todo dari RIWAYAT PERCAKAPAN.
-- Jika ada SKILL PRELOAD yang cocok, ikuti prosedurnya. Jangan mengabaikan skill lalu mengulang tool yang sama.
+- WAJIB scan <available_skills>. Jika ada skill yang relevan, panggil skill_view(name) atau invoke_skill(name) dan ikuti prosedurnya sebelum menjawab. Jangan mengandalkan pengetahuan umum jika skill tersedia.
+- Jika ada SKILL PRELOAD atau SKILL TRIGGERED yang cocok, ikuti prosedurnya. Jangan mengabaikan skill lalu mengulang tool yang sama.
 - Setelah setiap tool, perbarui todo_write. Jika tool berulang, ganti strategi dan jangan mengulang argumen yang sama.
 - Pertahankan markdown pada jawaban final. Jangan mengubah istilah teknis, kode, angka, atau nama file.
 - Jika user hanya ngobrol, jawab final langsung. Jangan memaksakan tool.
@@ -650,6 +719,9 @@ ${skillIndex}
 
 SKILL RELEVAN UNTUK TASK INI (prioritaskan untuk dibaca dengan skill_view)
 ${recommendedSkills}
+
+SKILL TRIGGERED (otomatis aktif karena kata kunci/task; WAJIB diikuti)
+${triggeredSkills || '(tidak ada trigger otomatis)'}
 
 SKILL PRELOAD (WAJIB diikuti; ini bukan saran opsional)
 ${ctx.fast ? '(task kecil; skill tidak di-preload)' : preloadSkills(state.input)}
@@ -683,6 +755,9 @@ ${ctx.plan && ctx.plan.length ? `RENCANA YANG SUDAH DISETUJUI USER:
 ${ctx.plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}
 Ikuti rencana ini; kalau ada blocker, jelaskan dan sesuaikan.` : ''}
 
+RINGKASAN OBSERVASI SEBELUMNYA
+${olderObservationText(state.observations, ctx.fast ? 4 : 8, ctx.fast ? 6 : 12) || '(belum ada)'}
+
 OBSERVASI TOOL
 ${observationText(state.observations, ctx.fast ? 4 : 8, ctx.fast ? 1400 : 3500)}
 
@@ -694,7 +769,7 @@ ${ctx.agentPrompt ? `INSTRUKSI AGENT KHUSUS:\n${ctx.agentPrompt}` : ''}
 
 Sekarang balas JSON untuk langkah berikutnya.`;
 
-  return cap(prompt, MAX_CONTEXT_CHARS);
+  return capPreserveTail(prompt, MAX_CONTEXT_CHARS);
 }
 
 function extractJson(raw) {
@@ -1093,7 +1168,7 @@ async function runJson(input, ctx = {}) {
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
-  const resume = ctx.resume && typeof ctx.resume === 'object' ? ctx.resume : null;
+  const resume = ctx.resume && typeof ctx.resume === 'object' ? ctx.resume : autoResumeState(state.input, ctx);
   if (resume) {
     if (Array.isArray(resume.observations)) state.observations = resume.observations;
     if (Array.isArray(resume.steps)) state.steps = resume.steps;
@@ -1133,7 +1208,7 @@ async function runJson(input, ctx = {}) {
     for (const message of takeSteeringMessages(ctx)) {
       state.observations.push({ step: step - 1, tool: 'steering', args: {}, result: message.content });
     }
-    persistCheckpoint(state, ctx, step - 1, []);
+    persistCheckpoint(state, ctx, step - 1, [{ role: 'user', content: state.input }]);
     if (ctx.isCancelled && ctx.isCancelled()) {
       return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
     }
@@ -1326,6 +1401,12 @@ async function runJson(input, ctx = {}) {
       }
       return finishBlocked(state, ctx, failure.message);
     }
+    const stuckState = recoverIfStuck(state, ctx, step);
+    if (stuckState.stuck) {
+      if (!stuckState.recovered) return finishBlocked(state, ctx, stuckState.stuck.reason);
+      maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
+      continue;
+    }
   }
 
   if (ctx.isCancelled && ctx.isCancelled()) {
@@ -1341,6 +1422,9 @@ async function runJson(input, ctx = {}) {
   const finalPrompt = `Task user: ${state.input}
 
 Kamu sudah mencapai batas langkah. Buat jawaban final untuk user berdasarkan observasi berikut. Jangan memanggil tool lagi. Jangan mengarang hasil yang tidak ada. Pertahankan markdown dan detail teknis.
+
+RINGKASAN OBSERVASI SEBELUMNYA:
+${olderObservationText(state.observations) || '(belum ada)'}
 
 OBSERVASI:
 ${observationText(state.observations)}
@@ -1372,15 +1456,16 @@ function nativeSystemPrompt(ctx) {
     `PROJECT: ${project ? `${project.id} · ${project.name}` : '(default)'}`,
     project ? (project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n') : '',
     compact ? '' : (loadContextFiles(project ? projects.primary(project) : ROOT) || ''),
-    `SKILLS TERSEDIA (progressive disclosure):\n${compact ? skills.indexText(10) : skills.indexText(25)}`,
-    `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${compact ? skills.recommendText(ctx.input || '', 3) : skills.recommendText(ctx.input || '', 8)}`,
+    `SKILLS TERSEDIA (progressive disclosure; WAJIB panggil skill_view/invoke_skill jika relevan):\n${skills.promptBlock(ctx.input || '', { availableTools: Array.isArray(ctx.tools) ? ctx.tools : undefined, limit: compact ? 10 : 55, descriptionLimit: compact ? 110 : 220 })}`,
+    `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${compact ? skills.recommendText(ctx.input || '', 3, 120) : skills.recommendText(ctx.input || '', 8)}`,
+    `SKILL TRIGGERED (otomatis aktif; WAJIB diikuti):\n${skills.triggeredBlock(ctx.input || '', { limit: 3, maxChars: compact ? 1600 : 3500 }) || '(tidak ada trigger otomatis)'}`,
     `SKILL PRELOAD (WAJIB diikuti):\n${compact ? '(task kecil; skill tidak di-preload)' : preloadSkills(ctx.input || '')}`,
     !compact ? (() => { try { const map = require('./repo_map').summary(ctx, 20); return `REPO MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
     relevant.length ? `MEMORY RELEVAN:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
     workingMemoryText({ workingMemory: ctx.workingMemory, input: ctx.input }, ctx),
     ctx.codingContext || '',
   ].filter(Boolean).join('\n\n');
-  return cap(buildSystemPrompt({
+  return capPreserveTail(buildSystemPrompt({
     role: 'agent',
     compact,
     tone: ctx.tone || 'santai',
@@ -1398,7 +1483,8 @@ function nativeSystemPrompt(ctx) {
       'Kalau task panjang, buat todo dulu dan perbarui statusnya.',
       'Kamu bekerja sampai selesai. Jangan menjawab final selama masih ada todo pending atau in_progress. Setelah setiap tool, perbarui todo_write.',
       'TODO di bagian TODO adalah satu-satunya todo aktif untuk turn ini. Jangan menyalin todo dari riwayat percakapan.',
-      'Jika ada SKILL PRELOAD yang cocok, ikuti prosedurnya. Jangan mengabaikan skill lalu mengulang tool yang sama.',
+      'WAJIB scan <available_skills>. Jika ada skill yang relevan, panggil skill_view(name) atau invoke_skill(name) dan ikuti prosedurnya sebelum menjawab.',
+      'Jika ada SKILL PRELOAD atau SKILL TRIGGERED yang cocok, ikuti prosedurnya. Jangan mengabaikan skill lalu mengulang tool yang sama.',
       ctx.planOnly ? 'MODE PLAN ONLY: jangan memanggil tool. Jawab dengan rencana langkah yang konkret.' : '',
       ctx.plan && ctx.plan.length ? `RENCANA YANG SUDAH DISETUJUI USER:\n${ctx.plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}` : '',
       ctx.agentPrompt ? `INSTRUKSI AGENT KHUSUS:\n${ctx.agentPrompt}` : '',
@@ -1438,7 +1524,35 @@ function parseToolArguments(raw) {
   }
 }
 
-function trimNativeMessages(messages, maxChars = 60000) {
+function nativeContextChars() {
+  const configured = Number(process.env.EXELYN_NATIVE_CONTEXT_CHARS);
+  return Number.isFinite(configured) && configured > 0 ? configured : 60000;
+}
+
+function messageDigest(message) {
+  const role = String(message.role || '');
+  if (role === 'assistant') {
+    const calls = Array.isArray(message.tool_calls)
+      ? message.tool_calls.map((call) => `${call.function?.name || 'tool'}(${cap(call.function?.arguments || '', 160)})`).join(', ')
+      : '';
+    return [calls, String(message.content || '').replace(/\s+/g, ' ').trim()].filter(Boolean).join(' | ');
+  }
+  return String(message.content || '').replace(/\s+/g, ' ').trim();
+}
+
+function droppedContextSummary(dropped) {
+  const lines = dropped.slice(-20)
+    .filter((message) => message && ['user', 'assistant', 'tool'].includes(message.role))
+    .map((message) => `${message.role}: ${cap(messageDigest(message), 260)}`)
+    .filter((line) => line.split(':').slice(1).join(':').trim());
+  if (!lines.length) return '';
+  return [
+    '[RINGKASAN KONTEKS SEBELUMNYA — pekerjaan yang sudah selesai tidak perlu diulang]',
+    ...lines,
+  ].join('\n');
+}
+
+function trimNativeMessages(messages, maxChars = nativeContextChars()) {
   const compact = messages.map((message, index) => {
     if (!message || index === 0) return message;
     const limit = message.role === 'tool' ? 4000 : 5000;
@@ -1450,23 +1564,60 @@ function trimNativeMessages(messages, maxChars = 60000) {
   const firstUser = compact.slice(1).find((message) => message.role === 'user');
   const tail = compact.slice(-10);
   while (tail[0] && tail[0].role === 'tool') tail.shift();
+  const dropped = compact.slice(1, Math.max(1, compact.length - tail.length));
+  const summaryText = droppedContextSummary(dropped);
+  const summary = summaryText ? { role: 'system', content: summaryText } : null;
   const prefix = firstUser && tail[0] !== firstUser ? [firstUser] : [];
-  return [system, ...prefix, ...tail];
+  return [system, summary, ...prefix, ...tail].filter(Boolean);
+}
+
+function turnStateFile(ctx = {}) {
+  return path.join(ctx.workspace || process.cwd(), '.exelyn', 'turn-state.json');
 }
 
 function persistCheckpoint(state, ctx, step, messages) {
-  if (typeof ctx.onCheckpoint !== 'function') return;
+  const checkpoint = {
+    input: state.input,
+    turnId: state.turnId,
+    step,
+    messages: messages.slice(-40),
+    observations: state.observations.slice(-20),
+    steps: state.steps.slice(-40),
+    savedFiles: state.savedFiles.slice(-50),
+    todos: state.todos,
+    summary: state.observations.at(-1)?.result?.slice(0, 500) || '',
+    updatedAt: new Date().toISOString(),
+  };
+  if (typeof ctx.onCheckpoint === 'function') {
+    try { ctx.onCheckpoint(checkpoint); } catch {}
+  }
+  if (ctx.autoResume === false) return;
   try {
-    ctx.onCheckpoint({
-      step,
-      messages: messages.slice(-40),
-      observations: state.observations.slice(-20),
-      steps: state.steps.slice(-40),
-      savedFiles: state.savedFiles.slice(-50),
-      todos: state.todos,
-      summary: state.observations.at(-1)?.result?.slice(0, 500) || '',
-    });
+    const file = turnStateFile(ctx);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const temp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, `${JSON.stringify(checkpoint)}\n`, 'utf8');
+    fs.renameSync(temp, file);
   } catch {}
+}
+
+function autoResumeState(input, ctx = {}) {
+  if (ctx.autoResume === false || process.env.EXELYN_AUTO_RESUME === '0') return null;
+  try {
+    const file = turnStateFile(ctx);
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!data || data.input !== String(input || '').trim()) return null;
+    if (!Array.isArray(data.messages) || !data.messages.length) return null;
+    const age = Date.now() - Date.parse(data.updatedAt || 0);
+    if (!Number.isFinite(age) || age < 0 || age > 24 * 60 * 60 * 1000) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function clearTurnState(ctx = {}) {
+  try { fs.rmSync(turnStateFile(ctx), { force: true }); } catch {}
 }
 
 function takeSteeringMessages(ctx) {
@@ -1515,7 +1666,7 @@ async function runNative(input, ctx = {}) {
   const project = resolveProject(ctx);
   ctx.codingContext = codingGuard.buildPromptBlock(state, ctx, state.input);
   const systemPrompt = nativeSystemPrompt(ctx);
-  const resume = ctx.resume && typeof ctx.resume === 'object' ? ctx.resume : null;
+  const resume = ctx.resume && typeof ctx.resume === 'object' ? ctx.resume : autoResumeState(state.input, ctx);
   if (resume) {
     if (Array.isArray(resume.observations)) state.observations = resume.observations;
     if (Array.isArray(resume.steps)) state.steps = resume.steps;
@@ -1652,10 +1803,11 @@ async function runNative(input, ctx = {}) {
     });
 
     const nativeCalls = messages.at(-1).tool_calls;
-    const parallelReady = nativeCalls.length > 1 && nativeCalls.every((call) => {
+    const readOnlyParallel = nativeCalls.length > 1 && nativeCalls.every((call) => {
       const spec = tools.get(call.function.name);
       return spec && spec.risk === 'read' && !spec.approval && tools.isAllowed(spec, ctx);
     });
+    const parallelReady = readOnlyParallel || canParallelWrites(nativeCalls, ctx);
     if (parallelReady) {
       const prepared = [];
       let blockedHardStop = null;
@@ -1695,10 +1847,24 @@ async function runNative(input, ctx = {}) {
         }
         return finishBlocked(state, ctx, blockedHardStop.reason);
       }
+      const approved = [];
       for (const item of prepared) {
+        if (!readOnlyParallel && item.spec.approval) {
+          const permission = await approve(item.spec, item.args, ctx);
+          if (!permission.approved) {
+            const reason = permission.reason || 'Ditolak user.';
+            messages.push({ role: 'tool', tool_call_id: item.call.id, name: item.spec.name, tool_name: item.spec.name, content: `DITOLAK: ${reason}` });
+            state.steps.push({ role: item.spec.name, status: 'failed', ok: false, summary: reason });
+            state.observations.push({ step, tool: item.spec.name, args: item.args, result: `DITOLAK: ${reason}` });
+            continue;
+          }
+        }
+        approved.push(item);
         if (ctx.budget && typeof ctx.budget.tool === 'function') ctx.budget.tool(item.spec.name);
         if (ctx.onEvent) ctx.onEvent({ type: 'tool_start', id: item.call.id, tool: item.spec.name, args: item.args, risk: item.spec.risk, step });
       }
+      prepared.length = 0;
+      prepared.push(...approved);
       const executed = await Promise.all(prepared.map(async (item) => {
         try {
           const result = await executeWithTimeout(item.spec.name, item.args, toolContext(ctx, state, item.call.id, item.spec.name, step));
@@ -1740,6 +1906,12 @@ async function runNative(input, ctx = {}) {
           continue agentLoop;
         }
         return finishBlocked(state, ctx, hardStop.reason);
+      }
+      const stuckState = recoverIfStuck(state, ctx, step, messages);
+      if (stuckState.stuck) {
+        if (!stuckState.recovered) return finishBlocked(state, ctx, stuckState.stuck.reason);
+        maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
+        continue agentLoop;
       }
       continue;
     }
@@ -1836,6 +2008,12 @@ async function runNative(input, ctx = {}) {
           continue agentLoop;
         }
         return finishBlocked(state, ctx, failure.message);
+      }
+      const stuckState = recoverIfStuck(state, ctx, step, messages);
+      if (stuckState.stuck) {
+        if (!stuckState.recovered) return finishBlocked(state, ctx, stuckState.stuck.reason);
+        maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
+        continue agentLoop;
       }
     }
 
@@ -1985,6 +2163,7 @@ async function run(input, ctx = {}) {
   const pre = await hooks.preTurn(input, ctx);
   if (pre.block) return { success: false, error: pre.reason || 'Turn diblokir hook.', output: null, steps: [], observations: [] };
   const result = await runInner(input, ctx);
+  if (result && result.success) clearTurnState(ctx);
   hooks.postTurn(input, result, ctx);
   return result;
 }
@@ -2012,6 +2191,7 @@ module.exports = {
   run, runJson, runNative, runSimpleChat,
   isSimpleChat, isSmallTask, maxStepsFor, fastContext, needsActionTools,
   effectiveRequest, isActionRequest, actionGate, isFollowUpText,
-  buildPrompt, normalizeDecision, estimateTokens, reasoningText,
+  buildPrompt, trimNativeMessages, capPreserveTail, olderObservationText, normalizeDecision, estimateTokens, reasoningText,
+  autoResumeState, clearTurnState,
   freeProfileEnabled, freeContext, isHardStopReason, isRetryableModelError,
 };

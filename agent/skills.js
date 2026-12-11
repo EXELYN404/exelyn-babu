@@ -19,6 +19,8 @@ const MAX_SKILL_CONTENT = 100000;
 let listCache = null;
 let recommendCache = new Map();
 let indexCache = new Map();
+let promptCache = new Map();
+let triggeredCache = new Map();
 let listCacheFingerprint = null;
 let listFingerprintAt = 0;
 const LIST_FINGERPRINT_TTL = Math.max(500, Number(process.env.EXELYN_SKILL_SCAN_TTL_MS) || 2000);
@@ -27,6 +29,8 @@ function invalidateListCache() {
   listCache = null;
   recommendCache = new Map();
   indexCache = new Map();
+  promptCache = new Map();
+  triggeredCache = new Map();
   try { require('./capabilities').invalidate(); } catch {}
   listCacheFingerprint = null;
   listFingerprintAt = 0;
@@ -70,13 +74,63 @@ function ensureDirs() {
 function parseValue(raw) {
   const value = String(raw || '').trim();
   if (value.startsWith('[') && value.endsWith(']')) {
-    return value
-      .slice(1, -1)
-      .split(',')
-      .map((item) => item.trim().replace(/^["']|["']$/g, ''))
-      .filter(Boolean);
+    const inner = value.slice(1, -1).trim();
+    if (!inner) return [];
+    return inner.split(',').map((item) => item.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
   }
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  if (value === 'null' || value === '~') return null;
   return value.replace(/^["']|["']$/g, '');
+}
+
+function parseBlock(lines, start, indent) {
+  const object = {};
+  let index = start;
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line.trim() || line.trim().startsWith('#')) { index += 1; continue; }
+    const match = line.match(/^(\s*)([A-Za-z0-9_.-]+)\s*:\s*(.*)$/);
+    if (!match) { index += 1; continue; }
+    const lineIndent = match[1].length;
+    if (lineIndent < indent) break;
+    if (lineIndent > indent) { index += 1; continue; }
+    const key = match[2];
+    const raw = match[3].trim();
+    if (raw === '>' || raw === '>-' || raw === '>+' || raw === '|' || raw === '|-' || raw === '|+') {
+      const folded = raw.startsWith('>');
+      const collected = [];
+      index += 1;
+      while (index < lines.length && (/^\s+/.test(lines[index]) || !lines[index].trim())) {
+        collected.push(lines[index].replace(/^\s+/, '').trimEnd());
+        index += 1;
+      }
+      object[key] = folded ? collected.join(' ').trim() : collected.join('\n').trim();
+      continue;
+    }
+    if (raw) { object[key] = parseValue(raw); index += 1; continue; }
+    let next = index + 1;
+    while (next < lines.length && !lines[next].trim()) next += 1;
+    if (next >= lines.length) { object[key] = ''; index += 1; continue; }
+    const nextIndent = (lines[next].match(/^\s*/) || [''])[0].length;
+    if (nextIndent <= lineIndent) { object[key] = ''; index += 1; continue; }
+    if (lines[next].trim().startsWith('- ')) {
+      const list = [];
+      index = next;
+      while (index < lines.length) {
+        const item = lines[index].match(/^(\s*)-\s+(.*)$/);
+        if (!item || item[1].length < nextIndent) break;
+        list.push(parseValue(item[2]));
+        index += 1;
+      }
+      object[key] = list;
+      continue;
+    }
+    const [child, nextIndex] = parseBlock(lines, next, nextIndent);
+    object[key] = child;
+    index = nextIndex;
+  }
+  return [object, index];
 }
 
 function parseFrontmatter(text) {
@@ -84,37 +138,71 @@ function parseFrontmatter(text) {
   if (!source.startsWith('---')) return { meta: {}, body: source.trim() };
   const end = source.indexOf('\n---', 3);
   if (end === -1) return { meta: {}, body: source.trim() };
-  const header = source.slice(3, end).trim();
+  const header = source.slice(3, end).replace(/^\n/, '');
   const body = source.slice(end + 4).replace(/^\n+/, '').trim();
-  const meta = {};
-  const lines = header.split('\n');
-  for (let index = 0; index < lines.length; index += 1) {
-    const match = lines[index].match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
-    if (!match) continue;
-    const key = match[1];
-    let value = match[2].trim();
-    if (['>', '>-', '>+', '|', '|-', '|+'].includes(value)) {
-      const folded = value.startsWith('>');
-      const collected = [];
-      while (index + 1 < lines.length && /^\s+/.test(lines[index + 1])) {
-        index += 1;
-        collected.push(lines[index].trim());
-      }
-      value = folded ? collected.join(' ') : collected.join('\n');
-    }
-    meta[key] = parseValue(value);
-  }
+  const [meta] = parseBlock(header.split('\n'), 0, 0);
   return { meta, body };
+}
+
+function formatScalar(value) {
+  if (typeof value === 'boolean' || typeof value === 'number') return String(value);
+  const text = String(value == null ? '' : value);
+  if (!text) return '""';
+  if (/^[A-Za-z0-9_./@+-]+$/.test(text)) return text;
+  return JSON.stringify(text);
 }
 
 function formatFrontmatter(meta) {
   const lines = ['---'];
-  for (const [key, value] of Object.entries(meta)) {
-    if (value == null || value === '') continue;
-    lines.push(`${key}: ${Array.isArray(value) ? `[${value.join(', ')}]` : value}`);
-  }
+  const write = (object, indent) => {
+    for (const [key, value] of Object.entries(object)) {
+      if (value == null || value === '') continue;
+      if (Array.isArray(value) && !value.length) continue;
+      if (value && typeof value === 'object' && !Array.isArray(value) && !Object.keys(value).length) continue;
+      const prefix = ' '.repeat(indent);
+      if (Array.isArray(value)) {
+        lines.push(`${prefix}${key}: [${value.map(formatScalar).join(', ')}]`);
+      } else if (value && typeof value === 'object') {
+        lines.push(`${prefix}${key}:`);
+        write(value, indent + 2);
+      } else {
+        lines.push(`${prefix}${key}: ${formatScalar(value)}`);
+      }
+    }
+  };
+  write(meta, 0);
   lines.push('---', '');
   return lines.join('\n');
+}
+
+function normalizeList(value, separator = /[,]/) {
+  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean);
+  if (value == null || value === '') return [];
+  return String(value).split(separator).map((item) => item.trim()).filter(Boolean);
+}
+
+function boolValue(value) {
+  if (typeof value === 'boolean') return value;
+  return /^(1|true|yes|on)$/i.test(String(value || '').trim());
+}
+
+function skillResources(dir) {
+  const out = [];
+  for (const name of ['references', 'templates', 'scripts', 'assets']) {
+    const root = path.join(dir, name);
+    try {
+      const walk = (current) => {
+        for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+          if (entry.name.startsWith('.')) continue;
+          const full = path.join(current, entry.name);
+          if (entry.isDirectory()) walk(full);
+          else out.push(path.relative(dir, full).replace(/\\/g, '/'));
+        }
+      };
+      if (fs.statSync(root).isDirectory()) walk(root);
+    } catch {}
+  }
+  return out;
 }
 
 function readSkillFile(file) {
@@ -132,21 +220,77 @@ function readSkillFile(file) {
       pack = parts[1];
       parts = parts.slice(2);
     }
-    const category = parts.length > 1 ? parts.slice(0, -1).join('/') : '';
+    const pathCategory = parts.length > 1 ? parts.slice(0, -1).join('/') : '';
+    const metadata = meta.metadata && typeof meta.metadata === 'object' ? meta.metadata : {};
+    const nested = metadata.hermes && typeof metadata.hermes === 'object' ? metadata.hermes : metadata;
+    const tags = [...new Set([
+      ...normalizeList(meta.tags),
+      ...normalizeList(nested.tags),
+      ...normalizeList(metadata.tags),
+    ])];
+    const triggers = [...new Set([
+      ...normalizeList(meta.triggers),
+      ...normalizeList(nested.triggers),
+      ...normalizeList(metadata.triggers),
+    ])];
+    const paths = [...new Set([
+      ...normalizeList(meta.paths),
+      ...normalizeList(nested.paths),
+      ...normalizeList(metadata.paths),
+    ])];
+    const platforms = [...new Set([
+      ...normalizeList(meta.platforms),
+      ...normalizeList(nested.platforms),
+    ])];
+    const requiresTools = [...new Set([
+      ...normalizeList(meta.requires_tools),
+      ...normalizeList(nested.requires_tools),
+    ])];
+    const requiresToolsets = [...new Set([
+      ...normalizeList(meta.requires_toolsets),
+      ...normalizeList(nested.requires_toolsets),
+    ])];
+    const fallbackForTools = [...new Set([
+      ...normalizeList(meta.fallback_for_tools),
+      ...normalizeList(nested.fallback_for_tools),
+    ])];
+    const fallbackForToolsets = [...new Set([
+      ...normalizeList(meta.fallback_for_toolsets),
+      ...normalizeList(nested.fallback_for_toolsets),
+    ])];
+    const allowedTools = normalizeList(
+      meta['allowed-tools'] ?? meta.allowed_tools ?? nested['allowed-tools'] ?? nested.allowed_tools,
+      /\s+/
+    );
+    const disableModelInvocation = boolValue(
+      meta['disable-model-invocation'] ?? meta.disable_model_invocation
+      ?? nested['disable-model-invocation'] ?? nested.disable_model_invocation
+    );
+    const category = pathCategory || String(meta.category || nested.category || metadata.category || '');
     return {
       name,
       slug: slugify(meta.slug || name),
       category,
       pack,
-      source: String(meta.source || ''),
-      license: String(meta.license || ''),
-      description: String(meta.description || body.split('\n').find(Boolean) || '').slice(0, 500),
-      tags: Array.isArray(meta.tags) ? meta.tags : String(meta.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean),
-      version: meta.version || '1.0.0',
-      author: meta.author || '',
+      source: String(meta.source || nested.source || ''),
+      license: String(meta.license || nested.license || ''),
+      description: String(meta.description || nested.description || body.split('\n').find(Boolean) || '').slice(0, 1000),
+      tags,
+      triggers,
+      paths,
+      platforms,
+      requiresTools,
+      requiresToolsets,
+      fallbackForTools,
+      fallbackForToolsets,
+      allowedTools,
+      disableModelInvocation,
+      resources: skillResources(path.dirname(file)),
+      version: meta.version || nested.version || '1.0.0',
+      author: meta.author || nested.author || '',
       created: meta.created || '',
       updated: meta.updated || '',
-      trigger: meta.trigger || '',
+      trigger: meta.trigger || nested.trigger || '',
       uses: Number(meta.uses) || 0,
       successes: Number(meta.successes) || 0,
       failures: Number(meta.failures) || 0,
@@ -154,11 +298,12 @@ function readSkillFile(file) {
       lastUsed: meta.last_used || '',
       createdBy: String(meta.created_by || ''),
       auto: String(meta.auto || '').toLowerCase() === 'true',
+      metadata,
       body,
       content,
       file,
       legacy: false,
-      searchText: `${name} ${meta.description || ''} ${parts.join(' ')} ${meta.tags || ''}`.toLowerCase(),
+      searchText: `${name} ${meta.description || ''} ${category} ${tags.join(' ')} ${triggers.join(' ')} ${pack}`.toLowerCase(),
     };
   } catch {
     return null;
@@ -294,8 +439,21 @@ function save(args = {}) {
     : String(args.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean);
   const meta = {
     name,
-    description: String(args.description || onDisk?.description || body.split('\n').find(Boolean) || '').slice(0, 500),
+    description: String(args.description || onDisk?.description || body.split('\n').find(Boolean) || '').slice(0, 1000),
     tags,
+    triggers: normalizeList(args.triggers != null ? args.triggers : onDisk?.triggers),
+    paths: normalizeList(args.paths != null ? args.paths : onDisk?.paths),
+    platforms: normalizeList(args.platforms != null ? args.platforms : onDisk?.platforms),
+    requires_tools: normalizeList(args.requires_tools != null ? args.requires_tools : onDisk?.requiresTools),
+    requires_toolsets: normalizeList(args.requires_toolsets != null ? args.requires_toolsets : onDisk?.requiresToolsets),
+    fallback_for_tools: normalizeList(args.fallback_for_tools != null ? args.fallback_for_tools : onDisk?.fallbackForTools),
+    fallback_for_toolsets: normalizeList(args.fallback_for_toolsets != null ? args.fallback_for_toolsets : onDisk?.fallbackForToolsets),
+    allowed_tools: normalizeList(args.allowed_tools != null ? args.allowed_tools : (args['allowed-tools'] != null ? args['allowed-tools'] : onDisk?.allowedTools)),
+    disable_model_invocation: boolValue(
+      args.disable_model_invocation != null ? args.disable_model_invocation
+        : (args['disable-model-invocation'] != null ? args['disable-model-invocation'] : onDisk?.disableModelInvocation)
+    ),
+    metadata: args.metadata && typeof args.metadata === 'object' ? args.metadata : onDisk?.metadata,
     version: args.version || onDisk?.version || '1.0.0',
     author: args.author || onDisk?.author || 'Exelyn Babu',
     created: onDisk?.created || now(),
@@ -376,54 +534,203 @@ function indexText(limit = 30) {
   return value;
 }
 
-function terms(query) {
-  return String(query || '')
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((term) => term.length >= 3);
+function skillSearchText(skill) {
+  return [
+    String(skill.name || '').repeat(3),
+    String(skill.description || ''),
+    (skill.tags || []).join(' '),
+    (skill.triggers || []).join(' '),
+    String(skill.category || ''),
+    String(skill.body || '').slice(0, 1200),
+  ].join(' ');
+}
+
+function bm25Rank(items, query, textFor, options = {}) {
+  const words = [...new Set(String(query || '').toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 2))];
+  if (!words.length) {
+    return items.slice().sort((a, b) =>
+      (b.quality || 0) - (a.quality || 0) || (b.uses || 0) - (a.uses || 0) || a.name.localeCompare(b.name)
+    );
+  }
+  const docs = items.map((item) => ({ item, tokens: String(textFor(item) || '').toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 2) }));
+  const df = new Map();
+  for (const doc of docs) {
+    for (const word of new Set(doc.tokens)) df.set(word, (df.get(word) || 0) + 1);
+  }
+  const total = docs.length || 1;
+  const avg = docs.reduce((sum, doc) => sum + doc.tokens.length, 0) / total || 1;
+  const k1 = 1.2;
+  const b = 0.75;
+  return docs
+    .map((doc) => {
+      const tf = new Map();
+      for (const word of doc.tokens) tf.set(word, (tf.get(word) || 0) + 1);
+      let score = 0;
+      for (const word of words) {
+        let count = tf.get(word) || 0;
+        if (!count && word.length >= 4) {
+          for (const [token, value] of tf) {
+            if (token.startsWith(word) || word.startsWith(token)) count += value;
+          }
+        }
+        if (!count) continue;
+        const idf = Math.log(1 + (total - (df.get(word) || 0) + 0.5) / ((df.get(word) || 0) + 0.5));
+        score += idf * ((count * (k1 + 1)) / (count + k1 * (1 - b + b * (doc.tokens.length / avg))));
+      }
+      const name = String(doc.item.name || '').toLowerCase();
+      const description = String(doc.item.description || '').toLowerCase();
+      const needle = String(query || '').toLowerCase().trim();
+      if (needle && name === needle) score += 40;
+      else if (needle && name.includes(needle)) score += 16;
+      if (needle && description.includes(needle)) score += 6;
+      for (const word of words) {
+        if (name.includes(word)) score += 5;
+        if (description.includes(word)) score += 2;
+      }
+      score += (doc.item.quality ?? 0.5) * 2 + Math.min(2, Math.log10((doc.item.uses || 0) + 1));
+      return { item: doc.item, score };
+    })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name))
+    .slice(0, Math.max(1, Number(options.limit) || 20))
+    .map((item) => item.item);
 }
 
 function recommend(query, limit = 8) {
   const cacheKey = `${limit}\n${String(query || '').slice(0, 500)}`;
   const hit = recommendCache.get(cacheKey);
   if (hit && Date.now() - hit.at < 30000) return hit.value.slice();
-  const words = [...new Set(terms(query))];
-  const items = list();
-  if (!words.length) {
-    return items
-      .slice()
-      .sort((a, b) => (b.quality || 0) - (a.quality || 0) || b.uses - a.uses || a.name.localeCompare(b.name))
-      .slice(0, limit);
-  }
-  const value = items
-    .map((skill) => {
-      const name = skill.name.toLowerCase();
-      const desc = skill.description.toLowerCase();
-      const tags = skill.tags.join(' ').toLowerCase();
-      const body = skill.body.toLowerCase();
-      let score = 0;
-      for (const word of words) {
-        if (name.includes(word)) score += 8;
-        if (desc.includes(word)) score += 5;
-        if (tags.includes(word)) score += 3;
-        if (body.includes(word)) score += 1;
-      }
-      if (score > 0) score += (skill.quality ?? 0.5) * 3 + Math.min(3, Math.log10(skill.uses + 1));
-      return { skill, score };
-    })
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score || a.skill.name.localeCompare(b.skill.name))
-    .slice(0, limit)
-    .map((item) => item.skill);
+  const value = bm25Rank(list(), query, skillSearchText, { limit });
   recommendCache.set(cacheKey, { at: Date.now(), value });
   if (recommendCache.size > 80) recommendCache.delete(recommendCache.keys().next().value);
   return value.slice();
 }
 
-function recommendText(query, limit = 8) {
+function recommendText(query, limit = 8, maxDescription = 220) {
   const items = recommend(query, limit);
   if (!items.length) return '(tidak ada skill yang cocok)';
-  return items.map((skill) => `- ${skill.slug}: ${skill.description || skill.name}`).join('\n');
+  return items.map((skill) => `- ${skill.slug}: ${String(skill.description || skill.name).slice(0, maxDescription)}`).join('\n');
+}
+
+function currentPlatform() {
+  if (process.platform === 'win32') return 'windows';
+  if (process.platform === 'darwin') return 'macos';
+  return 'linux';
+}
+
+function disabledSkills() {
+  return new Set(String(process.env.EXELYN_DISABLED_SKILLS || '').split(',').map((item) => item.trim()).filter(Boolean));
+}
+
+function visible(skill, ctx = {}) {
+  if (!skill || skill.legacy) return false;
+  if (disabledSkills().has(skill.slug) || disabledSkills().has(skill.name)) return false;
+  if (Array.isArray(skill.platforms) && skill.platforms.length) {
+    const platform = String(ctx.platform || currentPlatform()).toLowerCase();
+    if (!skill.platforms.map((item) => String(item).toLowerCase()).includes(platform)) return false;
+  }
+  const availableTools = Array.isArray(ctx.availableTools) ? new Set(ctx.availableTools) : null;
+  const availableToolsets = Array.isArray(ctx.availableToolsets) ? new Set(ctx.availableToolsets) : null;
+  if (availableTools && skill.requiresTools.some((tool) => !availableTools.has(tool))) return false;
+  if (availableToolsets && skill.requiresToolsets.some((toolset) => !availableToolsets.has(toolset))) return false;
+  if (availableTools && skill.fallbackForTools.some((tool) => availableTools.has(tool))) return false;
+  if (availableToolsets && skill.fallbackForToolsets.some((toolset) => availableToolsets.has(toolset))) return false;
+  return true;
+}
+
+function promptVisible(skill, ctx = {}) {
+  return visible(skill, ctx) && !skill.disableModelInvocation;
+}
+
+function tokenMatches(text, needle) {
+  const word = String(needle || '').trim().toLowerCase();
+  if (!word) return false;
+  const pattern = new RegExp(`(^|[^a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`, 'i');
+  return pattern.test(String(text || ''));
+}
+
+function triggered(query, ctx = {}) {
+  return list()
+    .filter((skill) => visible(skill, ctx) && skill.triggers.length)
+    .filter((skill) => skill.triggers.some((trigger) => tokenMatches(query, trigger)))
+    .slice(0, Math.max(1, Number(ctx.limit) || 3));
+}
+
+function xmlEscape(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function cachedBlock(cache, key, ttl, build) {
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && now - hit.at < ttl) return hit.value;
+  const value = build();
+  if (cache.size > 80) cache.clear();
+  cache.set(key, { at: now, value });
+  return value;
+}
+
+function promptBlock(query, ctx = {}) {
+  const limit = Math.max(1, Math.min(120, Number(ctx.limit) || 50));
+  const descriptionLimit = Math.max(60, Math.min(500, Number(ctx.descriptionLimit) || 220));
+  const key = `${String(query || '')}|${limit}|${descriptionLimit}|${[...(ctx.availableTools || [])].join(',')}|${[...(ctx.availableToolsets || [])].join(',')}|${ctx.platform || ''}`;
+  return cachedBlock(promptCache, key, 30000, () => {
+  const candidates = list().filter((skill) => promptVisible(skill, ctx));
+  const bySlug = new Map(candidates.map((skill) => [skill.slug, skill]));
+  const ordered = [];
+  for (const slug of CORE_SKILLS) {
+    const skill = bySlug.get(slug);
+    if (skill) { ordered.push(skill); bySlug.delete(slug); }
+  }
+  ordered.push(...bm25Rank([...bySlug.values()], query, skillSearchText, { limit }));
+  const selected = [];
+  const seen = new Set();
+  for (const skill of ordered) {
+    if (seen.has(skill.slug)) continue;
+    seen.add(skill.slug);
+    selected.push(skill);
+    if (selected.length >= limit) break;
+  }
+  const grouped = new Map();
+  for (const skill of selected) {
+    const category = String(skill.category || 'general');
+    if (!grouped.has(category)) grouped.set(category, []);
+    grouped.get(category).push(skill);
+  }
+  const lines = ['<available_skills>'];
+  for (const category of [...grouped.keys()].sort()) {
+    lines.push(`  <category name="${xmlEscape(category)}">`);
+    for (const skill of grouped.get(category).sort((a, b) => a.slug.localeCompare(b.slug))) {
+      lines.push(`    <skill>`);
+      lines.push(`      <name>${xmlEscape(skill.slug)}</name>`);
+      lines.push(`      <description>${xmlEscape(String(skill.description || skill.name).slice(0, descriptionLimit))}</description>`);
+      lines.push(`    </skill>`);
+    }
+    lines.push('  </category>');
+  }
+  lines.push('</available_skills>');
+  return lines.join('\n');
+  });
+}
+
+function triggeredBlock(query, ctx = {}) {
+  const limit = Math.max(1, Math.min(10, Number(ctx.limit) || 3));
+  const maxChars = Math.max(500, Math.min(12000, Number(ctx.maxChars) || 3500));
+  const key = `${String(query || '')}|${limit}|${maxChars}|${[...(ctx.availableTools || [])].join(',')}|${[...(ctx.availableToolsets || [])].join(',')}|${ctx.platform || ''}`;
+  return cachedBlock(triggeredCache, key, 30000, () => {
+    const items = triggered(query, ctx).slice(0, limit);
+    if (!items.length) return '';
+    return items.map((skill) => `### ${skill.slug}\nTrigger: ${skill.triggers.join(', ')}\n${String(skill.body || '').slice(0, maxChars)}`).join('\n\n');
+  });
+}
+
+function locationFooter(skill) {
+  if (!skill || !skill.file) return '';
+  return `\n\n---\nSkill location: ${path.dirname(skill.file)}\nFiles under references/, templates/, scripts/, and assets/ are relative to that directory.`;
 }
 
 function bumpVersion(version) {
@@ -837,6 +1144,14 @@ module.exports = {
   indexText,
   recommend,
   recommendText,
+  bm25Rank,
+  visible,
+  promptVisible,
+  triggered,
+  promptBlock,
+  triggeredBlock,
+  locationFooter,
+  tokenMatches,
   manage,
   recordOutcome,
   bundles,

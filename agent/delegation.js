@@ -23,6 +23,8 @@ function enqueue(prompt, options = {}) {
     deps: options.deps,
     workspace: options.workspace,
     model: options.model,
+    maxSteps: options.maxSteps,
+    context: options.context,
     maxAttempts: options.maxAttempts,
     tags: options.tags,
     meta: options.meta,
@@ -66,13 +68,17 @@ async function runJob(jobId, ctx = {}) {
   };
   try {
     onEvent({ type: 'start', jobId, prompt: job.prompt.slice(0, 500) });
+    const parentContext = String(job.context || job.meta?.context || '').trim();
+    const history = parentContext
+      ? [{ role: 'assistant', content: `[KONTEKS DARI PARENT — jangan ulang pekerjaan ini]\n${parentContext.slice(0, 6000)}` }]
+      : [];
     const result = await loop.run(job.prompt, {
       ...ctx,
       workspace: job.workspace || ctx.workspace,
-      history: [],
+      history,
       forceIntent: 'agent',
       isSubagent: true,
-      maxSteps: Math.max(1, Math.min(24, Number(ctx.maxSteps) || 8)),
+      maxSteps: Math.max(1, Math.min(24, Number(job.maxSteps) || Number(ctx.maxSteps) || 12)),
       model: job.model || ctx.model,
       resume: job.checkpoint || null,
       takeSteering: () => jobs.takeSteering(jobId),

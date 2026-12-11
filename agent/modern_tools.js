@@ -524,14 +524,15 @@ function todoRead(args, ctx) {
 
 function skillList(args = {}) {
   const category = String(args.category || '').toLowerCase();
-  const items = skills.list().filter((skill) => !category || String(skill.category || '').toLowerCase() === category);
+  const items = skills.list().filter((skill) => !category || String(skill.category || '').toLowerCase().startsWith(category));
   if (!items.length) return category ? `Belum ada skill di kategori ${category}.` : 'Belum ada skill tersimpan.';
   return items.map((skill) => `- ${skill.slug}${skill.category ? ` [${skill.category}]` : ''}: ${String(skill.description || skill.name).slice(0, 180)}`).join('\n');
 }
 
 function skillView(args, ctx = {}) {
-  const skill = skills.find(args.name || args.id || args.slug);
-  if (!skill) return `Skill tidak ditemukan: ${args.name || args.id || args.slug}`;
+  const key = args.name || args.id || args.slug;
+  const skill = skills.find(key);
+  if (!skill) return `Skill tidak ditemukan: ${key}`;
   if (ctx.state?.loadedSkills) ctx.state.loadedSkills.add(skill.slug);
   skills.recordOutcome(skill.slug, 'view');
   if (args.file_path) {
@@ -544,7 +545,11 @@ function skillView(args, ctx = {}) {
     if (!fs.existsSync(file)) return `File skill tidak ditemukan: ${args.file_path}`;
     return cap(fs.readFileSync(file, 'utf8'), 12000);
   }
-  return cap(`# ${skill.name}\n${skill.description}\n\n${skill.body}`, 12000);
+  return `${cap(`# ${skill.name}\n${skill.description}\n\n${skill.body}`, 11800)}${skills.locationFooter(skill)}`;
+}
+
+function invokeSkill(args, ctx = {}) {
+  return skillView(args, ctx);
 }
 
 function skillManage(args, ctx = {}) {
@@ -576,17 +581,26 @@ async function delegateTask(args, ctx) {
   const custom = args.agent ? require('./agents').get(args.agent, ctx) : null;
   if (args.agent && !custom) throw new Error(`Agent tidak ditemukan: ${args.agent}`);
   const loop = require('./modern_loop');
+  const parentContext = String(args.context || '').trim();
   const result = await loop.run(task, {
     ...ctx,
-    history: [],
-    maxSteps: Math.max(1, Math.min(12, Number(args.max_steps) || (custom ? 8 : 3))),
+    history: parentContext
+      ? [{ role: 'assistant', content: `[KONTEKS DARI PARENT — jangan ulang pekerjaan ini]\n${parentContext.slice(0, 6000)}` }]
+      : [],
+    maxSteps: Math.max(1, Math.min(20, Number(args.max_steps) || (custom ? 10 : 8))),
     isSubagent: true,
     tools: Array.isArray(args.tools) ? args.tools : custom?.tools || undefined,
     model: args.model || custom?.model || ctx.model,
     agentPrompt: custom?.body || ctx.agentPrompt,
     onEvent: (event) => ctx.onEvent && ctx.onEvent({ ...event, subagent: true, agent: custom?.name || null }),
   });
-  return result.output || result.error || 'Subagent tidak menghasilkan output.';
+  const output = result.output || result.error || 'Subagent tidak menghasilkan output.';
+  const meta = [
+    result.steps?.length ? `steps=${result.steps.length}` : '',
+    result.savedFiles?.length ? `files=${result.savedFiles.slice(0, 12).join(', ')}` : '',
+    result.diagnostics?.length ? `diagnostics=${result.diagnostics.length}` : '',
+  ].filter(Boolean).join(' · ');
+  return meta ? `${output}\n\n[SUBAGENT RESULT] ${meta}` : output;
 }
 
 async function delegateParallel(args, ctx) {
@@ -597,7 +611,7 @@ async function delegateParallel(args, ctx) {
   const parallel = require('./parallel');
   const result = await parallel.runTasks(tasks, {
     ...ctx,
-    maxSteps: Math.max(1, Math.min(5, Number(args.max_steps) || 3)),
+    maxSteps: Math.max(1, Math.min(12, Number(args.max_steps) || 6)),
     tools: Array.isArray(args.tools) ? args.tools : undefined,
   });
   return `${result.mode === 'worktree' ? 'Parallel worktree' : 'Parallel fallback'}: ${result.results.length} task\n\n${result.summary || ''}`;
@@ -610,6 +624,8 @@ async function jobCreate(args, ctx) {
   const result = delegation.enqueue(prompt, {
     workspace: ctx.workspace,
     model: args.model || ctx.model,
+    maxSteps: args.max_steps,
+    context: args.context || '',
     title: args.title || prompt.slice(0, 120),
     priority: args.priority,
     maxAttempts: args.max_attempts,
@@ -650,6 +666,24 @@ function jobCancel(args) {
   const result = require('./delegation').cancel(id, args.reason);
   if (!result.ok) throw new Error(result.error);
   return `Job dibatalkan: ${id}`;
+}
+
+function jobResult(args = {}) {
+  const jobs = require('./job_store');
+  const id = String(args.job_id || args.id || '').trim();
+  if (!id) throw new Error('job_id wajib diisi.');
+  const job = jobs.get(id);
+  if (!job) throw new Error(`Job tidak ditemukan: ${id}`);
+  return JSON.stringify({
+    id: job.id,
+    state: job.state,
+    title: job.title,
+    attempts: job.attempts || 0,
+    result: job.result || '',
+    artifacts: job.artifacts || [],
+    error: job.error || '',
+    updatedAt: job.updatedAt,
+  }, null, 2);
 }
 
 function jobTranscript(args) {
@@ -1635,10 +1669,90 @@ function toolSearch(args, ctx = {}) {
   if (!entries.length) return `Tidak ada tool yang cocok untuk: ${query}`;
   return [
     `Tool untuk "${query}" (${entries.length}):`,
-    ...entries.map((entry) => `- ${entry.name} [${entry.toolset}/${entry.risk}] ${entry.description} Argumen: ${entry.args}`),
+    ...entries.map((entry) => {
+      const tool = get(entry.name);
+      const readOnly = (tool?.risk || entry.risk || 'read') === 'read';
+      return `- ${entry.name} [${entry.toolset}/${entry.risk}; ${readOnly ? 'read-only' : 'mutating'}] ${entry.description} Argumen: ${entry.args}`;
+    }),
     '',
-    'Panggil salah satu tool di atas sekarang. Tool yang dipilih akan tersedia di langkah berikutnya.',
+    'Gunakan tool_describe untuk schema lengkap, lalu tool_call untuk memanggil satu atau beberapa tool dalam batch. Tool yang dipilih juga akan tersedia langsung di langkah berikutnya.',
   ].join('\n');
+}
+
+function toolDescribe(args = {}) {
+  const capabilities = require('./capabilities');
+  let names = Array.isArray(args.names) ? args.names : [args.name || args.tool].filter(Boolean);
+  if (!names.length && args.query) {
+    names = capabilities.search(String(args.query), { limit: 8, kinds: ['tool', 'mcp'], includeSkills: false }).map((entry) => entry.name);
+  }
+  if (!names.length) throw new Error('name, names, atau query wajib diisi.');
+  const described = names.slice(0, 20).map((name) => {
+    const tool = get(name);
+    if (!tool) return { name, found: false, error: 'Tool tidak ditemukan.' };
+    return {
+      name: tool.name,
+      found: true,
+      description: tool.description,
+      toolset: tool.toolset || 'core',
+      risk: tool.risk || 'read',
+      args_example: tool.args || '{}',
+      input_schema: {
+        type: 'object',
+        properties: toolProperties(tool),
+        required: REQUIRED_ARGS[tool.name] || [],
+        additionalProperties: true,
+      },
+      annotations: {
+        readOnlyHint: (tool.risk || 'read') === 'read',
+        destructiveHint: (tool.risk || 'read') !== 'read',
+        idempotentHint: false,
+        openWorldHint: ['web', 'browser', 'channel'].includes(tool.toolset),
+      },
+    };
+  });
+  return JSON.stringify(described.length === 1 ? described[0] : described, null, 2);
+}
+
+function normalizeToolCalls(args = {}) {
+  const raw = Array.isArray(args.calls) ? args.calls : [{ name: args.name || args.tool, arguments: args.arguments || args.args }];
+  return raw.map((call) => {
+    const name = String(call?.name || call?.tool || '').trim();
+    let parsed = call?.arguments ?? call?.args ?? {};
+    if (typeof parsed === 'string') {
+      try { parsed = parsed.trim() ? JSON.parse(parsed) : {}; } catch { parsed = { input: parsed }; }
+    }
+    return { name, arguments: parsed && typeof parsed === 'object' ? parsed : {} };
+  }).filter((call) => call.name);
+}
+
+async function toolCall(args = {}, ctx = {}) {
+  const calls = normalizeToolCalls(args);
+  if (!calls.length) throw new Error('calls wajib berisi minimal satu {name, arguments}.');
+  const scoped = {
+    ...ctx,
+    tools: [...new Set([...(Array.isArray(ctx.tools) ? ctx.tools : []), ...calls.map((call) => call.name)])],
+  };
+  const results = [];
+  for (const call of calls) {
+    const tool = get(call.name);
+    if (!tool) {
+      results.push({ name: call.name, ok: false, error: 'Tool tidak ditemukan.' });
+      continue;
+    }
+    const normalized = normalizeToolArgs(call.name, call.arguments);
+    const missing = (REQUIRED_ARGS[call.name] || []).filter((key) => normalized[key] === undefined || normalized[key] === null || normalized[key] === '');
+    if (missing.length) {
+      results.push({ name: call.name, ok: false, error: `Argumen wajib belum ada: ${missing.join(', ')}. Tool tidak dijalankan.` });
+      continue;
+    }
+    try {
+      const result = await execute(call.name, normalized, scoped);
+      results.push({ name: call.name, ok: true, result });
+    } catch (err) {
+      results.push({ name: call.name, ok: false, error: err.message });
+    }
+  }
+  return JSON.stringify({ ok: results.every((item) => item.ok), results }, null, 2);
 }
 
 function capabilityList(args = {}) {
@@ -1835,10 +1949,17 @@ const BASE_TOOLS = [
   },
   {
     name: 'skill_view',
-    description: 'Baca isi skill.',
-    args: '{"name":"..."}',
+    description: 'Baca isi skill lengkap (progressive disclosure). Ini satu-satunya cara memuat skill dari daftar available_skills.',
+    args: '{"name":"...","file_path":"references/..."}',
     risk: 'read',
     run: skillView,
+  },
+  {
+    name: 'invoke_skill',
+    description: 'Alias skill_view untuk memuat skill berdasarkan nama dari available_skills.',
+    args: '{"name":"..."}',
+    risk: 'read',
+    run: invokeSkill,
   },
   {
     name: 'skill_save',
@@ -1850,14 +1971,14 @@ const BASE_TOOLS = [
   {
     name: 'delegate_task',
     description: 'Serahkan subtask ke subagent dengan konteks terisolasi.',
-    args: '{"task":"...","model":"...","max_steps":5,"tools":["read_file","search_files"],"tasks":[{"task":"...","model":"...","schema":{}}]}',
+    args: '{"task":"...","model":"...","max_steps":8,"context":"...","tools":["read_file","search_files"],"tasks":[{"task":"...","model":"...","schema":{}}]}',
     risk: 'read',
     run: delegateTask,
   },
   {
     name: 'delegate_parallel',
     description: 'Jalankan beberapa subtask independen secara paralel memakai git worktree; hasil digabung otomatis.',
-    args: '{"tasks":["subtask 1","subtask 2"],"max_steps":3}',
+    args: '{"tasks":["subtask 1","subtask 2"],"max_steps":6}',
     risk: 'exec',
     approval: true,
     run: delegateParallel,
@@ -1865,7 +1986,7 @@ const BASE_TOOLS = [
   {
     name: 'job_create',
     description: 'Buat job otonom durable untuk subagent; bisa ditunggu atau berjalan di background.',
-    args: '{"prompt":"...","title":"...","priority":0,"max_attempts":3,"wait":false}',
+    args: '{"prompt":"...","title":"...","context":"...","max_steps":12,"priority":0,"max_attempts":3,"wait":false}',
     risk: 'exec',
     approval: true,
     run: jobCreate,
@@ -1907,6 +2028,13 @@ const BASE_TOOLS = [
     risk: 'write',
     approval: true,
     run: jobCancel,
+  },
+  {
+    name: 'job_result',
+    description: 'Ambil hasil akhir job otonom: output, artifact, dan error.',
+    args: '{"job_id":"..."}',
+    risk: 'read',
+    run: jobResult,
   },
   {
     name: 'job_transcript',
@@ -2247,6 +2375,7 @@ const BASE_META = {
   todo_read: { toolset: 'todo', cache: false },
   skill_list: { toolset: 'skills', cache: false },
   skill_view: { toolset: 'skills', cache: false },
+  invoke_skill: { toolset: 'skills', cache: false },
   skill_save: { toolset: 'skills', risk: 'write', approval: true },
   delegate_task: { toolset: 'agent' },
   delegate_parallel: { toolset: 'agent', cache: false },
@@ -2256,6 +2385,7 @@ const BASE_META = {
   job_list: { toolset: 'agent', cache: false },
   job_steer: { toolset: 'agent', cache: false },
   job_cancel: { toolset: 'agent', cache: false },
+  job_result: { toolset: 'agent', cache: false },
   job_transcript: { toolset: 'agent', cache: false },
   kanban_add: { toolset: 'agent', cache: false },
   kanban_list: { toolset: 'agent', cache: false },
@@ -2381,7 +2511,9 @@ const EXTRA_TOOLS = [
   tool('sort_lines', 'utility', 'Urutkan baris teks.', '{"text":"...","reverse":false}', 'read', sortLines),
   tool('count_tokens', 'utility', 'Estimasi token teks.', '{"text":"..."}', 'read', countTokens),
   tool('tool_list', 'utility', 'Daftar tool yang aktif di sesi ini.', '{}', 'read', toolList, { cache: false }),
-  tool('tool_search', 'utility', 'Cari tool yang tepat dari katalog kapabilitas. Gunakan ini jika tool yang dibutuhkan tidak terlihat.', '{"query":"...","limit":10}', 'read', toolSearch, { cache: false }),
+  tool('tool_search', 'utility', 'Cari tool yang tepat dari katalog kapabilitas (BM25). Gunakan ini jika tool yang dibutuhkan tidak terlihat.', '{"query":"...","limit":10}', 'read', toolSearch, { cache: false }),
+  tool('tool_describe', 'utility', 'Lihat schema, contoh argumen, dan anotasi satu atau beberapa tool sebelum memanggilnya.', '{"name":"tool_name","names":["tool_a"],"query":"..."}', 'read', toolDescribe, { cache: false }),
+  tool('tool_call', 'utility', 'Panggil satu atau beberapa tool hasil tool_search/tool_describe dalam batch. Argumen divalidasi sebelum eksekusi.', '{"calls":[{"name":"read_file","arguments":{"path":"..."}}]}', 'read', toolCall, { cache: false }),
   tool('capability_list', 'utility', 'Daftar dan hitung seluruh tool, skill, dan MCP capability.', '{"kind":"tool","domain":"media","limit":30}', 'read', capabilityList, { cache: false }),
   tool('capability_profile', 'utility', 'Lihat atau ganti profile kapabilitas: full, coder, reviewer, researcher, data, ops, creator.', '{"name":"coder"}', 'write', capabilityProfile, { cache: false }),
 
@@ -2520,10 +2652,13 @@ const REQUIRED_ARGS = {
   fetch_url: ['url'],
   todo_write: ['todos'],
   skill_view: ['name'],
+  invoke_skill: ['name'],
+  tool_call: ['calls'],
   delegate_task: ['task'],
   job_create: ['prompt'],
   job_steer: ['job_id', 'message'],
   job_cancel: ['job_id'],
+  job_result: ['job_id'],
   job_transcript: ['job_id'],
   kanban_add: ['prompt'],
   kanban_review: ['card_id'],
@@ -2558,6 +2693,20 @@ const NATIVE_PROPERTIES = {
   tags: { type: 'array', items: { type: 'string' }, description: 'Tag.' },
   tools: { type: 'array', items: { type: 'string' }, description: 'Tool yang diizinkan untuk subagent.' },
   tasks: { type: 'array', items: { type: 'string' }, description: 'Daftar subtask paralel.' },
+  calls: {
+    type: 'array',
+    description: 'Batch tool calls: [{name, arguments}].',
+    items: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        arguments: { type: 'object', additionalProperties: true },
+      },
+      required: ['name'],
+      additionalProperties: true,
+    },
+  },
+  arguments: { type: 'object', additionalProperties: true, description: 'Argumen tool.' },
   job_id: { type: 'string', description: 'ID job otonom.' },
   card_id: { type: 'string', description: 'ID card Kanban.' },
   decision: { type: 'string', description: 'Keputusan review: approve atau changes.' },
@@ -2738,6 +2887,11 @@ async function execute(name, args, ctx = {}) {
   if (!isAllowed(tool, ctx)) throw new Error(`Tool ${name} tidak diizinkan pada sesi/toolset ini.`);
   const parsed = typeof args === 'string' ? (args.trim().startsWith('{') ? JSON.parse(args) : { input: args }) : (args || {});
   const normalized = normalizeToolArgs(name, parsed);
+  const missing = (REQUIRED_ARGS[name] || []).filter((key) => {
+    if (name === 'run_command' && key === 'command' && normalized.path && normalized.content) return false;
+    return normalized[key] === undefined || normalized[key] === null || normalized[key] === '';
+  });
+  if (missing.length) throw new Error(`Argumen wajib belum ada untuk ${name}: ${missing.join(', ')}. Tool tidak dijalankan.`);
   const outside = ctx.fullAccess ? null : outsidePath(normalized, ctx);
   if (outside && typeof ctx.approve === 'function') {
     const approval = await ctx.approve({

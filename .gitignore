@@ -64,6 +64,7 @@ memory/jobs/
 memory/batches/
 memory/loops/
 memory/review_state.json
+.exelyn/turn-state.json
 .exelyn/scratch/
 .exelyn/artifacts/
 

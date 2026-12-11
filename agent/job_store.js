@@ -102,6 +102,8 @@ function create(input = {}) {
     tags: Array.isArray(input.tags) ? input.tags.map(String) : [],
     workspace: input.workspace || '',
     model: input.model || '',
+    maxSteps: Math.max(0, Number(input.maxSteps) || 0),
+    context: String(input.context || ''),
     maxAttempts: Math.max(1, Number(input.maxAttempts) || 3),
     attempts: 0,
     lease: null,

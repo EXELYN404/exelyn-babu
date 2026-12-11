@@ -1,0 +1,9 @@
+{
+  "pack": "hermes",
+  "source": "https://github.com/NousResearch/hermes-agent",
+  "commit": "9c2fd4d",
+  "license": "MIT",
+  "imported": 44,
+  "skipped": 0,
+  "generatedAt": "2026-12-11T15:32:48.927Z"
+}
