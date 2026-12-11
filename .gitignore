@@ -64,3 +64,12 @@ memory/loops/
 memory/review_state.json
 .exelyn/scratch/
 .exelyn/artifacts/
+
+# Advanced runtime state
+memory/replay/
+memory/impact/
+memory/blackboard/
+memory/benchmarks/
+memory/evals/
+memory/approvals/
+.exelyn/policy.json

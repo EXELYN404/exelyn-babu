@@ -45,7 +45,7 @@ The installer selects the right package, installs into `~/.local/share/exelyn-ba
 To pin a release instead:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.0.0/install-v2.0.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.1.0/install-v2.1.0.sh | bash
 ```
 
 ### From source
@@ -110,6 +110,12 @@ exelyn-babu --help
 - **Reusable skills.** Save workflows as skills, load them on demand, and keep prompts compact.
 - **Multiple providers.** NVIDIA NIM, Groq, OpenRouter, Gemini, OpenAI, local Ollama, and any OpenAI-compatible local server, with automatic fallback.
 - **Durable autonomy.** Jobs, Kanban cards, delegation, cron schedules, batches, trajectories, recovery, and live steering share one local engine.
+- **Time travel.** Replay any trace or job, jump to a step, fork a job from a checkpoint, and restore files with `/undo` and `/redo`.
+- **Budget governor.** Bound every turn by tokens, cost, wall time, commands, and tool calls; the loop stops or downgrades before it burns a long run.
+- **Impact-aware tests.** Run only the tests related to changed files, with an optional test-run cache and fallback to the full suite.
+- **Contract blackboard.** Local workers claim tasks with explicit input, output, acceptance criteria, evidence, and reviewer approval.
+- **Memory provenance.** Entries carry source, confidence, verification time, expiry, and duplicate detection; `/memory doctor` cleans stale notes.
+- **Release benchmark gate.** Measure pass rate, latency, and tokens on fixed tasks and block a release when quality or speed regresses.
 - **Free-model mode.** Free models use a smaller tool profile and a lower context budget; paid models keep the full tool surface.
 - **Automation.** Background tasks, schedules, multi-agent crews, and messaging gateways are available from the TUI.
 - **Mobile-ready.** The layout adapts to narrow Termux screens without dropping core functionality.
@@ -169,9 +175,15 @@ Type `/help` for the full command list and shortcuts. The most used commands:
 | `/plan` | Plan first without executing tools |
 | `/todos` | Show the agent task list |
 | `/approvals` | Control write and command approval |
-| `/rollback` · `/undo` | Restore checkpoints or the previous turn |
+| `/rollback` · `/undo` | Restore checkpoints, a turn, or a job checkpoint |
+| `/replay <id> [step N|fork N]` | Inspect a trace/job timeline, jump to a step, or fork it |
+| `/budget` | Inspect or set token, cost, time, command, and tool-call limits |
+| `/tests` | Plan or run impact-aware tests |
+| `/blackboard` | Contract-based local task board and reviewer |
+| `/benchmark` | Run the fixed suite, compare runs, and check the release gate |
+| `/policy` | Inspect policy rules, run a check, or open the audit log |
 | `/context` · `/compact` | Inspect or reduce the context window |
-| `/memory` · `/profile` | Inspect memory and user preferences |
+| `/memory` · `/profile` | Inspect memory, provenance, decay, and user preferences |
 | `/skills` · `/hub` | List, load, or install skills |
 | `/toolsets` · `/toolsearch` | Inspect and search available tools |
 | `/mcp health` | Check MCP server health |
@@ -242,6 +254,19 @@ MCP sampling is opt-in per server in `mcp.json`:
 }
 ```
 
+## Speed, safety, and quality
+
+These features are local-first and work without a hosted service.
+
+- **Replay and time travel.** `/replay <id>` merges trace, job, and trajectory events into one timeline. `/replay <id> step 4` shows the state up to step 4. `/replay <job-id> fork 4` creates a new job from that checkpoint. `/undo <turn-id>` restores files; `/redo` reapplies them.
+- **Budget governor.** Set limits in `.env` or from the TUI with `/budget set tokens=20000 ms=300000 commands=10`. The loop emits a `budget_stop` event, records the reason, and leaves a resumable checkpoint.
+- **Impact-aware tests.** `/tests plan` shows changed files, selected tests, and the exact command. `/tests run` executes only that subset. Set `EXELYN_IMPACT_TEST_COMMAND` with a `{files}` placeholder to use a custom runner.
+- **Policy engine.** `.exelyn/policy.json` can deny or require approval for tools, command regexes, paths, and risk classes. Every decision is appended to `.exelyn/audit/policy.jsonl`, and approval decisions are handled by the normal TUI or remote approval queue.
+- **Memory provenance.** Each durable note records its source, confidence, verification time, and optional expiry. Expired notes are excluded from prompts; `/memory doctor` reports stale, low-confidence, duplicate, and expired entries, and `/memory prune` removes expired entries.
+- **Contract blackboard.** `/blackboard add <title> | <prompt> | <criterion1;criterion2>` creates a task. Workers submit output and evidence; `review` only approves when all acceptance checks pass. Tasks can run through the durable delegation engine.
+- **Fast turns.** Chat and read-only turns skip the extra judge model call; mutating coding turns still get the independent check. MCP discovery runs in the background after a short 300 ms window instead of blocking every step. Judge results are cached for repeated answers.
+- **Benchmark gate.** `/benchmark run` stores latency, token, and pass-rate results. `/benchmark baseline` records the current run as the baseline. `npm run benchmark:gate` fails when pass rate drops or latency/token use regresses beyond the configured threshold.
+
 ## Configuration
 
 Common environment variables:
@@ -265,6 +290,20 @@ Common environment variables:
 | `EXELYN_KANBAN_DIR` | Override Kanban storage |
 | `EXELYN_TRAJECTORY_DIR` | Override trajectory storage |
 | `EXELYN_BATCH_DIR` | Override batch result storage |
+| `EXELYN_REPLAY_DIR` | Override replay snapshot storage |
+| `EXELYN_BUDGET_TOKENS` | Per-turn token budget |
+| `EXELYN_BUDGET_COST` | Per-turn cost budget |
+| `EXELYN_BUDGET_MS` | Per-turn wall-time budget |
+| `EXELYN_BUDGET_COMMANDS` | Per-turn command budget |
+| `EXELYN_BUDGET_TOOL_CALLS` | Per-turn tool-call budget |
+| `EXELYN_IMPACT_TEST_COMMAND` | Custom command for impact tests; `{files}` expands to selected tests |
+| `EXELYN_IMPACT_TIMEOUT_MS` | Timeout for impact test runs |
+| `EXELYN_MEMORY_MAX_AGE_DAYS` | Age before a memory entry is reported stale |
+| `EXELYN_BLACKBOARD_DIR` | Override blackboard storage |
+| `EXELYN_BENCH_DIR` | Override benchmark storage |
+| `EXELYN_BENCH_MAX_AVG_MS` | Benchmark gate latency ceiling |
+| `EXELYN_BENCH_MAX_TOKENS` | Benchmark gate token ceiling |
+| `EXELYN_BENCH_MAX_REGRESSION_PCT` | Allowed regression against baseline |
 | `OLLAMA_THINK` | `0` disables reasoning output for local Ollama models |
 | `OLLAMA_NUM_PREDICT` | Output token limit per Ollama request |
 | `OLLAMA_NUM_CTX` | Ollama context window |
@@ -279,10 +318,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v2.0.0):
+To pin a release instead (example: v2.1.0):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.0.0/install-v2.0.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.1.0/install-v2.1.0.sh | bash
 ```
 
 For a Git checkout:
