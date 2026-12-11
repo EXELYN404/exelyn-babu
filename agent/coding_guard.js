@@ -6,7 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const EDIT_TOOLS = new Set(['write_file', 'edit_file', 'append_file', 'prepend_file', 'write_json', 'replace_in_files']);
 const CODE_FILE = /\.(?:py|pyw|js|mjs|cjs|jsx|ts|tsx|sh|bash|zsh|json|go|rs|java|kt|kts|rb|php|c|h|cpp|hpp|cs|swift|sql)$/i;
@@ -81,6 +81,70 @@ function commandResult(bin, args, cwd) {
     status: result.status,
     output: output || (result.error ? result.error.message : '(tidak ada output)'),
   };
+}
+
+function commandResultAsync(bin, args, cwd) {
+  return new Promise((resolve) => {
+    const child = spawn(bin, args, {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', CI: '1' },
+    });
+    let stdout = '';
+    let stderr = '';
+    const append = (current, chunk) => (current.length < 8000 ? current + chunk.toString() : current);
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch {}
+    }, 15000);
+    child.stdout.on('data', (chunk) => { stdout = append(stdout, chunk); });
+    child.stderr.on('data', (chunk) => { stderr = append(stderr, chunk); });
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      resolve({ ok: false, status: null, output: error.message });
+    });
+    child.on('close', (status) => {
+      clearTimeout(timer);
+      const output = [stdout, stderr].filter(Boolean).join('\n').trim();
+      resolve({ ok: status === 0, status, output: output || '(tidak ada output)' });
+    });
+  });
+}
+
+async function syntaxCheckAsync(files, ctx = {}) {
+  const cwd = workspaceOf(ctx);
+  for (const file of files) {
+    const absolute = path.isAbsolute(file) ? file : path.join(cwd, file);
+    if (!fs.existsSync(absolute)) continue;
+    const ext = path.extname(absolute).toLowerCase();
+    let result = null;
+    let command = '';
+    if (ext === '.py' || ext === '.pyw') {
+      command = `${process.env.PYTHON || 'python3'} -m py_compile ${file}`;
+      result = await commandResultAsync(process.env.PYTHON || 'python3', [
+        '-c',
+        'import sys; compile(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1], "exec")',
+        absolute,
+      ], cwd);
+    } else if (['.js', '.mjs', '.cjs'].includes(ext)) {
+      command = `node --check ${file}`;
+      result = await commandResultAsync(process.execPath, ['--check', absolute], cwd);
+    } else if (['.sh', '.bash', '.zsh'].includes(ext)) {
+      command = `bash -n ${file}`;
+      result = await commandResultAsync('bash', ['-n', absolute], cwd);
+    } else if (ext === '.json') {
+      command = `json parse ${file}`;
+      try {
+        JSON.parse(fs.readFileSync(absolute, 'utf8'));
+        result = { ok: true, output: '' };
+      } catch (err) {
+        result = { ok: false, output: err.message };
+      }
+    }
+    if (result && !result.ok) {
+      return { ok: false, file, command, output: String(result.output || '').slice(0, 3000) };
+    }
+  }
+  return { ok: true };
 }
 
 function syntaxCheck(files, ctx = {}) {
@@ -205,54 +269,79 @@ function repairText(result) {
   ].filter(Boolean).join('\n');
 }
 
-function codingGate(state, ctx, request) {
-  if (ctx.planOnly || ctx.codingGate === false) return { ok: true };
-  if (!isCodingMutation(request, state, ctx)) return { ok: true };
+function codingGatePrecheck(state, ctx, request) {
+  if (ctx.planOnly || ctx.codingGate === false) return { done: true, result: { ok: true } };
+  if (!isCodingMutation(request, state, ctx)) return { done: true, result: { ok: true } };
   const files = changedCodeFiles(state);
   if (!files.length) {
     return {
-      ok: false,
-      kind: 'coding',
-      message: [
-        'TASK CODING BELUM MENGUBAH FILE APA PUN.',
-        'Jangan menjawab final dari hasil audit/read saja. Pilih file target, tulis atau edit kode sekarang, lalu jalankan verifikasi.',
-        'Jangan membaca seluruh repo; cukup file yang relevan dengan task.',
-      ].join('\n'),
+      done: true,
+      result: {
+        ok: false,
+        kind: 'coding',
+        message: [
+          'TASK CODING BELUM MENGUBAH FILE APA PUN.',
+          'Jangan menjawab final dari hasil audit/read saja. Pilih file target, tulis atau edit kode sekarang, lalu jalankan verifikasi.',
+          'Jangan membaca seluruh repo; cukup file yang relevan dengan task.',
+        ].join('\n'),
+      },
     };
   }
   if (lastEditStep(state) < 0) {
     return {
-      ok: false,
-      kind: 'coding',
-      message: `File kode sudah berubah (${files.join(', ')}) tetapi belum ada tool edit yang sukses. Tulis perubahan lewat write_file/edit_file.`,
+      done: true,
+      result: {
+        ok: false,
+        kind: 'coding',
+        message: `File kode sudah berubah (${files.join(', ')}) tetapi belum ada tool edit yang sukses. Tulis perubahan lewat write_file/edit_file.`,
+      },
     };
   }
   if (!hasVerificationAfterEdit(state)) {
     return {
-      ok: false,
-      kind: 'coding',
-      message: [
-        `KODE SUDAH DIEDIT (${files.join(', ')}) TETAPI BELUM DIVERIFIKASI.`,
-        'Jalankan verifikasi sekarang: syntax check, test, atau jalankan script yang berubah. Jangan menjawab final sebelum perintah verifikasi berhasil.',
-        'Jika verifikasi gagal, baca traceback, perbaiki file, lalu jalankan ulang.',
-      ].join('\n'),
+      done: true,
+      result: {
+        ok: false,
+        kind: 'coding',
+        message: [
+          `KODE SUDAH DIEDIT (${files.join(', ')}) TETAPI BELUM DIVERIFIKASI.`,
+          'Jalankan verifikasi sekarang: syntax check, test, atau jalankan script yang berubah. Jangan menjawab final sebelum perintah verifikasi berhasil.',
+          'Jika verifikasi gagal, baca traceback, perbaiki file, lalu jalankan ulang.',
+        ].join('\n'),
+      },
     };
   }
-  const syntax = syntaxCheck(files, ctx);
-  if (!syntax.ok) {
-    return {
-      ok: false,
-      kind: 'coding',
-      message: [
-        `KODE MASIH ERROR: ${syntax.file}`,
-        `Perintah: ${syntax.command}`,
-        repairText(syntax.output),
-        syntax.output,
-        'Perbaiki sekarang, lalu jalankan verifikasi ulang. Jangan final selama file ini masih error.',
-      ].join('\n'),
-    };
-  }
-  return { ok: true, files };
+  return { done: false, files };
+}
+
+function syntaxFailure(syntax) {
+  return {
+    ok: false,
+    kind: 'coding',
+    message: [
+      `KODE MASIH ERROR: ${syntax.file}`,
+      `Perintah: ${syntax.command}`,
+      repairText(syntax.output),
+      syntax.output,
+      'Perbaiki sekarang, lalu jalankan verifikasi ulang. Jangan final selama file ini masih error.',
+    ].join('\n'),
+  };
+}
+
+function codingGate(state, ctx, request) {
+  const pre = codingGatePrecheck(state, ctx, request);
+  if (pre.done) return pre.result;
+  const syntax = syntaxCheck(pre.files, ctx);
+  if (!syntax.ok) return syntaxFailure(syntax);
+  return { ok: true, files: pre.files };
+}
+
+async function codingGateAsync(state, ctx, request) {
+  const pre = codingGatePrecheck(state, ctx, request);
+  if (pre.done) return pre.result;
+  const syntax = await syntaxCheckAsync(pre.files, ctx);
+  if (!syntax.ok) return syntaxFailure(syntax);
+  return { ok: true, files: pre.files };
 }
 
 function buildPromptBlock(state, ctx, request) {
@@ -279,10 +368,12 @@ module.exports = {
   lastEditStep,
   hasVerificationAfterEdit,
   syntaxCheck,
+  syntaxCheckAsync,
   projectFacts,
   repairHint,
   repairText,
   codingGate,
+  codingGateAsync,
   buildPromptBlock,
   VERIFY_WORDS,
 };

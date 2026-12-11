@@ -10,7 +10,26 @@ const DIR = process.env.EXELYN_AUDIT_DIR ? path.resolve(process.env.EXELYN_AUDIT
 const FILE = path.join(DIR, 'agent.jsonl');
 const MAX_STRING = 16000;
 
+const pending = [];
+let flushScheduled = false;
+
 function ensure() { fs.mkdirSync(DIR, { recursive: true }); }
+
+function flush() {
+  if (!pending.length) return;
+  const lines = pending.splice(0, pending.length).join('');
+  flushScheduled = false;
+  try {
+    ensure();
+    fs.appendFileSync(FILE, lines, 'utf8');
+  } catch {}
+}
+
+function scheduleFlush() {
+  if (flushScheduled) return;
+  flushScheduled = true;
+  setImmediate(flush);
+}
 
 function clean(value, depth = 0) {
   if (depth > 6) return '[depth-limit]';
@@ -32,7 +51,6 @@ function clean(value, depth = 0) {
 
 function record(event = {}, ctx = {}) {
   try {
-    ensure();
     const entry = clean({
       id: `audit-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`,
       ts: new Date().toISOString(),
@@ -45,7 +63,8 @@ function record(event = {}, ctx = {}) {
       model: event.model || ctx.model || '',
       ...event,
     }, 0);
-    fs.appendFileSync(FILE, `${JSON.stringify(entry)}\n`, 'utf8');
+    pending.push(`${JSON.stringify(entry)}\n`);
+    scheduleFlush();
     return entry;
   } catch {
     return null;
@@ -70,6 +89,7 @@ function attach(ctx = {}) {
 }
 
 function read(filter = {}) {
+  flush();
   try {
     const id = filter.id || filter.sessionId || filter.turnId || '';
     return fs.readFileSync(FILE, 'utf8').split('\n').filter(Boolean).map((line) => {
@@ -111,4 +131,8 @@ function format(entries = []) {
   }).join('\n') || 'Audit kosong.';
 }
 
-module.exports = { DIR, FILE, record, attach, read, list, exportAudit, format, clean };
+process.once('exit', () => {
+  try { flush(); } catch {}
+});
+
+module.exports = { DIR, FILE, record, attach, read, list, exportAudit, format, clean, flush };

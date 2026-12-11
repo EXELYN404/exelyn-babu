@@ -536,6 +536,29 @@ test('running tool cards show elapsed time and a live placeholder', () => {
   assert.match(plain, /berjalan/);
 });
 
+test('transcript renders the viewport instead of every historical message', () => {
+  const messages = Array.from({ length: 120 }, (_, index) => ({
+    role: 'assistant',
+    content: `${'x'.repeat(20000)}\nMARKER-${index}`,
+    ts: Date.now(),
+  }));
+  const frame = renderFrame(baseState({ messages, busy: true }), { cols: 100, rows: 24 });
+  const plain = stripAnsi(frame.lines.join('\n'));
+  assert.match(plain, /MARKER-119/);
+  assert.doesNotMatch(plain, /MARKER-0\b/);
+});
+
+test('very long streaming output is bounded to its latest content', () => {
+  const content = `AWAL-${'y'.repeat(100000)}-AKHIR`;
+  const messages = [{ role: 'assistant', streaming: true, content, ts: Date.now() }];
+  const bottom = stripAnsi(renderFrame(baseState({ busy: true, messages }), { cols: 100, rows: 24 }).lines.join('\n'));
+  assert.match(bottom, /AKHIR/);
+  assert.doesNotMatch(bottom, /AWAL-/);
+  const top = stripAnsi(renderFrame(baseState({ busy: true, scroll: 100000, messages }), { cols: 100, rows: 24 }).lines.join('\n'));
+  assert.match(top, /karakter awal disembunyikan/);
+  assert.doesNotMatch(top, /AWAL-/);
+});
+
 test('read_file cards highlight source code with syntax colors', () => {
   const TuiRenderer = require('../ui/TuiRenderer');
   const lines = TuiRenderer.renderToolCard(

@@ -862,11 +862,11 @@ function replayForkTool(args = {}) {
   return `Fork job: ${result.job.id} · dari ${result.from} step ${result.step ?? '-'}${result.warning ? `\n${result.warning}` : ''}`;
 }
 
-function impactTestsTool(args = {}, ctx = {}) {
+async function impactTestsTool(args = {}, ctx = {}) {
   const impact = require('./impact_tests');
   const action = String(args.action || 'plan').toLowerCase();
   const root = args.workspace || workspace(ctx);
-  if (action === 'run') return impact.format(impact.run({ workspace: root, timeout: args.timeout }));
+  if (action === 'run') return impact.format(await impact.runAsync({ workspace: root, timeout: args.timeout }));
   if (action === 'last') return impact.format(impact.last());
   const plan = impact.plan({ workspace: root, changedFiles: args.changed_files });
   return [`changed: ${(plan.changed || []).join(', ') || '-'}`, `tests: ${(plan.tests || []).join(', ') || '-'}`, `command: ${plan.command || '-'}`, `reason: ${plan.reason}`].join('\n');

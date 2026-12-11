@@ -195,9 +195,17 @@ function gatewayStatus() {
   };
 }
 
+let statusCache = null;
+let statusCacheAt = 0;
+
 function getStatus(extra = {}) {
-  const memory = memoryInfo();
-  const tools = toolInfo();
+  const now = Date.now();
+  if (!statusCache || now - statusCacheAt > 2000) {
+    statusCache = { memory: memoryInfo(), tools: toolInfo() };
+    statusCacheAt = now;
+  }
+  const memory = statusCache.memory;
+  const tools = statusCache.tools;
   const daemon = daemonStatus();
   const gateways = gatewayStatus();
   const activeProvider = currentProvider();
