@@ -656,7 +656,7 @@ function replayForkTool(args = {}) {
   if (!id) throw new Error('id job wajib diisi.');
   const result = require('./replay').fork(id, { step: args.step, prompt: args.prompt, title: args.title });
   if (!result.ok) throw new Error(result.error);
-  return `Fork job: ${result.job.id} · dari ${result.from} step ${result.step ?? '-'}`;
+  return `Fork job: ${result.job.id} · dari ${result.from} step ${result.step ?? '-'}${result.warning ? `\n${result.warning}` : ''}`;
 }
 
 function impactTestsTool(args = {}, ctx = {}) {
@@ -735,7 +735,11 @@ async function benchmarkTool(args = {}, ctx = {}) {
     return [`gate: ${result.ok ? 'PASS' : 'FAIL'}`, ...(result.reasons || []).map((reason) => `- ${reason}`)].join('\n');
   }
   if (action === 'compare') return JSON.stringify(benchmark.compare(benchmark.load(args.baseline), benchmark.load(args.id)), null, 2);
-  if (action === 'baseline') return `Baseline: ${benchmark.saveBaseline(args.id).id}`;
+  if (action === 'baseline') {
+    const saved = benchmark.saveBaseline(args.id);
+    if (!saved.ok) throw new Error(saved.error || 'Baseline gagal disimpan.');
+    return `Baseline: ${saved.id}`;
+  }
   return benchmark.format(benchmark.load(args.id));
 }
 
@@ -1690,7 +1694,7 @@ const BASE_TOOLS = [
   {
     name: 'memory_save',
     description: 'Simpan fakta/preferensi. target=memory untuk catatan agent, target=user untuk profil user; tanpa target masuk memory jangka panjang.',
-    args: '{"content":"...","target":"memory|user","mode":"append|replace|patch|remove","old_text":"...","type":"fact","tags":["..."]}',
+    args: '{"content":"...","target":"memory|user","mode":"append|replace|patch|remove","old_text":"...","type":"fact","tags":["..."],"source":"...","confidence":0.8,"expires_at":"2027-01-01"}',
     risk: 'read',
     run: memorySave,
   },
