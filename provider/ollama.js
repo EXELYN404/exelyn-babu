@@ -6,7 +6,9 @@ const HOST       = process.env.OLLAMA_HOST || 'localhost';
 const PORT       = parseInt(process.env.OLLAMA_PORT || '11434');
 const MODEL      = process.env.OLLAMA_MODEL || 'llama3.2';
 const MAX_RETRY  = Math.max(1, Number(process.env.OLLAMA_MAX_RETRY) || 2);
-const TIMEOUT_MS = Math.max(30000, Number(process.env.OLLAMA_TIMEOUT_MS) || 300000);
+const TIMEOUT_MS = Math.max(30000, Number(process.env.OLLAMA_TIMEOUT_MS) || 120000);
+
+function timeoutMs(options = {}) { return Math.max(5000, Number(options.timeoutMs) || TIMEOUT_MS); }
 const NUM_PREDICT = Math.max(0, Number(process.env.OLLAMA_NUM_PREDICT) || 0);
 
 function predictLimit(fallback) {
@@ -65,7 +67,7 @@ async function callOnce(prompt, options = {}) {
       });
     });
     req.on('error', (err) => reject(new Error(`Ollama tidak bisa diakses (${HOST}:${PORT}): ${err.message}`)));
-    req.setTimeout(TIMEOUT_MS, () => req.destroy(new Error(`Ollama: timeout (${Math.round(TIMEOUT_MS / 1000)}s)`)));
+    req.setTimeout(timeoutMs(options), () => req.destroy(new Error(`Ollama: timeout (${Math.round(timeoutMs(options) / 1000)}s)`)));
     req.write(body);
     req.end();
   });
@@ -78,7 +80,7 @@ async function call(prompt, options = {}) {
       return await callOnce(prompt, options);
     } catch (err) {
       lastErr = err;
-      if (i === MAX_RETRY) break;
+      if (i === MAX_RETRY || /timeout/i.test(err.message)) break;
       console.log(`[ollama] Attempt ${i}/${MAX_RETRY} gagal: ${err.message}, retry...`);
       await sleep(3000 * i);
     }
@@ -123,7 +125,7 @@ async function stream(prompt, options = {}, onToken) {
       res.on('error', reject);
     });
     req.on('error', reject);
-    req.setTimeout(TIMEOUT_MS, () => req.destroy(new Error(`Ollama stream timeout (${Math.round(TIMEOUT_MS / 1000)}s)`)));
+    req.setTimeout(timeoutMs(options), () => req.destroy(new Error(`Ollama stream timeout (${Math.round(timeoutMs(options) / 1000)}s)`)));
     req.write(body);
     req.end();
   });
@@ -170,7 +172,7 @@ async function chat(messages, options = {}) {
       });
     });
     req.on('error', (err) => reject(new Error(`Ollama tidak bisa diakses (${HOST}:${PORT}): ${err.message}`)));
-    req.setTimeout(TIMEOUT_MS, () => req.destroy(new Error(`Ollama: timeout (${Math.round(TIMEOUT_MS / 1000)}s)`)));
+    req.setTimeout(timeoutMs(options), () => req.destroy(new Error(`Ollama: timeout (${Math.round(timeoutMs(options) / 1000)}s)`)));
     req.write(body);
     req.end();
   });

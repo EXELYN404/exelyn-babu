@@ -8,8 +8,11 @@ const { debugEnabled } = require('../utils/debug');
 const MODEL = 'meta/llama-3.3-70b-instruct';
 const MAX_TOKENS = 2048;
 const MAX_RETRY = 2;
-const RETRY_DELAY = 600;
+const RETRY_DELAY = 500;
 const TIMEOUT_MS = 30000;
+
+function timeoutMs(options = {}) { return Math.max(5000, Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || TIMEOUT_MS); }
+function retryCount(options = {}) { return Math.max(1, Number(options.retries ?? process.env.EXELYN_PROVIDER_RETRIES) || MAX_RETRY); }
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -78,8 +81,8 @@ async function callOnce(prompt, options = {}) {
       }
     );
     req.on('error', reject);
-    req.setTimeout(TIMEOUT_MS, () =>
-      req.destroy(new Error(`NVIDIA: timeout (${TIMEOUT_MS / 1000}s)`))
+    req.setTimeout(timeoutMs(options), () =>
+      req.destroy(new Error(`NVIDIA: timeout (${timeoutMs(options) / 1000}s)`))
     );
     req.write(body);
     req.end();
@@ -90,19 +93,20 @@ async function call(prompt, options = {}) {
   if (auto.isAutoModel(options.model)) return auto.call(prompt, options);
 
   let lastErr;
-  for (let i = 1; i <= MAX_RETRY; i++) {
+  const maxRetry = retryCount(options);
+  for (let i = 1; i <= maxRetry; i++) {
     try {
       return await callOnce(prompt, options);
     } catch (err) {
       lastErr = err;
       const isRetryable =
-        /timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|response kosong/i.test(
+        /ECONNRESET|ECONNREFUSED|socket hang up|response kosong|rate.limit|429|503/i.test(
           err.message
         );
-      if (!isRetryable || i === MAX_RETRY) break;
+      if (!isRetryable || i === maxRetry) break;
       if (debugEnabled()) {
         console.log(
-          `[nvidia] Attempt ${i}/${MAX_RETRY} gagal: ${err.message}, retry dalam ${(RETRY_DELAY * i) / 1000}s...`
+          `[nvidia] Attempt ${i}/${maxRetry} gagal: ${err.message}, retry dalam ${(RETRY_DELAY * i) / 1000}s...`
         );
       }
       await sleep(RETRY_DELAY * i);
@@ -181,7 +185,7 @@ async function chat(messages, options = {}) {
       }
     );
     req.on('error', (err) => reject(new Error(`NVIDIA: koneksi gagal (${safeErrorMessage(err)})`)));
-    req.setTimeout(60000, () => req.destroy(new Error('NVIDIA: timeout (60s)')));
+    req.setTimeout(timeoutMs(options), () => req.destroy(new Error(`NVIDIA: timeout (${timeoutMs(options) / 1000}s)`)));
     req.write(body);
     req.end();
   });
@@ -246,7 +250,7 @@ async function stream(prompt, options = {}, onToken) {
       }
     );
     req.on('error', reject);
-    req.setTimeout(300000, () =>
+    req.setTimeout(timeoutMs(options), () =>
       req.destroy(new Error('NVIDIA stream timeout'))
     );
     req.write(body);

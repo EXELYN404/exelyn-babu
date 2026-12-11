@@ -1,0 +1,99 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#070B12}
+body{font-family:'DejaVu Sans',Arial,sans-serif;color:#E6F1FF}
+.canvas{position:relative;width:1080px;height:1920px;overflow:hidden;background:radial-gradient(circle at 18% 12%,rgba(19,232,255,.10),transparent 30%),radial-gradient(circle at 84% 82%,rgba(255,157,0,.07),transparent 28%),linear-gradient(155deg,#070B12 0%,#0A1220 55%,#070B12 100%)}
+.canvas:before{content:'';position:absolute;inset:0;background-image:linear-gradient(rgba(19,232,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(19,232,255,.035) 1px,transparent 1px);background-size:48px 48px;opacity:.8}
+.canvas:after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(0,0,0,.38) 100%);pointer-events:none}
+.top{position:absolute;left:64px;top:58px;z-index:5}
+.brand{font-size:32px;font-weight:700;letter-spacing:1.4px;line-height:1}
+.sub{font-family:'DejaVu Sans Mono',monospace;font-size:11px;letter-spacing:2.2px;color:#8BA0B8;margin-top:11px}
+.bar{width:90px;height:3px;border-radius:2px;background:linear-gradient(90deg,#13E8FF,#2A8CFF);margin-top:13px;box-shadow:0 0 16px rgba(19,232,255,.55)}
+.meta{position:absolute;right:64px;top:62px;text-align:right;z-index:5;font-family:'DejaVu Sans Mono',monospace;font-size:10px;letter-spacing:1.6px;color:#8BA0B8;line-height:1.8}
+.meta b{color:#E6F1FF;font-size:12px;letter-spacing:2px}
+.panel{position:absolute;z-index:3;border:1px solid rgba(61,93,124,.55);border-radius:16px;background:linear-gradient(180deg,rgba(16,26,39,.97),rgba(9,15,25,.97));box-shadow:0 0 0 1px rgba(19,232,255,.03),0 22px 55px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.035);overflow:hidden}
+.panel:before{content:'';position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(19,232,255,.55),transparent)}
+.p-title{position:absolute;left:24px;top:22px;font-size:19px;font-weight:700;letter-spacing:1.4px}
+.p-sub{position:absolute;left:24px;top:49px;font-family:'DejaVu Sans Mono',monospace;font-size:9px;letter-spacing:1.6px;color:#8BA0B8}
+.tag{position:absolute;right:20px;top:22px;font-family:'DejaVu Sans Mono',monospace;font-size:8px;letter-spacing:1.3px;color:#13E8FF;border:1px solid rgba(19,232,255,.25);border-radius:20px;padding:5px 8px;background:rgba(19,232,255,.04)}
+.rows{position:absolute;left:24px;right:24px;top:82px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;align-items:center;gap:11px;padding:11px 13px;background:rgba(7,11,18,.56);border:1px solid rgba(58,82,105,.48);border-radius:10px;font-family:'DejaVu Sans Mono',monospace;font-size:13px;letter-spacing:.55px;color:#DDEBFA}
+.dot{width:7px;height:7px;border-radius:50%;background:#13E8FF;box-shadow:0 0 9px rgba(19,232,255,.8);flex:0 0 auto}
+.amber .dot{background:#FF9D00;box-shadow:0 0 9px rgba(255,157,0,.75)}
+.row .right{margin-left:auto;color:#657C95;font-size:9px;letter-spacing:1.2px}
+.compact .row{padding:9px 11px;font-size:12px}
+.horizontal .rows{flex-direction:row;gap:10px;top:82px}
+.horizontal .row{flex:1;justify-content:center;padding:11px 8px;font-size:12px;gap:8px}
+.lanes{position:absolute;left:24px;right:24px;top:82px;display:flex;flex-direction:column;gap:12px}
+.lane{position:relative;display:flex;align-items:center;gap:16px;height:58px;padding:0 18px;background:rgba(7,11,18,.56);border:1px solid rgba(58,82,105,.48);border-radius:11px;overflow:hidden}
+.lane:before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:linear-gradient(#13E8FF,#2A8CFF)}
+.lane .idx{font-family:'DejaVu Sans Mono',monospace;font-size:10px;color:#4E6A84;letter-spacing:1px;width:22px}
+.lane-title{font-size:14px;font-weight:700;letter-spacing:1.4px}
+.lane-sub{font-family:'DejaVu Sans Mono',monospace;font-size:9px;color:#8BA0B8;letter-spacing:.6px;margin-top:5px}
+.lane .pulse{margin-left:auto;width:54px;height:2px;background:linear-gradient(90deg,transparent,#13E8FF);opacity:.55}
+.evidence-loop{position:absolute;left:24px;right:24px;top:400px;padding:14px 15px;border:1px solid rgba(19,232,255,.18);border-radius:11px;background:rgba(19,232,255,.025);font-family:'DejaVu Sans Mono',monospace;font-size:9px;letter-spacing:1.1px;color:#8BA0B8}
+.evidence-loop .lt{color:#13E8FF;font-size:8px;letter-spacing:1.6px;margin-bottom:10px}
+.evidence-loop .lr{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#DDEBFA;font-size:9px}
+.evidence-loop .lr b{font-weight:400;color:#E6F1FF}
+.evidence-loop .lr i{color:#13E8FF;font-style:normal}
+.state-foot{position:absolute;left:24px;right:24px;top:520px;padding:15px 15px;border:1px solid rgba(255,157,0,.25);border-radius:11px;background:rgba(255,157,0,.035);font-family:'DejaVu Sans Mono',monospace;font-size:9px;letter-spacing:1.1px;color:#8BA0B8;line-height:1.9}
+.state-foot b{color:#FFB84D;font-weight:400}
+.foot{position:absolute;left:64px;bottom:38px;z-index:5;font-family:'DejaVu Sans Mono',monospace;font-size:9px;letter-spacing:1.2px;color:#5F7890}
+.foot b{color:#13E8FF;font-weight:400}
+.wires{position:absolute;inset:0;z-index:2;pointer-events:none}
+.wires .solid{stroke:#13E8FF;stroke-width:1.4;fill:none;opacity:.62}
+.wires .dash{stroke:#13E8FF;stroke-width:1.2;fill:none;opacity:.44;stroke-dasharray:6 7}
+.wires text{font-family:'DejaVu Sans Mono',monospace;font-size:9px;letter-spacing:1.1px;fill:#7E96AD}
+</style></head><body><div class="canvas">
+<svg class="wires" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg"><defs>
+<marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#13E8FF"/></marker>
+</defs>
+<path class="solid" d="M540 340 V360 H389 V374" marker-end="url(#a)"/>
+<text x="550" y="356">INTENT</text>
+<path class="solid" d="M714 540 H754" marker-start="url(#a)" marker-end="url(#a)"/>
+<text x="718" y="528">GATE</text>
+<path class="solid" d="M389 700 V720 H540 V734" marker-end="url(#a)"/>
+<path class="solid" d="M540 890 V924" marker-end="url(#a)"/>
+<path class="solid" d="M540 1080 V1114" marker-end="url(#a)"/>
+<path class="dash" d="M64 1250 H36 V540 H64" marker-end="url(#a)"/>
+<text transform="translate(20 900) rotate(-90)" fill="#7E96AD">FEEDBACK: RESUME / STEER / GATE / REPAIR</text>
+</svg>
+<div class="top"><div class="brand">EXELYN AGENT</div><div class="sub">GOVERNED CODING RUNTIME</div><div class="bar"></div></div>
+<div class="meta"><b>CORE ARCHITECTURE</b><br>v2.1.0 · MIT</div>
+
+<div class="panel horizontal" style="left:64px;top:190px;width:952px;height:150px"><div class="p-title">CONTROL PLANE</div><div class="p-sub">TERMINAL-NATIVE</div><div class="rows">
+<div class="row"><span class="dot"></span>TUI</div><div class="row"><span class="dot"></span>CLI</div><div class="row"><span class="dot"></span>HEADLESS</div><div class="row"><span class="dot"></span>HTTP</div>
+</div></div>
+
+<div class="panel" style="left:64px;top:380px;width:650px;height:320px"><div class="p-title">TIERED RUNTIME</div><div class="p-sub">LATENCY-AWARE EXECUTION</div><div class="tag">CORE</div><div class="lanes">
+<div class="lane"><div class="idx">01</div><div><div class="lane-title">FAST PATH</div><div class="lane-sub">lightweight turns · no judge round-trip</div></div><div class="pulse"></div></div>
+<div class="lane"><div class="idx">02</div><div><div class="lane-title">NATIVE TOOL LOOP</div><div class="lane-sub">default coding path · structured tool calls</div></div><div class="pulse"></div></div>
+<div class="lane"><div class="idx">03</div><div><div class="lane-title">JSON FALLBACK</div><div class="lane-sub">non-native models · same safety substrate</div></div><div class="pulse"></div></div>
+</div></div>
+
+<div class="panel" style="left:754px;top:380px;width:262px;height:320px"><div class="p-title" style="font-size:17px">GOVERNANCE</div><div class="p-sub">BOUNDED AUTONOMY</div><div class="rows compact">
+<div class="row"><span class="dot"></span>POLICY</div>
+<div class="row"><span class="dot"></span>APPROVALS</div>
+<div class="row"><span class="dot"></span>SANDBOX</div>
+<div class="row amber"><span class="dot"></span>BUDGET</div>
+</div></div>
+
+<div class="panel horizontal" style="left:64px;top:740px;width:952px;height:150px"><div class="p-title">TOOL FABRIC</div><div class="p-sub">REPOSITORY-LEVEL</div><div class="rows">
+<div class="row"><span class="dot"></span>160 TOOL DEFINITIONS</div><div class="row"><span class="dot"></span>MCP / LSP</div><div class="row"><span class="dot"></span>BROWSER / TERMUX</div>
+</div></div>
+
+<div class="panel horizontal" style="left:64px;top:930px;width:952px;height:150px"><div class="p-title">NVIDIA INFERENCE</div><div class="p-sub">REPLACEABLE BACKEND</div><div class="tag">NIM</div><div class="rows">
+<div class="row amber"><span class="dot"></span>NVIDIA NIM / NEMOTRON</div><div class="row"><span class="dot"></span>OPENAI-COMPATIBLE</div><div class="row"><span class="dot"></span>LOCAL MODELS</div>
+</div></div>
+
+<div class="panel" style="left:64px;top:1120px;width:952px;height:660px"><div class="p-title">STATE + EVIDENCE</div><div class="p-sub">DURABLE / REPLAYABLE</div><div class="tag">CONTINUITY</div><div class="rows">
+<div class="row"><span class="dot"></span>CHECKPOINTS</div>
+<div class="row"><span class="dot"></span>DURABLE JOBS</div>
+<div class="row"><span class="dot"></span>KANBAN / DELEGATION</div>
+<div class="row"><span class="dot"></span>TRACE / REPLAY / FORK</div>
+<div class="row"><span class="dot"></span>EVAL REGRESSION</div>
+<div class="row amber"><span class="dot"></span>BENCHMARK GATE</div>
+</div><div class="evidence-loop"><div class="lt">EVIDENCE LOOP</div><div class="lr"><b>TRACE</b><i>→</i><b>REPLAY/FORK</b><i>→</i><b>EVAL</b><i>→</i><b>GATE</b></div></div><div class="state-foot">CONTINUITY LOOP<br><b>CHECKPOINT</b> → <b>RESUME</b> → <b>REPLAY</b></div></div>
+
+<div class="foot"><b>SOLID</b> EXECUTION FLOW &nbsp;·&nbsp; <b>DASHED</b> CONTROL FEEDBACK &nbsp;·&nbsp; MODEL-INDEPENDENT · GOVERNED · REPLAYABLE</div>
+</div></body></html>

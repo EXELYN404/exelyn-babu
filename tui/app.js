@@ -249,6 +249,7 @@ class App {
     if (!this.term.isTTY) return false;
     this.loadSession();
     this.ensureWorkspaceProject();
+    features.hydrateProviderKeys();
     this.refreshStatus();
     this.term.onData((data) => this.handleData(data));
     this.term.enter();
@@ -260,6 +261,13 @@ class App {
     this.installSignals();
     const started = features.autoStartGateways();
     if (started.length) this.showToast(`Gateway aktif: ${started.join(', ')}`, 'success', 5000);
+    features.autoConfigureProviders().then((auto) => {
+      if (!auto?.ok) return;
+      this.reloadEnv();
+      this.refreshStatus();
+      this.render();
+      if (auto.auto) this.showToast(`Provider otomatis: ${auto.provider} · ${auto.model}`, 'success', 5000);
+    }).catch(() => {});
     this.autonomyOff = autonomy.onReport((report) => this.handleAutonomyReport(report));
     this.schedulerTimer = require('../agent/scheduler').start({
       onResult: ({ job, output }) => {
@@ -2800,8 +2808,26 @@ class App {
         return this.runClean(args);
       case 'provider':
         return this.runProvider(args);
+      case 'models':
+        return this.runModels(args);
+      case 'auth':
+        return this.runAuth(args);
       case 'model':
         return this.runModel(args);
+      case 'compare':
+        return this.runCompare(args);
+      case 'prompt':
+        return this.runPrompt(args);
+      case 'lsp':
+        return this.runLsp(args);
+      case 'browser':
+        return this.runBrowser(args);
+      case 'index':
+        return this.runIndex(args);
+      case 'ci':
+        return this.runCi(args);
+      case 'security':
+        return this.runSecurity();
       case 'gateway':
         return this.runGateway(args);
       case 'autonomy':
@@ -3794,58 +3820,351 @@ class App {
     });
   }
 
-  runProvider(args) {
-    const id = String(args || '').trim().toLowerCase();
-    if (!id) {
-      this.openSettings();
+  async runProvider(args = '') {
+    const registry = require('../provider/registry');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || 'list').toLowerCase();
+
+    if (action === 'add') {
+      const id = (parts.shift() || '').toLowerCase();
+      if (!id) return this.showToast('Pakai: /provider add <id> [api-key]', 'warn');
+      const key = parts.join(' ').trim();
+      if (!key) return this.openSetup(id);
+      const result = await this.withBusy(`menghubungkan ${id}`, () => features.connectProvider(id, key));
+      if (!result) return;
+      this.reloadEnv();
+      this.refreshStatus();
+      this.showToast(`Provider ${id} siap · ${result.models.length} model · ${result.model}`, 'success', 6000);
       return;
     }
-    const result = features.setProvider(id);
-    if (result.ok && this.session) {
-      delete this.session.model;
-      try { sessions.saveSession(this.session); } catch {}
+
+    if (action === 'remove' || action === 'delete') {
+      const id = (parts.shift() || '').toLowerCase();
+      if (!id) return this.showToast('Pakai: /provider remove <id>', 'warn');
+      features.removeProviderKey(id);
+      this.refreshStatus();
+      this.showToast(`Key ${id} dihapus dari vault`, 'success');
+      return;
     }
-    this.refreshStatus();
-    this.showToast(result.ok ? `Provider: ${result.provider}${result.warning ? ` · ${result.warning}` : ''}` : result.error, result.ok ? (result.warning ? 'warn' : 'success') : 'error', 6000);
+
+    if (action === 'test') {
+      const id = (parts.shift() || features.currentProvider()).toLowerCase();
+      const result = await this.withBusy(`menguji ${id}`, () => features.checkProvider(id));
+      if (!result) return;
+      const lines = [
+        `${c.faint('provider')} ${c.brand(id)}`,
+        `${c.faint('status')} ${result.connected ? c.success('terhubung') : c.error('gagal')}`,
+        `${c.faint('model')} ${(result.models || []).length}`,
+        result.error ? `${c.faint('error')} ${c.error(result.error)}` : '',
+      ].filter(Boolean);
+      this.openBody(`Provider test · ${id}`, lines, 'esc tutup');
+      return;
+    }
+
+    if (action === 'auto') {
+      const result = await this.withBusy('mendeteksi provider', () => features.autoConfigureProviders());
+      if (!result) return;
+      this.reloadEnv();
+      this.refreshStatus();
+      this.showToast(result.ok ? `Provider otomatis: ${result.provider} · ${result.model}` : 'Tidak ada provider yang bisa dipakai', result.ok ? 'success' : 'warn', 6000);
+      return;
+    }
+
+    if (action === 'auth' || action === 'oauth') {
+      return this.runAuth(parts.join(' '));
+    }
+
+    if (action === 'models') {
+      return this.runModels(parts.join(' '));
+    }
+
+    if (action === 'use' || action === 'set') {
+      const id = (parts.shift() || '').toLowerCase();
+      if (!id) return this.showToast('Pakai: /provider use <id>', 'warn');
+      const result = features.setProvider(id);
+      if (result.ok && this.session) {
+        delete this.session.model;
+        try { sessions.saveSession(this.session); } catch {}
+      }
+      this.refreshStatus();
+      this.showToast(result.ok ? `Provider: ${result.provider}${result.warning ? ` · ${result.warning}` : ''}` : result.error, result.ok ? (result.warning ? 'warn' : 'success') : 'error', 6000);
+      return;
+    }
+
+    if (registry.isKnown(action)) {
+      const result = features.setProvider(action);
+      if (result.ok && this.session) {
+        delete this.session.model;
+        try { sessions.saveSession(this.session); } catch {}
+      }
+      this.refreshStatus();
+      this.showToast(result.ok ? `Provider: ${result.provider}${result.warning ? ` · ${result.warning}` : ''}` : result.error, result.ok ? (result.warning ? 'warn' : 'success') : 'error', 6000);
+      return;
+    }
+
+    const status = features.providerStatus();
+    const lines = [
+      `${c.faint('active')} ${c.brand(features.currentProvider())} ${c.faint('·')} ${c.text(features.resolveModel('default'))}`,
+      `${c.faint('policy')} ${c.muted(features.providerPolicy())}`,
+      '',
+      ...status.map((item) => {
+        const mark = item.hasKey || item.local ? c.success('✓') : c.faint('—');
+        const auth = item.auth === 'oauth' ? c.info('oauth') : item.auth;
+        return `${mark} ${c.text(item.id.padEnd(12))} ${c.faint(auth.padEnd(10))} ${item.freeTier ? c.success('free-tier') : c.warn('paid')}`;
+      }),
+      '',
+      `${c.key('/provider add <id> [key]')} ${c.faint('paste key langsung')}`,
+      `${c.key('/provider auth <id>')} ${c.faint('OAuth resmi / GitHub CLI')}`,
+      `${c.key('/provider test [id]')} ${c.faint('uji koneksi')}`,
+      `${c.key('/models [id]')} ${c.faint('semua model, gratis di atas')}`,
+      `${c.key('/provider auto')} ${c.faint('deteksi otomatis')}`,
+    ];
+    this.openBody('Provider Hub', lines, '↑↓ scroll · esc tutup');
   }
 
-  runModel(args) {
+  async runModels(args = '') {
+    const registry = require('../provider/registry');
     const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
-    if (parts.length === 0) {
-      const models = features.listModels();
-      const choices = features.listModelChoices();
-      const items = [];
-      const catalog = require('../provider/catalog');
-      const provider = features.currentProvider();
-      const current = features.resolveModel('default');
-      for (const model of choices) {
-        const free = provider === 'groq' || catalog.isFreeModelId(model);
-        items.push({
-          label: model,
-          description: free ? 'GRATIS · tools' : 'model berbayar',
-          active: current === model,
-          action: 'set-model-all',
-          value: model,
-        });
-      }
-      items.push(...Object.keys(models).map((role) => ({
-        label: role,
-        description: models[role],
-        active: features.resolveModel(role) === models[role],
-        action: 'prefill',
-        value: `/model ${role} `,
-      })));
-      this.openItems(`Model · ${features.currentProvider()}`, items, '↑↓ pilih role · ⏎ terapkan/isi model · esc tutup');
+    let provider = features.currentProvider();
+    if (parts.length && registry.isKnown(parts[0])) provider = parts.shift().toLowerCase();
+    const query = parts.join(' ').trim().toLowerCase();
+    const list = await this.withBusy(`mengambil model ${provider}`, () => features.providerModels(provider, {
+      refresh: true,
+      freeOnly: false,
+      allowPaid: true,
+    }));
+    if (!list) return;
+    const filtered = query ? list.filter((model) => `${model.id} ${model.name || ''}`.toLowerCase().includes(query)) : list;
+    const lines = [
+      `${c.faint('provider')} ${c.brand(provider)} ${c.faint('·')} ${c.text(`${filtered.length}/${list.length} model`)} ${c.faint('· gratis di atas')}`,
+      '',
+      ...filtered.slice(0, 200).map((model, index) => {
+        const badge = model.free ? c.success('FREE') : c.warn('PAID');
+        const tools = model.tools === false ? c.error('NO-TOOLS') : c.info('TOOLS');
+        const vision = model.vision ? c.info('VISION') : '';
+        const context = model.context ? c.faint(`${Math.round(model.context / 1000)}k`) : '';
+        return `${String(index + 1).padStart(3)}. ${badge} ${c.text(model.id)} ${tools}${vision ? ` ${vision}` : ''}${context ? ` ${context}` : ''}`;
+      }),
+      filtered.length > 200 ? c.faint(`… ${filtered.length - 200} model lainnya disembunyikan`) : '',
+      '',
+      `${c.faint('pilih')} ${c.key('/model default <id>')} ${c.faint('· refresh')} ${c.key('/models ' + provider)}`,
+    ].filter(Boolean);
+    this.openBody(`Models · ${provider}`, lines, '↑↓ scroll · esc tutup');
+  }
+
+  async runAuth(args = '') {
+    const registry = require('../provider/registry');
+    const id = String(args || '').trim().split(/\s+/)[0].toLowerCase();
+    if (!id) {
+      const providers = registry.list().filter((provider) => provider.auth.some((auth) => auth.startsWith('oauth')));
+      return this.openBody('OAuth provider', [
+        `${c.faint('provider yang punya OAuth resmi:')}`,
+        ...providers.map((provider) => `${c.brand(provider.id.padEnd(12))} ${c.muted(provider.name)} ${c.faint(provider.auth.join(', '))}`),
+        '',
+        `${c.key('/auth github')} ${c.faint('otomatis lewat gh auth token, fallback device flow')}`,
+        `${c.key('/auth openrouter')} ${c.faint('PKCE; butuh OPENROUTER_CLIENT_ID')}`,
+      ], 'esc tutup');
+    }
+    if (!registry.isKnown(id)) return this.showToast(`Provider tidak dikenal: ${id}`, 'warn');
+    const result = await this.withBusy(`OAuth ${id}`, () => features.authorizeProvider(id, {
+      onCode: (info) => {
+        const code = info.user_code || info.code || '';
+        const url = info.verification_uri || info.verification_url || '';
+        if (code || url) this.showToast(`OAuth ${id}: ${code} ${url}`.trim(), 'info', 15000);
+      },
+    }));
+    if (!result) return;
+    this.reloadEnv();
+    this.refreshStatus();
+    if (result.ok) {
+      this.showToast(`OAuth ${id} berhasil · ${result.model || 'model siap'}`, 'success', 6000);
+    } else {
+      this.addMessage({ role: 'error', content: result.error || `OAuth ${id} gagal.` });
+      this.render();
+    }
+  }
+
+  async runCompare(args = '') {
+    const prompt = String(args || '').trim();
+    if (!prompt) return this.showToast('Pakai: /compare <prompt>', 'warn');
+    const result = await this.withBusy('membandingkan model free', () => require('../agent/compare').run(prompt, {
+      provider: features.currentProvider(),
+      limit: 3,
+    }));
+    if (!result) return;
+    this.addMessage({ role: 'system', content: require('../agent/compare').format(result) });
+    this.render();
+  }
+
+  async runPrompt(args = '') {
+    const library = require('../agent/prompt_library');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || 'list').toLowerCase();
+    if (action === 'list') {
+      const prompts = library.list();
+      return this.openBody('Prompt library', prompts.length
+        ? prompts.map((prompt) => `${c.brand(prompt.name.padEnd(20))} ${c.muted(prompt.description || prompt.content.slice(0, 80))}`)
+        : ['Belum ada prompt. Pakai /prompt save <nama> <isi>.']);
+    }
+    if (action === 'save') {
+      const name = parts.shift();
+      const content = parts.join(' ').trim();
+      if (!name || !content) return this.showToast('Pakai: /prompt save <nama> <isi>', 'warn');
+      library.save(name, content);
+      this.showToast(`Prompt ${name} disimpan`, 'success');
       return;
     }
-    if (parts.length < 2) return this.showToast('Pakai: /model <role> <model>', 'warn');
-    const result = features.setModel(parts[0], parts.slice(1).join(' '));
-    if (result.ok && String(parts[0]).toLowerCase() === 'default' && this.session) {
-      this.session.model = result.model;
-      try { sessions.saveSession(this.session); } catch {}
+    if (action === 'use') {
+      const name = parts.shift();
+      if (!name) return this.showToast('Pakai: /prompt use <nama>', 'warn');
+      try {
+        const text = library.render(name, Object.fromEntries(parts.map((item) => item.split('=')).filter((item) => item.length === 2)));
+        this.editor.setText(text);
+        this.state.input = { text, cursor: text.length };
+        this.dirty = true;
+        this.showToast(`Prompt ${name} dimuat ke input`, 'success');
+      } catch (err) {
+        this.showToast(err.message, 'error');
+      }
+      return;
     }
-    this.refreshStatus();
-    this.showToast(result.ok ? `Model ${result.role}: ${result.model}` : result.error, result.ok ? 'success' : 'error');
+    if (action === 'delete' || action === 'remove') {
+      const name = parts.shift();
+      if (!name) return this.showToast('Pakai: /prompt delete <nama>', 'warn');
+      this.showToast(library.remove(name) ? `Prompt ${name} dihapus` : `Prompt ${name} tidak ada`, 'success');
+      return;
+    }
+    return this.showToast('Pakai: /prompt [list|save|use|delete]', 'warn');
+  }
+
+  async runLsp(args = '') {
+    const lsp = require('../agent/lsp');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || 'status').toLowerCase();
+    if (action === 'diagnose' || action === 'check') {
+      const file = parts.join(' ');
+      if (!file) return this.showToast('Pakai: /lsp diagnose <file>', 'warn');
+      const result = await this.withBusy(`LSP ${file}`, () => lsp.diagnoseFile(path.resolve(this.currentWorkspace(), file), { workspace: this.currentWorkspace(), lsp: true }));
+      if (!result) return;
+      if (result.skipped) return this.openBody('LSP', [c.warn(result.reason || 'LSP dilewati'), c.faint(result.file || '')]);
+      const lines = [
+        `${c.faint('file')} ${c.text(result.file)}`,
+        `${c.faint('server')} ${c.text(result.server || '-')}`,
+        '',
+        ...result.diagnostics.map((item) => `${item.severity === 'error' ? c.error('ERROR') : c.warn('WARN')} ${item.line}:${item.column} ${item.message}`),
+      ];
+      return this.openBody('LSP diagnostics', lines.length ? lines : [c.success('Tidak ada diagnostic error/warning.')]);
+    }
+    const languages = Object.keys(lsp.SERVERS);
+    const lines = [
+      `${c.faint('status')} ${lsp.enabled({ lsp: true }) ? c.success('aktif') : c.warn('nonaktif')}`,
+      '',
+      ...languages.map((language) => {
+        const server = lsp.serverFor(language);
+        return `${server ? c.success('✓') : c.faint('—')} ${c.text(language.padEnd(16))} ${server ? c.muted(server.command) : c.faint('belum terpasang')}`;
+      }),
+      '',
+      `${c.key('/lsp diagnose <file>')} ${c.faint('jalankan diagnostics')}`,
+    ];
+    this.openBody('LSP', lines, 'esc tutup');
+  }
+
+  async runBrowser(args = '') {
+    const browser = require('../agent/browser');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || 'open').toLowerCase();
+    if (action === 'close') {
+      this.showToast(await browser.close(), 'success');
+      return;
+    }
+    if (action === 'console' || action === 'network') {
+      const result = await this.withBusy(`browser ${action}`, () => action === 'console' ? browser.consoleLogs({}) : browser.networkLog({}));
+      if (!result) return;
+      return this.openBody(`Browser ${action}`, JSON.stringify(result, null, 2).split('\n'));
+    }
+    const url = parts.find((item) => /^https?:\/\//i.test(item)) || '';
+    if (action === 'screenshot') {
+      const result = await this.withBusy('browser screenshot', async () => {
+        if (url) await browser.open({ url });
+        return browser.screenshot({ full_page: true });
+      });
+      if (result) this.showToast(result, 'success', 6000);
+      return;
+    }
+    if (!url) return this.showToast('Pakai: /browser <url> | screenshot <url> | console | network | close', 'warn');
+    const result = await this.withBusy(`membuka ${url}`, () => browser.open({ url }));
+    if (!result) return;
+    this.openBody('Browser', [
+      `${c.faint('url')} ${c.text(result.url)}`,
+      `${c.faint('title')} ${c.text(result.title)}`,
+      '',
+      ...String(result.text || '').split('\n').slice(0, 120),
+      '',
+      `${c.faint('interactive')} ${result.interactive.length}`,
+      ...result.interactive.slice(0, 30).map((item) => c.muted(`- ${item}`)),
+    ], 'esc tutup');
+  }
+
+  async runIndex(args = '') {
+    const repoMap = require('../agent/repo_map');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || 'summary').toLowerCase();
+    const ctx = { workspace: this.currentWorkspace() };
+    if (action === 'search') {
+      const query = parts.join(' ');
+      if (!query) return this.showToast('Pakai: /index search <symbol>', 'warn');
+      const results = repoMap.searchSymbols(query, ctx, 40);
+      return this.openBody(`Index search · ${query}`, results.length
+        ? results.map((item) => `${c.brand(item.name)} ${c.faint(`${item.file}:${item.line || ''}`)}`)
+        : [c.faint('Tidak ada symbol yang cocok.')]);
+    }
+    if (action === 'impact') {
+      const file = parts.join(' ');
+      if (!file) return this.showToast('Pakai: /index impact <file>', 'warn');
+      const result = repoMap.impact(file, ctx, 40);
+      return this.openBody(`Impact · ${result.file}`, [
+        `${c.faint('symbols')} ${result.symbols.length}`,
+        `${c.faint('dependents')} ${result.dependents.length}`,
+        '',
+        ...result.dependents.map((item) => c.muted(`- ${item}`)),
+      ]);
+    }
+    const summary = repoMap.summary(ctx, 80);
+    return this.openBody('Repo index', [
+      `${c.faint('root')} ${c.text(summary.root)}`,
+      `${c.faint('files')} ${summary.files} ${c.faint('· symbols')} ${summary.symbols}`,
+      `${c.faint('generated')} ${new Date(summary.generatedAt || Date.now()).toISOString()}`,
+      '',
+      ...summary.byFile.map((item) => c.muted(`- ${item}`)),
+      '',
+      `${c.key('/index search <symbol>')} ${c.faint('·')} ${c.key('/index impact <file>')}`,
+    ], 'esc tutup');
+  }
+
+  async runCi(args = '') {
+    const ci = require('../agent/ci');
+    const force = /--force/i.test(String(args || ''));
+    const result = ci.init(this.currentWorkspace(), { force });
+    if (!result.ok) return this.showToast(result.message || 'Gagal membuat workflow', 'error');
+    this.showToast(result.created ? `Workflow dibuat: ${result.file}` : result.message, result.created ? 'success' : 'info', 6000);
+    this.openBody('CI workflow', [
+      `${c.faint('file')} ${c.text(result.file)}`,
+      `${c.faint('created')} ${result.created ? c.success('ya') : c.faint('sudah ada')}`,
+      '',
+      c.muted('Workflow menjalankan npm ci + npm test pada Node 20 dan 22.'),
+    ]);
+  }
+
+  async runSecurity() {
+    const janitor = require('../agent/autonomy/janitor');
+    const report = await this.withBusy('audit keamanan', () => janitor.runJanitor({ cwd: this.currentWorkspace(), audit: true }));
+    if (!report) return;
+    this.openBody('Security audit', [
+      `${c.faint('status')} ${report.status === 'success' ? c.success('bersih') : c.warn('ada temuan')}`,
+      `${c.faint('summary')} ${report.summary}`,
+      '',
+      ...String(report.detail || '').split('\n'),
+    ], 'esc tutup');
   }
 
   async runEngine(args) {
@@ -4190,7 +4509,8 @@ class App {
       return;
     }
     const provider = String(providerId).toLowerCase();
-    const keyName = features.PROVIDER_KEYS[provider] || null;
+    const meta = require('../provider/registry').get(provider);
+    const keyName = meta?.auth.includes('none') ? null : (features.PROVIDER_KEYS[provider] || null);
     const existing = features.hasProviderKey(provider);
     const connection = features.providerConnection(provider);
     this.setup = {
@@ -4233,7 +4553,7 @@ class App {
         `${c.faint('1')} ${c.text('API key')} ${s.existing ? c.success('(sudah tersimpan)') : c.warn('(belum ada)')}`,
         `${c.brand(glyphs.user)} ${masked || c.faint('paste API key di sini, lalu Enter')}`,
         '',
-        c.faint('Key disimpan ke .env yang sudah di-ignore Git.'),
+        c.faint('Key disimpan di vault lokal ~/.exelyn/providers.json (mode 0600).'),
         c.faint('Setelah key valid, daftar model muncul otomatis. Model gratis di urutan atas.')
       );
       return lines;
@@ -4332,9 +4652,8 @@ class App {
             this.showToast(`API key ${s.keyName} masih kosong.`, 'warn', 5000);
             continue;
           }
-          const updates = { AI_PROVIDER: s.provider };
-          if (value) updates[s.keyName] = value;
-          features.writeEnv(updates);
+          if (value) features.saveProviderKey(s.provider, value);
+          features.writeEnv({ AI_PROVIDER: s.provider });
           this.reloadEnv();
           s.value = '';
           s.existing = true;
@@ -4373,6 +4692,7 @@ class App {
     try {
       const env = features.readEnvFile();
       for (const [key, value] of Object.entries(env)) process.env[key] = value;
+      features.hydrateProviderKeys();
     } catch {}
   }
 }

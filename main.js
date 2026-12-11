@@ -8,6 +8,7 @@ const { debugEnabled } = require('./utils/debug');
 process.env.DOTENV_CONFIG_QUIET = 'true';
 require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 require('dotenv').config();
+try { require('./provider/vault').hydrate(); } catch {}
 
 const readline = require('readline');
 const { redactSecrets } = require('./utils/redact');

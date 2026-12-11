@@ -4,19 +4,14 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const catalog = require('./catalog');
+const registry = require('./registry');
+const vault = require('./vault');
 const { safeErrorMessage } = require('../utils/redact');
 
 const ROOT = path.resolve(__dirname, '..');
 const FILE = process.env.EXELYN_PROVIDER_HEALTH_FILE || path.join(ROOT, 'memory', 'provider-health.json');
-const PROVIDERS = ['gemini', 'nvidia', 'groq', 'openrouter', 'openai', 'ollama'];
-const KEY_NAMES = {
-  gemini: 'GEMINI_API_KEY',
-  nvidia: 'NVIDIA_API_KEY',
-  groq: 'GROQ_API_KEY',
-  openrouter: 'OPENROUTER_API_KEY',
-  openai: 'OPENAI_API_KEY',
-  ollama: null,
-};
+const PROVIDERS = registry.ids();
+const KEY_NAMES = Object.fromEntries(registry.list().map((provider) => [provider.id, provider.keyEnv || null]));
 
 function keyName(provider) {
   return KEY_NAMES[provider] || null;
@@ -25,7 +20,7 @@ function keyName(provider) {
 function keyFor(provider) {
   const name = keyName(provider);
   if (!name) return process.env.OLLAMA_HOST || 'localhost';
-  return process.env[name] || '';
+  return vault.getKey(provider) || process.env[name] || '';
 }
 
 function fingerprint(value) {
@@ -60,7 +55,8 @@ function save(provider, key, connected, error) {
 
 function status(provider, key = keyFor(provider)) {
   const name = keyName(provider);
-  const hasKey = name ? Boolean(key) : true;
+  const optionalKey = Boolean(registry.get(provider)?.auth.includes('none'));
+  const hasKey = optionalKey || (name ? Boolean(key) : true);
   const record = readStore().providers[provider] || null;
   const sameKey = Boolean(record && record.fingerprint === fingerprint(key));
   return {
@@ -74,7 +70,8 @@ function status(provider, key = keyFor(provider)) {
 
 async function check(provider, key = keyFor(provider), options = {}) {
   const name = keyName(provider);
-  if (name && !key) {
+  const optionalKey = Boolean(registry.get(provider)?.auth.includes('none'));
+  if (name && !key && !optionalKey) {
     const error = `${name} belum diisi.`;
     save(provider, key, false, error);
     return { ok: false, connected: false, models: [], error };
