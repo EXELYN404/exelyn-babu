@@ -7,6 +7,7 @@ const trace = require('./trace');
 const jobs = require('./job_store');
 const trajectory = require('./trajectory');
 const checkpoints = require('./checkpoints');
+const audit = require('./audit');
 
 const ROOT = path.resolve(__dirname, '..');
 const DIR = process.env.EXELYN_REPLAY_DIR ? path.resolve(process.env.EXELYN_REPLAY_DIR) : path.join(ROOT, 'memory', 'replay');
@@ -32,6 +33,10 @@ function traceEvents(id) {
 
 function trajectoryEvents(id) {
   return trajectory.read(id, 5000).map((event) => ({ ...event, source: 'trajectory' }));
+}
+
+function auditEvents(id) {
+  return audit.read({ id, limit: 5000 }).map((event) => ({ ...event, source: 'audit' }));
 }
 
 function normalize(event, index) {
@@ -69,10 +74,12 @@ function inspect(id) {
   const traceEventsRaw = traceEvents(key);
   const jobEventsRaw = job ? jobEvents(key) : [];
   const trajectoryRaw = trajectoryEvents(key);
+  const auditRaw = auditEvents(key);
   const events = dedupe([
     ...traceEventsRaw,
     ...jobEventsRaw,
     ...trajectoryRaw,
+    ...auditRaw,
   ].map(normalize).sort((a, b) => a.at - b.at || a.index - b.index));
   if (!job && !events.length) return { ok: false, error: `Replay ${key} tidak ditemukan.` };
   const steps = [...new Set(events.map((event) => event.step).filter((step) => step != null))].sort((a, b) => a - b);
@@ -107,6 +114,10 @@ function list(limit = 30) {
   for (const job of jobs.list({ limit })) {
     const current = items.get(job.id) || {};
     items.set(job.id, { ...current, id: job.id, kind: 'job', state: job.state, title: job.title, updatedAt: job.updatedAt });
+  }
+  for (const item of audit.list(limit)) {
+    const current = items.get(item.id) || {};
+    items.set(item.id, { ...current, id: item.id, kind: current.kind || 'audit', updatedAt: item.updatedAt, count: item.count });
   }
   return [...items.values()]
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
@@ -198,4 +209,4 @@ function snapshot(id, options = {}) {
   return { ok: true, id, file, total: data.total };
 }
 
-module.exports = { DIR, inspect, list, at, fork, undo, redo, format, snapshot, normalize, safeId };
+module.exports = { DIR, inspect, list, at, fork, undo, redo, format, snapshot, normalize, safeId, auditEvents };

@@ -60,6 +60,8 @@ function remove(provider) {
 }
 
 function envKey(provider) {
+  const id = String(provider || '').toLowerCase();
+  if (id === 'nvidia') return process.env.NIM_API_KEY || process.env.NVIDIA_API_KEY || '';
   const name = registry.keyName(provider);
   return name ? process.env[name] || '' : '';
 }

@@ -1,0 +1,33 @@
+services:
+  exelyn:
+    environment:
+      NIM_BASE_URL: ${NIM_BASE_URL:-http://nim:8000/v1}
+    depends_on:
+      nim:
+        condition: service_healthy
+
+  nim:
+    image: ${NIM_IMAGE:?Set NIM_IMAGE to an NVIDIA NIM container image}
+    ports:
+      - "${NIM_PORT:-8000}:8000"
+    environment:
+      NGC_API_KEY: ${NGC_API_KEY:-}
+      NIM_MODEL: ${NIM_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}
+    volumes:
+      - nim-cache:/opt/nim/.cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/v1/models >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+volumes:
+  nim-cache:

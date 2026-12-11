@@ -1,0 +1,24 @@
+{
+  "name": "NVIDIA NIM coding-agent suite",
+  "version": 1,
+  "cases": [
+    {
+      "id": "tool-read-readme",
+      "category": "tool-calling",
+      "prompt": "Read README.md and report its first sentence. Do not change files.",
+      "expect": "Benchmark fixture",
+      "expectedTools": ["read_file"],
+      "maxSteps": 4,
+      "timeoutMs": 120000
+    },
+    {
+      "id": "coding-fix-sum",
+      "category": "coding",
+      "prompt": "The test in test.js fails because sum.js has a bug. Read the files, fix the bug in sum.js, run npm test, and report the result.",
+      "expect": "sum tests passed",
+      "expectedTools": ["read_file", "edit_file", "run_command"],
+      "maxSteps": 12,
+      "timeoutMs": 180000
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+# Combined compose file for a Brev Launchable.
+# The Launchable builder can use this file directly; set NIM_IMAGE and NGC_API_KEY
+# as launch parameters. For a cloud NIM endpoint, use docker-compose.yml instead.
+services:
+  exelyn:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: exelyn-babu:nim
+    stdin_open: true
+    tty: true
+    environment:
+      AI_PROVIDER: nvidia
+      NIM_BASE_URL: http://nim:8000/v1
+      NIM_API_KEY: ${NIM_API_KEY:-}
+      NIM_MODEL: ${NIM_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}
+      EXELYN_MODEL: ${NIM_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}
+      EXELYN_SANDBOX: process
+    depends_on:
+      nim:
+        condition: service_healthy
+    volumes:
+      - exelyn-data:/data
+      - ../workspace:/workspace
+
+  nim:
+    image: ${NIM_IMAGE:?Set NIM_IMAGE to an NVIDIA NIM container image}
+    ports:
+      - "${NIM_PORT:-8000}:8000"
+    environment:
+      NGC_API_KEY: ${NGC_API_KEY:-}
+      NIM_MODEL: ${NIM_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}
+    volumes:
+      - nim-cache:/opt/nim/.cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/v1/models >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+volumes:
+  exelyn-data:
+  nim-cache:

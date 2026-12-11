@@ -1,5 +1,6 @@
 'use strict';
 
+const http = require('http');
 const https = require('https');
 
 function mergeToolCalls(target, deltas) {
@@ -104,7 +105,8 @@ function parseCompletionJson(raw) {
 // OpenAI-compatible SSE streaming for native tool calls. Content deltas are
 // forwarded as they arrive so the UI can render before the turn finishes.
 function chatStream(options = {}) {
-  const { hostname, port, path, headers = {}, payload, onDelta, timeoutMs = 120000 } = options;
+  const { hostname, port, path, protocol, headers = {}, payload, onDelta, timeoutMs = 120000 } = options;
+  const lib = protocol === 'http:' ? http : https;
   const configuredFirstToken = Number(process.env.EXELYN_FIRST_TOKEN_TIMEOUT_MS);
   const firstTokenMs = Number.isFinite(configuredFirstToken)
     ? Math.max(0, configuredFirstToken)
@@ -123,7 +125,7 @@ function chatStream(options = {}) {
       clearFirstTimer();
       fn(value);
     };
-    const req = https.request(
+    const req = lib.request(
       {
         hostname,
         port,

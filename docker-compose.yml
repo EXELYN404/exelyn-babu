@@ -1,0 +1,24 @@
+services:
+  exelyn:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: exelyn-babu:nim
+    stdin_open: true
+    tty: true
+    env_file:
+      - .env
+    environment:
+      AI_PROVIDER: ${AI_PROVIDER:-nvidia}
+      NIM_BASE_URL: ${NIM_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      NIM_API_KEY: ${NIM_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      EXELYN_MODEL: ${EXELYN_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}
+      NIM_MODEL: ${NIM_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}
+      EXELYN_SANDBOX: ${EXELYN_SANDBOX:-process}
+    volumes:
+      - exelyn-data:/data
+      - ./workspace:/workspace
+
+volumes:
+  exelyn-data:

@@ -22,6 +22,7 @@ tar -cf - -C "$ROOT" \
   --exclude='build' \
   --exclude='logs' \
   --exclude='memory' \
+  --exclude='benchmarks/results' \
   --exclude='temp' \
   --exclude='backups' \
   --exclude='output' \
