@@ -68,7 +68,7 @@ async function evaluate(state, answer, ctx = {}) {
   let timer;
   try {
     const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Judge timeout')), Number(process.env.EXELYN_JUDGE_TIMEOUT_MS) || 20000);
+      timer = setTimeout(() => reject(new Error('Judge timeout')), Number(process.env.EXELYN_JUDGE_TIMEOUT_MS) || 8000);
     });
     raw = await Promise.race([
       provider.call(prompt, {

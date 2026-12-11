@@ -45,7 +45,7 @@ The installer selects the right package, installs into `~/.local/share/exelyn-ba
 To pin a release instead:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.8.5/install-v1.8.5.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.8.6/install-v1.8.6.sh | bash
 ```
 
 ### From source
@@ -208,10 +208,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v1.8.5):
+To pin a release instead (example: v1.8.6):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.8.5/install-v1.8.5.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v1.8.6/install-v1.8.6.sh | bash
 ```
 
 For a Git checkout:

@@ -7,9 +7,9 @@ const ALIAS = 'exelyn-auto/free';
 const BASE_URL = 'https://integrate.api.nvidia.com/v1';
 const HOST = 'integrate.api.nvidia.com';
 const CHAT_PATH = '/v1/chat/completions';
-const RETRY_DELAY_MS = 1750;
+const RETRY_DELAY_MS = 600;
 const TIMEOUT_MS = 45000;
-const TOTAL_TIMEOUT_MS = 75000;
+const TOTAL_TIMEOUT_MS = 60000;
 const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 
 // Logical model names are kept in the order requested by the product spec.
@@ -312,6 +312,69 @@ async function chat(messages, options = {}) {
   };
 }
 
+// Live streaming variant for the interactive loop: tokens reach the UI as they
+// arrive, and onReset tells the caller to discard partial text when a model
+// fails and the chain falls through to the next one.
+async function chatStream(messages, options = {}, onDelta, onReset) {
+  const startedAt = Date.now();
+  const totalTimeoutMs = Number(options.totalTimeoutMs) > 0 ? Number(options.totalTimeoutMs) : TOTAL_TIMEOUT_MS;
+  let lastError = null;
+
+  for (let index = 0; index < MODEL_CHAIN.length; index++) {
+    const entry = MODEL_CHAIN[index];
+    const isLast = index === MODEL_CHAIN.length - 1;
+    const remaining = totalTimeoutMs - (Date.now() - startedAt);
+    if (remaining <= 0) {
+      lastError = lastError || new Error(`timeout total ${Math.round(totalTimeoutMs / 1000)}s`);
+      break;
+    }
+    const attemptOptions = {
+      ...options,
+      timeoutMs: Math.min(Number(options.timeoutMs) || TIMEOUT_MS, remaining),
+    };
+    let attemptTimer = null;
+    let emitted = false;
+    try {
+      const result = await Promise.race([
+        request(entry, null, attemptOptions, true, (chunk) => {
+          emitted = true;
+          if (typeof onDelta === 'function') {
+            try {
+              onDelta(chunk);
+            } catch {}
+          }
+        }),
+        new Promise((_, reject) => {
+          attemptTimer = setTimeout(
+            () => reject(new Error(`NVIDIA: timeout (${Math.round(attemptOptions.timeoutMs / 1000)}s)`)),
+            attemptOptions.timeoutMs
+          );
+        }),
+      ]);
+      return {
+        content: result.text || null,
+        tool_calls: result.toolCalls || [],
+        message: { content: result.text || null, tool_calls: result.toolCalls || [] },
+        model: result.model || entry.model,
+      };
+    } catch (err) {
+      lastError = err;
+      if (emitted && typeof onReset === 'function') {
+        try {
+          onReset();
+        } catch {}
+      }
+      if (!isLast) await sleep(options.retryDelayMs ?? RETRY_DELAY_MS);
+    } finally {
+      if (attemptTimer) clearTimeout(attemptTimer);
+    }
+  }
+
+  throw new Error(
+    `Semua model exelyn-auto/free gagal. ${safeErrorMessage(lastError) || 'Cek koneksi internet dan API key NVIDIA.'}`
+  );
+}
+
 module.exports = {
   ALIAS,
   BASE_URL,
@@ -328,5 +391,6 @@ module.exports = {
   call,
   stream,
   chat,
+  chatStream,
   run,
 };

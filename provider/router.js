@@ -4,6 +4,7 @@ const auto = require('./exelyn_auto');
 const catalog = require('./catalog');
 const quota = require('./quota');
 const { redactSecrets, safeErrorMessage } = require('../utils/redact');
+const { debugEnabled } = require('../utils/debug');
 
 const SUPPORTED = ['gemini', 'nvidia', 'groq', 'openrouter', 'ollama', 'openai'];
 
@@ -145,7 +146,9 @@ async function call(prompt, options = {}) {
       : resolveModel(providerName, options.role);
 
     const opts = { ...options, model };
-    console.log(`[router] Attempt ${attempt}/6 via ${providerName}, model: ${redactSecrets(model)}`);
+    if (debugEnabled()) {
+      console.log(`[router] Attempt ${attempt}/6 via ${providerName}, model: ${redactSecrets(model)}`);
+    }
     return await p.call(prompt, opts);
   };
 
@@ -167,10 +170,9 @@ async function call(prompt, options = {}) {
       return await tryProvider(candidate, attempt);
     } catch (err) {
       failures.push({ provider: candidate, error: err });
-      if (candidate === provider) {
-        console.log(`[router] ${candidate} gagal: ${safeErrorMessage(err).slice(0, 60)}, coba fallback...`);
-      } else {
-        console.log(`[router] ${candidate} gagal: ${safeErrorMessage(err).slice(0, 60)}`);
+      if (debugEnabled()) {
+        const suffix = candidate === provider ? ', coba fallback...' : '';
+        console.log(`[router] ${candidate} gagal: ${safeErrorMessage(err).slice(0, 60)}${suffix}`);
       }
       attempt++;
     }
@@ -222,7 +224,7 @@ async function stream(prompt, options = {}, onToken) {
     } catch (err) {
       failures.push({ provider: candidate, error: err });
       if (emitted) break;
-      console.log(`[router] stream ${candidate} gagal: ${safeErrorMessage(err).slice(0, 60)}`);
+      if (debugEnabled()) console.log(`[router] stream ${candidate} gagal: ${safeErrorMessage(err).slice(0, 60)}`);
     }
   }
 
@@ -287,8 +289,58 @@ async function chat(messages, options = {}) {
   throw error;
 }
 
+async function chatStream(messages, options = {}, onDelta, onReset) {
+  const provider = currentProvider();
+  if (!SUPPORTED.includes(provider)) {
+    throw new Error(`Provider "${provider}" tidak dikenal. Pilih: ${SUPPORTED.join(', ')}`);
+  }
+  const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])]
+    .filter((name) => name !== provider || hasKey(provider))
+    .filter(hasKey)
+    .filter((name) => require('../agent/offline').providerAllowed(name))
+    .filter(providerHasNative)
+    .filter((name) => quota.available(name));
+  if (!candidates.length) {
+    const error = new Error('Provider ini belum mendukung native tool calls.');
+    error.code = 'NATIVE_UNSUPPORTED';
+    throw error;
+  }
+  const failures = [];
+  for (const candidate of candidates) {
+    const module = require(`./${candidate}`);
+    const model = options.model && candidate === provider
+      ? options.model
+      : resolveModel(candidate, options.role);
+    try {
+      quota.record(candidate);
+      if (typeof module.chatStream === 'function') {
+        return await module.chatStream(messages, { ...options, model }, onDelta, onReset);
+      }
+      const result = await module.chat(messages, { ...options, model });
+      if (result?.content && typeof onDelta === 'function') {
+        try {
+          onDelta(result.content);
+        } catch {}
+      }
+      return result;
+    } catch (err) {
+      failures.push({ provider: candidate, error: err });
+      if (typeof onReset === 'function') {
+        try {
+          onReset();
+        } catch {}
+      }
+    }
+  }
+  const lastError = failures.at(-1)?.error || null;
+  const error = new Error(`Semua provider native gagal. ${failures.length ? failureSummary(failures) : 'Tidak ada provider yang merespons.'}`);
+  error.code = failures.length ? 'PROVIDER_FAILED' : 'NATIVE_UNSUPPORTED';
+  error.cause = lastError;
+  throw error;
+}
+
 function isFreeModel(model) {
   return catalog.isFreeModelId(model);
 }
 
-module.exports = { call, stream, chat, supportsNativeTools, isFreeModel, getModel, resolveModel, currentProvider, hasKey, hasAnyProvider, ROLE_MODELS, MODEL_CHOICES, SUPPORTED };
+module.exports = { call, stream, chat, chatStream, supportsNativeTools, isFreeModel, getModel, resolveModel, currentProvider, hasKey, hasAnyProvider, ROLE_MODELS, MODEL_CHOICES, SUPPORTED };

@@ -70,4 +70,13 @@ async function chat(messages, options = {}) {
   });
 }
 
-module.exports = { call, chat };
+async function chatStream(messages, options = {}, onDelta) {
+  return require('./openai_compat').chatStream(messages, options, {
+    keyEnv: 'OPENAI_API_KEY',
+    hostname: 'api.openai.com',
+    path: '/v1/chat/completions',
+    model: options.model || MODEL,
+  }, onDelta);
+}
+
+module.exports = { call, chat, chatStream };

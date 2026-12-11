@@ -423,12 +423,12 @@ function canRecover(state, ctx) {
 
 function extendBudget(state, ctx, maxSteps) {
   const configuredRounds = ctx.autoContinueRounds ?? process.env.EXELYN_RECOVERY_ROUNDS;
-  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : 4;
+  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : 2;
   if ((state.recoveryRounds || 0) >= rounds) return maxSteps;
   if (!canRecover(state, ctx)) return maxSteps;
   state.recoveryRounds = (state.recoveryRounds || 0) + 1;
   const configuredSteps = ctx.autoContinueSteps ?? process.env.EXELYN_RECOVERY_STEPS;
-  const extra = Number.isFinite(Number(configuredSteps)) ? Math.max(1, Number(configuredSteps)) : 24;
+  const extra = Number.isFinite(Number(configuredSteps)) ? Math.max(1, Number(configuredSteps)) : 12;
   const next = Math.min(200, maxSteps + extra);
   if (next <= maxSteps) return maxSteps;
   if (ctx.onEvent) {
@@ -750,7 +750,7 @@ async function finalAnswer(state, ctx, answer, options = {}) {
     }
   }
   if (ctx.onEvent) ctx.onEvent({ type: 'final', text });
-  if (typeof ctx.onToken === 'function') ctx.onToken(text);
+  if (typeof ctx.onToken === 'function' && !options.skipToken) ctx.onToken(text);
   return {
     success: true,
     output: text,
@@ -850,6 +850,15 @@ function toolTimeoutMs(ctx = {}) {
   return Number.isFinite(configured) && configured > 0 ? Math.max(1000, configured) : 120000;
 }
 
+async function refreshMcpQuickly() {
+  try {
+    await Promise.race([
+      Promise.resolve(tools.refreshMcp()).catch(() => []),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
+  } catch {}
+}
+
 async function executeWithTimeout(name, args, ctx) {
   let timer;
   const timeout = new Promise((_, reject) => {
@@ -926,7 +935,7 @@ async function runJson(input, ctx = {}) {
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
   ctx = freeContext(state.input, fastContext(state.input, ctx));
-  await tools.refreshMcp();
+  await refreshMcpQuickly();
   routeTools(state, ctx);
 
   let maxSteps = ctx.planOnly
@@ -1276,7 +1285,7 @@ async function runNative(input, ctx = {}) {
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
   ctx = freeContext(state.input, fastContext(state.input, { ...ctx, input: state.input, workingMemory: state.workingMemory }));
-  await tools.refreshMcp();
+  await refreshMcpQuickly();
   routeTools(state, ctx);
 
   let maxSteps = ctx.planOnly
@@ -1314,21 +1323,41 @@ async function runNative(input, ctx = {}) {
         : 'Meninjau konteks dan memilih langkah berikutnya...';
     if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: thinkingText, step, done: false });
     const nativeTools = tools.nativeSchemas(ctx.tools, ctx);
+    const canStream = Boolean(
+      ctx.stream &&
+      typeof ctx.onToken === 'function' &&
+      typeof provider.chatStream === 'function'
+    );
     let response;
     let modelError = null;
+    let streamedThisStep = false;
+    const resetStream = () => {
+      if (!streamedThisStep) return;
+      streamedThisStep = false;
+      if (ctx.onEvent) ctx.onEvent({ type: 'assistant_reset', step });
+    };
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        response = await provider.chat(trimNativeMessages(messages), {
+        const requestOptions = {
           tools: nativeTools,
           toolChoice: ctx.planOnly ? 'none' : 'auto',
           maxTokens: 1800,
           temperature: 0.2,
           model: ctx.model,
-        });
+        };
+        response = canStream
+          ? await provider.chatStream(trimNativeMessages(messages), requestOptions, (delta) => {
+              streamedThisStep = true;
+              try {
+                ctx.onToken(delta);
+              } catch {}
+            }, resetStream)
+          : await provider.chat(trimNativeMessages(messages), requestOptions);
         modelError = null;
         break;
       } catch (err) {
         if (err.code === 'NATIVE_UNSUPPORTED') throw err;
+        resetStream();
         modelError = err;
         if (attempt === 1 && isRetryableModelError(err)) {
           await new Promise((resolve) => setTimeout(resolve, 800));
@@ -1354,18 +1383,24 @@ async function runNative(input, ctx = {}) {
     if (!calls.length) {
       const gate = await completionGate(state, ctx, step, content);
       if (!gate.ok) {
+        resetStream();
         recordGate(state, ctx, step, gate);
         messages.push({ role: 'user', content: gate.message });
         continue;
       }
       if (content) {
-        const result = await finalAnswer(state, ctx, content);
+        const result = await finalAnswer(state, ctx, content, { skipToken: streamedThisStep });
         if (result) return result;
+        resetStream();
         messages.push({ role: 'user', content: `Judge menolak jawaban final. Perbaiki ini sebelum final:\n${state.judgeFeedback || 'Bukti belum cukup.'}` });
         continue;
       }
       return { success: false, error: 'Model tidak menghasilkan jawaban atau tool call.', steps: state.steps, output: null };
     }
+
+    // A tool call means the streamed text was only preamble; clear it so the
+    // final answer does not concatenate with narration from earlier steps.
+    resetStream();
 
     const ollamaNative = provider.currentProvider() === 'ollama';
     messages.push({
@@ -1539,19 +1574,32 @@ async function runNative(input, ctx = {}) {
   }
 
   try {
-    const final = await provider.chat(
-      [
-        ...messages,
-        { role: 'user', content: 'Buat jawaban final untuk user berdasarkan hasil di atas. Jangan memanggil tool lagi.' },
-      ],
-      { maxTokens: 1800, temperature: 0.2, model: ctx.model }
-    );
+    const finalMessages = [
+      ...messages,
+      { role: 'user', content: 'Buat jawaban final untuk user berdasarkan hasil di atas. Jangan memanggil tool lagi.' },
+    ];
+    const finalOptions = { maxTokens: 1800, temperature: 0.2, model: ctx.model };
+    let streamedFinal = false;
+    const resetFinal = () => {
+      if (!streamedFinal) return;
+      streamedFinal = false;
+      if (ctx.onEvent) ctx.onEvent({ type: 'assistant_reset', step: maxSteps });
+    };
+    const final = (ctx.stream && typeof ctx.onToken === 'function' && typeof provider.chatStream === 'function')
+      ? await provider.chatStream(finalMessages, finalOptions, (delta) => {
+          streamedFinal = true;
+          try {
+            ctx.onToken(delta);
+          } catch {}
+        }, resetFinal)
+      : await provider.chat(finalMessages, finalOptions);
     const reasoning = reasoningText(final);
     if (reasoning && ctx.onEvent) ctx.onEvent({ type: 'thinking', text: reasoning, step: maxSteps, done: true });
     const answer = String(final.content || '').trim();
     if (answer) {
-      const result = await finalAnswer(state, ctx, answer);
+      const result = await finalAnswer(state, ctx, answer, { skipToken: streamedFinal });
       if (result) return result;
+      resetFinal();
       return finishBlocked(state, ctx, `judge menolak jawaban akhir: ${state.judgeFeedback || 'bukti belum cukup'}`);
     }
   } catch (err) {
@@ -1608,17 +1656,36 @@ async function runSimpleChat(input, ctx = {}) {
   if (ctx.onEvent) ctx.onEvent({ type: 'start', input: state.input, maxSteps: 1, direct: true });
   const prompt = `Percakapan biasa. Balas langsung tanpa tool, tanpa todo, dan tanpa audit project.\n\nRIWAYAT:\n${historyText(state.history)}\n\nUSER:\n${state.input}\n\nJAWABAN:`;
   let raw;
+  let streamed = false;
+  const resetStream = () => {
+    if (!streamed) return;
+    streamed = false;
+    if (ctx.onEvent) ctx.onEvent({ type: 'assistant_reset', step: 1 });
+  };
   try {
     if (typeof provider.chat === 'function' && provider.supportsNativeTools()) {
-      const response = await provider.chat([
+      const messages = [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: prompt },
-      ], { model: ctx.model, maxTokens: 900, temperature: 0.2 });
-      raw = response.content || '';
+      ];
+      const options = { model: ctx.model, maxTokens: 900, temperature: 0.2 };
+      if (ctx.stream && typeof ctx.onToken === 'function' && typeof provider.chatStream === 'function') {
+        const response = await provider.chatStream(messages, options, (delta) => {
+          streamed = true;
+          try {
+            ctx.onToken(delta);
+          } catch {}
+        }, resetStream);
+        raw = response.content || '';
+      } else {
+        const response = await provider.chat(messages, options);
+        raw = response.content || '';
+      }
     } else {
       raw = await callModel(prompt, systemPrompt, ctx, 900);
     }
   } catch (err) {
+    resetStream();
     const reason = `Model error: ${redactSecrets(err.message)}`;
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: reason, step: 1 });
     return { success: false, error: reason, steps: [], output: null };
@@ -1627,8 +1694,12 @@ async function runSimpleChat(input, ctx = {}) {
   const answer = decision.action === 'final'
     ? decision.answer
     : (String(raw || '').includes('{') ? 'Halo! Ada yang bisa saya bantu?' : String(raw || '').trim());
-  if (!answer) return { success: false, error: 'Model tidak menghasilkan jawaban.', steps: [], output: null };
-  return finalAnswer(state, ctx, answer);
+  if (!answer) {
+    resetStream();
+    return { success: false, error: 'Model tidak menghasilkan jawaban.', steps: [], output: null };
+  }
+  if (decision.action !== 'final') resetStream();
+  return finalAnswer(state, ctx, answer, { skipToken: streamed });
 }
 
 async function run(input, ctx = {}) {

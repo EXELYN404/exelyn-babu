@@ -3,12 +3,13 @@
 const https = require('https');
 const auto = require('./exelyn_auto');
 const { redactSecrets, safeErrorMessage } = require('../utils/redact');
+const { debugEnabled } = require('../utils/debug');
 
 const MODEL = 'meta/llama-3.3-70b-instruct';
 const MAX_TOKENS = 2048;
-const MAX_RETRY = 3; // 3x cukup, jangan lama-lama
-const RETRY_DELAY = 2000; // 2 detik aja
-const TIMEOUT_MS = 30000; // 3 menit cukup // 3 menit
+const MAX_RETRY = 2;
+const RETRY_DELAY = 600;
+const TIMEOUT_MS = 30000;
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -99,16 +100,17 @@ async function call(prompt, options = {}) {
           err.message
         );
       if (!isRetryable || i === MAX_RETRY) break;
-      console.log(
-        `[nvidia] Attempt ${i}/${MAX_RETRY} gagal: ${err.message}, retry dalam ${(RETRY_DELAY * i) / 1000}s...`
-      );
+      if (debugEnabled()) {
+        console.log(
+          `[nvidia] Attempt ${i}/${MAX_RETRY} gagal: ${err.message}, retry dalam ${(RETRY_DELAY * i) / 1000}s...`
+        );
+      }
       await sleep(RETRY_DELAY * i);
     }
   }
-  console.error(
-    '[nvidia] Gagal setelah ' + MAX_RETRY + 'x retry:',
-    lastErr.message
-  );
+  if (debugEnabled()) {
+    console.error('[nvidia] Gagal setelah ' + MAX_RETRY + 'x retry:', lastErr.message);
+  }
   throw new Error(`NVIDIA gagal: ${safeErrorMessage(lastErr) || 'tidak ada respons'}`);
 }
 
@@ -252,4 +254,27 @@ async function stream(prompt, options = {}, onToken) {
   });
 }
 
-module.exports = { call, stream, chat };
+async function chatStream(messages, options = {}, onDelta, onReset) {
+  if (auto.isAutoModel(options.model)) return auto.chatStream(messages, options, onDelta, onReset);
+
+  const apiKey = process.env.NVIDIA_API_KEY;
+  if (!apiKey) throw new Error('NVIDIA_API_KEY belum di-set di .env');
+
+  const payload = auto.buildPayload(
+    { model: options.model || MODEL },
+    null,
+    { ...options, messages },
+    true
+  );
+  const result = await require('./chat_stream').chatStream({
+    hostname: 'integrate.api.nvidia.com',
+    path: '/v1/chat/completions',
+    headers: { Authorization: `Bearer ${apiKey}` },
+    payload,
+    onDelta,
+    timeoutMs: Math.min(Number(options.timeoutMs) || 120000, 120000),
+  });
+  return { ...result, model: payload.model };
+}
+
+module.exports = { call, stream, chat, chatStream };
