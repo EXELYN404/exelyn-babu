@@ -785,6 +785,8 @@ class App {
         fullAccess: this.fullAccess,
         approvalMode: this.approvalMode,
         turnId,
+        sessionId: this.session.id,
+        goalActive: Boolean(options.goalActive),
         reviewDiff: (request) => this.reviewDiff(request),
         agentPrompt: customAgent?.body,
         model: customAgent?.model || this.session.model || undefined,
@@ -1044,6 +1046,21 @@ class App {
     } else if (event.type === 'todo') {
       this.todos = Array.isArray(event.todos) ? event.todos : [];
       this.refreshStatus();
+    } else if (event.type === 'background_review') {
+      const memory = (event.memory || []).filter((item) => item.ok).length;
+      const skills = (event.skills || []).filter((item) => item.ok).length;
+      const summary = event.staged
+        ? `Review menunggu approval (${event.id})`
+        : `Review: ${memory} memory · ${skills} skill`;
+      this.addMessage({ role: 'system', content: `🧠 ${summary}` });
+      this.showToast(summary, 'info', 4000);
+    } else if (event.type === 'goal_continue') {
+      this.addMessage({ role: 'system', content: `Goal turn ${event.round}: ${event.reason || 'melanjutkan'}` });
+      this.state.busyLabel = `goal turn ${event.round}`;
+    } else if (event.type === 'loop_tick') {
+      this.showToast(`Loop tick ${event.tick}`, 'info', 3000);
+    } else if (event.type === 'loop_result') {
+      this.showToast(`Loop tick ${event.tick}: ${event.ok ? 'ok' : 'gagal'}`, event.ok ? 'success' : 'warn', 3500);
     }
     if (this.traceId) {
       try { require('../agent/trace').append(this.traceId, event); } catch {}
@@ -2434,6 +2451,16 @@ class App {
         return this.runToolSearch(args);
       case 'rollback':
         return this.runRollback(args);
+      case 'goal':
+        return this.runGoal(args);
+      case 'loop':
+        return this.runLoop(args);
+      case 'scratch':
+        return this.runScratch(args);
+      case 'review':
+        return this.runReview(args);
+      case 'curator':
+        return this.runCurator(args);
       case 'approvals':
         return this.runApprovals(args);
       case 'learn':
@@ -3142,6 +3169,175 @@ class App {
       ? items.map((item) => `${c.key(item.id)} ${c.faint(new Date(item.ts).toLocaleString('id-ID'))} ${c.text(item.label)}`)
       : [c.faint('Belum ada checkpoint. Checkpoint dibuat otomatis sebelum write/edit.')];
     this.openBody('Checkpoints', [...lines, '', c.faint('Pakai /rollback <id> untuk memulihkan.')]);
+  }
+
+  runCurator(args) {
+    const curator = require('../agent/curator');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const sub = (parts.shift() || 'status').toLowerCase();
+    const value = parts.join(' ');
+    if (sub === 'status') {
+      const report = curator.status();
+      const lines = report.items.map((item) => `${item.state === 'archive-due' || item.state === 'stale-due' ? c.warn(item.state) : item.state} ${c.key(item.slug)} · ${item.age_days}d · used ${item.uses}${item.pinned ? ' · pinned' : ''}${item.locked ? ' · locked' : ''}`);
+      return this.openBody('Skill curator', [
+        `interval ${report.settings.intervalDays}d · stale ${report.settings.staleDays}d · archive ${report.settings.archiveDays}d · consolidate ${report.settings.consolidate ? 'on' : 'off'}`,
+        '',
+        ...(lines.length ? lines : [c.faint('Belum ada skill.')]),
+        '',
+        c.faint('Pakai /curator run|pin|unpin|lock|unlock|archive|restore|ledger|backups|rollback.'),
+      ]);
+    }
+    if (sub === 'run') {
+      curator.run({ force: true }).then((report) => this.openBody('Curator run', [curator.format(report)])).catch((err) => this.showToast(err.message, 'error'));
+      return;
+    }
+    if (sub === 'ledger') {
+      const items = curator.ledger(30);
+      return this.openBody('Curator ledger', items.length ? items.map((item) => `${new Date(item.ts).toLocaleString('id-ID')} ${item.actor} ${item.action} ${item.skill}`) : [c.faint('Ledger kosong.')]);
+    }
+    if (sub === 'backups') {
+      const items = curator.snapshots();
+      return this.openBody('Curator backups', items.length ? items.map((item) => `${item.id} · ${item.reason || ''}`) : [c.faint('Belum ada snapshot.')]);
+    }
+    if (!value) return this.showToast(`Pakai: /curator ${sub} <skill>`, 'warn');
+    const actions = {
+      pin: () => curator.pin(value),
+      unpin: () => curator.unpin(value),
+      lock: () => curator.lock(value),
+      unlock: () => curator.unlock(value),
+      archive: () => curator.archive(value),
+      restore: () => curator.restore(value),
+      rollback: () => curator.rollback(value),
+    };
+    if (!actions[sub]) return this.showToast(`Subcommand curator tidak dikenal: ${sub}`, 'warn');
+    const result = actions[sub]();
+    if (result.ok) this.showToast(`Curator ${sub}: ${value}`, 'success');
+    else this.showToast(result.error || 'Curator gagal', 'error');
+  }
+
+  runReview(args) {
+    const review = require('../agent/background_review');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const sub = (parts.shift() || 'pending').toLowerCase();
+    const id = parts.shift() || '';
+    if (sub === 'pending') {
+      const items = review.pending();
+      const cfg = review.settings();
+      const lines = items.length
+        ? items.map((item) => `${c.key(item.id)} · ${item.payload?.memory?.length || 0} memory · ${item.payload?.skills?.length || 0} skill`)
+        : [c.faint('Tidak ada review yang menunggu approval.')];
+      return this.openBody('Background review', [
+        `enabled ${cfg.enabled ? 'on' : 'off'} · memory every ${cfg.memoryEvery} turns · skill every ${cfg.skillEvery} tool calls · write approval ${cfg.writeApproval ? 'on' : 'off'}`,
+        '',
+        ...lines,
+        '',
+        c.faint('Pakai /review approve <id> atau /review reject <id>.'),
+      ]);
+    }
+    if (!id) return this.showToast('Pakai: /review approve|reject <id>', 'warn');
+    const result = sub === 'approve' ? review.approve(id) : sub === 'reject' ? review.reject(id) : { ok: false, error: `Subcommand tidak dikenal: ${sub}` };
+    if (result.ok) this.showToast(`Review ${sub}: ${id}`, 'success');
+    else this.showToast(result.error || 'Review gagal', 'error');
+  }
+
+  runGoal(args) {
+    const goals = require('../agent/goals');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const sub = (parts[0] || '').toLowerCase();
+    const rest = parts.slice(1).join(' ');
+    if (!parts.length || sub === 'status') {
+      return this.openBody('Goal', [goals.format(goals.status(this.session.id))]);
+    }
+    if (sub === 'pause' || sub === 'resume' || sub === 'clear') {
+      const result = goals[sub](this.session.id);
+      this.showToast(result ? `Goal ${sub}` : 'Goal tidak ditemukan', result ? 'success' : 'warn');
+      return;
+    }
+    if (sub === 'gate') {
+      if (!rest) return this.showToast('Pakai: /goal gate <shell command>', 'warn');
+      const result = goals.addGate(this.session.id, rest);
+      this.showToast(result.ok ? 'Gate ditambahkan' : result.error, result.ok ? 'success' : 'error');
+      return;
+    }
+    if (sub === 'max') {
+      const max = Number(rest);
+      if (!max) return this.showToast('Pakai: /goal max <n>', 'warn');
+      const goal = goals.load(this.session.id);
+      if (!goal) return this.showToast('Goal belum ada', 'warn');
+      goal.maxTurns = max;
+      goals.save(goal);
+      this.showToast(`Max turn goal: ${max}`, 'success');
+      return;
+    }
+    const text = String(args || '').trim();
+    if (!text) return this.showToast('Pakai: /goal <objective>', 'warn');
+    goals.create(this.session.id, text);
+    return this.runAgent(text, { goalActive: true, recordUser: true });
+  }
+
+  runLoop(args) {
+    const loops = require('../agent/loops');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const sub = (parts[0] || '').toLowerCase();
+    if (!parts.length || sub === 'status') {
+      return this.openBody('Loop', [loops.format(loops.status(this.session.id))]);
+    }
+    if (sub === 'stop' || sub === 'pause' || sub === 'resume') {
+      const result = loops[sub](this.session.id, this.loopContext());
+      this.showToast(result.ok ? `Loop ${sub}` : result.error, result.ok ? 'success' : 'warn');
+      return;
+    }
+    let interval = '5m';
+    let rest = parts;
+    if (/^\d+(?:\.\d+)?(?:s|m|h|sec|min|menit|jam)?$/i.test(parts[0])) {
+      interval = parts.shift();
+    }
+    const prompt = rest.join(' ');
+    if (!prompt) return this.showToast('Pakai: /loop [interval] <prompt>', 'warn');
+    const result = loops.start({ sessionId: this.session.id, prompt, interval }, this.loopContext());
+    if (result.ok) this.showToast(`Loop aktif tiap ${interval}. Pakai /loop stop untuk berhenti.`, 'success', 6000);
+    else this.showToast(result.error, 'error');
+  }
+
+  loopContext() {
+    return {
+      stream: true,
+      mode: this.mode,
+      autoApprove: this.autoApprove,
+      fullAccess: this.fullAccess,
+      approvalMode: this.approvalMode,
+      sessionId: this.session.id,
+      project: this.currentProject(),
+      workspace: this.currentWorkspace(),
+      approve: (request) => this.requestApproval(request),
+      onEvent: (event) => this.handleAgentEvent(event),
+    };
+  }
+
+  runScratch(args) {
+    const scratch = require('../agent/workspace_scratch');
+    const sub = String(args || '').trim().toLowerCase() || 'status';
+    const turnId = this.lastTurnId || this.turnId;
+    const workspace = this.currentWorkspace();
+    if (sub === 'status') {
+      const state = scratch.status(turnId, workspace);
+      return this.openBody('Scratch workspace', [
+        `turn: ${turnId || '(none)'}`,
+        `dir: ${state.dir}`,
+        `keep: ${state.keep}`,
+        '',
+        ...(state.files.length ? state.files : [c.faint('Kosong.')]),
+      ]);
+    }
+    if (sub === 'keep') {
+      const result = scratch.keep(turnId, workspace);
+      return this.showToast(`Scratch dipertahankan: ${result.dir}`, 'success');
+    }
+    if (sub === 'cleanup') {
+      const result = scratch.cleanup(turnId, workspace, { force: true });
+      return this.showToast(`Scratch dibersihkan (${result.removed} file)`, 'success');
+    }
+    this.showToast('Pakai: /scratch [status|keep|cleanup]', 'warn');
   }
 
   runApprovals(args) {

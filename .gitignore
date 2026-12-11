@@ -45,3 +45,15 @@ memory/screenshots/
 
 # Build output
 bin/
+
+# Agent runtime state
+skills/.usage.json
+skills/.curator_ledger.jsonl
+skills/.curator_state.json
+skills/.archive/
+skills/.backups/
+skills/.pending/
+memory/goals/
+memory/loops/
+memory/review_state.json
+.exelyn/scratch/

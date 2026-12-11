@@ -1,0 +1,186 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const DIR = path.join(ROOT, 'memory', 'loops');
+const timers = new Map();
+
+function ensure() {
+  fs.mkdirSync(DIR, { recursive: true });
+}
+
+function fileFor(sessionId) {
+  return path.join(DIR, `${String(sessionId || 'default').replace(/[^A-Za-z0-9_.-]/g, '-')}.json`);
+}
+
+function load(sessionId) {
+  try {
+    return JSON.parse(fs.readFileSync(fileFor(sessionId), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function save(loop) {
+  ensure();
+  fs.writeFileSync(fileFor(loop.sessionId), `${JSON.stringify(loop, null, 2)}\n`, 'utf8');
+  return loop;
+}
+
+function parseInterval(value, fallback = 300000) {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+  const text = String(value || '').trim().toLowerCase();
+  const match = text.match(/^(\d+(?:\.\d+)?)\s*(s|sec|detik|m|min|menit|h|jam|hour|hours)?$/);
+  if (!match) return fallback;
+  const amount = Number(match[1]);
+  const unit = match[2] || 'm';
+  if (unit.startsWith('s') || unit.startsWith('detik')) return Math.max(1000, amount * 1000);
+  if (unit.startsWith('h') || unit.startsWith('jam') || unit.startsWith('hour')) return Math.max(60000, amount * 3600000);
+  return Math.max(60000, amount * 60000);
+}
+
+function maxTicks() {
+  const value = Number(process.env.EXELYN_LOOP_MAX_TICKS);
+  return Number.isFinite(value) && value > 0 ? value : 100;
+}
+
+function stop(sessionId) {
+  const timer = timers.get(sessionId);
+  if (timer) clearTimeout(timer);
+  timers.delete(sessionId);
+  const loop = load(sessionId);
+  if (loop) save({ ...loop, status: 'stopped', stoppedAt: new Date().toISOString() });
+  return { ok: true };
+}
+
+function pause(sessionId) {
+  const timer = timers.get(sessionId);
+  if (timer) clearTimeout(timer);
+  timers.delete(sessionId);
+  const loop = load(sessionId);
+  if (!loop) return { ok: false, error: 'loop not found' };
+  return { ok: true, loop: save({ ...loop, status: 'paused' }) };
+}
+
+function resume(sessionId, ctx = {}) {
+  const loop = load(sessionId);
+  if (!loop) return { ok: false, error: 'loop not found' };
+  loop.status = 'active';
+  save(loop);
+  schedule(loop, ctx);
+  return { ok: true, loop };
+}
+
+function schedule(loop, ctx = {}) {
+  const timer = timers.get(loop.sessionId);
+  if (timer) clearTimeout(timer);
+  const delay = loop.status === 'active' ? Math.max(1000, Number(loop.nextDelayMs) || loop.intervalMs) : loop.intervalMs;
+  const handle = setTimeout(() => tick(loop.sessionId, ctx), delay);
+  handle.unref?.();
+  timers.set(loop.sessionId, handle);
+}
+
+async function tick(sessionId, ctx = {}) {
+  const loop = load(sessionId);
+  if (!loop || loop.status !== 'active' || loop.running) return;
+  loop.running = true;
+  loop.lastTickAt = new Date().toISOString();
+  save(loop);
+  if (ctx.onEvent) ctx.onEvent({ type: 'loop_tick', tick: loop.ticks + 1, prompt: loop.prompt });
+  let result;
+  try {
+    result = await require('../orchestrator').run(loop.prompt, {
+      ...ctx,
+      autoContinue: false,
+      loopTick: true,
+      history: Array.isArray(ctx.history) ? ctx.history : [],
+    });
+  } catch (err) {
+    result = { success: false, error: err.message };
+  }
+  loop.ticks += 1;
+  loop.lastOutput = String(result?.output || result?.error || '').slice(0, 2000);
+  loop.running = false;
+  if (ctx.onEvent) ctx.onEvent({ type: 'loop_result', tick: loop.ticks, ok: result?.success !== false, output: loop.lastOutput });
+  const output = String(result?.output || '');
+  if (/\bLOOP_COMPLETE\b/i.test(output)) {
+    loop.status = 'done';
+    loop.stoppedAt = new Date().toISOString();
+    save(loop);
+    return;
+  }
+  if (loop.times && loop.ticks >= loop.times) {
+    loop.status = 'done';
+    loop.stoppedAt = new Date().toISOString();
+    save(loop);
+    return;
+  }
+  if (loop.ticks >= maxTicks()) {
+    loop.status = 'paused';
+    loop.pausedReason = 'max ticks reached';
+    save(loop);
+    return;
+  }
+  if (loop.until) {
+    try {
+      const verdict = await require('./goals').judge({ text: loop.until, contract: {}, gates: [] }, result || {}, ctx);
+      loop.lastVerdict = verdict;
+      if (verdict.verdict === 'done') {
+        loop.status = 'done';
+        loop.stoppedAt = new Date().toISOString();
+        save(loop);
+        return;
+      }
+    } catch {}
+  }
+  if (loop.selfPaced) {
+    loop.nextDelayMs = Math.min(15 * 60000, Math.max(60000, (Number(loop.nextDelayMs) || loop.intervalMs) * 2));
+  } else {
+    loop.nextDelayMs = loop.intervalMs;
+  }
+  loop.nextAt = new Date(Date.now() + loop.nextDelayMs).toISOString();
+  save(loop);
+  schedule(loop, ctx);
+}
+
+function start(options = {}, ctx = {}) {
+  const sessionId = options.sessionId || ctx.sessionId || 'default';
+  stop(sessionId);
+  const loop = save({
+    id: `loop-${Date.now().toString(36)}`,
+    sessionId,
+    prompt: String(options.prompt || '').trim(),
+    intervalMs: parseInterval(options.interval, 300000),
+    nextDelayMs: options.later ? parseInterval(options.later, 60000) : parseInterval(options.interval, 300000),
+    times: Number(options.times) || 0,
+    until: String(options.until || '').trim(),
+    selfPaced: Boolean(options.selfPaced),
+    ticks: 0,
+    status: 'active',
+    createdAt: new Date().toISOString(),
+    nextAt: new Date(Date.now() + (options.later ? parseInterval(options.later, 60000) : parseInterval(options.interval, 300000))).toISOString(),
+  });
+  if (!loop.prompt) return { ok: false, error: 'loop prompt required' };
+  schedule(loop, ctx);
+  return { ok: true, loop };
+}
+
+function status(sessionId) {
+  return load(sessionId);
+}
+
+function format(loop) {
+  if (!loop) return 'Tidak ada loop aktif. Pakai /loop <interval> <prompt>.';
+  return [
+    `Loop: ${loop.prompt}`,
+    `status: ${loop.status} · tick ${loop.ticks}${loop.times ? `/${loop.times}` : ''}`,
+    `interval: ${Math.round(loop.intervalMs / 1000)}s${loop.selfPaced ? ' (self-paced)' : ''}`,
+    loop.until ? `until: ${loop.until}` : '',
+    loop.nextAt ? `next: ${loop.nextAt}` : '',
+    loop.lastOutput ? `last: ${loop.lastOutput.slice(0, 500)}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+module.exports = { DIR, fileFor, parseInterval, start, stop, pause, resume, status, format, tick };

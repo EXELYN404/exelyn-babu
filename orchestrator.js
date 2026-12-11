@@ -82,7 +82,54 @@ async function run(input, ctx = {}) {
       });
     }
 
+    if (ctx.goalActive && result?.success) {
+      const goals = require('./agent/goals');
+      const goal = goals.load(ctx.sessionId);
+      if (goal && goal.status === 'active') {
+        goal.turnsUsed += 1;
+        goals.save(goal);
+        const gates = await goals.runGates(goal, ctx);
+        const verdict = gates.ok
+          ? await goals.judge(goal, result, ctx)
+          : { verdict: 'continue', reason: 'quality gate failed', next: gates.results.map((item) => `${item.ok ? 'PASS' : 'FAIL'} ${item.command}\n${item.output || item.error || ''}`).join('\n\n') };
+        goal.lastVerdict = verdict;
+        goals.save(goal);
+        if (verdict.verdict === 'done' && gates.ok) {
+          goal.status = 'done';
+          goals.save(goal);
+        } else if (verdict.verdict === 'blocked') {
+          goal.status = 'blocked';
+          goals.save(goal);
+        } else if (verdict.verdict === 'wait') {
+          goal.status = 'waiting';
+          goals.save(goal);
+        } else if (goal.turnsUsed < goal.maxTurns && (Number(ctx.goalRound) || 0) < 20) {
+          if (ctx.onEvent) ctx.onEvent({ type: 'goal_continue', round: goal.turnsUsed, reason: verdict.reason, next: verdict.next });
+          const previous = { role: 'assistant', content: `[PREVIOUS GOAL TURN — DO NOT REPEAT]\n${String(result.output || '').slice(0, 4000)}` };
+          result = await run(
+            `Continue toward the standing goal. Do not repeat completed work.\n\nGoal: ${goal.text}\n\nJudge feedback: ${verdict.reason}\nNext: ${verdict.next || 'Take the next concrete step and verify it.'}`,
+            {
+              ...ctx,
+              goalActive: true,
+              goalRound: (Number(ctx.goalRound) || 0) + 1,
+              autoContinue: false,
+              history: [...history, previous],
+              sessionMessages: [...(Array.isArray(ctx.sessionMessages) ? ctx.sessionMessages : []), previous],
+            }
+          );
+        } else {
+          goal.status = 'paused';
+          goals.save(goal);
+        }
+      }
+    }
+
     if (result?.workingMemory) workingMemory.save(result.workingMemory, workspace);
+    if (result?.success && !ctx.isSubagent) {
+      try {
+        require('./agent/background_review').schedule({ input, result, ctx });
+      } catch {}
+    }
     return result;
   } catch (err) {
     logger.error?.(`[agent] ${err.message}`);
