@@ -34,7 +34,9 @@ function lastEditStep(state = {}) {
   const steps = state.steps || [];
   for (let index = steps.length - 1; index >= 0; index -= 1) {
     const step = steps[index];
-    if (step && EDIT_TOOLS.has(step.role) && step.status === 'done') return index;
+    if (!step || step.status !== 'done') continue;
+    if (EDIT_TOOLS.has(step.role)) return index;
+    if (step.role === 'run_command' && /^File ditulis:/i.test(String(step.summary || ''))) return index;
   }
   return -1;
 }

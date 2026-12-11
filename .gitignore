@@ -42,3 +42,6 @@ memory/screenshots/
 .exelyn/audit/
 .exelyn-agent/
 .open*/
+
+# Build output
+bin/

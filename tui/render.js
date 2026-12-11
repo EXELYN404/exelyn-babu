@@ -174,7 +174,7 @@ const CODE_KEYWORDS = new Set([
   'echo', 'cd', 'npm', 'npx', 'node', 'git', 'sudo', 'curl', 'bash', 'sh', 'fi', 'then', 'do', 'done',
 ]);
 
-function codeTokenStyle(token, lang) {
+function codeTokenStyle(token) {
   if (/^\/\/|^#|^--/.test(token)) return c.faint(token);
   if (/^["'`]/.test(token)) return c.success(token);
   if (/^\d/.test(token)) return c.brandAlt(token);
@@ -195,7 +195,7 @@ function highlightCodeLine(line, lang) {
     .split(pattern)
     .map((part, index) => {
       if (!part) return '';
-      return index % 2 === 0 ? c.accent(part) : codeTokenStyle(part, lang);
+      return index % 2 === 0 ? c.accent(part) : codeTokenStyle(part);
     })
     .join('');
 }

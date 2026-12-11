@@ -108,6 +108,7 @@ async function run(argv = [], io = {}) {
       fullAccess: args.approval === 'full',
       maxSteps: args.maxSteps,
       model: args.model || undefined,
+      workspace: process.cwd(),
       approve: args.approval === 'manual' ? askApproval : undefined,
       isCancelled: () => budget.stopped,
       onEvent: (event) => {

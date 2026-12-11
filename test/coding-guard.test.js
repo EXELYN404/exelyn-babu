@@ -60,6 +60,27 @@ test('an edited code file needs verification before final', () => {
   }
 });
 
+test('a write performed through run_command counts as an edit and can be verified', () => {
+  const workspace = tempWorkspace();
+  try {
+    fs.writeFileSync(path.join(workspace, 'hello.js'), "console.log('halo')\n");
+    const state = {
+      input: 'buat file hello.js lalu jalankan',
+      history: [],
+      savedFiles: ['hello.js'],
+      steps: [
+        { role: 'run_command', status: 'done', summary: 'File ditulis: hello.js (21 karakter)' },
+        { role: 'run_command', status: 'done', summary: 'exit=0 [sandbox]' },
+      ],
+      observations: [],
+    };
+    const gate = coding.codingGate(state, { workspace }, state.input);
+    assert.equal(gate.ok, true);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
 test('a syntax error in an edited file blocks final with file and line context', () => {
   const workspace = tempWorkspace();
   try {

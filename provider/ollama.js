@@ -7,6 +7,18 @@ const PORT       = parseInt(process.env.OLLAMA_PORT || '11434');
 const MODEL      = process.env.OLLAMA_MODEL || 'llama3.2';
 const MAX_RETRY  = Math.max(1, Number(process.env.OLLAMA_MAX_RETRY) || 2);
 const TIMEOUT_MS = Math.max(30000, Number(process.env.OLLAMA_TIMEOUT_MS) || 300000);
+const NUM_PREDICT = Math.max(0, Number(process.env.OLLAMA_NUM_PREDICT) || 0);
+
+function predictLimit(fallback) {
+  return NUM_PREDICT || fallback;
+}
+
+function thinkOption() {
+  const value = String(process.env.OLLAMA_THINK || '').toLowerCase();
+  if (value === '0' || value === 'false' || value === 'off') return { think: false };
+  if (value === '1' || value === 'true' || value === 'on') return { think: true };
+  return {};
+}
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
@@ -19,9 +31,10 @@ async function callOnce(prompt, options = {}) {
     model   : options.model || MODEL,
     messages,
     stream  : false,
+    ...thinkOption(),
     options : {
       temperature : options.temperature ?? 0.7,
-      num_predict : options.maxTokens || 2048,
+      num_predict : predictLimit(options.maxTokens || 2048),
       num_ctx     : Math.max(2048, Number(process.env.OLLAMA_NUM_CTX) || 8192),
     },
   });
@@ -82,7 +95,8 @@ async function stream(prompt, options = {}, onToken) {
     model   : options.model || MODEL,
     messages,
     stream  : true,
-    options : { temperature: options.temperature ?? 0.7, num_predict: options.maxTokens || 1024, num_ctx: Math.max(2048, Number(process.env.OLLAMA_NUM_CTX) || 8192) },
+    ...thinkOption(),
+    options : { temperature: options.temperature ?? 0.7, num_predict: predictLimit(options.maxTokens || 1024), num_ctx: Math.max(2048, Number(process.env.OLLAMA_NUM_CTX) || 8192) },
   });
 
   return new Promise((resolve, reject) => {
@@ -121,10 +135,11 @@ async function chat(messages, options = {}) {
     model: options.model || MODEL,
     messages,
     stream: false,
+    ...thinkOption(),
     ...(Array.isArray(options.tools) && options.tools.length ? { tools: options.tools } : {}),
     options: {
       temperature: options.temperature ?? 0.2,
-      num_predict: options.maxTokens || 1800,
+      num_predict: predictLimit(options.maxTokens || 1800),
       num_ctx: Math.max(2048, Number(process.env.OLLAMA_NUM_CTX) || 8192),
     },
   });

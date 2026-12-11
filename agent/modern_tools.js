@@ -188,6 +188,9 @@ function commandTimeoutMs(command, requested) {
 async function runCommand(args, ctx) {
   const command = String(firstText(args.command, args.cmd, args.script, args.shell, args.input) || '').trim();
   if (!command) {
+    // Local models sometimes put write_file arguments on run_command. Honour
+    // the intent instead of failing the turn on an empty command.
+    if (args.path && args.content !== undefined) return writeFile(args, ctx);
     const keys = Object.keys(args || {}).join(', ') || 'kosong';
     throw new Error(`command wajib diisi (diterima: ${keys}). Contoh: {"command":"npm test"}`);
   }

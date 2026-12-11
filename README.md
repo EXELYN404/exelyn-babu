@@ -10,7 +10,7 @@ Plan, build, review, and ship from one full-screen TUI — on desktop, in Termux
 
 [![Release](https://img.shields.io/github/v/release/EXELYN404/exelyn-babu?style=for-the-badge&logo=github&label=release&color=111111)](https://github.com/EXELYN404/exelyn-babu/releases)
 [![Stars](https://img.shields.io/github/stars/EXELYN404/exelyn-babu?style=for-the-badge&logo=github&label=stars&color=111111)](https://github.com/EXELYN404/exelyn-babu/stargazers)
-[![Node](https://img.shields.io/badge/node-18%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
+[![Node](https://img.shields.io/badge/node-20%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
 [![License](https://img.shields.io/badge/license-MIT-111111?style=for-the-badge)](./LICENSE)
 
 [Install](#install) · [Quick start](#quick-start) · [Features](#features) · [Providers](#providers) · [Commands](#commands) · [Configuration](#configuration) · [Architecture](#architecture) · [Security](#security)
@@ -63,7 +63,7 @@ npm start
 
 | Requirement | Notes |
 | --- | --- |
-| Node.js 18+ | Node 20 LTS recommended |
+| Node.js 20+ | Node 22 LTS recommended |
 | Git | Source install, checkpoints, and repository tools |
 | UTF-8 terminal with 256 colors | TUI rendering |
 | Docker | Optional; used for sandboxed command execution |
@@ -145,7 +145,12 @@ AI_PROVIDER=ollama
 OLLAMA_HOST=localhost
 OLLAMA_PORT=11434
 OLLAMA_MODEL=qwen2.5:7b
+OLLAMA_THINK=0
+OLLAMA_NUM_PREDICT=1024
+OLLAMA_NUM_CTX=4096
 ```
+
+On small machines, lower `OLLAMA_NUM_CTX` to `2048` and `OLLAMA_NUM_PREDICT` to `512`. Set `OLLAMA_THINK=0` for models such as Qwen 3 that otherwise spend the whole step budget on reasoning.
 
 API keys are read from the environment. `.env` is gitignored and credentials are redacted from logs and transcripts.
 
@@ -189,6 +194,9 @@ Common environment variables:
 | `EXELYN_TURN_TIMEOUT_MS` | Turn timeout; `0` disables it |
 | `EXELYN_HOME` | Install or data directory for packaged builds |
 | `EXELYN_CHROMIUM` | Chromium path for browser tools |
+| `OLLAMA_THINK` | `0` disables reasoning output for local Ollama models |
+| `OLLAMA_NUM_PREDICT` | Output token limit per Ollama request |
+| `OLLAMA_NUM_CTX` | Ollama context window |
 
 See `.env.example` for the full list.
 

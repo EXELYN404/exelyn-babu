@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 'use strict';
 
+require('./utils/runtime_paths').install();
+
 const { debugEnabled } = require('./utils/debug');
 
 process.env.DOTENV_CONFIG_QUIET = 'true';
+require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 require('dotenv').config();
 
 const readline = require('readline');
@@ -551,7 +554,7 @@ async function attachSession(args = []) {
   }
   const headers = process.env.EXELYN_SERVER_TOKEN ? { Authorization: `Bearer ${process.env.EXELYN_SERVER_TOKEN}` } : {};
   let last = 0;
-  let status = 'running';
+  let status;
   for (;;) {
     const response = await fetch(`${base}/api/daemon/sessions/${encodeURIComponent(id)}`, { headers });
     const state = await response.json();

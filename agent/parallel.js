@@ -88,7 +88,6 @@ async function runTasks(tasks, ctx = {}) {
     const completed = await Promise.all(runs);
     for (const item of completed) {
       const worktree = worktrees[item.index];
-      const branch = branches[item.index];
       try {
         git(['add', '-A'], worktree);
         const dirty = git(['status', '--porcelain'], worktree);
@@ -107,7 +106,7 @@ async function runTasks(tasks, ctx = {}) {
       try {
         git(['merge', '--no-ff', '--no-edit', branches[item.index]], root);
         merged.push(item.index + 1);
-      } catch (err) {
+      } catch {
         try { git(['merge', '--abort'], root); } catch {}
         try {
           const patch = git(['diff', '--binary', `${base}..${branches[item.index]}`], root);

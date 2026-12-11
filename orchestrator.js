@@ -1,5 +1,6 @@
 'use strict';
 
+const path = require('path');
 const logger = require('./utils/logger');
 const memory = require('./utils/memory_engine');
 const stop = require('./utils/stop');
@@ -27,14 +28,16 @@ async function run(input, ctx = {}) {
 
   try {
     const requestedProject = ctx.project || (process.env.EXELYN_PROJECT ? projects.get(process.env.EXELYN_PROJECT) : null);
-    const project = requestedProject || projects.active();
+    const workspace = ctx.workspace ? path.resolve(ctx.workspace) : projects.primary(requestedProject || projects.active());
+    const project = requestedProject || (ctx.workspace
+      ? { id: 'session', name: 'Session', folders: [{ name: 'root', path: workspace }] }
+      : projects.active());
     const costRoute = require('./agent/cost_router').choose(input, {
       provider: process.env.AI_PROVIDER,
       role: ctx.role || 'default',
       model: ctx.model,
     });
     if (costRoute.enabled && !ctx.model) ctx.model = costRoute.model;
-    const workspace = ctx.workspace || projects.primary(project);
     const priorWorking = ctx.workingMemory || workingMemory.load(workspace);
     const working = workingMemory.derive(ctx.sessionMessages || history, input, priorWorking);
     let result = await modernLoop.run(input, {
