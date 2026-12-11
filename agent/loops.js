@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const DIR = path.join(ROOT, 'memory', 'loops');
+const DIR = process.env.EXELYN_LOOPS_DIR ? path.resolve(process.env.EXELYN_LOOPS_DIR) : path.join(ROOT, 'memory', 'loops');
 const timers = new Map();
 
 function ensure() {
@@ -95,13 +95,18 @@ async function tick(sessionId, ctx = {}) {
       ...ctx,
       autoContinue: false,
       loopTick: true,
-      history: Array.isArray(ctx.history) ? ctx.history : [],
+      history: Array.isArray(loop.history) ? loop.history : [],
     });
   } catch (err) {
     result = { success: false, error: err.message };
   }
   loop.ticks += 1;
   loop.lastOutput = String(result?.output || result?.error || '').slice(0, 2000);
+  loop.history = [
+    ...(Array.isArray(loop.history) ? loop.history : []),
+    { role: 'user', content: loop.prompt },
+    { role: 'assistant', content: String(result?.output || result?.error || '').slice(0, 4000) },
+  ].slice(-24);
   loop.running = false;
   if (ctx.onEvent) ctx.onEvent({ type: 'loop_result', tick: loop.ticks, ok: result?.success !== false, output: loop.lastOutput });
   const output = String(result?.output || '');
@@ -176,6 +181,7 @@ function start(options = {}, ctx = {}) {
     until: String(options.until || '').trim(),
     selfPaced: Boolean(options.selfPaced),
     ticks: 0,
+    history: [],
     status: 'active',
     createdAt: new Date().toISOString(),
     nextAt: new Date(Date.now() + (options.later ? parseInterval(options.later, 60000) : parseInterval(options.interval, 300000))).toISOString(),

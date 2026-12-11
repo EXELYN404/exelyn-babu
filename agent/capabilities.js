@@ -92,11 +92,19 @@ function profiles() {
   return Object.entries(PROFILES).map(([id, value]) => ({ id, ...value }));
 }
 
+const CORE_SKILL_SLUGS = new Set([
+  'verification-before-completion', 'systematic-debugging', 'test-driven-development',
+  'writing-plans', 'executing-plans', 'code-review', 'requesting-code-review',
+  'frontend-quality', 'frontend-design', 'focused-fix',
+]);
+
 function skillAllowed(skill, name) {
+  if (CORE_SKILL_SLUGS.has(String(skill.slug || skill.name || '').toLowerCase())) return true;
   const value = profile(name);
   if (!value.skills) return true;
   const category = String(skill.category || '').toLowerCase();
   const pack = String(skill.pack || '').toLowerCase();
+  if (!category && !pack) return true;
   return value.skills.some((domain) => category.includes(domain) || pack.includes(domain));
 }
 
@@ -110,6 +118,12 @@ function nativeEntries() {
     toolset: tool.toolset || 'core',
     risk: tool.risk || 'read',
     args: String(tool.args || ''),
+    annotations: {
+      readOnlyHint: (tool.risk || 'read') === 'read',
+      destructiveHint: (tool.risk || 'read') !== 'read',
+      idempotentHint: false,
+      openWorldHint: ['web', 'browser', 'channel'].includes(tool.toolset),
+    },
     source: tool.mcp ? `mcp:${tool.mcp.server}` : 'native',
     executable: true,
     tokens: estimateToolTokens(tool),
@@ -126,6 +140,13 @@ function skillEntries() {
     category: skill.category || '',
     pack: skill.pack || '',
     tags: skill.tags || [],
+    triggers: skill.triggers || [],
+    platforms: skill.platforms || [],
+    requiresTools: skill.requiresTools || [],
+    requiresToolsets: skill.requiresToolsets || [],
+    fallbackForTools: skill.fallbackForTools || [],
+    fallbackForToolsets: skill.fallbackForToolsets || [],
+    disableModelInvocation: Boolean(skill.disableModelInvocation),
     toolset: 'skills',
     risk: 'read',
     source: skill.pack ? `skill-pack:${skill.pack}` : 'skill',
@@ -158,36 +179,70 @@ function list(options = {}) {
 }
 
 function terms(query) {
-  return [...new Set(String(query || '').toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length >= 3))];
+  return [...new Set(String(query || '').toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length >= 2))];
 }
 
-function scoreEntry(entry, words, query) {
+function entryText(entry) {
+  return [
+    String(entry.name || '').repeat(3),
+    String(entry.description || ''),
+    Array.isArray(entry.tags) ? entry.tags.join(' ') : '',
+    String(entry.category || ''),
+    String(entry.toolset || ''),
+    String(entry.source || ''),
+    String(entry.args || ''),
+  ].join(' ');
+}
+
+function scoreEntry(entry, words, query, corpus = null) {
   const name = String(entry.name || '').toLowerCase();
   const description = String(entry.description || '').toLowerCase();
   const tags = Array.isArray(entry.tags) ? entry.tags.join(' ').toLowerCase() : '';
-  const category = String(entry.category || '').toLowerCase();
-  const toolset = String(entry.toolset || '').toLowerCase();
-  const source = String(entry.source || '').toLowerCase();
-  const haystack = `${name} ${description} ${tags} ${category} ${toolset} ${source}`;
   const needle = String(query || '').toLowerCase().trim();
   let score = 0;
   if (needle && name === needle) score += 40;
-  if (needle && name.includes(needle)) score += 18;
-  if (needle && description.includes(needle)) score += 9;
+  else if (needle && name.includes(needle)) score += 16;
+  if (needle && description.includes(needle)) score += 6;
   for (const word of words) {
-    if (name === word) score += 16;
+    if (name === word) score += 14;
     else if (name.includes(word)) score += 10;
-    if (description.includes(word)) score += 5;
-    if (tags.includes(word)) score += 4;
-    if (category.includes(word)) score += 3;
-    if (toolset.includes(word)) score += 2;
-    if (source.includes(word)) score += 1;
+    if (description.includes(word)) score += 3;
+    if (tags.includes(word)) score += 2;
   }
-  if (entry.kind === 'skill') score += Math.min(6, (entry.tokens || 0) / 40);
-  if (entry.kind === 'tool') score += 1;
-  if (entry.risk === 'read') score += 0.5;
-  if (score > 0 && haystack.includes(needle) && needle) score += 2;
+  if (corpus) {
+    const doc = corpus.docs.get(entry.id);
+    if (doc) {
+      const tf = doc.tf;
+      for (const word of words) {
+        let count = tf.get(word) || 0;
+        if (!count && word.length >= 4) {
+          for (const [token, value] of tf) {
+            if (token.startsWith(word) || word.startsWith(token)) count += value;
+          }
+        }
+        if (!count) continue;
+        const idf = Math.log(1 + (corpus.total - (corpus.df.get(word) || 0) + 0.5) / ((corpus.df.get(word) || 0) + 0.5));
+        score += 4 * idf * ((count * 2.2) / (count + 1.2 * (1 - 0.75 + 0.75 * (doc.length / corpus.avg))));
+      }
+    }
+  }
+  if (score > 0) score += (entry.kind === 'skill' ? Math.min(4, (entry.tokens || 0) / 60) : 0.5);
   return score;
+}
+
+function buildCorpus(entries) {
+  const docs = new Map();
+  const df = new Map();
+  let totalLength = 0;
+  for (const entry of entries) {
+    const tokens = entryText(entry).toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 2);
+    const tf = new Map();
+    for (const token of tokens) tf.set(token, (tf.get(token) || 0) + 1);
+    docs.set(entry.id, { tf, length: tokens.length || 1 });
+    totalLength += tokens.length || 1;
+    for (const token of new Set(tokens)) df.set(token, (df.get(token) || 0) + 1);
+  }
+  return { docs, df, total: entries.length || 1, avg: totalLength / (entries.length || 1) || 1 };
 }
 
 function search(query, options = {}) {
@@ -195,10 +250,12 @@ function search(query, options = {}) {
   const kinds = Array.isArray(options.kinds) ? new Set(options.kinds) : null;
   const toolsets = Array.isArray(options.toolsets) ? new Set(options.toolsets) : null;
   const limit = Math.max(1, Math.min(500, Number(options.limit) || 20));
-  return list({ includeTools: options.includeTools, includeSkills: options.includeSkills, includeMcp: options.includeMcp })
+  const filtered = list({ includeTools: options.includeTools, includeSkills: options.includeSkills, includeMcp: options.includeMcp })
     .filter((entry) => !kinds || kinds.has(entry.kind))
-    .filter((entry) => !toolsets || toolsets.has(entry.toolset))
-    .map((entry) => ({ entry, score: scoreEntry(entry, words, query) }))
+    .filter((entry) => !toolsets || toolsets.has(entry.toolset));
+  const corpus = buildCorpus(filtered);
+  return filtered
+    .map((entry) => ({ entry, score: scoreEntry(entry, words, query, corpus) }))
     .filter((item) => item.score > 0 && item.score >= (Number(options.minScore) || 0))
     .sort((a, b) => b.score - a.score || a.entry.name.localeCompare(b.entry.name))
     .slice(0, limit)
@@ -207,6 +264,8 @@ function search(query, options = {}) {
 
 const ESSENTIAL_TOOLS = [
   'tool_search',
+  'tool_describe',
+  'tool_call',
   'capability_list',
   'read_file',
   'write_file',
@@ -217,6 +276,7 @@ const ESSENTIAL_TOOLS = [
   'todo_write',
   'todo_read',
   'skill_view',
+  'invoke_skill',
   'skill_list',
 ];
 
@@ -248,18 +308,27 @@ function select(query, options = {}) {
     tokens += entry.tokens;
   };
   const all = list({ includeSkills: false });
-  for (const name of ESSENTIAL_TOOLS) push(all.find((entry) => entry.name === name));
+  const essential = profileName === 'free'
+    ? ESSENTIAL_TOOLS.filter((name) => !['tool_call', 'tool_describe', 'invoke_skill'].includes(name))
+    : ESSENTIAL_TOOLS;
+  for (const name of essential) push(all.find((entry) => entry.name === name));
   for (const entry of candidates) {
     if (picked.length >= budget.count) break;
     push(entry);
   }
+  const skillStore = require('./skills');
+  const skillContext = {
+    availableTools: picked.map((entry) => entry.name),
+    availableToolsets: toolsets || undefined,
+  };
   const skills = search(query, {
     limit: Math.max(3, Number(options.skillLimit) || 5),
     kinds: ['skill'],
     includeTools: false,
     includeSkills: true,
     minScore: options.skillMinScore || 8,
-  }).filter((entry) => skillAllowed(entry, profileName));
+  }).filter((entry) => skillAllowed(entry, profileName))
+    .filter((entry) => !entry.disableModelInvocation && skillStore.visible(entry, skillContext));
   return {
     profile: profileName,
     tools: picked.map((entry) => entry.name),

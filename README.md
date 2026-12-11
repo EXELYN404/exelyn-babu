@@ -53,7 +53,7 @@ The installer selects the right package, installs into `~/.local/share/exelyn-ba
 To pin a release instead:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.6.0/install-v2.6.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.7.0/install-v2.7.0.sh | bash
 ```
 
 ### From source
@@ -111,31 +111,16 @@ exelyn-babu --help
 
 ## Features
 
-- **One terminal window.** Chat, tool output, diffs, approvals, sessions, memory, and project state stay in one frame.
-- **Tool-driven coding.** Read, write, edit, search, run commands, inspect Git, browse, and verify changes.
-- **Reviewable edits.** Approve writes and commands, inspect diffs, and restore a turn or checkpoint with `/undo` and `/rollback`.
-- **Project awareness.** Sessions, project maps, working memory, and durable notes keep context across tasks.
-- **Fast repeated turns.** Provider-level response caching reuses exact deterministic prompts for five minutes, and `/cache` reports hit rate, saved characters, and provider-cached tokens.
-- **First-token watchdog.** A streaming provider that sends nothing for 15 seconds is aborted and the next provider takes over, so a dead endpoint no longer costs the full 30–45 second fallback budget.
-- **Semantic repo search.** A local hashed-vector index finds code and docs by meaning, refreshes changed files incrementally, and stays inside `.exelyn/`.
-- **CI and PR autofix.** `/ci watch` reads failed GitHub Actions logs, fixes the cause, pushes, and waits for the next run. `/pr review` reviews a diff; `/pr fix` addresses findings and updates the PR.
-- **Team memory bundles.** `/memory bundle` exports and imports durable memory, user profile, and skills with secret redaction and merge previews.
-- **Security pack.** `/security` scans secrets, dependency advisories, copyleft licenses, large files, and writes a CycloneDX SBOM.
-- **Skill marketplace.** `/hub update`, `/hub rollback`, and `/hub doctor` add snapshots, restore, and safety checks around skill installs.
-- **Session recall.** `/recall` searches old sessions and builds a resume digest with goals, files, tools, and the last answer.
-- **Remote runner.** `/remote-run` submits work to an `exelyn serve` daemon, streams events, and can steer, approve, or cancel it.
-- **Reusable skills.** Save workflows as skills, load them on demand, and keep prompts compact.
-- **Multiple providers.** NVIDIA NIM, Groq, OpenRouter, Gemini, OpenAI, local Ollama, and any OpenAI-compatible local server, with automatic fallback.
-- **Durable autonomy.** Jobs, Kanban cards, delegation, cron schedules, batches, trajectories, recovery, and live steering share one local engine.
-- **Time travel.** Replay any trace or job, jump to a step, fork a job from a checkpoint, and restore files with `/undo` and `/redo`.
-- **Budget governor.** Bound every turn by tokens, cost, wall time, commands, and tool calls; the loop stops or downgrades before it burns a long run.
-- **Impact-aware tests.** Run only the tests related to changed files, with an optional test-run cache and fallback to the full suite.
-- **Contract blackboard.** Local workers claim tasks with explicit input, output, acceptance criteria, evidence, and reviewer approval.
-- **Memory provenance.** Entries carry source, confidence, verification time, expiry, and duplicate detection; `/memory doctor` cleans stale notes.
-- **Release benchmark gate.** Measure pass rate, latency, and tokens on fixed tasks and block a release when quality or speed regresses.
-- **Free-model mode.** Free models use a smaller tool profile and a lower context budget; paid models keep the full tool surface.
-- **Automation.** Background tasks, schedules, multi-agent crews, and messaging gateways are available from the TUI.
-- **Mobile-ready.** The layout adapts to narrow Termux screens without dropping core functionality.
+- **Menyelesaikan pekerjaan, bukan hanya menjawab.** Agent menyusun rencana, menjalankan tool, memverifikasi hasil, dan melanjutkan dengan strategi baru saat menemui blocker. Turn panjang tetap dibatasi langkah, budget, dan checkpoint.
+- **Skill intelligence.** 719 skill kurasi dari pustaka publik dipilih dengan BM25, trigger task, dan filter tool/profile. Prompt hanya memuat ringkasan; `skill_view` dan `invoke_skill` memuat prosedur lengkap saat dibutuhkan.
+- **Tool discovery yang dapat dipercaya.** `tool_search`, `tool_describe`, dan `tool_call` membuat model menemukan tool yang tepat, melihat skema, dan menjalankan batch dengan validasi argumen wajib.
+- **Paralel dan tahan gangguan.** Read-only berjalan paralel; penulisan independen dapat berjalan bersamaan setelah approval. Turn yang terputus dipulihkan dari checkpoint lokal.
+- **Memori yang belajar.** Setiap catatan punya sumber, keyakinan, dan masa berlaku. Reviewer mempelajari turn sukses maupun gagal, lalu memperbarui memory atau skill tanpa mengulang kesalahan yang sama.
+- **Otonomi dengan kendali.** Job, Kanban, delegasi, cron, dan batch berjalan lokal; hasil, transcript, steering, budget, policy, dan approval tetap terlihat dan dapat dihentikan.
+- **Cepat di terminal nyata.** Cache prompt, watchdog token pertama, fallback provider, pemotongan konteks yang mempertahankan hasil terbaru, dan profil model gratis menjaga latensi tetap rendah.
+- **Aman secara default.** Approval untuk write/command, sandbox Docker opsional, policy path/command/tool, redaksi secret, serta audit lokal.
+- **Kualitas yang dapat diukur.** Impact-aware tests, replay/fork, undo/redo, security pack, SBOM, dan benchmark gate sebelum rilis.
+- **Model-agnostic.** Provider hosted, Ollama lokal, dan server OpenAI-compatible memakai alur yang sama.
 
 ## Providers
 
@@ -330,6 +315,8 @@ Common environment variables:
 | `EXELYN_JUDGE_FAST` | Set `0` to always run the judge LLM; by default the judge is skipped when verification already passed |
 | `EXELYN_RECOVERY_ATTEMPTS` | Different-strategy attempts per turn before the agent reports a blocker; default `6` |
 | `EXELYN_RECOVERY_MIN_STEPS` | Minimum remaining steps after a recovery; the budget is extended below this; default `6` |
+| `EXELYN_MAX_CONTEXT_CHARS` | JSON prompt budget; the middle is trimmed while the task and latest observations are preserved; default `36000` |
+| `EXELYN_NATIVE_CONTEXT_CHARS` | Native message budget before older turns are replaced with a digest; default `60000` |
 | `EXELYN_AUTO_CONTINUE_ROUNDS` | Fresh recovery rounds after an in-loop recovery is exhausted; default `3` |
 | `EXELYN_FREE_PROFILE` | Set `0` to disable the compact free-model profile |
 | `EXELYN_QUOTA_<PROVIDER>` | Daily request limit; `0` means unlimited |
@@ -351,6 +338,8 @@ Common environment variables:
 | `EXELYN_BUDGET_MS` | Per-turn wall-time budget |
 | `EXELYN_BUDGET_COMMANDS` | Per-turn command budget |
 | `EXELYN_BUDGET_TOOL_CALLS` | Per-turn tool-call budget |
+| `EXELYN_AUTO_RESUME` | Resume an interrupted turn from its durable checkpoint (default `1`) |
+| `EXELYN_MAX_CONTEXT_CHARS` | Prompt cap before head/tail compaction |
 | `EXELYN_IMPACT_TEST_COMMAND` | Custom command for impact tests; `{files}` expands to selected tests |
 | `EXELYN_IMPACT_TIMEOUT_MS` | Timeout for impact test runs |
 | `EXELYN_MEMORY_MAX_AGE_DAYS` | Age before a memory entry is reported stale |
@@ -373,10 +362,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v2.6.0):
+To pin a release instead (example: v2.7.0):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.6.0/install-v2.6.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.7.0/install-v2.7.0.sh | bash
 ```
 
 For a Git checkout:

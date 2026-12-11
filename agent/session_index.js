@@ -44,7 +44,7 @@ function readJson(file, fallback) {
 
 function loadIndexRaw() {
   const index = readJson(INDEX_FILE, null);
-  if (!index || index.version !== 1 || !index.terms) return null;
+  if (!index || index.version !== 2 || !index.terms) return null;
   return index;
 }
 
@@ -67,12 +67,13 @@ function buildIndex() {
     const session = readJson(path.join(SESSION_DIR, file), null);
     if (!session || !Array.isArray(session.messages)) continue;
     const id = String(session.id || path.basename(file, '.json'));
-    docs[id] = { title: String(session.title || 'Sesi'), updatedAt: session.updatedAt || session.createdAt || '', messages: [] };
+    docs[id] = { title: String(session.title || 'Sesi'), updatedAt: session.updatedAt || session.createdAt || '', messages: [], length: 0 };
     session.messages.forEach((message, messageIndex) => {
       const content = String(message.content || '');
       if (!content.trim()) return;
       const tokens = tokenize(`${session.title || ''} ${content}`);
       const unique = Array.from(new Set(tokens));
+      docs[id].length += tokens.length;
       docs[id].messages.push({ index: messageIndex, role: String(message.role || ''), ts: message.ts || null, content: content.slice(0, 4000) });
       for (const term of unique) {
         if (!terms[term]) terms[term] = {};
@@ -81,7 +82,7 @@ function buildIndex() {
       }
     });
   }
-  const index = { version: 1, builtAt: new Date().toISOString(), fingerprint: fingerprint(), docs, terms };
+  const index = { version: 2, builtAt: new Date().toISOString(), fingerprint: fingerprint(), docs, terms };
   fs.mkdirSync(SESSION_DIR, { recursive: true });
   fs.writeFileSync(INDEX_FILE, JSON.stringify(index), 'utf8');
   return index;
@@ -109,12 +110,19 @@ function search(query, options = {}) {
   if (!terms.length) return { ok: true, total: 0, results: [], terms };
   const index = ensureIndex();
   const scores = new Map();
+  const docs = Object.values(index.docs);
+  const total = docs.length || 1;
+  const avgLength = docs.reduce((sum, doc) => sum + (Number(doc.length) || doc.messages.length || 1), 0) / total || 1;
   for (const term of terms) {
     const postings = index.terms[term];
     if (!postings) continue;
+    const df = Object.keys(postings).length;
+    const idf = Math.log(1 + (total - df + 0.5) / (df + 0.5));
     for (const [sessionId, positions] of Object.entries(postings)) {
       const current = scores.get(sessionId) || { sessionId, score: 0, positions: new Set() };
-      current.score += 1 + Math.log(1 + positions.length);
+      const docLength = Number(index.docs[sessionId]?.length) || index.docs[sessionId]?.messages.length || 1;
+      const tf = positions.length;
+      current.score += idf * ((tf * 2.2) / (tf + 1.2 * (1 - 0.75 + 0.75 * (docLength / avgLength))));
       for (const position of positions) current.positions.add(position);
       scores.set(sessionId, current);
     }
@@ -159,7 +167,7 @@ function appendSession(session) {
   if (!session || !session.id) return;
   const index = loadIndexRaw() || buildIndex();
   const id = String(session.id);
-  const doc = { title: String(session.title || 'Sesi'), updatedAt: session.updatedAt || '', messages: [] };
+  const doc = { title: String(session.title || 'Sesi'), updatedAt: session.updatedAt || '', messages: [], length: 0 };
   for (const term of Object.keys(index.terms)) {
     if (index.terms[term][id]) delete index.terms[term][id];
   }
@@ -167,6 +175,7 @@ function appendSession(session) {
     const content = String(message.content || '');
     if (!content.trim()) return;
     doc.messages.push({ index: messageIndex, role: String(message.role || ''), ts: message.ts || null, content: content.slice(0, 4000) });
+    doc.length += tokenize(`${session.title || ''} ${content}`).length;
     for (const term of new Set(tokenize(`${session.title || ''} ${content}`))) {
       if (!index.terms[term]) index.terms[term] = {};
       if (!index.terms[term][id]) index.terms[term][id] = [];
@@ -174,6 +183,7 @@ function appendSession(session) {
     }
   });
   index.docs[id] = doc;
+  index.version = 2;
   index.fingerprint = fingerprint();
   index.builtAt = new Date().toISOString();
   fs.writeFileSync(INDEX_FILE, JSON.stringify(index), 'utf8');

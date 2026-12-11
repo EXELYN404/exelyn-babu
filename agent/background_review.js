@@ -71,7 +71,7 @@ function buildDigest({ input, result = {}, ctx = {} }) {
   const user = (() => { try { return cap(durableMemory.read('user'), 2000); } catch { return ''; } })();
   const steps = (result.steps || []).slice(-20).map((step) => `${step.role} [${step.status}] ${cap(step.summary || '', 240)}`).join('\n');
   return {
-    text: `# Turn input\n${cap(input, 2500)}\n\n# Final answer\n${cap(result.output, 4500)}\n\n# Tool observations\n${observationLines(result.observations) || '(none)'}\n\n# Step summary\n${steps || '(none)'}\n\n# Skills loaded this turn\n${loaded.join(', ') || '(none)'}\n\n# Skills recommended for this task\n${recommended.join(', ') || '(none)'}\n\n# Skill index\n${cap(index, 4000)}\n\n# Loaded/recommended skill bodies\n${skillBodies || '(none)'}\n\n# MEMORY.md\n${memory || '(empty)'}\n\n# USER.md\n${user || '(empty)'}`,
+    text: `# Turn status\n${result.success === false ? 'FAILED' : 'SUCCESS'}${result.error ? `: ${cap(redactSecrets(result.error), 1200)}` : ''}\n\n# Turn input\n${cap(input, 2500)}\n\n# Final answer\n${cap(result.output, 4500)}\n\n# Tool observations\n${observationLines(result.observations) || '(none)'}\n\n# Step summary\n${steps || '(none)'}\n\n# Skills loaded this turn\n${loaded.join(', ') || '(none)'}\n\n# Skills recommended for this task\n${recommended.join(', ') || '(none)'}\n\n# Skill index\n${cap(index, 4000)}\n\n# Loaded/recommended skill bodies\n${skillBodies || '(none)'}\n\n# MEMORY.md\n${memory || '(empty)'}\n\n# USER.md\n${user || '(empty)'}`,
     readSlugs,
   };
 }
@@ -100,7 +100,8 @@ Skill rules:
 - Put user style preferences into the skill that governs that task, not only into memory.
 - Never delete a skill. Never write incident narratives, dates, PR numbers, or file-by-file changelogs.
 - Keep descriptions short and trigger-oriented. Keep SKILL.md focused; move long detail to references/.
-- If nothing is worth changing, return empty arrays.`;
+- If nothing is worth changing, return empty arrays.
+- If the turn FAILED, record the root cause and the corrected procedure as a skill patch or a concise memory entry. Do not record incident narratives, blame, or one-off dates.`;
 
 function parseReview(raw) {
   const text = String(raw || '').trim();
@@ -207,19 +208,20 @@ function applyActions(review, options = {}) {
 async function reviewTurn({ input, result, ctx = {} }) {
   const cfg = settings();
   if (!cfg.enabled || ctx.backgroundReview === false || ctx.isSubagent || ctx.planOnly) return { ok: true, skipped: true };
-  if (!result || result.success === false) return { ok: true, skipped: true, reason: 'turn not successful' };
+  if (!result) return { ok: true, skipped: true, reason: 'no result' };
+  const failed = result.success === false;
   const observations = Array.isArray(result.observations) ? result.observations : [];
   if (!observations.length) return { ok: true, skipped: true, reason: 'no tool observations' };
   const state = readState();
   const turns = (Number(state.turns) || 0) + 1;
   const toolIters = (Number(state.toolIters) || 0) + observations.length;
   const memoryDue = cfg.memoryEvery > 0 && turns - (Number(state.lastMemoryTurn) || 0) >= cfg.memoryEvery;
-  const skillDue = cfg.skillEvery > 0 && toolIters - (Number(state.lastSkillToolIters) || 0) >= cfg.skillEvery;
+  const skillDue = failed || (cfg.skillEvery > 0 && toolIters - (Number(state.lastSkillToolIters) || 0) >= cfg.skillEvery);
   writeState({ turns, toolIters, lastActivityAt: Date.now() });
   if (!memoryDue && !skillDue) return { ok: true, skipped: true, reason: 'nudge interval not reached' };
 
   const digest = buildDigest({ input, result, ctx });
-  const prompt = `${digest.text}\n\nReview the turn above. ${memoryDue ? 'Memory review is due. ' : ''}${skillDue ? 'Skill review is due. ' : ''}Return the JSON object now.`;
+  const prompt = `${digest.text}\n\nReview the turn above. ${failed ? 'This turn FAILED: capture the root cause and the corrected procedure. ' : ''}${memoryDue ? 'Memory review is due. ' : ''}${skillDue ? 'Skill review is due. ' : ''}Return the JSON object now.`;
   let raw;
   try {
     raw = await provider.call(prompt, {
