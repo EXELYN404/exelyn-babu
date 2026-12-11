@@ -7,7 +7,7 @@ async function run(ctx) {
   if (!prevOutput || prevOutput.trim().length === 0) {
     return {
       ok: true,
-      output: 'Gak ada hasil dari pencarian.',
+      output: 'No results were found.',
       role: 'summarizer',
     };
   }

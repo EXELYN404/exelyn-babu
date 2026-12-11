@@ -43,7 +43,7 @@ function buildTools() {
         parameters: {
           type: 'object',
           properties: {
-            answer: { type: 'string', description: 'Jawaban final' },
+            answer: { type: 'string', description: 'Final answer' },
           },
           required: ['answer'],
         },
@@ -90,13 +90,13 @@ async function think(ctx) {
       role: 'system',
       content: `${buildSystemPrompt({ role: 'react' })}
 
-Kamu AI agent. Hari ini: ${now}.
-ATURAN:
-- Setelah search_web, WAJIB fetch_url ke URL yang relevan sebelum finish
-- Jangan fetch YouTube — kontennya selalu kosong
-- Jangan ulangi action yang sama
-- Kalau sudah 3+ observasi atau sudah dapat info → gunakan finish
-- Jangan mengarang fakta yang tidak ada di observasi`,
+You are an AI agent. Today is ${now}.
+RULES:
+- After search_web, you MUST fetch_url the relevant URL before finishing.
+- Do not fetch YouTube — its content is always empty.
+- Do not repeat the same action.
+- After 3+ observations, or once you have enough information, use finish.
+- Do not invent facts that are not in the observations.`,
     },
     { role: 'user', content: `Task: ${input}` },
   ];

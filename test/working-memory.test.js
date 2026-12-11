@@ -12,7 +12,7 @@ const history = [
     role: 'tool',
     name: 'write_file',
     content: '{"path":"mahjong.py","content":"print(1)"}',
-    result: 'File ditulis: mahjong.py',
+    result: 'File written: mahjong.py',
     ts: 2,
   },
   { role: 'assistant', content: 'File mahjong.py sudah dibuat. Jalankan python mahjong.py', ts: 3 },
@@ -27,7 +27,7 @@ test('working memory keeps the active artifact and original goal on a follow-up'
   assert.equal(state.goal, 'buat program python kasino mahjong.py');
   assert.equal(state.artifacts[0].path, 'mahjong.py');
   assert.equal(state.artifacts[0].tool, 'write_file');
-  assert.match(workingMemory.render(state), /Jangan membuat file\/proyek\/objek baru/);
+  assert.match(workingMemory.render(state), /Do not create a new file/);
 });
 
 test('working memory does not treat a new build request as a continuation', () => {
@@ -59,7 +59,7 @@ test('agent loop passes the active artifact into a follow-up prompt', async () =
     }
   );
   assert.equal(result.success, true);
-  assert.match(seen, /WORKING MEMORY — TASK AKTIF/);
+  assert.match(seen, /WORKING MEMORY — ACTIVE TASK/);
   assert.match(seen, /mahjong\.py/);
   assert.equal(result.workingMemory.goal, 'buat program python kasino mahjong.py');
 });
@@ -78,8 +78,8 @@ test('agent prompt injects working memory before the conversation history', () =
     workingMemory: state,
     memoryRelevant: [],
   });
-  assert.match(prompt, /WORKING MEMORY — TASK AKTIF/);
+  assert.match(prompt, /WORKING MEMORY — ACTIVE TASK/);
   assert.match(prompt, /mahjong\.py/);
-  assert.match(prompt, /Jangan mengganti topik/);
-  assert.ok(prompt.indexOf('## WORKING MEMORY — TASK AKTIF') < prompt.indexOf('\nRIWAYAT PERCAKAPAN\n'));
+  assert.match(prompt, /switch topics/);
+  assert.ok(prompt.indexOf('## WORKING MEMORY — ACTIVE TASK') < prompt.indexOf('\nCONVERSATION HISTORY\n'));
 });

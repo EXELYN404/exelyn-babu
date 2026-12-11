@@ -55,7 +55,7 @@ function classify(tool, args = {}) {
 }
 
 function failed(result) {
-  return /^(?:ERROR|DITOLAK|FAIL|FAILED):/i.test(String(result || '').trim());
+  return /^(?:ERROR|REJECTED|FAIL|FAILED|Verification failed):/i.test(String(result || '').trim());
 }
 
 function entryFor(observation, kind) {
@@ -128,7 +128,7 @@ function required(state, ctx = {}) {
     if (audit && !audit.ok) missing.push('perbaiki temuan high dari web_audit lalu audit ulang');
   }
   if (frame.kind === 'research' && ctx.requireSources === true && !ledger.lastSource) {
-    missing.push('sumber yang benar-benar dibuka (web_search/fetch_url)');
+    missing.push('sources that were actually opened (web_search/fetch_url)');
   }
   return [...new Set(missing)];
 }
@@ -142,20 +142,20 @@ function contradictions(state, answer = '') {
   const audit = ledger.lastWebAudit;
   const webVerify = ledger.lastWebVerify;
   if (claimsSuccess && verification && !verification.ok) {
-    issues.push(`jawaban mengklaim berhasil, tetapi verifikasi terakhir gagal: ${verification.command || verification.tool}`);
+    issues.push(`the answer claims success, but the latest verification failed: ${verification.command || verification.tool}`);
   }
   if (claimsSuccess && audit && !audit.ok) {
     issues.push('jawaban mengklaim berhasil, tetapi web_audit terakhir masih menemukan masalah high');
   }
   if (claimsSuccess && webVerify && !webVerify.ok) {
-    issues.push('jawaban mengklaim berhasil, tetapi web_verify terakhir masih gagal');
+    issues.push('the answer claims success, but the latest web_verify still failed');
   }
   const mutation = ledger.lastMutation;
   if (claimsSuccess && mutation && mutation.ok && verification && verification.ok && (mutation.seq || 0) > (verification.seq || 0)) {
-    issues.push('perubahan terakhir terjadi setelah verifikasi; jalankan verifikasi lagi sebelum mengklaim selesai');
+    issues.push('the latest change happened after verification; run verification again before claiming completion');
   }
   if (claimsSuccess && mutation && !mutation.ok) {
-    issues.push(`perubahan terakhir gagal: ${mutation.tool}`);
+    issues.push(`the latest change failed: ${mutation.tool}`);
   }
   return [...new Set(issues)];
 }
@@ -169,10 +169,10 @@ function gate(state, ctx = {}, answer = '') {
     ok: false,
     kind: 'evidence',
     message: [
-      'EVIDENCE GATE: klaim belum didukung bukti yang konsisten.',
+      'EVIDENCE GATE: the claim is not supported by consistent evidence.',
       ...issues.map((item) => `- ${item}`),
-      ...missing.map((item) => `- belum ada: ${item}`),
-      'Perbaiki atau jalankan verifikasi yang diminta, lalu ulangi jawaban final.',
+      ...missing.map((item) => `- missing: ${item}`),
+      'Fix it or run the required verification, then repeat the final answer.',
     ].join('\n'),
     contradictions: issues,
     missing,
@@ -185,7 +185,7 @@ function render(ledger, limit = 8) {
   if (!entries.length) return '';
   const lines = ['## EVIDENCE LEDGER'];
   for (const entry of entries) {
-    const status = entry.ok ? 'ok' : 'gagal';
+    const status = entry.ok ? 'ok' : 'failed';
     const target = entry.path || entry.command || '';
     lines.push(`- [${status}] ${entry.tool}${target ? ` ${target}` : ''}: ${clean(entry.summary, 180)}`);
   }

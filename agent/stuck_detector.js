@@ -8,7 +8,7 @@ const PROGRESS_TOOLS = new Set([
   'write_file', 'write_json', 'edit_file', 'append_file', 'prepend_file',
   'replace_in_files', 'delete_file', 'move_file', 'copy_file', 'git_commit', 'git_push',
 ]);
-const ERROR_RESULT = /^(?:ERROR|DITOLAK|Error|Traceback|fatal:|command not found|No such file|permission denied|exit [1-9])/i;
+const ERROR_RESULT = /^(?:ERROR|REJECTED|Error|Traceback|fatal:|command not found|No such file|permission denied|exit [1-9])/i;
 
 function normalizedResult(value) {
   return String(value == null ? '' : value)
@@ -32,7 +32,7 @@ function isProgress(observation) {
   if (!observation || observation.ok === false) return false;
   if (PROGRESS_TOOLS.has(observation.tool)) return !isError(observation.result);
   if (observation.tool === 'run_command' || observation.tool === 'run_script') {
-    return /^File ditulis:/i.test(String(observation.result || '').trim());
+    return /^File written:/i.test(String(observation.result || '').trim());
   }
   return false;
 }
@@ -72,8 +72,8 @@ function detect(observations, options = {}) {
         args: group.args,
         count: group.count,
         result: group.result,
-        reason: `${group.tool} menghasilkan hasil yang sama ${group.count}x tanpa kemajuan.`,
-        hint: 'Hasil identik berulang berarti strategi ini tidak mengubah keadaan. Baca penyebabnya, lalu ubah file/argumen/perintah atau pilih tool lain; jangan mengulang variasi yang sama.',
+        reason: `${group.tool} produced the same result ${group.count}x with no progress.`,
+        hint: 'Repeated identical results mean this strategy is not changing the state. Read the cause, then change the file, arguments, or command or choose another tool; do not repeat the same variation.',
       };
     }
   }
@@ -92,8 +92,8 @@ function detect(observations, options = {}) {
         args: last.args,
         count: failures.length,
         result: normalizedResult(last.result),
-        reason: `${failures.length} kegagalan berturut-turut; ${tool} gagal ${count}x.`,
-        hint: 'Jangan mencoba variasi perintah yang sama lagi. Pecah masalahnya, baca error paling awal, perbaiki akar penyebab, lalu verifikasi dengan tool yang berbeda.',
+        reason: `${failures.length} consecutive failures; ${tool} failed ${count}x.`,
+        hint: 'Do not try another variation of the same command. Split the problem, read the earliest error, fix the root cause, then verify with a different tool.',
       };
     }
   }

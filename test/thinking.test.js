@@ -38,7 +38,7 @@ test('tool observations advance the plan and build an evidence ledger', () => {
   const state = { input: 'Perbaiki bug dan verifikasi', taskFrame: frame.analyze('Perbaiki bug dan verifikasi') };
   thinking.start(state, {});
   state.observations.push({ step: 1, tool: 'read_file', args: { path: 'a.js' }, result: 'isi' });
-  state.observations.push({ step: 2, tool: 'write_file', args: { path: 'a.js' }, result: 'File ditulis: a.js' });
+  state.observations.push({ step: 2, tool: 'write_file', args: { path: 'a.js' }, result: 'File written: a.js' });
   state.observations.push({ step: 3, tool: 'run_command', args: { command: 'npm test' }, result: 'tests pass' });
   const sync = thinking.sync(state, {});
   assert.equal(sync.changed, true);
@@ -53,13 +53,13 @@ test('tool observations advance the plan and build an evidence ledger', () => {
 test('reflection calls out a failed verification and asks for a different fix', () => {
   const state = { input: 'Perbaiki bug', taskFrame: frame.analyze('Perbaiki bug'), observations: [] };
   thinking.start(state, {});
-  state.observations.push({ step: 1, tool: 'write_file', args: { path: 'a.js' }, result: 'File ditulis: a.js' });
+  state.observations.push({ step: 1, tool: 'write_file', args: { path: 'a.js' }, result: 'File written: a.js' });
   state.observations.push({ step: 2, tool: 'run_command', args: { command: 'npm test' }, result: 'ERROR: 1 test failed' });
   thinking.sync(state, {});
   const text = thinking.reflect(state, {}, 2, 'failure');
-  assert.match(text, /Kegagalan terakhir/);
-  assert.match(text, /Jangan ulangi argumen/);
-  assert.match(text, /Verifikasi gagal/);
+  assert.match(text, /Last failure/);
+  assert.match(text, /Do not repeat the same arguments/);
+  assert.match(text, /Verification failed/);
 });
 
 test('evidence gate rejects a success claim backed by a failed verification', () => {
@@ -68,7 +68,7 @@ test('evidence gate rejects a success claim backed by a failed verification', ()
     input: 'Perbaiki bug dan jalankan test',
     taskFrame,
     observations: [
-      { step: 1, tool: 'write_file', args: { path: 'a.js' }, result: 'File ditulis: a.js', ok: true },
+      { step: 1, tool: 'write_file', args: { path: 'a.js' }, result: 'File written: a.js', ok: true },
       { step: 2, tool: 'run_command', args: { command: 'npm test' }, result: 'ERROR: test failed', ok: false },
     ],
   };
@@ -77,7 +77,7 @@ test('evidence gate rejects a success claim backed by a failed verification', ()
   const blocked = evidence.gate(state, { requireEvidence: true }, 'Sudah berhasil, semua test lulus.');
   assert.equal(blocked.ok, false);
   assert.equal(blocked.kind, 'evidence');
-  assert.ok(blocked.contradictions.some((item) => /verifikasi terakhir gagal/.test(item)));
+  assert.ok(blocked.contradictions.some((item) => /latest verification failed/.test(item)));
 
   state.observations.push({ step: 3, tool: 'run_command', args: { command: 'npm test' }, result: 'tests pass', ok: true });
   thinking.sync(state, {});
@@ -89,7 +89,7 @@ test('evidence gate rejects a success claim when the last mutation came after ve
     input: 'Perbaiki bug',
     taskFrame: frame.analyze('Perbaiki bug'),
     observations: [
-      { step: 1, tool: 'write_file', args: { path: 'a.js' }, result: 'File ditulis: a.js', ok: true },
+      { step: 1, tool: 'write_file', args: { path: 'a.js' }, result: 'File written: a.js', ok: true },
       { step: 2, tool: 'run_command', args: { command: 'npm test' }, result: 'tests pass', ok: true },
       { step: 3, tool: 'edit_file', args: { path: 'a.js' }, result: 'File diedit: a.js', ok: true },
     ],
@@ -98,7 +98,7 @@ test('evidence gate rejects a success claim when the last mutation came after ve
   thinking.sync(state, {});
   const blocked = evidence.gate(state, { requireEvidence: true }, 'Selesai dan sudah diverifikasi.');
   assert.equal(blocked.ok, false);
-  assert.ok(blocked.contradictions.some((item) => /setelah verifikasi/.test(item)));
+  assert.ok(blocked.contradictions.some((item) => /after verification/.test(item)));
 });
 
 test('hybrid auto context includes semantic and symbol candidates without support files', () => {

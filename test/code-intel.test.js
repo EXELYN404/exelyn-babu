@@ -21,6 +21,22 @@ test('repo map indexes symbols and imports', () => {
   assert.ok(repoMap.findReferences('hello', { workspace: dir }).length >= 1);
 });
 
+test('repo map updates stay incremental and visible to the next summary', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-map-update-'));
+  try {
+    const file = path.join(dir, 'app.js');
+    fs.writeFileSync(file, 'export function first() {}\n');
+    assert.equal(repoMap.summary({ workspace: dir }, 10).files, 1);
+    fs.writeFileSync(file, 'export function first() {}\nexport function second() {}\n');
+    repoMap.updateFile(file, { workspace: dir });
+    const summary = repoMap.summary({ workspace: dir }, 10);
+    assert.equal(summary.files, 1);
+    assert.ok(summary.topSymbols.some((symbol) => symbol.name === 'second'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('custom agent profiles parse frontmatter and body', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-agent-'));
   fs.writeFileSync(path.join(dir, 'reviewer.md'), '---\nname: reviewer\ndescription: Review code\nmodel: test-model\ntools: [read_file, git_diff]\n---\nKamu reviewer.\n');

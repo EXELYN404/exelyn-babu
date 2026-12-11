@@ -63,7 +63,7 @@ test('stuck detector resets after a real edit', () => {
   const observations = [
     { step: 1, tool: 'run_command', args: { command: 'npm test' }, result: 'ERROR: exit 1' },
     { step: 2, tool: 'run_command', args: { command: 'npm test -- --runInBand' }, result: 'ERROR: exit 1' },
-    { step: 3, tool: 'write_file', args: { path: 'a.js' }, result: 'File ditulis: a.js' },
+    { step: 3, tool: 'write_file', args: { path: 'a.js' }, result: 'File written: a.js' },
     { step: 4, tool: 'run_command', args: { command: 'npm test -- --runInBand' }, result: 'ERROR: exit 1' },
   ];
   assert.equal(stuck.detect(observations), null);

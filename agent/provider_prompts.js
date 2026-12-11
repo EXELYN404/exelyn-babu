@@ -10,11 +10,11 @@ function nvidiaToolProtocol(ctx = {}) {
   if (!isNvidia(ctx)) return '';
   return [
     '# NVIDIA NIM / NEMOTRON TOOL PROTOCOL',
-    'Gunakan native tool calls. Jangan menulis JSON action, markdown, atau penjelasan di dalam argumen tool.',
-    'Setiap argumen WAJIB satu object JSON valid yang cocok dengan schema tool. Kirim semua field wajib; jangan mengosongkan field yang sudah diketahui.',
-    'Jika tool mengembalikan error argumen, baca schema dengan tool_describe, perbaiki JSON, lalu panggil ulang tool yang sama satu kali.',
-    'Untuk tugas independen, batch beberapa read-only tool dalam satu turn. Untuk write/command, hormati approval dan jangan mengulang aksi yang sama.',
-    'Reasoning singkat boleh, tetapi hasil akhir harus berupa aksi tool atau jawaban final yang didukung output tool.',
+    'Use native tool calls. Do not write JSON actions, markdown, or explanations inside tool arguments.',
+    'Every argument MUST be one valid JSON object that matches the tool schema. Send every required field; do not empty a field whose value is known.',
+    'If a tool returns an argument error, read the schema with tool_describe, fix the JSON, then call the same tool again once.',
+    'For independent work, batch several read-only tools in one turn. For writes and commands, respect approval and do not repeat the same action.',
+    'Brief reasoning is allowed, but the result must be a tool action or a final answer supported by tool output.',
   ].join('\n');
 }
 

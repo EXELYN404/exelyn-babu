@@ -137,6 +137,28 @@ function save(index) {
   fs.writeFileSync(cacheFile(index.root), JSON.stringify(index, null, 2));
 }
 
+let pendingSave = null;
+let saveTimer = null;
+
+function scheduleSave(index) {
+  pendingSave = index;
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    const current = pendingSave;
+    pendingSave = null;
+    saveTimer = null;
+    if (current) {
+      try { save(current); } catch {}
+    }
+  }, 250);
+  saveTimer.unref?.();
+}
+
+process.once('exit', () => {
+  if (!pendingSave) return;
+  try { save(pendingSave); } catch {}
+});
+
 function ensure(ctx = {}) {
   const root = projectRoot(ctx);
   const cached = ensureCache.get(root);
@@ -179,8 +201,12 @@ function ensure(ctx = {}) {
 
 function updateFile(file, ctx = {}) {
   const root = projectRoot(ctx);
-  const index = load(root);
-  if (index.root !== root) index.root = root;
+  const cached = ensureCache.get(root);
+  const index = cached ? cached.index : load(root);
+  if (index.root !== root) {
+    index.root = root;
+    index.files = index.files || {};
+  }
   const rel = relative(root, path.resolve(file));
   try {
     const parsed = parseFile(path.resolve(file), root);
@@ -190,10 +216,60 @@ function updateFile(file, ctx = {}) {
     delete index.files[rel];
   }
   index.generatedAt = Date.now();
-  save(index);
+  scheduleSave(index);
   summaryCache.clear();
-  ensureCache.delete(root);
+  // Keep the in-memory index current. Invalidating it here forced the next
+  // prompt build to walk and parse the whole workspace on every edit.
+  if (cached) cached.index = index;
+  else ensureCache.set(root, { at: Date.now(), index });
   return index;
+}
+
+const ensurePending = new Map();
+
+function ensureAsync(ctx = {}) {
+  const workspace = projectRoot(ctx);
+  const cached = ensureCache.get(workspace);
+  if (cached && Date.now() - cached.at < ENSURE_TTL_MS) {
+    return Promise.resolve({ ok: true, files: Object.keys(cached.index.files || {}).length });
+  }
+  const pending = ensurePending.get(workspace);
+  if (pending) return pending;
+  if (process.env.EXELYN_REPO_MAP_WORKER === '0') return Promise.resolve(ensure(ctx));
+  const promise = new Promise((resolve) => {
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    let worker;
+    const timer = setTimeout(() => {
+      try { worker?.terminate(); } catch {}
+      finish(null);
+    }, Math.max(2000, Number(process.env.EXELYN_REPO_MAP_TIMEOUT_MS) || 15000));
+    timer.unref?.();
+    try {
+      const { Worker } = require('worker_threads');
+      worker = new Worker(path.join(__dirname, 'repo_map_worker.js'), { workerData: { workspace } });
+      worker.unref();
+      worker.once('message', (message) => {
+        try { worker.terminate(); } catch {}
+        if (message?.ok) {
+          try { ensureCache.set(workspace, { at: Date.now(), index: load(workspace) }); } catch {}
+        }
+        finish(message);
+      });
+      worker.once('error', () => finish(null));
+      worker.once('exit', (code) => finish(code === 0 ? { ok: true } : null));
+    } catch {
+      finish(null);
+    }
+  });
+  ensurePending.set(workspace, promise);
+  promise.finally(() => ensurePending.delete(workspace));
+  return promise;
 }
 
 function summary(ctx = {}, limit = 120) {
@@ -266,4 +342,4 @@ function impact(file, ctx = {}, limit = 40) {
   return { file: target, dependents: dependents.slice(0, limit), symbols };
 }
 
-module.exports = { ensure, updateFile, summary, searchSymbols, findReferences, impact, CACHE_FILE, projectRoot };
+module.exports = { ensure, ensureAsync, updateFile, summary, searchSymbols, findReferences, impact, CACHE_FILE, projectRoot };

@@ -201,8 +201,8 @@ test('subagent output schema validation reports missing and mistyped fields', ()
   };
   assert.deepEqual(tools.validateSchema({ summary: 'ok', tests: ['a'] }, schema), []);
   const errors = tools.validateSchema({ summary: 3 }, schema);
-  assert.ok(errors.some((item) => /summary: harus string/.test(item)));
-  assert.ok(errors.some((item) => /tests: wajib ada/.test(item)));
+  assert.ok(errors.some((item) => /summary: expected string/.test(item)));
+  assert.ok(errors.some((item) => /tests: required/.test(item)));
   const parsed = tools.parseJsonOutput('```json\n{"summary":"ok","tests":[]}\n```');
   assert.equal(parsed.ok, true);
   assert.equal(parsed.value.summary, 'ok');

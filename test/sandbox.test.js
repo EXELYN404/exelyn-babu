@@ -23,6 +23,17 @@ test('sandbox falls back to a process backend automatically', async () => {
   }
 });
 
+test('sandbox resolves its backend without blocking the event loop', async () => {
+  const previous = process.env.EXELYN_SANDBOX;
+  process.env.EXELYN_SANDBOX = 'process';
+  try {
+    assert.equal(await sandbox.backendAsync(), 'process');
+  } finally {
+    if (previous == null) delete process.env.EXELYN_SANDBOX;
+    else process.env.EXELYN_SANDBOX = previous;
+  }
+});
+
 test('sandbox can be explicitly disabled for debugging', () => {
   const previous = process.env.EXELYN_SANDBOX;
   process.env.EXELYN_SANDBOX = 'off';

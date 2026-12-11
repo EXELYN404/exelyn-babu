@@ -7,18 +7,18 @@ const RESEARCH = /\b(?:riset|research|cari|cari tahu|bandingkan|compare|analisis
 const SIMPLE = /^(?:halo|hai|hi|hello|hey|pagi|siang|sore|malam|apa kabar|terima kasih|thanks|makasih|ok|siap|siapa kamu|kamu siapa|bisa apa)\b/i;
 
 const SURFACES = [
-  { id: 'monitor', pattern: /\b(?:dashboard|monitor|observability|analytics|metrics|status page|admin panel|table|tabel)\b/i, label: 'Monitor', rule: 'densitas dan glanceability, bukan hero marketing' },
-  { id: 'operate', pattern: /\b(?:console|admin|inbox|queue|workflow|operate|crud|manage|kelola)\b/i, label: 'Operate', rule: 'aksi dan selection state dominan' },
-  { id: 'compare', pattern: /\b(?:pricing|harga|plan|compare|bandingkan|spec|fitur)\b/i, label: 'Compare', rule: 'kolom sejajar, satu pembeda utama' },
-  { id: 'configure', pattern: /\b(?:settings|pengaturan|form|wizard|onboarding|profile|profil)\b/i, label: 'Configure', rule: 'progressive disclosure dan state simpan/validasi' },
-  { id: 'explore', pattern: /\b(?:gallery|galeri|catalog|katalog|search|cari|filter|explore|jelajah)\b/i, label: 'Explore', rule: 'filter, grid hasil, dan peek/zoom' },
-  { id: 'command', pattern: /\b(?:command|palette|inspector|editor|terminal|keyboard|shortcut)\b/i, label: 'Command / Inspect', rule: 'kecepatan dan fokus pada satu objek' },
-  { id: 'decide', pattern: /\b(?:landing|marketing|company|portfolio|hero|promo|product page|halaman produk|website|company profile)\b/i, label: 'Decide / Learn', rule: 'satu ide per section; hero hanya untuk surface ini' },
+  { id: 'monitor', pattern: /\b(?:dashboard|monitor|observability|analytics|metrics|status page|admin panel|table|tabel)\b/i, label: 'Monitor', rule: 'density and glanceability, not marketing hero' },
+  { id: 'operate', pattern: /\b(?:console|admin|inbox|queue|workflow|operate|crud|manage|kelola)\b/i, label: 'Operate', rule: 'actions and selection state dominate' },
+  { id: 'compare', pattern: /\b(?:pricing|harga|plan|compare|bandingkan|spec|fitur)\b/i, label: 'Compare', rule: 'aligned columns, one primary differentiator' },
+  { id: 'configure', pattern: /\b(?:settings|pengaturan|form|wizard|onboarding|profile|profil)\b/i, label: 'Configure', rule: 'progressive disclosure and save/validation state' },
+  { id: 'explore', pattern: /\b(?:gallery|galeri|catalog|katalog|search|cari|filter|explore|jelajah)\b/i, label: 'Explore', rule: 'filters, result grid, and peek/zoom' },
+  { id: 'command', pattern: /\b(?:command|palette|inspector|editor|terminal|keyboard|shortcut)\b/i, label: 'Command / Inspect', rule: 'speed and focus on one object' },
+  { id: 'decide', pattern: /\b(?:landing|marketing|company|portfolio|hero|promo|product page|halaman produk|website|company profile)\b/i, label: 'Decide / Learn', rule: 'one idea per section; hero only for this surface' },
 ];
 
 function surfaceFor(input) {
   const text = String(input || '');
-  return SURFACES.find((item) => item.pattern.test(text)) || { id: 'operate', label: 'Operate', rule: 'mulai dari pekerjaan utama user, bukan dekorasi' };
+  return SURFACES.find((item) => item.pattern.test(text)) || { id: 'operate', label: 'Operate', rule: 'start from the user’s primary job, not decoration' };
 }
 
 function complexityFor(input) {
@@ -34,44 +34,57 @@ function constraintsFor(input, ctx = {}) {
   const text = String(input || '');
   const out = [];
   if (web.isWebTask(text)) {
-    out.push('Pertahankan stack dan komponen yang sudah ada; baca entry/token/komponen sebelum menulis.');
-    out.push('Surface-first: tentukan satu archetype sebelum memilih warna/typography.');
-    out.push('Responsive di 390, 768, dan 1440 px; tidak boleh overflow horizontal.');
-    out.push('WCAG 2.2 AA: alt, label, nama tombol, focus-visible, kontras, reduced-motion.');
-    out.push('Keamanan: tidak ada secret client, HTML mentah tanpa sanitasi, atau eval.');
-    out.push('State nyata: loading, empty, error, disabled, fokus, dan mobile.');
-    out.push('Anti-slop: tanpa gradient ungu/biru default, emoji sebagai ikon, placeholder, metrik palsu, atau card-in-card.');
+    out.push('Preserve the existing stack and components; read entry points, tokens, and components before writing.');
+    out.push('Surface first: choose one archetype before choosing color or typography.');
+    out.push('Responsive at 390, 768, and 1440 px; no horizontal overflow.');
+    out.push('WCAG 2.2 AA: alt text, labels, accessible button names, focus-visible, contrast, reduced motion.');
+    out.push('Security: no client-side secrets, unsanitized raw HTML, or eval.');
+    out.push('Real states: loading, empty, error, disabled, focus, and mobile.');
+    out.push('Anti-slop: no default purple/blue gradients, emoji icons, placeholders, fake metrics, or card-in-card.');
   }
-  if (/\b(?:jangan|tanpa|without|no)\b/i.test(text)) out.push('Patuhi larangan eksplisit user; jangan menambah fitur yang tidak diminta.');
-  if (ctx.workingMemory?.goal) out.push(`Lanjutkan artefak: ${String(ctx.workingMemory.goal).slice(0, 220)}`);
+  if (/\b(?:jangan|tanpa|without|no)\b/i.test(text)) out.push('Honor explicit user prohibitions; do not add features the user did not request.');
+  if (ctx.workingMemory?.goal) out.push(`Continue the artifact: ${String(ctx.workingMemory.goal).slice(0, 220)}`);
   return out;
 }
 
-function acceptanceFor(input) {
+function acceptanceFor(input, ctx = {}) {
   const text = String(input || '');
+  if (ctx.creationMode) {
+    const creation = [
+      'The new project structure is created in the workspace root, not in an outside folder.',
+      'The entry point or main file contains a real implementation, not an empty file.',
+      'Verification is run (syntax check, test, build, or smoke run) and its result is reported.',
+      'No placeholder file or TODO replaces a requested feature.',
+    ];
+    if (web.isWebBuildTask(text)) {
+      creation.push('Source passes web_audit with no high findings.');
+      creation.push('Render is verified at 390/768/1440 px with no horizontal overflow.');
+    }
+    return creation;
+  }
   if (web.isWebBuildTask(text)) {
     return [
-      'Source lolos web_audit tanpa temuan high.',
-      'Render diverifikasi di 390/768/1440 px tanpa overflow horizontal.',
-      'Tidak ada console error, kontrol tanpa nama, input tanpa label, atau kontras teks di bawah 4.5:1.',
-      'Security check: tidak ada secret client, HTML mentah tanpa sanitasi, atau eval.',
-      'State loading/empty/error/disabled dan keyboard focus terlihat.',
-      'Laporan akhir menyebut file yang diubah dan hasil verifikasi nyata.',
+      'Source passes web_audit with no high findings.',
+      'Render is verified at 390/768/1440 px with no horizontal overflow.',
+      'No console errors, unnamed controls, unlabeled inputs, or text contrast below 4.5:1.',
+      'Security check: no client-side secrets, unsanitized raw HTML, or eval.',
+      'Loading, empty, error, and disabled states are present, and keyboard focus is visible.',
+      'The final report names changed files and real verification results.',
     ];
   }
   if (CODING.test(text)) {
     return [
-      'Perubahan di file yang relevan dan tidak merusak perilaku lama.',
-      'Verifikasi nyata dijalankan (test/syntax/build/script) dan hasilnya dilaporkan.',
+      'Changes are in relevant files and do not break existing behavior.',
+      'Real verification is run (test, syntax, build, or script) and its result is reported.',
     ];
   }
   if (RESEARCH.test(text)) {
     return [
-      'Klaim faktual punya sumber yang benar-benar dibuka.',
-      'Fakta, inferensi, dan ketidakpastian dipisahkan.',
+      'Factual claims have sources that were actually opened.',
+      'Facts, inferences, and uncertainty are separated.',
     ];
   }
-  return ['Jawaban langsung, ringkas, dan tidak mengarang hasil tool.'];
+  return ['The answer is direct, concise, and does not invent tool results.'];
 }
 
 function analyze(input, ctx = {}) {
@@ -89,7 +102,7 @@ function analyze(input, ctx = {}) {
     stack,
     complexity: complexityFor(text),
     constraints: constraintsFor(text, ctx),
-    acceptance: acceptanceFor(text),
+    acceptance: acceptanceFor(text, ctx),
     question: web.isQuestionOnly(text),
   };
 }
@@ -97,18 +110,18 @@ function analyze(input, ctx = {}) {
 function render(frame) {
   if (!frame) return '';
   const lines = ['## TASK FRAME'];
-  lines.push(`Jenis: ${frame.kind}${frame.complexity ? ` · kompleksitas ${frame.complexity}` : ''}`);
+  lines.push(`Kind: ${frame.kind}${frame.complexity ? ` · complexity ${frame.complexity}` : ''}`);
   if (frame.surface) lines.push(`Surface: ${frame.surface.label} — ${frame.surface.rule}`);
-  if (frame.stack) lines.push(`Stack: ${frame.stack.frameworks.length ? frame.stack.frameworks.join(' · ') : 'belum terdeteksi'}`);
+  if (frame.stack) lines.push(`Stack: ${frame.stack.frameworks.length ? frame.stack.frameworks.join(' · ') : 'not detected'}`);
   if (frame.constraints?.length) {
-    lines.push('Batasan:');
+    lines.push('Constraints:');
     for (const item of frame.constraints.slice(0, 10)) lines.push(`- ${item}`);
   }
   if (frame.acceptance?.length) {
-    lines.push('Kriteria selesai:');
+    lines.push('Acceptance criteria:');
     for (const item of frame.acceptance.slice(0, 8)) lines.push(`- ${item}`);
   }
-  lines.push('Aturan berpikir: tulis asumsi yang relevan, cek bukti tool sebelum menyimpulkan, dan jangan menimpa konteks lama dengan ringkasan tanpa bukti.');
+  lines.push('Reasoning rules: state relevant assumptions, check tool evidence before concluding, and do not overwrite older context with an unsupported summary.');
   return lines.join('\n');
 }
 

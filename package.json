@@ -1,6 +1,6 @@
 {
   "name": "exelyn-babu",
-  "version": "2.14.1",
+  "version": "2.15.0",
   "description": "EXELYN BABU — terminal intelligence agent (TUI)",
   "main": "main.js",
   "scripts": {
@@ -58,6 +58,7 @@
     "assets": [
       ".env.example",
       ".version",
+      "EXELYN.md",
       "memory/.gitkeep",
       "logs/.gitkeep",
       "banner exelyn.txt",

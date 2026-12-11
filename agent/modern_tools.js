@@ -15,6 +15,8 @@ const projects = require('../utils/projects');
 const skills = require('./skills');
 const mcp = require('./mcp');
 const sandbox = require('./sandbox');
+const workspaceState = require('./workspace_state');
+const workspaceGuard = require('./workspace_guard');
 const toolsets = require('./toolsets');
 const cache = require('./cache');
 const { redactSecrets } = require('../utils/redact');
@@ -81,8 +83,8 @@ async function reviewMutation(file, before, after, label, ctx) {
   const result = await ctx.reviewDiff({ file, display: rel(file, ctx), label, before, after, diff });
   if (!result || result.approved === false) throw new Error(`Perubahan ditolak: ${rel(file, ctx)}`);
   const selected = Array.isArray(result.hunks) ? result.hunks : null;
-  if (selected && !selected.length) throw new Error(`Tidak ada hunk dipilih: ${rel(file, ctx)}`);
-  return { approved: true, content: selected ? diff.applyHunks(before, diff.hunks, selected) : after, diff };
+  if (selected && !selected.length) throw new Error(`No hunk selected: ${rel(file, ctx)}`);
+  return { approved: true, content: selected ? require('./diff').applyHunks(before, diff.hunks, selected) : after, diff };
 }
 
 function cap(text, max = 8000) {
@@ -109,10 +111,26 @@ function walk(dir, depth, visit, ctx) {
 
 function readFile(args, ctx) {
   const file = safePath(args.path, ctx);
-  const stat = fs.statSync(file);
-  if (stat.isDirectory()) throw new Error('Path adalah folder. Gunakan list_files.');
-  if (stat.size > 200 * 1024) throw new Error('File terlalu besar (>200 KB). Gunakan search_files atau rentang baris.');
+  let stat;
+  try {
+    stat = fs.statSync(file);
+  } catch {
+    if (ctx.state) {
+      ctx.state.missingReads = (ctx.state.missingReads || 0) + 1;
+      if (ctx.state.missingReads > 3) throw new Error(`${ctx.state.missingReads} files were not found. Stop guessing paths; use list_files once or create the file with write_file.`);
+    }
+    throw new Error(`File does not exist: ${rel(file, ctx)}. Do not read a file that has not been created; use write_file to create it.`);
+  }
+  if (stat.isDirectory()) throw new Error('Path is a directory. Use list_files.');
+  if (stat.size > 200 * 1024) throw new Error('File is too large (>200 KB). Use search_files or a line range.');
   let content = fs.readFileSync(file, 'utf8');
+  if (!content.trim()) {
+    if (ctx.state) {
+      ctx.state.emptyReads = (ctx.state.emptyReads || 0) + 1;
+      if (ctx.state.emptyReads > 3) throw new Error(`${ctx.state.emptyReads} empty files were read. Stop reading empty files; write content with write_file or continue the task.`);
+    }
+    return `Empty file: ${rel(file, ctx)} (${stat.size} bytes, 0 content lines). This file has no content yet; do not repeat read_file. Write content with write_file if needed.`;
+  }
   if (args.start || args.end) {
     const lines = content.split('\n');
     const start = Math.max(1, Number(args.start) || 1);
@@ -131,12 +149,20 @@ function listFiles(args, ctx) {
     lines.push(`${indent}${entry.isDirectory() ? 'D' : 'F'} ${rel(full, ctx)}`);
     if (lines.length >= 200) return false;
   }, ctx);
-  return lines.length ? cap(lines.join('\n')) : '(kosong)';
+  if (!lines.length) {
+    const state = workspaceState.inspect(ctx);
+    if (state.empty) {
+      if (ctx.state) ctx.state.emptyWorkspaceListed = true;
+      return `Empty workspace: ${rel(dir, ctx)} (0 files, 0 folders). This is not an error. Do not list again or scan outside folders; create the first file with write_file.`;
+    }
+    return `Empty folder: ${rel(dir, ctx)}. There are no files or folders at this path. Do not repeat list_files for the same path.`;
+  }
+  return cap(lines.join('\n'));
 }
 
 function searchFiles(args, ctx) {
   const query = String(args.query || '').trim();
-  if (!query) throw new Error('query wajib diisi.');
+  if (!query) throw new Error('query is required.');
   const dir = safePath(args.path || '.', ctx);
   let regex;
   try {
@@ -162,13 +188,22 @@ function searchFiles(args, ctx) {
     });
     if (results.length >= 100) return false;
   }, ctx);
-  return results.length ? cap(results.join('\n')) : 'Tidak ada hasil.';
+  if (results.length) return cap(results.join('\n'));
+  const state = workspaceState.inspect(ctx);
+  return state.empty
+    ? `Empty workspace: ${state.root} (0 files). There is nothing to search. Do not repeat search_files; start with write_file.`
+    : `No results for "${query}" in ${rel(dir, ctx)}. Do not repeat the same query; change the query or path, or read the relevant file.`;
 }
+
+const CODE_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.py', '.pyw', '.go', '.rs', '.java', '.kt', '.kts', '.rb', '.php', '.c', '.h', '.cpp', '.hpp', '.cs', '.swift', '.sh', '.bash', '.zsh', '.sql', '.json', '.yaml', '.yml', '.toml', '.html', '.css', '.scss', '.vue', '.svelte']);
 
 async function writeFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
   const content = String(args.content == null ? '' : args.content);
+  if (!content.trim() && CODE_EXTENSIONS.has(path.extname(file).toLowerCase())) {
+    throw new Error(`write_file ${rel(file, ctx)}: content is empty. Code files must not be created empty; send the complete content in args.content.`);
+  }
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const review = await reviewMutation(file, before, content, `write ${rel(file, ctx)}`, ctx);
   recordDiff(ctx, file, review, 'write_file');
@@ -176,26 +211,28 @@ async function writeFile(args, ctx) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, review.content, 'utf8');
   try { require('./repo_map').updateFile(file, ctx); } catch {}
-  return `File ditulis: ${rel(file, ctx)} (${review.content.length} karakter) · checkpoint ${checkpoint.id}`;
+  const emptyNote = review.content.length ? '' : ' File is still empty (0 bytes); fill it with write_file/edit_file if this is a code file.';
+  return `File written: ${rel(file, ctx)} (${review.content.length} characters) · checkpoint ${checkpoint.id}.${emptyNote}`;
 }
 
 async function editFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
-  if (!fs.existsSync(file)) throw new Error(`File tidak ada: ${args.path}`);
+  if (!fs.existsSync(file)) throw new Error(`File does not exist: ${args.path}. Use write_file to create a new file.`);
+  if (fs.statSync(file).size === 0) throw new Error(`Empty file: ${args.path}. Use write_file to fill this file; edit_file needs existing text.`);
   const oldText = String(args.old == null ? args.old_string : args.old);
   const newText = String(args.new == null ? args.new_string : args.new);
-  if (!oldText) throw new Error('old/old_string wajib diisi.');
+  if (!oldText) throw new Error('old/old_string is required.');
   const before = fs.readFileSync(file, 'utf8');
   const count = before.split(oldText).length - 1;
-  if (count === 0) throw new Error('Teks lama tidak ditemukan.');
+  if (count === 0) throw new Error('Old text was not found.');
   const after = args.replace_all ? before.split(oldText).join(newText) : before.replace(oldText, newText);
   const review = await reviewMutation(file, before, after, `edit ${rel(file, ctx)}`, ctx);
   recordDiff(ctx, file, review, 'edit_file');
   const checkpoint = checkpoints.create(file, `edit ${rel(file, ctx)}`, { turnId: ctx.turnId });
   fs.writeFileSync(file, review.content, 'utf8');
   try { require('./repo_map').updateFile(file, ctx); } catch {}
-  return `File diedit: ${rel(file, ctx)} (${count} kecocokan) · checkpoint ${checkpoint.id}`;
+  return `File edited: ${rel(file, ctx)} (${count} matches) · checkpoint ${checkpoint.id}`;
 }
 
 function commandTimeoutMs(command, requested) {
@@ -213,9 +250,10 @@ async function runCommand(args, ctx) {
     // the intent instead of failing the turn on an empty command.
     if (args.path && args.content !== undefined) return writeFile(args, ctx);
     const keys = Object.keys(args || {}).join(', ') || 'kosong';
-    throw new Error(`command wajib diisi (diterima: ${keys}). Contoh: {"command":"npm test"}`);
+    throw new Error(`command is required (received: ${keys}). Example: {"command":"npm test"}`);
   }
   const cwd = safePath(args.cwd || '.', ctx);
+  workspaceGuard.assertCommand(command, ctx);
   const mutating = /(^|[;&|])\s*(rm|mv|cp|install|touch|mkdir|rmdir|chmod|chown|sed\s+-i|perl\s+-i|tee|truncate|dd|git\s+(apply|checkout|restore|reset|clean|rm|mv))\b|>>?\s*\S/.test(command);
   for (const dir of require('./skill_store').lockedDirs()) {
     const relative = path.relative(workspace(ctx), dir).replace(/\\/g, '/');
@@ -232,7 +270,7 @@ async function runCommand(args, ctx) {
     onOutput: ctx.onToolOutput,
   });
   const body = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
-  const summary = `exit=${result.code == null ? 'signal' : result.code}${result.signal ? ` signal=${result.signal}` : ''}${result.killed ? ' (timeout/cancel)' : ''} [${result.backend}]\n${cap(body || '(tidak ada output)', 10000)}`;
+  const summary = `exit=${result.code == null ? 'signal' : result.code}${result.signal ? ` signal=${result.signal}` : ''}${result.killed ? ' (timeout/cancel)' : ''} [${result.backend}]\n${cap(body || '(no output)', 10000)}`;
   if (result.killed || result.code !== 0) {
     const error = new Error(summary);
     error.exitCode = result.code;
@@ -248,7 +286,7 @@ async function gitCommand(args, ctx, extra = []) {
     return cap([stdout.trim(), stderr.trim()].filter(Boolean).join('\n') || '(bersih)', 10000);
   } catch (err) {
     const output = [err.stdout, err.stderr].filter(Boolean).join('\n').trim();
-    const error = new Error(`git gagal: ${output || err.message}`);
+    const error = new Error(`git failed: ${output || err.message}`);
     error.exitCode = err.code;
     throw error;
   }
@@ -271,14 +309,14 @@ function searchSymbolsTool(args, ctx) {
   const results = require('./repo_map').searchSymbols(args.query, ctx, Math.max(1, Math.min(100, Number(args.limit) || 20)));
   return results.length
     ? results.map((item) => `${item.file}:${item.line} ${item.kind} ${item.name}`).join('\n')
-    : 'Symbol tidak ditemukan.';
+    : 'Symbol not found.';
 }
 
 function findReferencesTool(args, ctx) {
   const results = require('./repo_map').findReferences(args.name, ctx, Math.max(1, Math.min(100, Number(args.limit) || 40)));
   return results.length
     ? results.map((item) => `${item.file}:${item.line} ${item.text}`).join('\n')
-    : 'Referensi tidak ditemukan.';
+    : 'Reference not found.';
 }
 
 function impactAnalysisTool(args, ctx) {
@@ -295,7 +333,7 @@ function impactAnalysisTool(args, ctx) {
 
 function agentListTool() {
   const list = require('./agents').list();
-  if (!list.length) return 'Belum ada agent khusus. Buat file di .exelyn/agents/<nama>.md';
+  if (!list.length) return 'No custom agents yet. Create a file at .exelyn/agents/<name>.md';
   return list.map((agent) => `@${agent.name}${agent.description ? ` · ${agent.description}` : ''}${agent.tools?.length ? ` · tools: ${agent.tools.join(', ')}` : ''}`).join('\n');
 }
 
@@ -385,29 +423,29 @@ async function webSearch(args) {
 
 
   const query = String(args.query || '').trim();
-  if (!query) throw new Error('query wajib diisi.');
+  if (!query) throw new Error('query is required.');
   const search = require('../tools/search_web');
   return search.format(await search.search(query, Math.min(10, Number(args.limit) || 6)));
 }
 
 async function fetchUrl(args) {
   const url = String(args.url || '').trim();
-  if (!/^https?:\/\//i.test(url)) throw new Error('URL harus http/https.');
+  if (!/^https?:\/\//i.test(url)) throw new Error('URL must use http/https.');
   const page = await require('../tools/fetch_url').fetch(url);
-  return cap(`# ${page.title || url}\n${page.content || '(kosong)'}`, 12000);
+  return cap(`# ${page.title || url}\n${page.content || '(empty)'}`, 12000);
 }
 
 function memorySave(args) {
   const content = redactSecrets(String(args.content || '').trim());
   const target = String(args.target || '').toLowerCase();
   const requestedMode = String(args.mode || 'append').toLowerCase();
-  if (!content && requestedMode !== 'remove') throw new Error('content wajib diisi.');
+  if (!content && requestedMode !== 'remove') throw new Error('content is required.');
   if (target === 'memory' || target === 'user') {
     const mode = requestedMode;
     if (process.env.EXELYN_WRITE_APPROVAL === '1') {
       const action = mode === 'replace' ? 'replace' : mode === 'append' ? 'add' : mode;
       const staged = require('./skill_store').stage('memory', { action, target, content, old_text: args.old_text });
-      return `Perubahan ${target === 'user' ? 'USER.md' : 'MEMORY.md'} menunggu approval (${staged.id}). Jalankan /review approve ${staged.id}.`;
+      return `${target === 'user' ? 'USER.md' : 'MEMORY.md'} change is waiting for approval (${staged.id}). Run /review approve ${staged.id}.`;
     }
     const meta = {
       source: String(args.source || 'agent'),
@@ -439,22 +477,22 @@ function memorySave(args) {
 
 function memoryRead(args = {}) {
   const target = String(args.target || 'memory').toLowerCase();
-  if (target !== 'memory' && target !== 'user') throw new Error('target harus "memory" atau "user".');
+  if (target !== 'memory' && target !== 'user') throw new Error('target must be "memory" or "user".');
   const content = durableMemory.read(target);
-  return content || `${target === 'user' ? 'USER.md' : 'MEMORY.md'} masih kosong.`;
+  return content || `${target === 'user' ? 'USER.md' : 'MEMORY.md'} is still empty.`;
 }
 
 function memorySearch(args) {
   const query = String(args.query || '').trim();
-  if (!query) throw new Error('query wajib diisi.');
+  if (!query) throw new Error('query is required.');
   const items = memory.retrieveRelevant(query, Math.min(10, Number(args.limit) || 5));
-  if (!items.length) return 'Tidak ada memory yang cocok.';
+  if (!items.length) return 'No matching memory.';
   return items.map((item, index) => `[${index + 1}] ${item.type} · ${item.content}`).join('\n');
 }
 
 function sessionSearch(args) {
   const query = String(args.query || '').trim();
-  if (!query) throw new Error('query wajib diisi.');
+  if (!query) throw new Error('query is required.');
   const index = require('./session_index');
   const result = index.search(query, {
     sessionId: args.session_id || args.sessionId || '',
@@ -466,7 +504,7 @@ function sessionSearch(args) {
 
 function semanticSearch(args, ctx = {}) {
   const query = String(args.query || args.input || '').trim();
-  if (!query) throw new Error('query wajib diisi.');
+  if (!query) throw new Error('query is required.');
   const index = require('./semantic_index');
   const result = index.search(query, { workspace: workspace(ctx), limit: Math.min(20, Number(args.limit) || 8) });
   return index.format(result);
@@ -494,7 +532,7 @@ function recall(args) {
   const id = String(args.session_id || args.sessionId || args.id || '').trim();
   if (id) return index.formatDigest(index.digest(id));
   const query = String(args.query || '').trim();
-  if (!query) throw new Error('query atau session_id wajib diisi.');
+  if (!query) throw new Error('query or session_id is required.');
   const result = index.search(query, { limit: Number(args.limit) || 10 });
   return index.format(result);
 }
@@ -512,7 +550,7 @@ async function securityScan(args, ctx = {}) {
 
 function webAudit(args = {}, ctx = {}) {
   const quality = require('./web_quality');
-  const root = args.path ? path.resolve(workspace(ctx), args.path) : workspace(ctx);
+  const root = safePath(args.path || '.', ctx);
   const report = quality.audit(root, {
     includeTests: args.include_tests === true,
     maxFiles: args.max_files,
@@ -548,13 +586,13 @@ function todoWrite(args, ctx) {
   const todos = normalizeTodos(args.todos || args.items);
   if (ctx.state) ctx.state.todos = todos;
   if (ctx.onEvent) ctx.onEvent({ type: 'todo', todos });
-  if (!todos.length) return 'Todo list kosong.';
+  if (!todos.length) return 'Todo list is empty.';
   return todos.map((todo) => `[${todo.status === 'done' ? 'x' : todo.status === 'in_progress' ? '>' : ' '}] ${todo.id}. ${todo.content}`).join('\n');
 }
 
 function todoRead(args, ctx) {
   const todos = ctx.state?.todos || [];
-  if (!todos.length) return 'Todo list kosong.';
+  if (!todos.length) return 'Todo list is empty.';
   return todos.map((todo) => `[${todo.status === 'done' ? 'x' : todo.status === 'in_progress' ? '>' : ' '}] ${todo.id}. ${todo.content}`).join('\n');
 }
 
@@ -568,17 +606,17 @@ function skillList(args = {}) {
 function skillView(args, ctx = {}) {
   const key = args.name || args.id || args.slug;
   const skill = skills.find(key);
-  if (!skill) return `Skill tidak ditemukan: ${key}`;
+  if (!skill) return `Skill not found: ${key}`;
   if (ctx.state?.loadedSkills) ctx.state.loadedSkills.add(skill.slug);
   skills.recordOutcome(skill.slug, 'view');
   if (args.file_path) {
     const relative = String(args.file_path).replace(/\\/g, '/').replace(/^\/+/, '');
     const parts = relative.split('/').filter(Boolean);
     if (!parts.length || parts.some((part) => part === '.' || part === '..') || !['references', 'templates', 'scripts', 'assets'].includes(parts[0])) {
-      return 'file_path harus di dalam references/, templates/, scripts/, atau assets/.';
+      return 'file_path must be inside references/, templates/, scripts/, or assets/.';
     }
     const file = path.join(path.dirname(skill.file), ...parts);
-    if (!fs.existsSync(file)) return `File skill tidak ditemukan: ${args.file_path}`;
+    if (!fs.existsSync(file)) return `Skill file not found: ${args.file_path}`;
     return cap(fs.readFileSync(file, 'utf8'), 12000);
   }
   return `${cap(`# ${skill.name}\n${skill.description}\n\n${skill.body}`, 11800)}${skills.locationFooter(skill)}`;
@@ -590,7 +628,7 @@ function invokeSkill(args, ctx = {}) {
 
 function skillManage(args, ctx = {}) {
   const result = require('./skill_store').manage(args, { ...ctx, actor: ctx.actor || 'agent' });
-  if (!result.ok) throw new Error(result.error || 'Skill manage gagal.');
+  if (!result.ok) throw new Error(result.error || 'Skill manage failed.');
   const lines = (result.results || []).map((item) => `${item.action} ${item.name || item.slug || ''}${item.file ? ` -> ${item.file}` : ''}`);
   return lines.join('\n');
 }
@@ -598,13 +636,13 @@ function skillManage(args, ctx = {}) {
 async function skillRun(args, ctx = {}) {
   const skills = require('./skills');
   const skill = skills.find(args.name);
-  if (!skill || !skill.file) throw new Error(`Skill tidak ditemukan: ${args.name}`);
+  if (!skill || !skill.file) throw new Error(`Skill not found: ${args.name}`);
   const relative = String(args.script || '').replace(/\\/g, '/').replace(/^\/+/, '');
-  if (!relative.startsWith('scripts/')) throw new Error('script harus berada di dalam scripts/ milik skill.');
+  if (!relative.startsWith('scripts/')) throw new Error('script must be inside the skill scripts/ directory.');
   const root = path.resolve(path.dirname(skill.file));
   const file = path.resolve(root, relative);
   if (!file.startsWith(root + path.sep)) throw new Error('script keluar dari folder skill.');
-  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error(`Script tidak ditemukan: ${relative}`);
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error(`Script not found: ${relative}`);
   const sandbox = require('./sandbox');
   const ext = path.extname(file).toLowerCase();
   const interpreter = ext === '.py' ? 'python3' : ['.js', '.mjs', '.cjs'].includes(ext) ? process.execPath : ['.sh', '.bash'].includes(ext) ? 'sh' : '';
@@ -618,7 +656,7 @@ async function skillRun(args, ctx = {}) {
     env: { EXELYN_SKILL_DIR: root, SKILL_DIR: root, ...(args.env && typeof args.env === 'object' ? args.env : {}) },
   });
   const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
-  if (result.code !== 0) throw new Error(`Skill script ${relative} gagal (exit=${result.code}${result.killed ? ', timeout' : ''}):\n${cap(redactSecrets(output), 4000)}`);
+  if (result.code !== 0) throw new Error(`Skill script ${relative} failed (exit=${result.code}${result.killed ? ', timeout' : ''}):\n${cap(redactSecrets(output), 4000)}`);
   return `Skill script ${skill.slug}/${relative} selesai (exit=0).\n${cap(redactSecrets(output), 8000) || '(tanpa output)'}`;
 }
 
@@ -644,7 +682,7 @@ function parseJsonOutput(text) {
   } catch {
     const start = source.indexOf('{');
     const end = source.lastIndexOf('}');
-    if (start === -1 || end <= start) return { ok: false, error: 'tidak ada JSON' };
+    if (start === -1 || end <= start) return { ok: false, error: 'no JSON' };
     try { return { ok: true, value: JSON.parse(source.slice(start, end + 1)) }; } catch (err) { return { ok: false, error: err.message }; }
   }
 }
@@ -656,14 +694,14 @@ function validateSchema(value, schema, at = '$') {
   const actual = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
   if (type) {
     const match = type === 'integer' ? Number.isInteger(value) : type === 'number' ? typeof value === 'number' : type === actual;
-    if (!match) errors.push(`${at}: harus ${type}, dapat ${actual}`);
+    if (!match) errors.push(`${at}: expected ${type}, got ${actual}`);
   }
   if (Array.isArray(schema.enum) && !schema.enum.some((item) => JSON.stringify(item) === JSON.stringify(value))) {
-    errors.push(`${at}: nilai tidak ada di enum`);
+    errors.push(`${at}: value is not in the enum`);
   }
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     for (const key of Array.isArray(schema.required) ? schema.required : []) {
-      if (!(key in value)) errors.push(`${at}.${key}: wajib ada`);
+      if (!(key in value)) errors.push(`${at}.${key}: required`);
     }
     if (schema.properties && typeof schema.properties === 'object') {
       for (const [key, child] of Object.entries(schema.properties)) {
@@ -690,9 +728,9 @@ async function delegateWithSchema(task, base, schema) {
   let result = await require('./modern_loop').run(task, base);
   let output = String(result?.output || result?.error || '');
   let parsed = parseJsonOutput(output);
-  let errors = schema ? (parsed.ok ? validateSchema(parsed.value, schema) : [parsed.error || 'JSON tidak valid']) : [];
+  let errors = schema ? (parsed.ok ? validateSchema(parsed.value, schema) : [parsed.error || 'invalid JSON']) : [];
   if (schema && errors.length) {
-    const correction = `${task}\n\nOutput sebelumnya tidak memenuhi skema. Balas HANYA JSON valid tanpa markdown, sesuai skema ini:\n${JSON.stringify(schema)}\n\nError validasi:\n${errors.slice(0, 8).join('\n')}\n\nOutput sebelumnya:\n${output.slice(0, 4000)}`;
+    const correction = `${task}\n\nThe previous output did not match the schema. Reply with valid JSON only, no markdown, matching this schema:\n${JSON.stringify(schema)}\n\nValidation errors:\n${errors.slice(0, 8).join('\n')}\n\nPrevious output:\n${output.slice(0, 4000)}`;
     result = await require('./modern_loop').run(correction, {
       ...base,
       maxSteps: Math.min(4, Math.max(2, Number(base.maxSteps) || 4)),
@@ -700,7 +738,7 @@ async function delegateWithSchema(task, base, schema) {
     });
     output = String(result?.output || result?.error || '');
     parsed = parseJsonOutput(output);
-    errors = parsed.ok ? validateSchema(parsed.value, schema) : [parsed.error || 'JSON tidak valid'];
+    errors = parsed.ok ? validateSchema(parsed.value, schema) : [parsed.error || 'invalid JSON'];
   }
   return { result, output, parsed, errors, schema };
 }
@@ -710,15 +748,15 @@ async function delegateTask(args, ctx) {
     return delegateParallel(args, ctx);
   }
   const task = String(args.task || args.prompt || '').trim();
-  if (!task) throw new Error('task wajib diisi.');
+  if (!task) throw new Error('task is required.');
   const custom = args.agent ? require('./agents').get(args.agent, ctx) : null;
-  if (args.agent && !custom) throw new Error(`Agent tidak ditemukan: ${args.agent}`);
+  if (args.agent && !custom) throw new Error(`Agent not found: ${args.agent}`);
   const parentContext = String(args.context || '').trim();
   const schema = schemaFor(args);
   const base = {
     ...ctx,
     history: parentContext
-      ? [{ role: 'assistant', content: `[KONTEKS DARI PARENT — jangan ulang pekerjaan ini]\n${parentContext.slice(0, 6000)}` }]
+      ? [{ role: 'assistant', content: `[PARENT CONTEXT — do not repeat this work]\n${parentContext.slice(0, 6000)}` }]
       : [],
     maxSteps: Math.max(1, Math.min(20, Number(args.max_steps) || custom?.maxSteps || (custom ? 10 : 8))),
     isSubagent: true,
@@ -729,7 +767,7 @@ async function delegateTask(args, ctx) {
   };
   const delegated = await delegateWithSchema(task, base, schema);
   const result = delegated.result;
-  const output = delegated.output || 'Subagent tidak menghasilkan output.';
+  const output = delegated.output || 'Subagent produced no output.';
   const meta = [
     result.steps?.length ? `steps=${result.steps.length}` : '',
     result.savedFiles?.length ? `files=${result.savedFiles.slice(0, 12).join(', ')}` : '',
@@ -746,7 +784,7 @@ async function delegateParallel(args, ctx) {
   const tasks = Array.isArray(args.tasks)
     ? args.tasks
     : String(args.task || '').split(/\n+/).map((line) => line.replace(/^[-*\d.\s]+/, '').trim()).filter(Boolean);
-  if (tasks.length < 2) throw new Error('Minimal dua task untuk delegasi paralel.');
+  if (tasks.length < 2) throw new Error('At least two tasks are required for parallel delegation.');
   const parallel = require('./parallel');
   const result = await parallel.runTasks(tasks, {
     ...ctx,
@@ -759,7 +797,7 @@ async function delegateParallel(args, ctx) {
 async function jobCreate(args, ctx) {
   const delegation = require('./delegation');
   const prompt = String(args.prompt || args.task || '').trim();
-  if (!prompt) throw new Error('prompt wajib diisi.');
+  if (!prompt) throw new Error('prompt is required.');
   const result = delegation.enqueue(prompt, {
     workspace: ctx.workspace,
     model: args.model || ctx.model,
@@ -772,7 +810,7 @@ async function jobCreate(args, ctx) {
   if (!result.ok) throw new Error(result.error);
   if (args.wait === true || args.wait === 'true') {
     const done = await delegation.runJob(result.job.id, ctx);
-    return `${done.ok ? 'Job selesai' : 'Job gagal'}: ${result.job.id}\n${String(done.result?.output || done.error || '').slice(0, 4000)}`;
+    return `${done.ok ? 'Job complete' : 'Job failed'}: ${result.job.id}\n${String(done.result?.output || done.error || '').slice(0, 4000)}`;
   }
   return `Job dibuat: ${result.job.id} (${result.job.state})`;
 }
@@ -790,7 +828,7 @@ function engineRecover() {
 function jobList(args = {}) {
   const jobs = require('./job_store');
   const items = jobs.list({ limit: Number(args.limit) || 20, state: args.state });
-  if (!items.length) return 'Tidak ada job.';
+  if (!items.length) return 'No jobs.';
   return items.map((job) => `${job.id} · ${job.state} · ${job.type} · ${job.title}`).join('\n');
 }
 
@@ -810,9 +848,9 @@ function jobCancel(args) {
 function jobResult(args = {}) {
   const jobs = require('./job_store');
   const id = String(args.job_id || args.id || '').trim();
-  if (!id) throw new Error('job_id wajib diisi.');
+  if (!id) throw new Error('job_id is required.');
   const job = jobs.get(id);
-  if (!job) throw new Error(`Job tidak ditemukan: ${id}`);
+  if (!job) throw new Error(`Job not found: ${id}`);
   return JSON.stringify({
     id: job.id,
     state: job.state,
@@ -827,7 +865,7 @@ function jobResult(args = {}) {
 
 function jobTranscript(args) {
   const items = require('./delegation').transcript(args.job_id || args.id, Number(args.limit) || 50);
-  if (!items.length) return 'Transcript kosong.';
+  if (!items.length) return 'Transcript is empty.';
   return items.map((item) => `${item.type || ''} ${item.tool || ''} ${String(item.result || item.output || item.error || '').slice(0, 300)}`).join('\n');
 }
 
@@ -846,7 +884,7 @@ function kanbanAdd(args, ctx = {}) {
 function kanbanList(args = {}) {
   const board = require('./kanban').board();
   const cards = board.cards.filter((card) => !args.column || card.column === args.column);
-  if (!cards.length) return 'Kanban kosong.';
+  if (!cards.length) return 'Kanban is empty.';
   return cards.map((card) => `${card.id} · ${card.column} · ${card.title}`).join('\n');
 }
 
@@ -858,13 +896,13 @@ function kanbanReview(args) {
 
 async function batchRun(args, ctx = {}) {
   const tasks = Array.isArray(args.tasks) ? args.tasks : String(args.prompt || args.task || '').split(/\n+/).filter(Boolean);
-  if (!tasks.length) throw new Error('tasks wajib diisi.');
+  if (!tasks.length) throw new Error('tasks is required.');
   const result = await require('./batch').run(tasks, {
     concurrency: Number(args.concurrency) || 2,
     workspace: args.workspace || ctx.workspace,
     maxSteps: Number(args.max_steps) || 5,
   });
-  if (!result.ok) throw new Error(result.error || 'Batch gagal.');
+  if (!result.ok) throw new Error(result.error || 'Batch failed.');
   return `Batch ${result.runId}: ${result.passed}/${result.total} lulus\n${result.results.map((item) => `${item.ok ? 'OK' : 'FAIL'} ${String(item.output || item.error || '').slice(0, 500)}`).join('\n')}`;
 }
 
@@ -878,7 +916,7 @@ function replayTool(args = {}) {
 
 function replayForkTool(args = {}) {
   const id = String(args.id || args.job_id || '').trim();
-  if (!id) throw new Error('id job wajib diisi.');
+  if (!id) throw new Error('job id is required.');
   const result = require('./replay').fork(id, { step: args.step, prompt: args.prompt, title: args.title });
   if (!result.ok) throw new Error(result.error);
   return `Fork job: ${result.job.id} · dari ${result.from} step ${result.step ?? '-'}${result.warning ? `\n${result.warning}` : ''}`;
@@ -940,14 +978,14 @@ function blackboardTool(args = {}, ctx = {}) {
     if (!result.ok) throw new Error(result.error);
     return board.format(result.task);
   }
-  if (action === 'run') return board.run(args.id, { ...ctx, workspace: args.workspace || workspace(ctx) }).then((result) => result.ok ? board.format(result.task) : (result.error || 'Blackboard run gagal.'));
+  if (action === 'run') return board.run(args.id, { ...ctx, workspace: args.workspace || workspace(ctx) }).then((result) => result.ok ? board.format(result.task) : (result.error || 'Blackboard run failed.'));
   const tasks = board.list({ status: args.status, limit: Number(args.limit) || 50 });
   return board.formatList(tasks);
 }
 
 async function blackboardRunTool(args = {}, ctx = {}) {
   const result = await require('./blackboard').run(args.id, { ...ctx, workspace: args.workspace || workspace(ctx), maxSteps: args.max_steps });
-  if (!result.ok) throw new Error(result.error || 'Blackboard run gagal.');
+  if (!result.ok) throw new Error(result.error || 'Blackboard run failed.');
   return require('./blackboard').format(result.task || require('./blackboard').get(args.id));
 }
 
@@ -962,7 +1000,7 @@ async function benchmarkTool(args = {}, ctx = {}) {
   if (action === 'compare') return JSON.stringify(benchmark.compare(benchmark.load(args.baseline), benchmark.load(args.id)), null, 2);
   if (action === 'baseline') {
     const saved = benchmark.saveBaseline(args.id);
-    if (!saved.ok) throw new Error(saved.error || 'Baseline gagal disimpan.');
+    if (!saved.ok) throw new Error(saved.error || 'Failed to save the baseline.');
     return `Baseline: ${saved.id}`;
   }
   return benchmark.format(benchmark.load(args.id));
@@ -978,10 +1016,10 @@ function policyCheckTool(args = {}, ctx = {}) {
 
 function calculator(args) {
   const expression = String(args.expression || args.input || '').trim();
-  if (!expression) throw new Error('expression wajib diisi.');
+  if (!expression) throw new Error('expression is required.');
   const plugins = require('../tools/plugin_loader').loadPlugins();
   if (plugins.calculator) return String(plugins.calculator.run(expression));
-  if (!/^[\d\s+\-*/().%^]+$/.test(expression)) throw new Error('Ekspresi tidak aman.');
+  if (!/^[\d\s+\-*/().%^]+$/.test(expression)) throw new Error('Unsafe expression.');
   return String(Function(`"use strict"; return (${expression.replace(/\^/g, '**')});`)());
 }
 
@@ -999,7 +1037,7 @@ async function appendFile(args, ctx) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, review.content, 'utf8');
   try { require('./repo_map').updateFile(file, ctx); } catch {}
-  return `File ditambahkan: ${rel(file, ctx)} (+${content.length} karakter) · checkpoint ${saved.id}`;
+  return `File appended: ${rel(file, ctx)} (+${content.length} characters) · checkpoint ${saved.id}`;
 }
 
 async function prependFile(args, ctx) {
@@ -1012,21 +1050,21 @@ async function prependFile(args, ctx) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, review.content, 'utf8');
   try { require('./repo_map').updateFile(file, ctx); } catch {}
-  return `File ditambahkan di awal: ${rel(file, ctx)} (+${content.length} karakter) · checkpoint ${saved.id}`;
+  return `File prepended: ${rel(file, ctx)} (+${content.length} characters) · checkpoint ${saved.id}`;
 }
 
 async function deleteFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
-  if (!fs.existsSync(file)) throw new Error(`File tidak ada: ${args.path}`);
-  if (fs.statSync(file).isDirectory()) throw new Error('Gunakan remove_dir untuk folder.');
+  if (!fs.existsSync(file)) throw new Error(`File does not exist: ${args.path}`);
+  if (fs.statSync(file).isDirectory()) throw new Error('Use remove_dir for folders.');
   const before = fs.readFileSync(file, 'utf8');
   const review = await reviewMutation(file, before, '', `delete ${rel(file, ctx)}`, ctx);
   const saved = checkpoints.create(file, `delete ${rel(file, ctx)}`, { turnId: ctx.turnId });
   if (!review.content) fs.unlinkSync(file);
   else fs.writeFileSync(file, review.content, 'utf8');
   try { require('./repo_map').updateFile(file, ctx); } catch {}
-  return `${review.content ? 'File diubah sebagian' : 'File dihapus'}: ${rel(file, ctx)} · checkpoint ${saved.id}`;
+  return `${review.content ? 'File partially changed' : 'File deleted'}: ${rel(file, ctx)} · checkpoint ${saved.id}`;
 }
 
 function moveFile(args, ctx) {
@@ -1034,7 +1072,7 @@ function moveFile(args, ctx) {
   const to = safePath(args.to || args.destination, ctx);
   assertSkillWritable(from);
   assertSkillWritable(to);
-  if (!fs.existsSync(from)) throw new Error(`Sumber tidak ada: ${args.from || args.source || args.path}`);
+  if (!fs.existsSync(from)) throw new Error(`Source does not exist: ${args.from || args.source || args.path}`);
   checkpoints.create(from, `move ${rel(from, ctx)}`, { turnId: ctx.turnId });
   checkpoints.create(to, `move ${fs.existsSync(to) ? 'overwrite ' : ''}${rel(to, ctx)}`, { turnId: ctx.turnId });
   fs.mkdirSync(path.dirname(to), { recursive: true });
@@ -1046,7 +1084,7 @@ function copyFile(args, ctx) {
   const from = safePath(args.from || args.source || args.path, ctx);
   const to = safePath(args.to || args.destination, ctx);
   assertSkillWritable(to);
-  if (!fs.existsSync(from)) throw new Error(`Sumber tidak ada: ${args.from || args.source || args.path}`);
+  if (!fs.existsSync(from)) throw new Error(`Source does not exist: ${args.from || args.source || args.path}`);
   checkpoints.create(to, `copy ${fs.existsSync(to) ? 'overwrite ' : ''}${rel(to, ctx)}`, { turnId: ctx.turnId });
   fs.mkdirSync(path.dirname(to), { recursive: true });
   fs.copyFileSync(from, to);
@@ -1077,7 +1115,7 @@ function checkpointTree(dir, ctx) {
 function removeDir(args, ctx) {
   const dir = safePath(args.path, ctx);
   assertSkillWritable(dir);
-  if (!fs.existsSync(dir)) throw new Error(`Folder tidak ada: ${args.path}`);
+  if (!fs.existsSync(dir)) throw new Error(`Folder does not exist: ${args.path}`);
   if (!fs.statSync(dir).isDirectory()) throw new Error(`Bukan folder: ${args.path}`);
   if (!args.recursive) {
     fs.rmdirSync(dir);
@@ -1138,7 +1176,7 @@ function hashFile(args, ctx) {
 function replaceInFiles(args, ctx) {
   const query = String(args.query || '');
   const replacement = String(args.replacement == null ? '' : args.replacement);
-  if (!query) throw new Error('query wajib diisi.');
+  if (!query) throw new Error('query is required.');
   const dir = safePath(args.path || '.', ctx);
   const changed = [];
   walk(dir, 8, (full, entry) => {
@@ -1156,13 +1194,13 @@ function replaceInFiles(args, ctx) {
     fs.writeFileSync(full, content.split(query).join(replacement), 'utf8');
     changed.push(rel(full, ctx));
   }, ctx);
-  return changed.length ? `Diubah (${changed.length}):\n${changed.join('\n')}` : 'Tidak ada file yang cocok.';
+  return changed.length ? `Changed (${changed.length}):\n${changed.join('\n')}` : 'No matching files.';
 }
 
 
 async function runScript(args, ctx) {
   const file = safePath(args.path, ctx);
-  if (!fs.existsSync(file)) throw new Error(`Script tidak ada: ${args.path}`);
+  if (!fs.existsSync(file)) throw new Error(`Script does not exist: ${args.path}`);
   const ext = path.extname(file).toLowerCase();
   const commands = {
     '.js': [process.execPath, [file]],
@@ -1171,12 +1209,13 @@ async function runScript(args, ctx) {
     '.py': ['python3', [file]],
   };
   const command = commands[ext];
-  if (!command) throw new Error(`Ekstensi script tidak didukung: ${ext}`);
-  const docker = !ctx.fullAccess && sandbox.backend() === 'docker';
+  if (!command) throw new Error(`Unsupported script extension: ${ext}`);
+  const docker = !ctx.fullAccess && await sandbox.backendAsync() === 'docker';
   const scriptPath = docker ? path.basename(file) : file;
   const executable = docker && command[0] === process.execPath ? 'node' : command[0];
   const scriptArgs = command[1].map((item) => (item === file ? scriptPath : item));
   const shellCommand = [executable, ...scriptArgs].map(sandbox.quote).join(' ');
+  workspaceGuard.assertCommand(shellCommand, ctx);
   const timeout = commandTimeoutMs(shellCommand, args.timeout);
   const result = await sandbox.run(shellCommand, {
     cwd: path.dirname(file),
@@ -1186,7 +1225,7 @@ async function runScript(args, ctx) {
     onOutput: ctx.onToolOutput,
   });
   const output = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
-  const summary = `exit=${result.code == null ? 'signal' : result.code}${result.killed ? ' (timeout/cancel)' : ''} [${result.backend}]\n${cap(output || '(tidak ada output)', 12000)}`;
+  const summary = `exit=${result.code == null ? 'signal' : result.code}${result.killed ? ' (timeout/cancel)' : ''} [${result.backend}]\n${cap(output || '(no output)', 12000)}`;
   if (result.killed || result.code !== 0) {
     const error = new Error(summary);
     error.exitCode = result.code;
@@ -1197,22 +1236,22 @@ async function runScript(args, ctx) {
 
 async function which(args) {
   const name = String(args.name || args.command || '').trim();
-  if (!name) throw new Error('name wajib diisi.');
+  if (!name) throw new Error('name is required.');
   try {
     const { stdout } = await execFileAsync('which', [name], { timeout: 5000 });
-    return stdout.trim() || `${name} tidak ditemukan`;
+    return stdout.trim() || `${name} not found`;
   } catch {
-    return `${name} tidak ditemukan`;
+    return `${name} not found`;
   }
 }
 
 function envGet(args) {
   const names = Array.isArray(args.names) ? args.names : [args.name].filter(Boolean);
-  if (!names.length) throw new Error('name/names wajib diisi.');
+  if (!names.length) throw new Error('name/names is required.');
   return names.map((name) => {
     const key = String(name);
     const value = process.env[key];
-    if (value == null) return `${key}=<tidak ada>`;
+    if (value == null) return `${key}=<missing>`;
     if (/key|token|secret|password|passwd/i.test(key)) return `${key}=<redacted>`;
     return `${key}=${value}`;
   }).join('\n');
@@ -1235,7 +1274,7 @@ async function diskUsage() {
     const { stdout } = await execFileAsync('df', ['-h'], { timeout: 5000 });
     return cap(stdout, 12000);
   } catch (err) {
-    return `df gagal: ${err.message}`;
+    return `df failed: ${err.message}`;
   }
 }
 
@@ -1245,26 +1284,26 @@ async function processList(args) {
     const { stdout } = await execFileAsync('ps', ['-eo', 'pid,comm,args', '--sort=-%cpu'], { timeout: 5000 });
     return cap(stdout.split('\n').slice(0, limit + 1).join('\n'), 12000);
   } catch (err) {
-    return `ps gagal: ${err.message}`;
+    return `ps failed: ${err.message}`;
   }
 }
 
 function killProcess(args) {
   const pid = Number(args.pid);
-  if (!Number.isInteger(pid) || pid <= 0) throw new Error('pid tidak valid.');
+  if (!Number.isInteger(pid) || pid <= 0) throw new Error('invalid pid.');
   process.kill(pid, args.signal || 'SIGTERM');
   return `Sinyal ${args.signal || 'SIGTERM'} dikirim ke PID ${pid}.`;
 }
 
 async function portCheck(args) {
   const port = Number(args.port);
-  if (!port) throw new Error('port wajib diisi.');
+  if (!port) throw new Error('port is required.');
   try {
     const { stdout } = await execFileAsync('ss', ['-ltn'], { timeout: 5000 });
     const lines = stdout.split('\n').filter((line) => line.includes(`:${port}`));
-    return lines.length ? lines.join('\n') : `Tidak ada listener di port ${port}.`;
+    return lines.length ? lines.join('\n') : `No listener on port ${port}.`;
   } catch (err) {
-    return `port check gagal: ${err.message}`;
+    return `port check failed: ${err.message}`;
   }
 }
 
@@ -1291,26 +1330,26 @@ function gitAdd(args, ctx) {
 
 function gitCommit(args, ctx) {
   const message = String(args.message || '').trim();
-  if (!message) throw new Error('message wajib diisi.');
+  if (!message) throw new Error('message is required.');
   return gitCommand(args, ctx, ['commit', '-m', message]);
 }
 
 function gitCheckout(args, ctx) {
   const ref = String(args.ref || args.branch || '').trim();
-  if (!ref) throw new Error('ref/branch wajib diisi.');
+  if (!ref) throw new Error('ref/branch is required.');
   return gitCommand(args, ctx, ['checkout', ref]);
 }
 
 function gitStash(args, ctx) {
   const action = String(args.action || 'list');
   const allowed = ['list', 'push', 'pop', 'apply', 'drop'];
-  if (!allowed.includes(action)) throw new Error(`action harus: ${allowed.join(', ')}`);
+  if (!allowed.includes(action)) throw new Error(`action must be: ${allowed.join(', ')}`);
   return gitCommand(args, ctx, action === 'list' ? ['stash', 'list'] : ['stash', action]);
 }
 
 async function extractLinks(args) {
   const url = String(args.url || '').trim();
-  if (!/^https?:\/\//i.test(url)) throw new Error('URL harus http/https.');
+  if (!/^https?:\/\//i.test(url)) throw new Error('URL must use http/https.');
   const html = await require('../tools/browser_service').fetchRaw(url);
   const links = [];
   const regex = /href=["']([^"'#]+)["']/gi;
@@ -1320,17 +1359,17 @@ async function extractLinks(args) {
       links.push(new URL(match[1], url).href);
     } catch {}
   }
-  return links.length ? Array.from(new Set(links)).join('\n') : 'Tidak ada link.';
+  return links.length ? Array.from(new Set(links)).join('\n') : 'No links.';
 }
 
 async function downloadFile(args, ctx) {
   const url = String(args.url || '').trim();
-  if (!/^https?:\/\//i.test(url)) throw new Error('URL harus http/https.');
+  if (!/^https?:\/\//i.test(url)) throw new Error('URL must use http/https.');
   const file = safePath(args.path, ctx);
   const response = await fetch(url);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.length > 20 * 1024 * 1024) throw new Error('File terlalu besar (>20 MB).');
+  if (buffer.length > 20 * 1024 * 1024) throw new Error('File is too large (>20 MB).');
   checkpoints.create(file, `download ${rel(file, ctx)}`, { turnId: ctx.turnId });
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, buffer);
@@ -1339,7 +1378,7 @@ async function downloadFile(args, ctx) {
 
 async function httpRequest(args) {
   const url = String(args.url || '').trim();
-  if (!/^https?:\/\//i.test(url)) throw new Error('URL harus http/https.');
+  if (!/^https?:\/\//i.test(url)) throw new Error('URL must use http/https.');
   const method = String(args.method || 'GET').toUpperCase();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1000, Number(args.timeout) || 15000));
@@ -1360,7 +1399,7 @@ async function httpRequest(args) {
 
 function memoryList(args) {
   const items = memory.loadMemory().long;
-  if (!items.length) return 'Memory jangka panjang kosong.';
+  if (!items.length) return 'Long-term memory is empty.';
   return items.slice(-Math.min(100, Number(args.limit) || 30)).map((item) =>
     `${item.id || '-'} · ${item.type || 'fact'} · ${String(item.content || '').slice(0, 300)}`
   ).join('\n');
@@ -1368,11 +1407,11 @@ function memoryList(args) {
 
 function memoryDelete(args) {
   const id = String(args.id || '').trim();
-  if (!id) throw new Error('id wajib diisi.');
+  if (!id) throw new Error('id is required.');
   const file = path.join(ROOT, 'memory', 'long_term.json');
   const items = JSON.parse(fs.readFileSync(file, 'utf8'));
   const next = items.filter((item) => String(item.id) !== id);
-  if (next.length === items.length) throw new Error(`Memory tidak ditemukan: ${id}`);
+  if (next.length === items.length) throw new Error(`Memory not found: ${id}`);
   fs.writeFileSync(file, JSON.stringify(next, null, 2));
   return `Memory dihapus: ${id}`;
 }
@@ -1381,7 +1420,7 @@ function todoUpdate(args, ctx) {
   const todos = ctx.state?.todos || [];
   const id = String(args.id);
   const target = todos.find((todo) => String(todo.id) === id);
-  if (!target) throw new Error(`Todo tidak ditemukan: ${id}`);
+  if (!target) throw new Error(`Todo not found: ${id}`);
   if (args.status) target.status = args.status;
   if (args.content) target.content = String(args.content);
   if (ctx.state) ctx.state.todos = todos;
@@ -1403,12 +1442,12 @@ function skillDelete(args) {
   }
   const result = require('./skill_store').archive(args.name || args.id || args.slug, 'skill_delete_tool');
   if (!result.ok) throw new Error(result.error);
-  return `Skill diarsipkan: ${result.archived} (bisa dipulihkan dengan /curator restore)`;
+  return `Skill archived: ${result.archived} (restore with /curator restore)`;
 }
 
 function skillSearch(args) {
   const items = skills.search(args.query, Math.min(50, Number(args.limit) || 20));
-  if (!items.length) return 'Tidak ada skill yang cocok.';
+  if (!items.length) return 'No matching skills.';
   return items.map((skill) => `- ${skill.slug}: ${skill.description}`).join('\n');
 }
 
@@ -1433,7 +1472,7 @@ function skillBundleList() {
 function skillBundleView(args) {
   const result = skills.bundleSkills(args.name);
   if (!result.ok) throw new Error(result.error);
-  if (!result.skills.length) return `Bundle ${result.bundle.name} tidak punya skill yang terpasang.`;
+  if (!result.skills.length) return `Bundle ${result.bundle.name} has no installed skills.`;
   return result.skills.map((skill) => `# ${skill.name}\n${skill.body}`).join('\n\n---\n\n');
 }
 
@@ -1473,7 +1512,7 @@ function scratchCleanup(args, ctx = {}) {
 function scratchStatus(args, ctx = {}) {
   const turnId = ctx.state?.turnId || ctx.turnId;
   const result = require('./workspace_scratch').status(turnId, ctx.workspace);
-  if (!result.exists) return 'Scratch turn ini kosong.';
+  if (!result.exists) return 'This scratch turn is empty.';
   return `Scratch: ${result.dir}\nkeep=${result.keep}\nfiles:\n${result.files.join('\n') || '(none)'}`;
 }
 
@@ -1498,7 +1537,7 @@ function projectList() {
 
 function projectInfo(args) {
   const project = args.id ? projects.get(args.id) : projects.active();
-  if (!project) return `Project tidak ditemukan: ${args.id || '(aktif)'}`;
+  if (!project) return `Project not found: ${args.id || '(active)'}`;
   return [
     `id: ${project.id}`,
     `name: ${project.name}`,
@@ -1548,7 +1587,7 @@ function projectDelete(args) {
 
 function clarify(args, ctx) {
   const question = String(args.question || args.text || '').trim();
-  if (!question) throw new Error('question wajib diisi.');
+  if (!question) throw new Error('question is required.');
   if (ctx.state) ctx.state.clarification = question;
   return `PERTANYAAN UNTUK USER: ${question}`;
 }
@@ -1561,7 +1600,7 @@ function uuid() {
 function randomValue(args) {
   const min = Number(args.min) || 0;
   const max = Number(args.max) || 100;
-  if (max <= min) throw new Error('max harus lebih besar dari min.');
+  if (max <= min) throw new Error('max must be greater than min.');
   if (args.integer !== false) return String(Math.floor(Math.random() * (max - min + 1)) + min);
   return String(Math.random() * (max - min) + min);
 }
@@ -1589,7 +1628,7 @@ function jsonFormat(args) {
 
 function regexTest(args) {
   const pattern = String(args.pattern || '');
-  if (!pattern) throw new Error('pattern wajib diisi.');
+  if (!pattern) throw new Error('pattern is required.');
   const flags = String(args.flags || 'g').replace(/[^gimsuy]/g, '');
   const regex = new RegExp(pattern, flags);
   const text = String(args.text || '');
@@ -1599,7 +1638,7 @@ function regexTest(args) {
     matches.push({ match: match[0], index: match.index, groups: match.slice(1) });
     if (!regex.global) break;
   }
-  return matches.length ? JSON.stringify(matches, null, 2) : 'Tidak ada match.';
+  return matches.length ? JSON.stringify(matches, null, 2) : 'No matches.';
 }
 
 function diffText(args) {
@@ -1663,7 +1702,7 @@ function cacheClear() {
 }
 
 function guardrailStats(args, ctx) {
-  if (!ctx.state?.guard) return 'Guardrail belum aktif.';
+  if (!ctx.state?.guard) return 'Guardrail is not active.';
   const guardrails = require('./guardrails');
   return JSON.stringify(guardrails.stats(ctx.state.guard), null, 2);
 }
@@ -1674,14 +1713,14 @@ function termux() {
 
 function ttsTool(args) {
   const text = String(args.text || args.content || '').trim();
-  if (!text) throw new Error('text wajib diisi.');
+  if (!text) throw new Error('text is required.');
   const ok = termux().speak(text, { lang: args.lang || 'id', rate: args.rate || '1.0', pitch: args.pitch || '1.0' });
-  return ok ? `TTS: "${text}"` : 'TTS gagal. Pastikan Termux:API terpasang.';
+  return ok ? `TTS: "${text}"` : 'TTS failed. Make sure Termux:API is installed.';
 }
 
 function batteryStatus() {
   const battery = termux().getBattery();
-  return battery ? JSON.stringify(battery, null, 2) : 'Battery tidak tersedia.';
+  return battery ? JSON.stringify(battery, null, 2) : 'Battery is not available.';
 }
 
 function deviceInfo() {
@@ -1689,45 +1728,45 @@ function deviceInfo() {
 }
 
 function clipboardGet() {
-  return termux().getClipboard() || '(clipboard kosong)';
+  return termux().getClipboard() || '(empty clipboard)';
 }
 
 function clipboardSet(args) {
   const text = String(args.text || args.content || '');
-  return termux().setClipboard(text) ? 'Clipboard diperbarui.' : 'Gagal set clipboard.';
+  return termux().setClipboard(text) ? 'Clipboard updated.' : 'Failed to set clipboard.';
 }
 
 function notify(args) {
   const title = String(args.title || 'Exelyn Babu');
   const content = String(args.content || args.text || '');
-  return termux().notify(title, content, { sound: Boolean(args.sound) }) ? 'Notifikasi terkirim.' : 'Gagal kirim notifikasi.';
+  return termux().notify(title, content, { sound: Boolean(args.sound) }) ? 'Notification sent.' : 'Failed to send notification.';
 }
 
 function vibrate(args) {
-  return termux().vibrate(Number(args.duration) || 500) ? 'Getar dikirim.' : 'Getar gagal.';
+  return termux().vibrate(Number(args.duration) || 500) ? 'Vibration sent.' : 'Vibration failed.';
 }
 
 async function deviceLocation() {
   const loc = await termux().getLocation();
-  return loc ? JSON.stringify(loc, null, 2) : 'Lokasi tidak tersedia.';
+  return loc ? JSON.stringify(loc, null, 2) : 'Location is not available.';
 }
 
 function smsList(args) {
   const items = termux().getSMS({ limit: Math.min(50, Number(args.limit) || 10), type: args.type || 'inbox' });
-  return items.length ? JSON.stringify(items, null, 2) : 'Tidak ada SMS.';
+  return items.length ? JSON.stringify(items, null, 2) : 'No SMS.';
 }
 
 function smsSend(args) {
   const number = String(args.number || '').trim();
   const message = String(args.message || '').trim();
-  if (!number || !message) throw new Error('number dan message wajib diisi.');
-  return termux().sendSMS(number, message) ? `SMS dikirim ke ${number}.` : 'Gagal kirim SMS.';
+  if (!number || !message) throw new Error('number and message are required.');
+  return termux().sendSMS(number, message) ? `SMS sent to ${number}.` : 'Failed to send SMS.';
 }
 
 async function takePhoto(args, ctx) {
   const output = safePath(args.path || `output/foto_${Date.now()}.jpg`, ctx);
   fs.mkdirSync(path.dirname(output), { recursive: true });
-  return termux().takePicture(output, Number(args.camera) || 0) ? `Foto tersimpan: ${rel(output, ctx)}` : 'Gagal ambil foto.';
+  return termux().takePicture(output, Number(args.camera) || 0) ? `Photo saved: ${rel(output, ctx)}` : 'Failed to take the photo.';
 }
 
 async function telegramPhoto(args, ctx) {
@@ -1736,7 +1775,7 @@ async function telegramPhoto(args, ctx) {
     chatId: args.chat_id || args.chatId,
     caption: args.caption || 'Foto dari Exelyn Babu',
   });
-  if (!result.ok) throw new Error(`Gagal kirim foto ke Telegram: ${result.error || 'semua target gagal'}`);
+  if (!result.ok) throw new Error(`Failed to send photo to Telegram: ${result.error || 'all targets failed'}`);
   return `Foto terkirim ke Telegram (${result.results.length} chat).`;
 }
 
@@ -1745,14 +1784,14 @@ async function photoToTelegram(args, ctx) {
   fs.mkdirSync(path.dirname(output), { recursive: true });
   const captured = termux().takePicture(output, Number(args.camera) || 0);
   if (!captured || !fs.existsSync(output) || fs.statSync(output).size === 0) {
-    throw new Error('Gagal ambil foto. Pastikan Termux:API dan izin kamera aktif, lalu coba lagi.');
+    throw new Error('Failed to take the photo. Make sure Termux:API and camera permission are active, then try again.');
   }
   const result = await require('./autonomy/telegram').sendPhoto(output, {
     chatId: args.chat_id || args.chatId,
     caption: args.caption || 'Foto dari Exelyn Babu',
   });
   if (!result.ok) {
-    throw new Error(`Foto tersimpan di ${rel(output, ctx)} tetapi gagal dikirim ke Telegram: ${result.error || 'semua target gagal'}`);
+    throw new Error(`Photo saved at ${rel(output, ctx)} but failed to send to Telegram: ${result.error || 'all targets failed'}`);
   }
   return `Foto tersimpan: ${rel(output, ctx)} · terkirim ke Telegram (${result.results.length} chat).`;
 }
@@ -1760,8 +1799,8 @@ async function photoToTelegram(args, ctx) {
 
 async function mcpList() {
   const result = await mcp.listTools();
-  if (result.missing) return `MCP belum dikonfigurasi. Buat ${result.file} (contoh: mcp.json.example).`;
-  if (!result.servers.length) return `Tidak ada MCP server di ${result.file}.`;
+  if (result.missing) return `MCP is not configured. Create ${result.file} (example: mcp.json.example).`;
+  if (!result.servers.length) return `No MCP servers in ${result.file}.`;
   const lines = [`MCP server: ${result.servers.join(', ')}`];
   for (const tool of result.tools) {
     if (tool.error) {
@@ -1775,7 +1814,7 @@ async function mcpList() {
 
 async function mcpHealth() {
   const result = await mcp.health();
-  if (result.missing) return `MCP belum dikonfigurasi. Buat ${result.file}.`;
+  if (result.missing) return `MCP is not configured. Create ${result.file}.`;
   const lines = [`MCP health: ${result.servers.length} server`];
   for (const server of result.servers) {
     lines.push(`- ${server.server} [${server.transport}] ${server.ok ? 'OK' : 'ERROR'} · ${server.tools} tool · ${server.latencyMs}ms${server.readOnly ? ' · read-only' : ''}${server.error ? ` · ${server.error}` : ''}`);
@@ -1794,7 +1833,7 @@ async function mcpCall(args) {
 function toolSearch(args, ctx = {}) {
   const capabilities = require('./capabilities');
   const query = String(args.query || args.q || '').trim();
-  if (!query) throw new Error('query wajib diisi.');
+  if (!query) throw new Error('query is required.');
   const limit = Math.max(1, Math.min(30, Number(args.limit) || 10));
   const entries = capabilities.search(query, {
     limit,
@@ -1805,16 +1844,16 @@ function toolSearch(args, ctx = {}) {
     if (!ctx.state.discoveredTools) ctx.state.discoveredTools = new Set();
     for (const entry of entries) ctx.state.discoveredTools.add(entry.name);
   }
-  if (!entries.length) return `Tidak ada tool yang cocok untuk: ${query}`;
+  if (!entries.length) return `No matching tools for: ${query}`;
   return [
-    `Tool untuk "${query}" (${entries.length}):`,
+    `Tools for "${query}" (${entries.length}):`,
     ...entries.map((entry) => {
       const tool = get(entry.name);
       const readOnly = (tool?.risk || entry.risk || 'read') === 'read';
       return `- ${entry.name} [${entry.toolset}/${entry.risk}; ${readOnly ? 'read-only' : 'mutating'}] ${entry.description} Argumen: ${entry.args}`;
     }),
     '',
-    'Gunakan tool_describe untuk schema lengkap, lalu tool_call untuk memanggil satu atau beberapa tool dalam batch. Tool yang dipilih juga akan tersedia langsung di langkah berikutnya.',
+    'Use tool_describe for the full schema, then tool_call to invoke one or more tools in a batch. The selected tool will also be available directly on the next step.',
   ].join('\n');
 }
 
@@ -1824,10 +1863,10 @@ function toolDescribe(args = {}) {
   if (!names.length && args.query) {
     names = capabilities.search(String(args.query), { limit: 8, kinds: ['tool', 'mcp'], includeSkills: false }).map((entry) => entry.name);
   }
-  if (!names.length) throw new Error('name, names, atau query wajib diisi.');
+  if (!names.length) throw new Error('name, names, or query is required.');
   const described = names.slice(0, 20).map((name) => {
     const tool = get(name);
-    if (!tool) return { name, found: false, error: 'Tool tidak ditemukan.' };
+    if (!tool) return { name, found: false, error: 'Tool not found.' };
     return {
       name: tool.name,
       found: true,
@@ -1866,7 +1905,7 @@ function normalizeToolCalls(args = {}) {
 
 async function toolCall(args = {}, ctx = {}) {
   const calls = normalizeToolCalls(args);
-  if (!calls.length) throw new Error('calls wajib berisi minimal satu {name, arguments}.');
+  if (!calls.length) throw new Error('calls must contain at least one {name, arguments}.');
   const scoped = {
     ...ctx,
     tools: [...new Set([...(Array.isArray(ctx.tools) ? ctx.tools : []), ...calls.map((call) => call.name)])],
@@ -1875,13 +1914,13 @@ async function toolCall(args = {}, ctx = {}) {
   for (const call of calls) {
     const tool = get(call.name);
     if (!tool) {
-      results.push({ name: call.name, ok: false, error: 'Tool tidak ditemukan.' });
+      results.push({ name: call.name, ok: false, error: 'Tool not found.' });
       continue;
     }
     const normalized = normalizeToolArgs(call.name, call.arguments);
     const missing = (REQUIRED_ARGS[call.name] || []).filter((key) => normalized[key] === undefined || normalized[key] === null || normalized[key] === '');
     if (missing.length) {
-      results.push({ name: call.name, ok: false, error: `Argumen wajib belum ada: ${missing.join(', ')}. Tool tidak dijalankan.` });
+      results.push({ name: call.name, ok: false, error: `Missing required arguments: ${missing.join(', ')}. Tool was not executed.` });
       continue;
     }
     try {
@@ -1920,10 +1959,10 @@ function capabilityProfile(args = {}) {
   if (name) {
     const result = capabilities.setProfile(name);
     if (!result.ok) throw new Error(result.error);
-    return `Profile capability aktif: ${result.profile}`;
+    return `Capability profile active: ${result.profile}`;
   }
   return [
-    `Profile aktif: ${capabilities.activeProfile()}`,
+    `Active profile: ${capabilities.activeProfile()}`,
     ...capabilities.profiles().map((item) => `- ${item.id}: ${item.description}`),
   ].join('\n');
 }
@@ -3071,6 +3110,15 @@ async function execute(name, args, ctx = {}) {
     return normalized[key] === undefined || normalized[key] === null || normalized[key] === '';
   });
   if (missing.length) throw new Error(`Argumen wajib belum ada untuk ${name}: ${missing.join(', ')}. Tool tidak dijalankan.`);
+  const readTool = ['list_files', 'read_file', 'search_files'].includes(name);
+  const created = (Array.isArray(ctx.state?.savedFiles) && ctx.state.savedFiles.length > 0) || Boolean(ctx.state?.workspaceTouched);
+  const initialWorkspace = ctx.workspaceState || workspaceState.inspect(ctx);
+  if (readTool && ctx.creationMode && initialWorkspace.empty && !created) {
+    throw new Error(`Empty workspace: ${initialWorkspace.root}. Do not ${name}; there are no files to read yet. Start a new project with write_file (package.json, README.md, or the entrypoint), then continue.`);
+  }
+  if (name === 'list_files' && initialWorkspace.empty && ctx.state?.emptyWorkspaceListed && !created) {
+    throw new Error(`Workspace sudah dikonfirmasi kosong: ${initialWorkspace.root}. Jangan list ulang; buat file dengan write_file atau laporkan blocker.`);
+  }
   const security = require('./security_analyzer').analyze(name, normalized, ctx);
   if (!ctx.securityApproved && security.risk === 'HIGH' && !ctx.fullAccess && ctx.allowHighRisk !== true) {
     if (typeof ctx.approve !== 'function') throw new Error(`Aksi berisiko tinggi diblokir: ${security.summary}`);

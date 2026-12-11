@@ -36,7 +36,7 @@ function lastEditStep(state = {}) {
     const step = steps[index];
     if (!step || step.status !== 'done') continue;
     if (EDIT_TOOLS.has(step.role)) return index;
-    if (step.role === 'run_command' && /^File ditulis:/i.test(String(step.summary || ''))) return index;
+    if (step.role === 'run_command' && /^File written:/i.test(String(step.summary || ''))) return index;
   }
   return -1;
 }
@@ -52,7 +52,7 @@ function hasVerificationAfterEdit(state = {}) {
   return (state.observations || []).some((item) => item
     && Number(item.step) > editIndex + 1
     && item.tool === 'verify'
-    && /^Verifikasi lulus/i.test(String(item.result || '')));
+    && /^Verification passed/i.test(String(item.result || '')));
 }
 
 function isCodingMutation(request, state = {}, ctx = {}) {
@@ -79,7 +79,7 @@ function commandResult(bin, args, cwd) {
   return {
     ok: result.status === 0,
     status: result.status,
-    output: output || (result.error ? result.error.message : '(tidak ada output)'),
+    output: output || (result.error ? result.error.message : '(no output)'),
   };
 }
 
@@ -105,7 +105,7 @@ function commandResultAsync(bin, args, cwd) {
     child.on('close', (status) => {
       clearTimeout(timer);
       const output = [stdout, stderr].filter(Boolean).join('\n').trim();
-      resolve({ ok: status === 0, status, output: output || '(tidak ada output)' });
+      resolve({ ok: status === 0, status, output: output || '(no output)' });
     });
   });
 }
@@ -234,24 +234,24 @@ function repairHint(result) {
   const type = typeMatch ? typeMatch[1] : '';
   const hints = [];
   if (/['"]bytes['"] object has no attribute ['"]encode['"]/i.test(text)) {
-    hints.push('Nilai itu sudah bytes; jangan panggil .encode(). Pakai langsung, atau decode() kalau butuh str.');
+    hints.push('That value is already bytes; do not call .encode(). Use it directly, or decode() when you need str.');
   }
   if (/EOFError|input\(\)|stdin/i.test(text)) {
-    hints.push('Program menunggu input. Deteksi stdin non-TTY, sediakan argumen/default, atau ubah loop input agar bisa diuji.');
+    hints.push('The program is waiting for input. Detect non-TTY stdin, provide arguments or a default, or change the input loop so it can be tested.');
   }
   if (/ModuleNotFoundError|ImportError|command not found/i.test(text)) {
-    hints.push('Dependency/perintah tidak ada. Cek manifest, install dependency yang benar, atau ganti import/perintah.');
+    hints.push('A dependency or command is missing. Check the manifest, install the correct dependency, or replace the import/command.');
   }
   if (/SyntaxError|IndentationError/i.test(text)) {
-    hints.push('Perbaiki sintaks/indentasi di file dan baris yang ditunjuk, lalu jalankan ulang.');
+    hints.push('Fix the syntax or indentation at the indicated file and line, then rerun.');
   }
   if (/FileNotFoundError|No such file or directory/i.test(text)) {
-    hints.push('Path salah atau file belum dibuat. Cek path relatif terhadap workspace dan buat file yang hilang.');
+    hints.push('The path is wrong or the file does not exist yet. Check the path relative to the workspace and create the missing file.');
   }
   if (/timeout|timed out|ETIMEDOUT|\(timeout\/cancel\)/i.test(text)) {
-    hints.push('Perintah menggantung. Jangan ulangi perintah yang sama: cek input/stdin/loop, tambahkan timeout atau argumen non-interaktif, lalu jalankan ulang setelah kode diperbaiki.');
+    hints.push('The command is hanging. Do not repeat it: inspect input/stdin/loops, add a timeout or non-interactive arguments, then rerun after fixing the code.');
   }
-  if (!hints.length) hints.push('Baca error, ubah file/argumen yang menjadi akar masalah, lalu jalankan ulang. Jangan ulangi perintah yang sama.');
+  if (!hints.length) hints.push('Read the error, change the file or arguments at the root cause, then rerun. Do not repeat the same command.');
   return {
     file: fileLine ? fileLine[1] : '',
     line: fileLine ? fileLine[2] : '',
@@ -265,7 +265,7 @@ function repairText(result) {
   return [
     info.file ? `Target: ${info.file}${info.line ? `:${info.line}` : ''}` : '',
     info.type ? `Error: ${info.type}` : '',
-    `Perbaikan: ${info.hint}`,
+    `Fix: ${info.hint}`,
   ].filter(Boolean).join('\n');
 }
 
@@ -280,9 +280,9 @@ function codingGatePrecheck(state, ctx, request) {
         ok: false,
         kind: 'coding',
         message: [
-          'TASK CODING BELUM MENGUBAH FILE APA PUN.',
-          'Jangan menjawab final dari hasil audit/read saja. Pilih file target, tulis atau edit kode sekarang, lalu jalankan verifikasi.',
-          'Jangan membaca seluruh repo; cukup file yang relevan dengan task.',
+          'THE CODING TASK HAS NOT CHANGED ANY FILE YET.',
+          'Do not answer final from an audit or read alone. Choose the target file, write or edit the code now, then run verification.',
+          'Do not read the whole repository; only read files relevant to the task.',
         ].join('\n'),
       },
     };
@@ -293,7 +293,7 @@ function codingGatePrecheck(state, ctx, request) {
       result: {
         ok: false,
         kind: 'coding',
-        message: `File kode sudah berubah (${files.join(', ')}) tetapi belum ada tool edit yang sukses. Tulis perubahan lewat write_file/edit_file.`,
+        message: `Code files changed (${files.join(', ')}) but no edit tool has succeeded yet. Write the change with write_file/edit_file.`,
       },
     };
   }
@@ -304,9 +304,9 @@ function codingGatePrecheck(state, ctx, request) {
         ok: false,
         kind: 'coding',
         message: [
-          `KODE SUDAH DIEDIT (${files.join(', ')}) TETAPI BELUM DIVERIFIKASI.`,
-          'Jalankan verifikasi sekarang: syntax check, test, atau jalankan script yang berubah. Jangan menjawab final sebelum perintah verifikasi berhasil.',
-          'Jika verifikasi gagal, baca traceback, perbaiki file, lalu jalankan ulang.',
+          `CODE WAS EDITED (${files.join(', ')}) BUT NOT VERIFIED.`,
+          'Run verification now: syntax check, test, or run the changed script. Do not answer final before the verification command succeeds.',
+          'If verification fails, read the traceback, fix the file, then rerun.',
         ].join('\n'),
       },
     };
@@ -319,11 +319,11 @@ function syntaxFailure(syntax) {
     ok: false,
     kind: 'coding',
     message: [
-      `KODE MASIH ERROR: ${syntax.file}`,
-      `Perintah: ${syntax.command}`,
+      `CODE STILL HAS AN ERROR: ${syntax.file}`,
+      `Command: ${syntax.command}`,
       repairText(syntax.output),
       syntax.output,
-      'Perbaiki sekarang, lalu jalankan verifikasi ulang. Jangan final selama file ini masih error.',
+      'Fix it now, then rerun verification. Do not answer final while this file still has an error.',
     ].join('\n'),
   };
 }
@@ -350,13 +350,13 @@ function buildPromptBlock(state, ctx, request) {
   const facts = projectFacts(ctx);
   const verify = facts.verifyCommands.length
     ? facts.verifyCommands.join('; ')
-    : 'belum terdeteksi — gunakan python3 <file>, node <file>, atau test project yang relevan';
+    : 'not detected — use python3 <file>, node <file>, or the relevant project test';
   return [
     '## CODING CONTEXT',
     `Workspace: ${facts.workspace}`,
-    `Changed code: ${files.length ? files.join(', ') : '(belum ada — tulis kode dulu, jangan audit terus)'}`,
+    `Changed code: ${files.length ? files.join(', ') : '(none yet — write code first; do not keep auditing)'}`,
     `Verify commands: ${verify}`,
-    'Aturan coding: baca maksimal file yang relevan, lalu edit. Setelah edit wajib jalankan verifikasi. Jika error, baca traceback (file:line), perbaiki akar masalah, lalu jalankan ulang. Jangan final sebelum verifikasi lulus.',
+    'Coding rules: read only the relevant files, then edit. After an edit, run verification. If it fails, read the traceback (file:line), fix the root cause, and rerun. Do not answer final before verification passes.',
   ].join('\n');
 }
 

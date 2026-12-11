@@ -70,7 +70,7 @@ test('judge skips the extra LLM call when verification already passed', () => {
   };
   assert.equal(judge.hasPassingVerification(state), true);
   assert.equal(judge.shouldEvaluate(state, {}), false);
-  const failedLater = { ...state, observations: [...state.observations, { tool: 'verify', result: 'Verifikasi gagal: npm test (exit 1)' }] };
+  const failedLater = { ...state, observations: [...state.observations, { tool: 'verify', result: 'Verification failed: npm test (exit 1)' }] };
   assert.equal(judge.hasPassingVerification(failedLater), false);
   const previous = process.env.EXELYN_JUDGE_FAST;
   process.env.EXELYN_JUDGE_FAST = '0';

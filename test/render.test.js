@@ -440,7 +440,7 @@ test('write_file cards show the written code without expanding', () => {
       content: '{"path":"warung.py","content":"print(42)\\n"}',
       toolArgs: { path: 'warung.py', content: 'print(42)\n' },
       toolStatus: 'done',
-      result: 'File ditulis: warung.py',
+      result: 'File written: warung.py',
       durationMs: 8,
     },
     80,

@@ -573,6 +573,20 @@ function skillSearchText(skill) {
   ].join(' ');
 }
 
+const bm25Stats = new WeakMap();
+
+function bm25StatsFor(item, textFor) {
+  let stats = bm25Stats.get(item);
+  if (!stats) {
+    const tokens = String(textFor(item) || '').toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 2);
+    const tf = new Map();
+    for (const word of tokens) tf.set(word, (tf.get(word) || 0) + 1);
+    stats = { tokens, tf, length: tokens.length };
+    bm25Stats.set(item, stats);
+  }
+  return stats;
+}
+
 function bm25Rank(items, query, textFor, options = {}) {
   const words = [...new Set(String(query || '').toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 2))];
   if (!words.length) {
@@ -580,7 +594,7 @@ function bm25Rank(items, query, textFor, options = {}) {
       (b.quality || 0) - (a.quality || 0) || (b.uses || 0) - (a.uses || 0) || a.name.localeCompare(b.name)
     );
   }
-  const docs = items.map((item) => ({ item, tokens: String(textFor(item) || '').toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 2) }));
+  const docs = items.map((item) => ({ item, ...bm25StatsFor(item, textFor) }));
   const df = new Map();
   for (const doc of docs) {
     for (const word of new Set(doc.tokens)) df.set(word, (df.get(word) || 0) + 1);
@@ -591,8 +605,7 @@ function bm25Rank(items, query, textFor, options = {}) {
   const b = 0.75;
   return docs
     .map((doc) => {
-      const tf = new Map();
-      for (const word of doc.tokens) tf.set(word, (tf.get(word) || 0) + 1);
+      const tf = doc.tf;
       let score = 0;
       for (const word of words) {
         let count = tf.get(word) || 0;
@@ -623,6 +636,10 @@ function bm25Rank(items, query, textFor, options = {}) {
     .sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name))
     .slice(0, Math.max(1, Number(options.limit) || 20))
     .map((item) => item.item);
+}
+
+function warm() {
+  try { bm25Rank(list(), 'warmup', skillSearchText, { limit: 1 }); } catch {}
 }
 
 function recommend(query, limit = 8) {
@@ -1234,6 +1251,7 @@ module.exports = {
   recommend,
   recommendText,
   bm25Rank,
+  warm,
   visible,
   promptVisible,
   triggered,
