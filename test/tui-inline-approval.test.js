@@ -89,7 +89,7 @@ test('rejecting inline approval keeps the card in chat as denied', async () => {
   assert.equal(app.state.messages.at(-1).approval.status, 'denied');
 });
 
-test('guardrail and other agent-only events never reach the transcript', () => {
+test('guardrail and other agent-only events reach a compact activity card', () => {
   const app = createApp();
 
   app.handleAgentEvent({ type: 'guardrail', kind: 'steer', message: 'ulangi tool yang sama' });
@@ -98,7 +98,12 @@ test('guardrail and other agent-only events never reach the transcript', () => {
   app.handleAgentEvent({ type: 'todo_gate' });
   app.handleAgentEvent({ type: 'diagnostics', ok: false, diagnostics: [] });
 
-  assert.equal(app.state.messages.length, 0);
+  assert.equal(app.state.messages.length, 1);
+  const activity = app.state.messages[0];
+  assert.equal(activity.role, 'activity');
+  assert.match(activity.content, /steer/);
+  assert.match(activity.content, /judge menolak/);
+  assert.match(activity.content, /verifikasi gagal/);
 });
 
 

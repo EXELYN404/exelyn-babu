@@ -210,7 +210,13 @@ async function runCommand(args, ctx) {
     if (inCwd || inCommand) throw new Error(`Skill ${path.basename(dir)} terkunci. Buka lock lewat /curator unlock.`);
   }
   const timeout = commandTimeoutMs(command, args.timeout);
-  const result = await sandbox.run(command, { cwd, timeout, ctx, fullAccess: Boolean(ctx.fullAccess) });
+  const result = await sandbox.run(command, {
+    cwd,
+    timeout,
+    ctx,
+    fullAccess: Boolean(ctx.fullAccess),
+    onOutput: ctx.onToolOutput,
+  });
   const body = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
   const summary = `exit=${result.code == null ? 'signal' : result.code}${result.signal ? ` signal=${result.signal}` : ''}${result.killed ? ' (timeout/cancel)' : ''} [${result.backend}]\n${cap(body || '(tidak ada output)', 10000)}`;
   if (result.killed || result.code !== 0) {
@@ -999,7 +1005,13 @@ async function runScript(args, ctx) {
   const scriptArgs = command[1].map((item) => (item === file ? scriptPath : item));
   const shellCommand = [executable, ...scriptArgs].map(sandbox.quote).join(' ');
   const timeout = commandTimeoutMs(shellCommand, args.timeout);
-  const result = await sandbox.run(shellCommand, { cwd: path.dirname(file), timeout, ctx, fullAccess: Boolean(ctx.fullAccess) });
+  const result = await sandbox.run(shellCommand, {
+    cwd: path.dirname(file),
+    timeout,
+    ctx,
+    fullAccess: Boolean(ctx.fullAccess),
+    onOutput: ctx.onToolOutput,
+  });
   const output = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
   const summary = `exit=${result.code == null ? 'signal' : result.code}${result.killed ? ' (timeout/cancel)' : ''} [${result.backend}]\n${cap(output || '(tidak ada output)', 12000)}`;
   if (result.killed || result.code !== 0) {

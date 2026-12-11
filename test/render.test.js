@@ -499,3 +499,60 @@ test('outside-workspace approval does not offer always-allow', () => {
   });
   assert.deepEqual(actions.map((action) => action.id), ['approve', 'reject']);
 });
+
+test('activity messages show internal agent events live', () => {
+  const activity = {
+    role: 'activity',
+    content: '· judge lolos\n✓ verifikasi lulus',
+    lines: ['· judge lolos', '✓ verifikasi lulus'],
+    streaming: true,
+    ts: Date.now(),
+  };
+  const frame = renderFrame(baseState({ messages: [activity] }), { cols: 100, rows: 32 });
+  assertFrame(frame, 100, 32);
+  const plain = stripAnsi(frame.lines.join('\n'));
+  assert.match(plain, /activity/);
+  assert.match(plain, /judge lolos/);
+  assert.match(plain, /verifikasi lulus/);
+});
+
+test('running tool cards show elapsed time and a live placeholder', () => {
+  const TuiRenderer = require('../ui/TuiRenderer');
+  const lines = TuiRenderer.renderToolCard(
+    {
+      role: 'tool',
+      name: 'list_files',
+      content: '{"path":"."}',
+      toolArgs: { path: '.' },
+      toolStatus: 'running',
+      startedAt: Date.now() - 2400,
+      result: '',
+    },
+    80,
+    { spinner: 0 }
+  );
+  const plain = stripAnsi(lines.join('\n'));
+  assert.match(plain, /live/);
+  assert.match(plain, /berjalan/);
+});
+
+test('read_file cards highlight source code with syntax colors', () => {
+  const TuiRenderer = require('../ui/TuiRenderer');
+  const lines = TuiRenderer.renderToolCard(
+    {
+      role: 'tool',
+      name: 'read_file',
+      content: '{"path":"contoh.py"}',
+      toolArgs: { path: 'contoh.py' },
+      toolStatus: 'done',
+      result: 'def halo():\n    return "hai"',
+      durationMs: 5,
+    },
+    80,
+    { spinner: 0 }
+  );
+  const raw = lines.join('\n');
+  const plain = stripAnsi(raw);
+  assert.match(plain, /def halo/);
+  assert.notEqual(raw, plain);
+});

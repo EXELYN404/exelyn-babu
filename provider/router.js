@@ -128,6 +128,21 @@ for (const provider of registry.list()) {
   if (!MODEL_CHOICES[provider.id]) MODEL_CHOICES[provider.id] = [provider.defaultModel];
 }
 
+const MODEL_FALLBACK_LIMIT = 3;
+
+function isModelFallbackError(err) {
+  const message = String(err && err.message ? err.message : err || '');
+  return /respons stream kosong|respons kosong|response kosong|finish_reason=length|reasoning kehabisan token|NATIVE_UNSUPPORTED|HTTP (?:400|404|410|422)|model.*(?:not found|unsupported|invalid|end of life)/i.test(message);
+}
+
+function modelCandidates(providerName, primary, role) {
+  const first = primary || resolveModel(providerName, role);
+  const choices = MODEL_CHOICES[providerName] || [];
+  return [first, ...choices.filter((model) => model && model !== first)]
+    .filter(Boolean)
+    .slice(0, MODEL_FALLBACK_LIMIT);
+}
+
 function getModel(role) {
   return resolveModel(currentProvider(), role);
 }
@@ -182,20 +197,31 @@ async function call(prompt, options = {}) {
   const tryProvider = async (providerName, attempt, timeoutMs) => {
     const p = providerModule(providerName);
     const requested = explicitModel(options);
-    const model = requested && providerName === provider
+    const primary = requested && providerName === provider
       ? requested
       : resolveModel(providerName, options.role);
+    const models = modelCandidates(providerName, primary, options.role);
+    let lastError;
 
-    const opts = { ...options, model, timeoutMs: timeoutMs || requestTimeout(options), totalTimeoutMs: options.totalTimeoutMs || timeoutMs || requestTimeout(options) };
-    const cachePayload = { prompt, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature };
-    const cached = promptCache.get('call', providerName, model, cachePayload, opts);
-    if (cached != null) return cached;
-    if (debugEnabled()) {
-      console.log(`[router] Attempt ${attempt}/6 via ${providerName}, model: ${redactSecrets(model)}`);
+    for (const model of models) {
+      const opts = { ...options, model, timeoutMs: timeoutMs || requestTimeout(options), totalTimeoutMs: options.totalTimeoutMs || timeoutMs || requestTimeout(options) };
+      const cachePayload = { prompt, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature };
+      const cached = promptCache.get('call', providerName, model, cachePayload, opts);
+      if (cached != null) return cached;
+      if (debugEnabled()) {
+        console.log(`[router] Attempt ${attempt}/6 via ${providerName}, model: ${redactSecrets(model)}`);
+      }
+      try {
+        const result = await p.call(prompt, opts);
+        promptCache.set('call', providerName, model, cachePayload, result, opts);
+        return result;
+      } catch (err) {
+        lastError = err;
+        if (!isModelFallbackError(err)) throw err;
+        if (debugEnabled()) console.log(`[router] ${providerName}/${model} gagal: ${safeErrorMessage(err).slice(0, 60)}, coba model lain...`);
+      }
     }
-    const result = await p.call(prompt, opts);
-    promptCache.set('call', providerName, model, cachePayload, result, opts);
-    return result;
+    throw lastError;
   };
 
   const keyed = [provider, ...(FALLBACK_ORDER[provider] || [])]
@@ -266,13 +292,16 @@ async function stream(prompt, options = {}, onToken) {
       failures.push({ provider: candidate, error: new Error('Fallback deadline habis') });
       break;
     }
-    try {
-      quota.record(candidate);
-      const p = providerModule(candidate);
-      const requested = explicitModel(options);
-      const model = requested && candidate === provider
-        ? requested
-        : resolveModel(candidate, options.role);
+    const p = providerModule(candidate);
+    const requested = explicitModel(options);
+    const primary = requested && candidate === provider
+      ? requested
+      : resolveModel(candidate, options.role);
+    const models = modelCandidates(candidate, primary, options.role);
+    let lastError;
+    quota.record(candidate);
+    for (const model of models) {
+      if (emitted) break;
       const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)) };
       const cachePayload = { prompt, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature };
       const cached = promptCache.get('stream', candidate, model, cachePayload, opts);
@@ -280,23 +309,28 @@ async function stream(prompt, options = {}, onToken) {
         emit(cached);
         return cached;
       }
-      if (!p.stream) {
-        const result = await p.call(prompt, opts);
-        for (const word of result.split(' ')) {
-          emit(word + ' ');
-          await new Promise((resolve) => setTimeout(resolve, 20));
+      try {
+        if (!p.stream) {
+          const result = await p.call(prompt, opts);
+          for (const word of result.split(' ')) {
+            emit(word + ' ');
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          promptCache.set('stream', candidate, model, cachePayload, result, opts);
+          return result;
         }
+        const result = await p.stream(prompt, opts, emit);
         promptCache.set('stream', candidate, model, cachePayload, result, opts);
         return result;
+      } catch (err) {
+        lastError = err;
+        if (!isModelFallbackError(err)) break;
+        if (debugEnabled()) console.log(`[router] stream ${candidate}/${model} gagal: ${safeErrorMessage(err).slice(0, 60)}, coba model lain...`);
       }
-      const result = await p.stream(prompt, opts, emit);
-      promptCache.set('stream', candidate, model, cachePayload, result, opts);
-      return result;
-    } catch (err) {
-      failures.push({ provider: candidate, error: err });
-      if (emitted) break;
-      if (debugEnabled()) console.log(`[router] stream ${candidate} gagal: ${safeErrorMessage(err).slice(0, 60)}`);
     }
+    if (lastError) failures.push({ provider: candidate, error: lastError });
+    if (emitted) break;
+    if (debugEnabled()) console.log(`[router] stream ${candidate} gagal: ${safeErrorMessage(lastError).slice(0, 60)}`);
   }
 
   throw new Error(`Semua provider gagal. ${failures.length ? failureSummary(failures) : 'Cek API key dan koneksi internet.'}`);
@@ -354,22 +388,29 @@ async function chat(messages, options = {}) {
     if (remaining <= 0) break;
     const module = providerModule(candidate);
     const requested = explicitModel(options);
-    const model = requested && candidate === provider
+    const primary = requested && candidate === provider
       ? requested
       : resolveModel(candidate, options.role);
-    const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)) };
-    const cachePayload = { messages, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature, toolChoice: options.toolChoice, tools: options.tools || null };
-    const cacheOptions = { ...opts, cacheTools: true };
-    const cached = promptCache.get('chat', candidate, model, cachePayload, cacheOptions);
-    if (cached != null) return cached;
-    try {
-      quota.record(candidate);
-      const result = await withDeadline(module.chat(messages, opts), Math.min(remaining, requestTimeout(options)));
-      promptCache.set('chat', candidate, model, cachePayload, result, cacheOptions);
-      return result;
-    } catch (err) {
-      failures.push({ provider: candidate, error: err });
+    const models = modelCandidates(candidate, primary, options.role);
+    let lastError;
+    quota.record(candidate);
+    for (const model of models) {
+      const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)) };
+      const cachePayload = { messages, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature, toolChoice: options.toolChoice, tools: options.tools || null };
+      const cacheOptions = { ...opts, cacheTools: true };
+      const cached = promptCache.get('chat', candidate, model, cachePayload, cacheOptions);
+      if (cached != null) return cached;
+      try {
+        const result = await withDeadline(module.chat(messages, opts), Math.min(remaining, requestTimeout(options)));
+        promptCache.set('chat', candidate, model, cachePayload, result, cacheOptions);
+        return result;
+      } catch (err) {
+        lastError = err;
+        if (!isModelFallbackError(err)) break;
+        if (debugEnabled()) console.log(`[router] chat ${candidate}/${model} gagal: ${safeErrorMessage(err).slice(0, 60)}, coba model lain...`);
+      }
     }
+    if (lastError) failures.push({ provider: candidate, error: lastError });
   }
   const lastError = failures.at(-1)?.error || null;
   const error = new Error(`Semua provider native gagal. ${failures.length ? failureSummary(failures) : 'Tidak ada provider yang merespons.'}`);
@@ -402,42 +443,51 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
     if (remaining <= 0) break;
     const module = providerModule(candidate);
     const requested = explicitModel(options);
-    const model = requested && candidate === provider
+    const primary = requested && candidate === provider
       ? requested
       : resolveModel(candidate, options.role);
-    try {
-      const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)) };
-      const cachePayload = { messages, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature, toolChoice: options.toolChoice, tools: options.tools || null };
-      const cacheOptions = { ...opts, cacheTools: true };
-      const cached = promptCache.get('chatStream', candidate, model, cachePayload, cacheOptions);
-      if (cached != null) {
-        if (cached.content && typeof onDelta === 'function') {
-          try { onDelta(cached.content); } catch {}
+    const models = candidate === 'nvidia'
+      ? [primary]
+      : modelCandidates(candidate, primary, options.role);
+    let lastError;
+    quota.record(candidate);
+    for (const model of models) {
+      try {
+        const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)) };
+        const cachePayload = { messages, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature, toolChoice: options.toolChoice, tools: options.tools || null };
+        const cacheOptions = { ...opts, cacheTools: true };
+        const cached = promptCache.get('chatStream', candidate, model, cachePayload, cacheOptions);
+        if (cached != null) {
+          if (cached.content && typeof onDelta === 'function') {
+            try { onDelta(cached.content); } catch {}
+          }
+          return cached;
         }
-        return cached;
-      }
-      quota.record(candidate);
-      let result;
-      if (typeof module.chatStream === 'function') {
-        result = await module.chatStream(messages, opts, onDelta, onReset);
-      } else {
-        result = await module.chat(messages, opts);
-        if (result?.content && typeof onDelta === 'function') {
+        let result;
+        if (typeof module.chatStream === 'function') {
+          result = await module.chatStream(messages, opts, onDelta, onReset);
+        } else {
+          result = await module.chat(messages, opts);
+          if (result?.content && typeof onDelta === 'function') {
+            try {
+              onDelta(result.content);
+            } catch {}
+          }
+        }
+        promptCache.set('chatStream', candidate, model, cachePayload, result, cacheOptions);
+        return result;
+      } catch (err) {
+        lastError = err;
+        if (typeof onReset === 'function') {
           try {
-            onDelta(result.content);
+            onReset();
           } catch {}
         }
-      }
-      promptCache.set('chatStream', candidate, model, cachePayload, result, cacheOptions);
-      return result;
-    } catch (err) {
-      failures.push({ provider: candidate, error: err });
-      if (typeof onReset === 'function') {
-        try {
-          onReset();
-        } catch {}
+        if (!isModelFallbackError(err)) break;
+        if (debugEnabled()) console.log(`[router] chatStream ${candidate}/${model} gagal: ${safeErrorMessage(err).slice(0, 60)}, coba model lain...`);
       }
     }
+    if (lastError) failures.push({ provider: candidate, error: lastError });
   }
   const lastError = failures.at(-1)?.error || null;
   const error = new Error(`Semua provider native gagal. ${failures.length ? failureSummary(failures) : 'Tidak ada provider yang merespons.'}`);

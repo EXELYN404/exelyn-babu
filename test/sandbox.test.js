@@ -49,3 +49,25 @@ test('sandbox kills a hanging process group at the timeout', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('sandbox streams command output while the process is running', async () => {
+  const previous = process.env.EXELYN_SANDBOX;
+  process.env.EXELYN_SANDBOX = 'process';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-sandbox-stream-'));
+  const chunks = [];
+  try {
+    const result = await sandbox.run('printf "satu\n"; printf "dua\n" >&2', {
+      cwd: dir,
+      timeout: 5000,
+      onOutput: (chunk, stream) => chunks.push({ chunk, stream }),
+    });
+    assert.equal(result.code, 0);
+    assert.match(chunks.map((item) => item.chunk).join(''), /satu/);
+    assert.ok(chunks.some((item) => item.stream === 'stdout'));
+    assert.ok(chunks.some((item) => item.stream === 'stderr' && /dua/.test(item.chunk)));
+  } finally {
+    if (previous == null) delete process.env.EXELYN_SANDBOX;
+    else process.env.EXELYN_SANDBOX = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

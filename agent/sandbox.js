@@ -60,8 +60,18 @@ function run(command, options = {}) {
     let stderr = '';
     let killed = false;
     const append = (current, chunk) => (current.length < 20000 ? current + chunk.toString() : current);
-    child.stdout.on('data', (chunk) => { stdout = append(stdout, chunk); });
-    child.stderr.on('data', (chunk) => { stderr = append(stderr, chunk); });
+    const emit = (chunk, stream) => {
+      if (typeof options.onOutput !== 'function') return;
+      try { options.onOutput(chunk.toString(), stream); } catch {}
+    };
+    child.stdout.on('data', (chunk) => {
+      stdout = append(stdout, chunk);
+      emit(chunk, 'stdout');
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr = append(stderr, chunk);
+      emit(chunk, 'stderr');
+    });
     const killTree = (signal) => {
       if (!child.pid) return;
       try {
