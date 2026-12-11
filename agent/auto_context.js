@@ -190,15 +190,17 @@ function discover(input, ctx = {}) {
   const explicit = explicitFiles(text);
   if (!query.length && !explicit.length) return { changed: false, text: '', files: [], chars: 0 };
   const compact = Boolean(ctx.autoContextCompact);
+  let webTask = false;
+  try { webTask = require('./web_quality').isWebTask(text); } catch {}
   const limits = {
-    files: compact ? 2 : MAX_FILES,
+    files: compact ? (webTask ? 3 : 2) : (webTask ? Math.max(MAX_FILES, 6) : MAX_FILES),
     maxChars: compact ? 3000 : MAX_CHARS,
     maxFileChars: compact ? 1400 : MAX_FILE_CHARS,
   };
   if (explicit.length && !explicit.some((file) => fs.existsSync(path.resolve(root, file))) && /\b(?:buat|buatkan|bikin|bikinkan|create|write|tulis|tuliskan)\b/i.test(text)) {
     return { changed: false, text: '', files: [], chars: 0 };
   }
-  const codeHint = /\b(?:file|fungsi|function|class|module|api|route|endpoint|login|auth|token|database|db|test|error|bug|dependency|package|script|command|terminal|repo|workspace|kode|code)\b/i.test(text);
+  const codeHint = webTask || /\b(?:file|fungsi|function|class|module|api|route|endpoint|login|auth|token|database|db|test|error|bug|dependency|package|script|command|terminal|repo|workspace|kode|code)\b/i.test(text);
   if (!explicit.length && query.length < 2 && !codeHint) return { changed: false, text: '', files: [], chars: 0 };
   if (!explicit.length && !codeHint && text.length < 40 && /^(?:halo|hai|hi|hello|hey|pagi|siang|sore|malam|apa kabar|terima kasih|thanks|makasih|ok|siap)\b/i.test(text)) {
     return { changed: false, text: '', files: [], chars: 0 };
@@ -245,11 +247,17 @@ function discover(input, ctx = {}) {
       .sort((a, b) => b.score - a.score)
       .slice(0, limits.files);
     const block = buildBlock(selected, root, query, limits);
+    let web = null;
+    if (webTask) {
+      try { web = require('./web_quality').contextBlock(root, text); } catch {}
+    }
+    const textBlock = [block, web?.text || ''].filter(Boolean).join('\n\n');
+    const files = [...new Set([...selected.map((item) => item.path), ...((web && web.files) || [])])];
     return {
-      changed: Boolean(block),
-      text: block,
-      files: selected.map((item) => item.path),
-      chars: block.length,
+      changed: Boolean(textBlock),
+      text: textBlock,
+      files,
+      chars: textBlock.length,
     };
   });
 }

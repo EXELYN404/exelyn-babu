@@ -123,9 +123,10 @@ async function llmSummary(dropped, ctx, cfg) {
   if (!cfg.llm || ctx.fast) return '';
   const chars = dropped.reduce((sum, message) => sum + messageChars(message), 0);
   if (chars < cfg.llmMinChars) return '';
+  const taskFrame = ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : '';
   const prompt = `Ringkas percakapan agent berikut agar sesi bisa dilanjutkan tanpa membaca ulang semua pesan lama.
 
-Pertahankan:
+${taskFrame ? `TASK FRAME (jangan diubah):\n${taskFrame}\n\n` : ''}Pertahankan:
 - tujuan dan permintaan user yang masih aktif
 - keputusan, batasan, dan preferensi user
 - file yang dibuat/diubah dan path penting
@@ -207,9 +208,10 @@ async function condense(messages, ctx = {}) {
     source = cached.source || source;
   }
   const beforeCondense = totalChars(active);
+  const taskFrame = ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : '';
   const summaryMessage = {
     role: 'system',
-    content: `${summary}\n\n[KONDENSASI ${parts.dropped.length} pesan lama; ${chars} karakter -> ${summary.length} karakter]`,
+    content: `${summary}${taskFrame ? `\n\n${taskFrame}` : ''}\n\n[KONDENSASI ${parts.dropped.length} pesan lama; ${chars} karakter -> ${summary.length} karakter]`,
     condensed: true,
   };
   const next = [parts.system, summaryMessage, ...parts.prefix, ...parts.tail].filter(Boolean);

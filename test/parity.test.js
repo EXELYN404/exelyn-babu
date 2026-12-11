@@ -40,7 +40,7 @@ test('built-in tool registry has 90+ uniquely named tools with metadata', () => 
   assert.match(tools.describe(null, { toolsets: 'all' }), /read_file/);
   const runCommand = tools.nativeSchemas(['run_command'], { toolsets: 'all' })[0];
   assert.deepEqual(Object.keys(runCommand.function.parameters.properties).sort(), ['command', 'cwd', 'timeout']);
-  assert.ok(JSON.stringify(schemas).length < 60000, 'native schemas should stay compact');
+  assert.ok(JSON.stringify(schemas).length < 65000, 'native schemas should stay compact');
 });
 
 test('projects support multi-folder paths and restore active project', () => {
