@@ -103,7 +103,6 @@ const MODEL_CHOICES = {
     'nvidia/nemotron-3.5-bolt-e4b',
     'nvidia/nemotron-3.5-super-vl-120b-a12b',
     'nvidia/nemotron-3-ultra-550b-a55b',
-    'meta/llama-3.3-70b-instruct',
   ],
   groq: [
     'llama-3.3-70b-versatile',

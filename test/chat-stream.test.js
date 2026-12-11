@@ -65,3 +65,23 @@ test('mergeToolCalls keeps separate calls at their index', () => {
   assert.equal(calls[0].function.name, 'read_file');
   assert.equal(calls[1].function.arguments, '{"path":"."}');
 });
+
+test('stream accumulator captures reasoning deltas and finish reason', () => {
+  const acc = createAccumulator();
+  acc.push(sse({ choices: [{ delta: { reasoning_content: 'cek dulu' }, finish_reason: null }] }));
+  acc.push(sse({ choices: [{ delta: { content: 'jawaban' }, finish_reason: 'stop' }] }));
+  const result = acc.finish();
+  assert.equal(result.reasoning_content, 'cek dulu');
+  assert.equal(result.content, 'jawaban');
+  assert.equal(result.finish_reason, 'stop');
+  assert.equal(result.message.reasoning_content, 'cek dulu');
+});
+
+test('stream accumulator captures NVIDIA reasoning-only chunks', () => {
+  const acc = createAccumulator();
+  acc.push(sse({ choices: [{ delta: { reasoning: 'langkah satu' } }] }));
+  acc.push(sse({ choices: [{ delta: { reasoning_content: ' langkah dua' } }] }));
+  const result = acc.finish();
+  assert.equal(result.reasoning_content, 'langkah satu langkah dua');
+  assert.equal(result.content, null);
+});
