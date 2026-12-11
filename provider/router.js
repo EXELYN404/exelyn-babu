@@ -132,15 +132,21 @@ const MODEL_FALLBACK_LIMIT = 3;
 
 function isModelFallbackError(err) {
   const message = String(err && err.message ? err.message : err || '');
-  return /respons stream kosong|respons kosong|response kosong|finish_reason=length|reasoning kehabisan token|NATIVE_UNSUPPORTED|HTTP (?:400|404|410|422)|model.*(?:not found|unsupported|invalid|end of life)/i.test(message);
+  return /respons stream kosong|respons kosong|response kosong|finish_reason=length|reasoning kehabisan token|NATIVE_UNSUPPORTED|HTTP (?:400|404|410|422)|model.*(?:not found|unsupported|invalid|end of life)|(?:stream|request|first token|provider) timeout|timed out|timeout setelah|deadline/i.test(message);
 }
 
-function modelCandidates(providerName, primary, role) {
+const SLOW_MODEL = /(?:ultra|550b|large|pro|opus|sonnet|reasoning|thinking)/i;
+const FAST_MODEL = /(?:lightning|flash|mini|instant|bolt|turbo|haiku|small|\b8b\b|\b30b\b)/i;
+
+function modelCandidates(providerName, primary, role, options = {}) {
   const first = primary || resolveModel(providerName, role);
-  const choices = MODEL_CHOICES[providerName] || [];
-  return [first, ...choices.filter((model) => model && model !== first)]
-    .filter(Boolean)
-    .slice(0, MODEL_FALLBACK_LIMIT);
+  const choices = (MODEL_CHOICES[providerName] || []).filter(Boolean);
+  let ordered = [first, ...choices.filter((model) => model !== first)];
+  if (options.fast && SLOW_MODEL.test(first)) {
+    const fast = choices.find((model) => model !== first && FAST_MODEL.test(model));
+    if (fast) ordered = [fast, first, ...choices.filter((model) => model !== first && model !== fast)];
+  }
+  return ordered.filter(Boolean).slice(0, MODEL_FALLBACK_LIMIT);
 }
 
 function getModel(role) {
@@ -200,7 +206,7 @@ async function call(prompt, options = {}) {
     const primary = requested && providerName === provider
       ? requested
       : resolveModel(providerName, options.role);
-    const models = modelCandidates(providerName, primary, options.role);
+    const models = modelCandidates(providerName, primary, options.role, options);
     let lastError;
 
     for (const model of models) {
@@ -297,7 +303,7 @@ async function stream(prompt, options = {}, onToken) {
     const primary = requested && candidate === provider
       ? requested
       : resolveModel(candidate, options.role);
-    const models = modelCandidates(candidate, primary, options.role);
+    const models = modelCandidates(candidate, primary, options.role, options);
     let lastError;
     quota.record(candidate);
     for (const model of models) {
@@ -391,7 +397,7 @@ async function chat(messages, options = {}) {
     const primary = requested && candidate === provider
       ? requested
       : resolveModel(candidate, options.role);
-    const models = modelCandidates(candidate, primary, options.role);
+    const models = modelCandidates(candidate, primary, options.role, options);
     let lastError;
     quota.record(candidate);
     for (const model of models) {
@@ -448,7 +454,7 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
       : resolveModel(candidate, options.role);
     const models = candidate === 'nvidia'
       ? [primary]
-      : modelCandidates(candidate, primary, options.role);
+      : modelCandidates(candidate, primary, options.role, options);
     let lastError;
     quota.record(candidate);
     for (const model of models) {

@@ -680,6 +680,7 @@ async function callModel(prompt, systemPrompt, ctx, maxTokens = 1400) {
     temperature: 0.2,
     systemPrompt,
     model: ctx.model,
+    fast: Boolean(ctx.fast),
   });
 }
 
@@ -805,7 +806,7 @@ async function finalAnswer(state, ctx, answer, options = {}) {
 }
 
 function isHardStopReason(reason) {
-  return /^(?:Model error:|Semua provider(?: native)? gagal\.|Tidak ada provider|Kuota harian provider habis|Provider .* gagal|Budget )/i.test(String(reason || '').trim());
+  return /^(?:Model error:|Semua provider(?: native)? gagal\.|Tidak ada provider|Kuota harian provider habis|Provider .* gagal|Budget |Hard stop:|Tool .* diblokir)/i.test(String(reason || '').trim());
 }
 
 function budgetReason(ctx) {
@@ -1452,35 +1453,27 @@ async function runNative(input, ctx = {}) {
       streamedThisStep = false;
       if (ctx.onEvent) ctx.onEvent({ type: 'assistant_reset', step });
     };
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try {
-        const requestOptions = {
-          tools: nativeTools,
-          toolChoice: ctx.planOnly ? 'none' : 'auto',
-          maxTokens: 1800,
-          temperature: 0.2,
-          model: ctx.model,
-        };
-        response = canStream
-          ? await provider.chatStream(trimNativeMessages(messages), requestOptions, (delta) => {
-              streamedThisStep = true;
-              try {
-                ctx.onToken(delta);
-              } catch {}
-            }, resetStream)
-          : await provider.chat(trimNativeMessages(messages), requestOptions);
-        modelError = null;
-        break;
-      } catch (err) {
-        if (err.code === 'NATIVE_UNSUPPORTED') throw err;
-        resetStream();
-        modelError = err;
-        if (attempt === 1 && isRetryableModelError(err)) {
-          await new Promise((resolve) => setTimeout(resolve, 800));
-        } else {
-          break;
-        }
-      }
+    try {
+      const requestOptions = {
+        tools: nativeTools,
+        toolChoice: ctx.planOnly ? 'none' : 'auto',
+        maxTokens: 1800,
+        temperature: 0.2,
+        model: ctx.model,
+        fast: Boolean(ctx.fast),
+      };
+      response = canStream
+        ? await provider.chatStream(trimNativeMessages(messages), requestOptions, (delta) => {
+            streamedThisStep = true;
+            try {
+              ctx.onToken(delta);
+            } catch {}
+          }, resetStream)
+        : await provider.chat(trimNativeMessages(messages), requestOptions);
+    } catch (err) {
+      if (err.code === 'NATIVE_UNSUPPORTED') throw err;
+      resetStream();
+      modelError = err;
     }
     if (!response) {
       const reason = `Model error: ${redactSecrets(modelError?.message || 'tidak ada respons')}`;
@@ -1698,7 +1691,7 @@ async function runNative(input, ctx = {}) {
       ...messages,
       { role: 'user', content: 'Buat jawaban final untuk user berdasarkan hasil di atas. Jangan memanggil tool lagi.' },
     ];
-    const finalOptions = { maxTokens: 1800, temperature: 0.2, model: ctx.model };
+    const finalOptions = { maxTokens: 1800, temperature: 0.2, model: ctx.model, fast: Boolean(ctx.fast) };
     let streamedFinal = false;
     const resetFinal = () => {
       if (!streamedFinal) return;
@@ -1789,7 +1782,7 @@ async function runSimpleChat(input, ctx = {}) {
         { role: 'system', content: systemPrompt },
         { role: 'user', content: prompt },
       ];
-      const options = { model: ctx.model, maxTokens: 900, temperature: 0.2 };
+      const options = { model: ctx.model, maxTokens: 900, temperature: 0.2, fast: Boolean(ctx.fast) };
       if (ctx.stream && typeof ctx.onToken === 'function' && typeof provider.chatStream === 'function') {
         const response = await provider.chatStream(messages, options, (delta) => {
           streamed = true;

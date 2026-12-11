@@ -30,6 +30,7 @@ function resolveConfig(ctx = {}) {
     repeatHardStopAfter: number(ctx.repeatHardStopAfter || process.env.EXELYN_REPEAT_HARD_STOP_AFTER, 3),
     repeatRecoverAfter: number(ctx.repeatRecoverAfter || process.env.EXELYN_REPEAT_RECOVER_AFTER, 3),
     repeatBlockAfter: number(ctx.repeatBlockAfter || process.env.EXELYN_REPEAT_BLOCK_AFTER, 3),
+    repeatBlockedHardStopAfter: number(ctx.repeatBlockedHardStopAfter || process.env.EXELYN_REPEAT_BLOCKED_HARD_STOP_AFTER, 2),
     failureHardStopAfter: number(ctx.failureHardStopAfter || process.env.EXELYN_FAILURE_HARD_STOP_AFTER, 3),
     failureHardStop: ctx.failureHardStop != null
       ? Boolean(ctx.failureHardStop)
@@ -46,6 +47,7 @@ function create(ctx = {}) {
     calls: new Map(),
     repeatSteers: new Map(),
     blocked: new Set(),
+    blockedHits: new Map(),
     results: new Map(),
     failures: new Map(),
     steers: 0,
@@ -72,13 +74,19 @@ function checkRepeat(state, name, args) {
   const key = signature(name, args);
   if (state.blocked.has(key)) {
     state.steers += 1;
+    const hits = (state.blockedHits.get(key) || 0) + 1;
+    state.blockedHits.set(key, hits);
+    const hardStop = state.config.hardStop && hits >= state.config.repeatBlockedHardStopAfter;
+    if (hardStop) state.stops += 1;
     return {
       steer: true,
       blocked: true,
-      hardStop: false,
+      hardStop,
       count: state.calls.get(key) || 0,
       repeated: state.repeatSteers.get(key) || 0,
-      message: `Tool ${name} diblokir untuk sisa turn karena argumen yang sama terus diulang. Gunakan hasil sebelumnya, pilih tool lain, atau ubah pendekatan.`,
+      message: hardStop
+        ? `Hard stop: tool ${name} terus dipanggil setelah diblokir. Hentikan pengulangan dan laporkan blocker.`
+        : `Tool ${name} diblokir untuk sisa turn karena argumen yang sama terus diulang. Gunakan hasil sebelumnya, pilih tool lain, atau ubah pendekatan.`,
     };
   }
   const count = state.calls.get(key) || 0;
@@ -154,11 +162,13 @@ function clearAfterEdit(state) {
     state.calls.delete(key);
     state.repeatSteers.delete(key);
     state.blocked.delete(key);
+    state.blockedHits.delete(key);
     cleared += 1;
   }
   for (const key of [...state.blocked]) {
     if (!execPrefix(key)) continue;
     state.blocked.delete(key);
+    state.blockedHits.delete(key);
     cleared += 1;
   }
   for (const tool of ['run_command', 'run_script']) state.failures.delete(tool);
@@ -176,6 +186,7 @@ function stats(state) {
     repeatHardStopAfter: state.config.repeatHardStopAfter,
     repeatRecoverAfter: state.config.repeatRecoverAfter,
     repeatBlockAfter: state.config.repeatBlockAfter,
+    repeatBlockedHardStopAfter: state.config.repeatBlockedHardStopAfter,
     blocked: state.blocked.size,
     failureHardStopAfter: state.config.failureHardStopAfter,
     failureHardStop: state.config.failureHardStop,

@@ -53,7 +53,7 @@ The installer selects the right package, installs into `~/.local/share/exelyn-ba
 To pin a release instead:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.5.0/install-v2.5.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.5.1/install-v2.5.1.sh | bash
 ```
 
 ### From source
@@ -317,7 +317,7 @@ Common environment variables:
 | `EXELYN_ALLOW_PAID` | Set `1` only when you want paid models and paid fallback |
 | `EXELYN_REQUEST_TIMEOUT_MS` | Per-provider request timeout; default `20000` |
 | `EXELYN_PROMPT_CACHE` | Set `0` to disable exact prompt-response caching; enabled by default |
-| `EXELYN_FIRST_TOKEN_TIMEOUT_MS` | Abort a stream with no first token after this long; default `12000`, `0` disables |
+| `EXELYN_FIRST_TOKEN_TIMEOUT_MS` | Abort a stream with no first token after this long; default `10000`, `0` disables |
 | `EXELYN_PROMPT_CACHE_TTL_MS` | Prompt cache TTL; default `300000` |
 | `EXELYN_PROMPT_CACHE_ENTRIES` | Maximum prompt cache entries; default `240` |
 | `EXELYN_SEMANTIC_INDEX` | Override the semantic index file path |
@@ -369,10 +369,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v2.5.0):
+To pin a release instead (example: v2.5.1):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.5.0/install-v2.5.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.5.1/install-v2.5.1.sh | bash
 ```
 
 For a Git checkout:

@@ -102,9 +102,17 @@ test('tool_output events update a running tool card before it finishes', () => {
 test('internal agent events are written to a live activity card', () => {
   const app = makeApp();
   app.handleAgentEvent({ type: 'guardrail', kind: 'recovery', message: 'melanjutkan otomatis 12 langkah' });
+  app.handleAgentEvent({ type: 'judge', ok: false, reason: 'bukti kurang' });
   const activity = app.session.messages.find((message) => message.role === 'activity');
   assert.ok(activity);
-  assert.match(activity.content, /recovery/);
-  assert.match(activity.content, /melanjutkan otomatis/);
+  assert.match(activity.content, /judge menolak/);
+  assert.doesNotMatch(activity.content, /recovery/);
   assert.equal(activity.streaming, true);
+});
+
+test('guardrail repeat warnings never reach the activity card', () => {
+  const app = makeApp();
+  app.handleAgentEvent({ type: 'guardrail', kind: 'repeat', message: 'Tool write_file sudah dipanggil 4 kali.' });
+  assert.equal(app.state.messages.length, 0);
+  assert.equal(app.activityMessage, null);
 });

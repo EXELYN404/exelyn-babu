@@ -195,3 +195,18 @@ test('TUI exposes project, skill, hub, and guardrail commands', () => {
   const names = commands.list().map((command) => command.name);
   assert.equal(new Set(names).size, names.length);
 });
+
+test('a tool that keeps calling after being blocked hard-stops instead of looping forever', () => {
+  const guardrails = require('../agent/guardrails');
+  const guard = guardrails.create({ repeatBlockAfter: 2, repeatBlockedHardStopAfter: 2 });
+  const args = { path: 'landing.html', content: '<html></html>' };
+  assert.equal(guardrails.checkRepeat(guard, 'write_file', args).steer, false);
+  assert.equal(guardrails.checkRepeat(guard, 'write_file', args).steer, true);
+  const blocked = guardrails.checkRepeat(guard, 'write_file', args);
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.hardStop, false);
+  assert.equal(guardrails.checkRepeat(guard, 'write_file', args).hardStop, false);
+  const stopped = guardrails.checkRepeat(guard, 'write_file', args);
+  assert.equal(stopped.hardStop, true);
+  assert.match(stopped.message, /Hard stop/);
+});

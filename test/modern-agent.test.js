@@ -680,3 +680,21 @@ test('simple chat streams its answer without duplicating the final text', async 
     provider.chatStream = original.chatStream;
   }
 });
+
+test('modern loop hard-stops a blocked repeated write instead of filling the turn', async () => {
+  const workspace = tempWorkspace();
+  const events = [];
+  const result = await loop.run('Buat landing page.', {
+    workspace,
+    maxSteps: 12,
+    autoApprove: true,
+    onEvent: (event) => events.push(event),
+    callModel: fakeModel(Array.from({ length: 12 }, () => (
+      '{"action":"write_file","args":{"path":"landing.html","content":"<html></html>"}}'
+    ))),
+  });
+  assert.equal(result.blocked, true);
+  assert.equal(result.retryable, false);
+  assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'hard_stop'));
+  assert.ok(events.filter((event) => event.type === 'tool_start').length < 12);
+});

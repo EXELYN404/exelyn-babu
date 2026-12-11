@@ -86,7 +86,7 @@ test('read-only tools stay repeatable after an edit, while writes keep their gua
   assert.equal(secondWrite.steer, true);
 });
 
-test('a blocked repeated read does not end the turn before the budget extension', async () => {
+test('a blocked repeated read hard-stops instead of looping until the budget extension', async () => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-read-'));
   fs.writeFileSync(path.join(workspace, 'hitung.py'), 'print(1)\n');
   const events = [];
@@ -99,14 +99,13 @@ test('a blocked repeated read does not end the turn before the budget extension'
       onEvent: (event) => events.push(event),
       callModel: async () => {
         calls += 1;
-        if (calls <= 24) return JSON.stringify({ action: 'read_file', args: { path: 'hitung.py' } });
-        return JSON.stringify({ action: 'final', answer: 'Selesai: hitung.py sudah dibaca dan dianalisis.' });
+        return JSON.stringify({ action: 'read_file', args: { path: 'hitung.py' } });
       },
     });
     assert.equal(result.success, true);
-    assert.equal(result.blocked, undefined);
-    assert.ok(calls > 24, `expected the loop to continue past 24 calls, got ${calls}`);
-    assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'recovery'));
+    assert.equal(result.blocked, true);
+    assert.ok(calls < 24, `expected the loop to stop early, got ${calls} calls`);
+    assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'hard_stop'));
   } finally {
     fs.rmSync(workspace, { recursive: true, force: true });
   }

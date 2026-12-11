@@ -108,7 +108,7 @@ function chatStream(options = {}) {
   const configuredFirstToken = Number(process.env.EXELYN_FIRST_TOKEN_TIMEOUT_MS);
   const firstTokenMs = Number.isFinite(configuredFirstToken)
     ? Math.max(0, configuredFirstToken)
-    : Math.min(timeoutMs, 15000);
+    : Math.min(timeoutMs, 10000);
   return new Promise((resolve, reject) => {
     const body = JSON.stringify({ ...payload, stream: true });
     let firstTimer = null;

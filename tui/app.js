@@ -1037,7 +1037,7 @@ class App {
     const one = (value, max = 180) => truncateAnsi(String(value == null ? '' : value).replace(/\s+/g, ' ').trim(), max);
     switch (event.type) {
       case 'guardrail':
-        return { text: `${event.kind || 'guardrail'}${event.message ? `: ${one(event.message)}` : ''}`, kind: event.kind === 'hard_stop' ? 'error' : 'warn' };
+        return null;
       case 'judge':
         return { text: event.ok ? `judge lolos${event.reason ? `: ${one(event.reason)}` : ''}` : `judge menolak: ${one(event.reason || 'bukti belum cukup')}`, kind: event.ok ? 'ok' : 'warn' };
       case 'todo_gate':
