@@ -51,6 +51,7 @@
   "pkg": {
     "assets": [
       ".env.example",
+      ".version",
       "memory/.gitkeep",
       "logs/.gitkeep",
       "banner exelyn.txt",
