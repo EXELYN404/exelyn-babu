@@ -17,6 +17,11 @@ if (!TOKEN) {
 
 const bot         = new Telegraf(TOKEN);
 const orchestrator = require('../orchestrator');
+const { TelegramLiveStream } = require('./telegram_live');
+
+const LIVE_STREAM_ENABLED = !/^(0|false|off|no)$/i.test(String(process.env.TELEGRAM_LIVE_STREAM || 'true'));
+const LIVE_STREAM_INTERVAL_MS = Math.min(1500, Math.max(1200, Number(process.env.TELEGRAM_STREAM_INTERVAL_MS) || 1300));
+const LIVE_STREAM_MAX_CHARS = Number(process.env.TELEGRAM_STREAM_MAX_CHARS) || 3800;
 
 const c = {
   reset  : '\x1b[0m',
@@ -185,24 +190,55 @@ bot.on('text', async (ctx) => {
 
   if (!input) return;
 
-  // Typing indicator
-  await ctx.sendChatAction('typing');
+  let live = null;
+  let typingInterval = null;
 
-  const typingInterval = setInterval(() => {
-    ctx.sendChatAction('typing').catch(() => {});
-  }, 4000);
+  if (LIVE_STREAM_ENABLED) {
+    try {
+      live = new TelegramLiveStream({
+        telegram: ctx.telegram,
+        chatId: ctx.chat.id,
+        replyToMessageId: ctx.message.message_id,
+        throttleMs: LIVE_STREAM_INTERVAL_MS,
+        maxChars: LIVE_STREAM_MAX_CHARS,
+        logger: console,
+      });
+      await live.start();
+    } catch (err) {
+      log(`Live stream gagal start: ${err.message}`);
+      live = null;
+    }
+  }
+
+  if (!live) {
+    await ctx.sendChatAction('typing').catch(() => {});
+    typingInterval = setInterval(() => {
+      ctx.sendChatAction('typing').catch(() => {});
+    }, 4000);
+  }
 
   try {
-    const result = await orchestrator.run(input, { username });
+    const result = await orchestrator.run(input, {
+      username,
+      stream: Boolean(live),
+      ...(live ? {
+        onEvent: (event) => {
+          try { live.handleEvent(event); } catch {}
+        },
+        onToken: (token) => {
+          try { live.onToken(token); } catch {}
+        },
+      } : {}),
+    });
 
-    clearInterval(typingInterval);
+    if (typingInterval) clearInterval(typingInterval);
 
     if (!result.success) {
-      if (result.clarification) {
-        await sendMessage(ctx, `❓ ${result.clarification}`);
-      } else {
-        await sendMessage(ctx, `⚠️ ${result.error || 'Ada error, coba lagi ya'}`);
-      }
+      const text = result.clarification
+        ? `❓ ${result.clarification}`
+        : `⚠️ ${result.error || 'Ada error, coba lagi ya'}`;
+      if (live) await live.finish({ text, success: false }).catch((err) => log(`Live stream gagal final: ${err.message}`));
+      else await sendMessage(ctx, text);
       return;
     }
 
@@ -211,25 +247,30 @@ bot.on('text', async (ctx) => {
     // Kirim foto kalau ada
     const photoMatch = output.match(/Foto tersimpan di:\s*(.+\.jpg)/);
     if (photoMatch) {
+      if (live) await live.finish({ text: '✅ Foto siap dikirim.', success: true }).catch((err) => log(`Live stream gagal final: ${err.message}`));
       await sendPhoto(ctx, photoMatch[1].trim(), 'Foto dari Exelyn Babu');
       return;
     }
-    const savedFiles = result.savedFiles || [];
 
-    if (savedFiles.length > 0) {
-      await sendMessage(ctx, `✅ Done! File tersimpan:\n${savedFiles.map(f => `• \`${f}\``).join('\n')}`);
-    } else if (output.trim()) {
-      const clean = cleanOutput(output);
-      if (clean) await sendMessage(ctx, clean);
-      else await sendMessage(ctx, '✅ Selesai!');
-    } else {
-      await sendMessage(ctx, '✅ Selesai!');
+    const savedFiles = result.savedFiles || [];
+    const clean = output.trim() ? cleanOutput(output) : '';
+    const finalParts = [];
+    if (clean) finalParts.push(clean);
+    if (savedFiles.length > 0 && !(clean && /File tersimpan/i.test(clean))) {
+      finalParts.push(`✅ Done! File tersimpan:\n${savedFiles.map(f => `• \`${f}\``).join('\n')}`);
     }
+    if (!finalParts.length) finalParts.push('✅ Selesai!');
+
+    const finalText = finalParts.join('\n\n');
+    if (live) await live.finish({ text: finalText, success: true }).catch((err) => log(`Live stream gagal final: ${err.message}`));
+    else await sendMessage(ctx, finalText);
 
   } catch (err) {
-    clearInterval(typingInterval);
+    if (typingInterval) clearInterval(typingInterval);
     log(`Error: ${err.message}`);
-    await ctx.reply(`😅 Ada error: ${err.message.slice(0, 100)}`);
+    const text = `😅 Ada error: ${err.message.slice(0, 100)}`;
+    if (live) await live.finish({ text, success: false }).catch(() => {});
+    else await ctx.reply(text);
   }
 });
 

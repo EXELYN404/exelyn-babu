@@ -31,6 +31,7 @@ Most agents stop when a command exits. Exelyn is built for the parts that are ha
 - **Hybrid repo context.** Auto-context combines path/symbol matches, file content, and a semantic index, then keeps the best six files. Explicit references still work (`@file:path:10-40`, `@folder:path`, `@diff`, `@staged`, `@url:...`). Old tool output is pruned, and compaction happens at task boundaries without dropping the plan or evidence.
 - **Skill intelligence.** 723 curated skills are selected with BM25, task/path triggers, and tool/profile filters. Prompts carry summaries; `skill_view` and `invoke_skill` load the full procedure only when needed, and `skill_run` executes supporting scripts with approval.
 - **Verified web work.** Web tasks use a task frame, source audit, and Chromium render checks at 390/768/1440 px. A gate holds the final answer until high-severity findings are fixed.
+- **Live Telegram telemetry.** Telegram replies stream thinking, tool activity, terminal output, and the final answer with throttled HTML edits, collapsible reasoning, and automatic pagination under the 4,096-character limit.
 - **Bounded speed and recovery.** Prompt cache, first-token watchdog, provider fallback, output pruning, and a deterministic critic keep normal turns fast. Recovery is capped, requires new evidence, and reports a blocker instead of looping.
 - **Provider-agnostic, local-first.** Hosted providers, local Ollama, and any OpenAI-compatible server share one workflow. Keys stay in a local vault; Docker sandboxing is optional.
 
