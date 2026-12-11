@@ -19,6 +19,12 @@ let cacheKey = '';
 let cacheAt = 0;
 const CACHE_TTL = Math.max(1000, Number(process.env.EXELYN_HOOKS_TTL_MS) || 5000);
 
+function reset() {
+  cache = null;
+  cacheKey = '';
+  cacheAt = 0;
+}
+
 function enabled() {
   return process.env.EXELYN_HOOKS !== '0';
 }
@@ -181,4 +187,5 @@ function status() {
   return { enabled: enabled(), dirs: DIRS, hooks: load().map((hook) => ({ name: hook.name, events: hook.events, matcher: hook.matcher ? String(hook.matcher) : null, command: Boolean(hook.command) })) };
 }
 
-module.exports = { EVENTS, DIRS, enabled, load, run, preToolUse, postToolUse, preTurn, postTurn, preCompact, postCompact, status };
+module.exports = {
+  reset, EVENTS, DIRS, enabled, load, run, preToolUse, postToolUse, preTurn, postTurn, preCompact, postCompact, status };

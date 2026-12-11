@@ -654,6 +654,11 @@ async function install(input, ctx = {}) {
     content = fs.readFileSync(file, 'utf8');
     origin = file;
   }
+  try {
+    require('./skills_guard').assertSafe(content, { force: ctx.force === true });
+  } catch (err) {
+    return { ok: false, error: err.message, findings: err.findings || [] };
+  }
   const parsed = parseFrontmatter(content);
   const name = String(parsed.meta.name || catalog?.name || path.basename(origin, path.extname(origin))).trim();
   const body = parsed.body || content;

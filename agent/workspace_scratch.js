@@ -99,13 +99,40 @@ function run(turnId, workspace, rel, args = [], options = {}) {
   });
 }
 
-function keep(turnId, workspace) {
+function promote(turnId, workspace, paths = []) {
+  const dir = dirFor(turnId, workspace);
+  const manifest = readManifest(dir);
+  const requested = (Array.isArray(paths) ? paths : []).map(safeRel);
+  const files = requested.length ? requested.filter((item) => manifest.files[item]) : Object.keys(manifest.files || {});
+  const artifactDir = path.join(workspace ? path.resolve(workspace) : ROOT, '.exelyn', 'artifacts', turnKey(turnId));
+  const copied = [];
+  for (const relative of files) {
+    const source = path.join(dir, ...relative.split('/'));
+    if (!fs.existsSync(source)) continue;
+    const target = path.join(artifactDir, ...relative.split('/'));
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(source, target);
+    copied.push(relative);
+  }
+  if (copied.length) writeJsonManifest(artifactDir, { turnId: turnKey(turnId), files: copied, createdAt: now() });
+  return { ok: true, dir: artifactDir, files: copied };
+}
+
+function writeJsonManifest(dir, data) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, '.manifest.json'), `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+}
+
+function keep(turnId, workspace, options = {}) {
   const dir = dirFor(turnId, workspace);
   const manifest = readManifest(dir);
   manifest.keep = true;
   manifest.updatedAt = now();
   writeManifest(dir, manifest);
-  return { ok: true, dir };
+  const artifacts = Array.isArray(options.artifacts) && options.artifacts.length
+    ? promote(turnId, workspace, options.artifacts)
+    : null;
+  return { ok: true, dir, artifacts };
 }
 
 function cleanup(turnId, workspace, options = {}) {
@@ -159,4 +186,4 @@ function prune(workspace, maxAgeDays = 7) {
   return { ok: true, removed };
 }
 
-module.exports = { BASE, dirFor, safeRel, begin, write, run, keep, cleanup, status, list, prune };
+module.exports = { BASE, dirFor, safeRel, begin, write, run, keep, promote, cleanup, status, list, prune };

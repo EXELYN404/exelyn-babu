@@ -1376,13 +1376,26 @@ class App {
       const body = jobs.length
         ? jobs.map((job) => `${job.id} · ${job.scheduleText} · next ${new Date(job.nextRun).toISOString()} · ${job.task}`).join('\n')
         : 'Belum ada jadwal.';
-      this.addMessage({ role: 'system', content: `Jadwal\n${body}\n\nTambah: /schedule add setiap senin 09:00 | cek repo` });
+      this.addMessage({ role: 'system', content: `Jadwal\n${body}\n\nTambah: /schedule add setiap senin 09:00 | cek repo · pause/resume/history <id>` });
       this.render();
       return;
     }
     if (value.startsWith('remove ')) {
       const removed = scheduler.remove(value.slice(7).trim());
       this.showToast(removed ? 'Jadwal dihapus' : 'Jadwal tidak ditemukan', removed ? 'success' : 'warn');
+      return;
+    }
+    const action = value.match(/^(pause|resume|history)\s+(\S+)/);
+    if (action) {
+      const id = action[2];
+      if (action[1] === 'history') {
+        const items = scheduler.history(id);
+        return this.openBody('Riwayat jadwal', items.length
+          ? items.map((item) => `${new Date(item.at).toLocaleString('id-ID')} · ${item.ok ? 'ok' : 'gagal'} · ${item.output}`)
+          : [c.faint('Belum ada riwayat.')]);
+      }
+      const result = scheduler[action[1]](id);
+      this.showToast(result.ok ? `Jadwal ${action[1]}: ${id}` : result.error, result.ok ? 'success' : 'warn');
       return;
     }
     if (value.startsWith('add ')) {
@@ -1404,7 +1417,7 @@ class App {
       this.render();
       return;
     }
-    this.showToast('Pakai /schedule, /schedule add <waktu> | <task>, atau /schedule remove <id>', 'warn');
+    this.showToast('Pakai /schedule [add <waktu> | <task> | remove|pause|resume|history <id>]', 'warn');
   }
 
   openAgents() {
@@ -3193,7 +3206,7 @@ class App {
     }
     if (sub === 'ledger') {
       const items = curator.ledger(30);
-      return this.openBody('Curator ledger', items.length ? items.map((item) => `${new Date(item.ts).toLocaleString('id-ID')} ${item.actor} ${item.action} ${item.skill}`) : [c.faint('Ledger kosong.')]);
+      return this.openBody('Curator ledger', items.length ? items.map((item) => `${c.key(item.id || '-')} ${new Date(item.ts).toLocaleString('id-ID')} ${item.actor} ${item.action} ${item.skill}${item.evidence?.backup ? ` · backup ${item.evidence.backup}` : ''}`) : [c.faint('Ledger kosong.')]);
     }
     if (sub === 'backups') {
       const items = curator.snapshots();
@@ -3224,7 +3237,9 @@ class App {
       const items = review.pending();
       const cfg = review.settings();
       const lines = items.length
-        ? items.map((item) => `${c.key(item.id)} · ${item.payload?.memory?.length || 0} memory · ${item.payload?.skills?.length || 0} skill`)
+        ? items.map((item) => item.op === 'memory'
+          ? `${c.key(item.id)} · memory ${item.payload?.action || 'add'} ${item.payload?.target || 'memory'}`
+          : `${c.key(item.id)} · ${item.payload?.memory?.length || 0} memory · ${item.payload?.skills?.length || 0} skill`)
         : [c.faint('Tidak ada review yang menunggu approval.')];
       return this.openBody('Background review', [
         `enabled ${cfg.enabled ? 'on' : 'off'} · memory every ${cfg.memoryEvery} turns · skill every ${cfg.skillEvery} tool calls · write approval ${cfg.writeApproval ? 'on' : 'off'}`,
@@ -3270,9 +3285,11 @@ class App {
       return;
     }
     const text = String(args || '').trim();
-    if (!text) return this.showToast('Pakai: /goal <objective>', 'warn');
-    goals.create(this.session.id, text);
-    return this.runAgent(text, { goalActive: true, recordUser: true });
+    if (!text) return this.showToast('Pakai: /goal <objective> [--outcome ...] [--verification ...] [--gate ...] [--max N]', 'warn');
+    const parsed = goals.parseArgs(text);
+    if (!parsed.text) return this.showToast('Objective goal wajib diisi.', 'warn');
+    goals.create(this.session.id, parsed.text, parsed);
+    return this.runAgent(parsed.text, { goalActive: true, recordUser: true });
   }
 
   runLoop(args) {
@@ -3287,15 +3304,10 @@ class App {
       this.showToast(result.ok ? `Loop ${sub}` : result.error, result.ok ? 'success' : 'warn');
       return;
     }
-    let interval = '5m';
-    let rest = parts;
-    if (/^\d+(?:\.\d+)?(?:s|m|h|sec|min|menit|jam)?$/i.test(parts[0])) {
-      interval = parts.shift();
-    }
-    const prompt = rest.join(' ');
-    if (!prompt) return this.showToast('Pakai: /loop [interval] <prompt>', 'warn');
-    const result = loops.start({ sessionId: this.session.id, prompt, interval }, this.loopContext());
-    if (result.ok) this.showToast(`Loop aktif tiap ${interval}. Pakai /loop stop untuk berhenti.`, 'success', 6000);
+    const options = loops.parseArgs(parts.join(' '));
+    if (!options.prompt) return this.showToast('Pakai: /loop [interval] <prompt> [--times N] [--until ...] [--self-paced]', 'warn');
+    const result = loops.start({ sessionId: this.session.id, ...options }, this.loopContext());
+    if (result.ok) this.showToast(`Loop aktif tiap ${options.interval}${options.times ? ` · ${options.times}x` : ''}. Pakai /loop stop untuk berhenti.`, 'success', 6000);
     else this.showToast(result.error, 'error');
   }
 
@@ -3316,7 +3328,8 @@ class App {
 
   runScratch(args) {
     const scratch = require('../agent/workspace_scratch');
-    const sub = String(args || '').trim().toLowerCase() || 'status';
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const sub = (parts.shift() || 'status').toLowerCase();
     const turnId = this.lastTurnId || this.turnId;
     const workspace = this.currentWorkspace();
     if (sub === 'status') {
@@ -3330,8 +3343,9 @@ class App {
       ]);
     }
     if (sub === 'keep') {
-      const result = scratch.keep(turnId, workspace);
-      return this.showToast(`Scratch dipertahankan: ${result.dir}`, 'success');
+      const result = scratch.keep(turnId, workspace, { artifacts: parts });
+      const extra = result.artifacts?.files?.length ? ` · artifact ${result.artifacts.files.length}` : '';
+      return this.showToast(`Scratch dipertahankan: ${result.dir}${extra}`, 'success');
     }
     if (sub === 'cleanup') {
       const result = scratch.cleanup(turnId, workspace, { force: true });

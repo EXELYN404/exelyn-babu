@@ -136,6 +136,11 @@ function applyMemory(action) {
     const result = durableMemory.remove(target, action.old_text);
     return { action: kind, target, ok: true, length: result.length };
   }
+  if (kind === 'replace') {
+    if (!content) return { action: kind, target, ok: false, error: 'content required' };
+    const result = durableMemory.write(target, content);
+    return { action: kind, target, ok: true, length: result.length };
+  }
   return { action: kind, target, ok: false, error: 'unknown memory action' };
 }
 
@@ -246,16 +251,25 @@ function schedule(args) {
 }
 
 function pending() {
-  return store.listPending().filter((item) => item.op === 'review');
+  return store.listPending().filter((item) => item.op === 'review' || item.op === 'memory');
 }
 
 function approve(id) {
   const item = store.listPending().find((entry) => entry.id === id);
   if (!item) return { ok: false, error: 'pending review not found' };
-  const readSlugs = Array.isArray(item.payload?.readSlugs) ? item.payload.readSlugs : [];
-  const review = { ...item.payload };
-  delete review.readSlugs;
-  const applied = applyActions(review, { writeApproval: false, readSlugs });
+  let applied;
+  if (item.op === 'memory') {
+    try {
+      applied = { ok: true, memory: [applyMemory(item.payload)], skills: [] };
+    } catch (err) {
+      applied = { ok: false, error: redactSecrets(err.message) };
+    }
+  } else {
+    const readSlugs = Array.isArray(item.payload?.readSlugs) ? item.payload.readSlugs : [];
+    const review = { ...item.payload };
+    delete review.readSlugs;
+    applied = applyActions(review, { writeApproval: false, readSlugs });
+  }
   store.dropPending(id);
   return applied;
 }

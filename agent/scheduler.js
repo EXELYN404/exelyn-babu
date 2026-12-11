@@ -78,7 +78,36 @@ function remove(id) {
   save(next);
   return next.length !== jobs.length;
 }
-function mark(job) { job.lastRun = Date.now(); job.nextRun = nextRun(job.schedule, Date.now()); save(load().map((item) => item.id === job.id ? job : item)); }
+function mark(job, result = null) {
+  job.lastRun = Date.now();
+  job.nextRun = nextRun(job.schedule, Date.now());
+  job.history = Array.isArray(job.history) ? job.history : [];
+  job.history.push({
+    at: job.lastRun,
+    ok: result ? result.success !== false : true,
+    output: String(result?.output || result?.error || '').slice(0, 500),
+  });
+  job.history = job.history.slice(-20);
+  save(load().map((item) => item.id === job.id ? job : item));
+  return job;
+}
+
+function update(id, patch = {}) {
+  const jobs = load();
+  const job = jobs.find((item) => item.id === id);
+  if (!job) return { ok: false, error: 'Jadwal tidak ditemukan.' };
+  Object.assign(job, patch);
+  if (patch.enabled === true) job.nextRun = nextRun(job.schedule, Date.now());
+  save(jobs);
+  return { ok: true, job };
+}
+
+function pause(id) { return update(id, { enabled: false }); }
+function resume(id) { return update(id, { enabled: true }); }
+function history(id) {
+  const job = load().find((item) => item.id === id);
+  return job ? job.history || [] : [];
+}
 
 async function runDue(options = {}) {
   const now = Date.now();
@@ -86,18 +115,20 @@ async function runDue(options = {}) {
   const due = jobs.filter((job) => job.enabled && job.nextRun && job.nextRun <= now && !running.has(job.id));
   for (const job of due) {
     running.add(job.id);
+    let result;
     try {
-      const result = await require('../orchestrator').run(job.task, { stream: false, autoApprove: true, approvalMode: 'auto' });
+      result = await require('../orchestrator').run(job.task, { stream: false, autoApprove: true, approvalMode: 'auto' });
       const output = result?.output || result?.error || 'Selesai.';
       if (job.channel) {
         try { await require('./channels').send(job.channel, output); } catch {}
       }
       if (options.onResult) options.onResult({ job, result, output });
     } catch (err) {
-      if (options.onResult) options.onResult({ job, result: null, output: err.message });
+      result = { success: false, error: err.message };
+      if (options.onResult) options.onResult({ job, result, output: err.message });
     } finally {
       running.delete(job.id);
-      mark(job);
+      mark(job, result);
     }
   }
   return due.length;
@@ -109,4 +140,4 @@ function start(options = {}) {
   return timer;
 }
 
-module.exports = { FILE, parse, nextRun, add, list, remove, mark, runDue, start };
+module.exports = { FILE, parse, nextRun, add, list, remove, mark, update, pause, resume, history, runDue, start };

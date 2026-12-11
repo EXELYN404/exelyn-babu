@@ -1,6 +1,7 @@
 'use strict';
 
-const { spawn } = require('child_process');
+const path = require('path');
+const { spawn, fork } = require('child_process');
 const { redactSecrets } = require('../utils/redact');
 
 const MAX_CODE = Number(process.env.EXELYN_CODE_EXEC_MAX) || 20000;
@@ -48,6 +49,53 @@ function local(code, language, options = {}) {
   });
 }
 
+function rpcLocal(code, options = {}) {
+  const worker = path.join(__dirname, 'code_exec_worker.js');
+  const ctx = options.ctx || {};
+  const maxCalls = Math.max(1, Math.min(200, Number(options.maxToolCalls) || Number(process.env.EXELYN_CODE_EXEC_MAX_CALLS) || 50));
+  const allowed = Array.isArray(options.tools) && options.tools.length ? new Set(options.tools.map(String)) : null;
+  return new Promise((resolve) => {
+    let settled = false;
+    let calls = 0;
+    let stdout = '';
+    let stderr = '';
+    const child = fork(worker, [], {
+      cwd: options.cwd || ctx.workspace || process.cwd(),
+      env: safeEnv(options.env || {}),
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    });
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { child.kill('SIGKILL'); } catch {}
+      resolve({ ...result, stdout: String(result.stdout || stdout).slice(0, 20000), stderr: String(result.stderr || stderr).slice(0, 8000), mode: 'rpc', tool_calls: calls });
+    };
+    const timer = setTimeout(() => finish({ ok: false, exit_code: null, stderr: 'code_exec timeout' }), Math.max(1000, Number(options.timeout) || DEFAULT_TIMEOUT));
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('message', async (message) => {
+      if (!message || typeof message !== 'object') return;
+      if (message.type === 'done') return finish({ ok: Boolean(message.ok), exit_code: message.ok ? 0 : 1, stdout: message.stdout, stderr: message.stderr });
+      if (message.type !== 'tool') return;
+      if (calls >= maxCalls) return child.send({ type: 'tool_result', id: message.id, ok: false, error: `batas ${maxCalls} tool call terlampaui` });
+      if (allowed && !allowed.has(String(message.name))) return child.send({ type: 'tool_result', id: message.id, ok: false, error: `tool tidak diizinkan: ${message.name}` });
+      calls += 1;
+      try {
+        const result = await require('./modern_tools').execute(message.name, message.args || {}, ctx);
+        child.send({ type: 'tool_result', id: message.id, ok: true, result: String(result) });
+      } catch (err) {
+        child.send({ type: 'tool_result', id: message.id, ok: false, error: redactSecrets(err.message) });
+      }
+    });
+    child.on('error', (err) => finish({ ok: false, exit_code: null, stderr: redactSecrets(err.message) }));
+    child.on('exit', (codeValue) => {
+      if (!settled) finish({ ok: false, exit_code: codeValue, stderr: stderr || 'worker berhenti sebelum selesai' });
+    });
+    child.send({ type: 'run', code: String(code || ''), timeout: Math.max(1000, Number(options.timeout) || DEFAULT_TIMEOUT) });
+  });
+}
+
 async function run(code, options = {}) {
   if (!enabled()) throw new Error('code_exec dinonaktifkan (EXELYN_CODE_EXEC=0).');
   const source = String(code || '');
@@ -56,6 +104,7 @@ async function run(code, options = {}) {
   const language = String(options.language || 'javascript').toLowerCase();
   if (!['javascript', 'js', 'node', 'python', 'py'].includes(language)) throw new Error('language harus javascript atau python.');
   const normalized = language === 'python' || language === 'py' ? 'python' : 'javascript';
+  if (options.rpc && normalized === 'javascript') return rpcLocal(source, options);
   const endpoint = remote();
   if (endpoint) {
     const response = await fetch(endpoint.url, {
@@ -89,4 +138,4 @@ function format(result) {
   return lines.join('\n');
 }
 
-module.exports = { enabled, remote, describe, run, format };
+module.exports = { enabled, remote, describe, run, rpcLocal, format };
