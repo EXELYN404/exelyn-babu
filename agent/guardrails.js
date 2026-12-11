@@ -175,6 +175,14 @@ function clearAfterEdit(state) {
   return cleared;
 }
 
+function block(state, name, args) {
+  if (!state) return false;
+  const key = signature(name, args);
+  if (state.blocked.has(key)) return false;
+  state.blocked.add(key);
+  return true;
+}
+
 function previous(state, name, args) {
   return state.results.get(signature(name, args));
 }
@@ -198,4 +206,4 @@ function stats(state) {
   };
 }
 
-module.exports = { resolveConfig, create, checkRepeat, recordResult, clearAfterEdit, previous, signature, stats, isReadOnly };
+module.exports = { resolveConfig, create, checkRepeat, recordResult, clearAfterEdit, block, previous, signature, stats, isReadOnly };

@@ -53,3 +53,39 @@ test('orchestrator retries a blocked result automatically', async () => {
   assert.match(result.output, /lolos verifikasi/);
   assert.match(calls[1].history.at(-1).content, /STATUS TURN SEBELUMNYA/);
 });
+
+test('orchestrator keeps recovering through several rounds before reporting a blocker', async () => {
+  let calls = 0;
+  modernLoop.run = async () => {
+    calls += 1;
+    if (calls < 4) {
+      return {
+        success: true,
+        blocked: true,
+        retryable: true,
+        output: `Ronde ${calls} berhenti di blocker.`,
+        error: 'Hard stop: tool write_file terus dipanggil.',
+        steps: [{ role: 'write_file', status: 'blocked' }],
+        workingMemory: { goal: 'buat landing page', artifacts: [] },
+      };
+    }
+    return {
+      success: true,
+      blocked: false,
+      output: 'Landing page selesai setelah beberapa ronde recovery.',
+      steps: [{ role: 'write_file', status: 'done' }],
+      workingMemory: { goal: 'buat landing page', artifacts: [{ path: 'landing.html' }] },
+    };
+  };
+
+  const result = await orchestrator.run('buat landing page', {
+    history: [{ role: 'user', content: 'buat landing page' }],
+    workspace: process.cwd(),
+    autoContinueRounds: 3,
+    autoSkills: false,
+  });
+
+  assert.equal(calls, 4);
+  assert.equal(result.blocked, false);
+  assert.match(result.output, /beberapa ronde recovery/);
+});

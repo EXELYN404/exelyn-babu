@@ -153,6 +153,15 @@ function getModel(role) {
   return resolveModel(currentProvider(), role);
 }
 
+function nextModel(current, options = {}) {
+  const providerName = options.provider || currentProvider();
+  const choices = (MODEL_CHOICES[providerName] || []).filter(Boolean);
+  if (!choices.length) return current;
+  const index = choices.indexOf(current);
+  if (index === -1) return choices[0];
+  return choices[(index + 1) % choices.length];
+}
+
 // Urutan fallback kalau provider utama gagal
 const FALLBACK_ORDER = {
   nvidia    : ['groq', 'openrouter', 'gemini', 'openai'],
@@ -506,4 +515,4 @@ function isFreeModel(model) {
   return catalog.isFreeModelId(model);
 }
 
-module.exports = { call, stream, chat, chatStream, supportsNativeTools, isFreeModel, getModel, resolveModel, currentProvider, hasKey, hasAnyProvider, ROLE_MODELS, MODEL_CHOICES, SUPPORTED };
+module.exports = { call, stream, chat, chatStream, supportsNativeTools, isFreeModel, getModel, resolveModel, nextModel, currentProvider, hasKey, hasAnyProvider, ROLE_MODELS, MODEL_CHOICES, SUPPORTED };

@@ -53,7 +53,7 @@ The installer selects the right package, installs into `~/.local/share/exelyn-ba
 To pin a release instead:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.5.1/install-v2.5.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.6.0/install-v2.6.0.sh | bash
 ```
 
 ### From source
@@ -327,6 +327,10 @@ Common environment variables:
 | `EXELYN_PROVIDER_RETRIES` | Retries per provider request; default `2` |
 | `EXELYN_FALLBACK_DEADLINE_MS` | Total fallback deadline; default `30000` |
 | `EXELYN_JUDGE_TIMEOUT_MS` | Independent final-answer judge timeout; default `4000` |
+| `EXELYN_JUDGE_FAST` | Set `0` to always run the judge LLM; by default the judge is skipped when verification already passed |
+| `EXELYN_RECOVERY_ATTEMPTS` | Different-strategy attempts per turn before the agent reports a blocker; default `6` |
+| `EXELYN_RECOVERY_MIN_STEPS` | Minimum remaining steps after a recovery; the budget is extended below this; default `6` |
+| `EXELYN_AUTO_CONTINUE_ROUNDS` | Fresh recovery rounds after an in-loop recovery is exhausted; default `3` |
 | `EXELYN_FREE_PROFILE` | Set `0` to disable the compact free-model profile |
 | `EXELYN_QUOTA_<PROVIDER>` | Daily request limit; `0` means unlimited |
 | `EXELYN_TURN_TIMEOUT_MS` | Turn timeout; `0` disables it |
@@ -369,10 +373,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v2.5.1):
+To pin a release instead (example: v2.6.0):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.5.1/install-v2.5.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.6.0/install-v2.6.0.sh | bash
 ```
 
 For a Git checkout:

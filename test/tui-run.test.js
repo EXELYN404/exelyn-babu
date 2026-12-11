@@ -116,3 +116,38 @@ test('guardrail repeat warnings never reach the activity card', () => {
   assert.equal(app.state.messages.length, 0);
   assert.equal(app.activityMessage, null);
 });
+
+test('agent activity keeps a long autonomous turn alive past the timeout window', async () => {
+  const app = makeApp({ turnTimeoutMs: 30 });
+  const original = orchestrator.run;
+  orchestrator.run = (input, options) => new Promise((resolve) => {
+    let ticks = 0;
+    const timer = setInterval(() => {
+      ticks += 1;
+      options.onEvent({ type: 'thinking', text: 'masih bekerja', step: ticks, done: false });
+      if (ticks >= 6) {
+        clearInterval(timer);
+        resolve({ success: true, output: 'selesai setelah aktivitas panjang' });
+      }
+    }, 15);
+  });
+  try {
+    await app.runAgent('kerjakan task panjang');
+  } finally {
+    orchestrator.run = original;
+  }
+  assert.equal(app.busy, false);
+  const assistant = [...app.state.messages].reverse().find((message) => message.role === 'assistant');
+  assert.ok(assistant);
+  assert.match(assistant.content, /selesai setelah aktivitas panjang/);
+});
+
+test('recovery status is visible without exposing guardrail warnings', () => {
+  const app = makeApp();
+  app.handleAgentEvent({ type: 'guardrail', kind: 'repeat', message: 'Tool write_file diblokir.' });
+  app.handleAgentEvent({ type: 'recovery', attempt: 2, max: 6, message: 'Mencoba pendekatan lain (2/6).' });
+  const activity = app.session.messages.find((message) => message.role === 'activity');
+  assert.ok(activity);
+  assert.match(activity.content, /Mencoba pendekatan lain/);
+  assert.doesNotMatch(activity.content, /diblokir/);
+});
