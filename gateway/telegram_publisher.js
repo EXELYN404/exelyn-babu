@@ -161,11 +161,11 @@ async function publish(topicKey, text, options = {}) {
   if (body.length > 4096) throw new Error(`Pesan ${body.length} karakter; batas Telegram 4096.`);
   const payload = {
     chat_id: chatId,
-    message_thread_id: Number(topic.message_thread_id),
     text: body,
     parse_mode: 'HTML',
     link_preview_options: { is_disabled: true },
   };
+  if (Number(topic.message_thread_id) !== 1) payload.message_thread_id = Number(topic.message_thread_id);
   if (options.disableNotification) payload.disable_notification = true;
   return apiCall('sendMessage', payload, options);
 }

@@ -114,7 +114,13 @@ Set `TELEGRAM_GROUP_ID` lalu jalankan bootstrapper forum yang idempoten sekali:
 npm run telegram:bootstrap
 ```
 
-ID topik disimpan di `telegram_topics.json`. Anggota baru disambut di **👋 Kenalan**, dan bot hanya menjawab pesan grup di **❓ Tanya Jawab**. Kirim pesan ke topik mana pun dengan:
+ID topik disimpan di `telegram_topics.json`. Isi panduan awal dengan:
+
+```bash
+npm run telegram:seed
+```
+
+Anggota baru disambut di **👋 Kenalan**, dan bot hanya menjawab pesan grup di **❓ Tanya Jawab**. Kirim pesan ke topik mana pun dengan:
 
 ```bash
 npm run telegram:publish -- tanya_jawab "Halo komunitas"

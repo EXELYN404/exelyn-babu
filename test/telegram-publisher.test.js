@@ -102,3 +102,17 @@ test('community routing only allows configured topics', () => {
   assert.equal(publisher.isCommunityResponseAllowed({ message: {} }, topics, allowed), false);
   assert.equal(publisher.isCommunityResponseAllowed({ message: {} }, topics, new Set(['general'])), true);
 });
+
+test('publish omits message_thread_id for General topic', async () => {
+  let body;
+  const fetchImpl = async (_url, options) => {
+    body = JSON.parse(options.body);
+    return { json: async () => ({ ok: true, result: { message_id: 79 } }) };
+  };
+  await publisher.publish('general', 'Halo General', {
+    topics,
+    token: 'test-token',
+    fetchImpl,
+  });
+  assert.equal(body.message_thread_id, undefined);
+});

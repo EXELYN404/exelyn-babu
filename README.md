@@ -114,7 +114,13 @@ Set `TELEGRAM_GROUP_ID` and run the idempotent forum bootstrapper once:
 npm run telegram:bootstrap
 ```
 
-Topic IDs are stored in `telegram_topics.json`. New members are welcomed in **👋 Kenalan**, and the bot only answers group messages in **❓ Tanya Jawab**. Publish a message to any topic with:
+Topic IDs are stored in `telegram_topics.json`. Seed the initial guides with:
+
+```bash
+npm run telegram:seed
+```
+
+New members are welcomed in **👋 Kenalan**, and the bot only answers group messages in **❓ Tanya Jawab**. Publish a message to any topic with:
 
 ```bash
 npm run telegram:publish -- tanya_jawab "Halo komunitas"

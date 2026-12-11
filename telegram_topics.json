@@ -10,62 +10,80 @@
     "closed": false,
     "created_at": "2026-12-11T19:20:21.765Z",
     "welcome_message_id": 15,
-    "pinned": true
+    "pinned": true,
+    "content_message_id": 17,
+    "content_published_at": "2026-12-11T19:27:09.064Z"
   },
   "general": {
     "key": "general",
     "title": "# General",
     "message_thread_id": 1,
     "closed": false,
-    "builtin": true
+    "builtin": true,
+    "content_message_id": 18,
+    "content_published_at": "2026-12-11T19:27:27.704Z"
   },
   "rilis_update": {
     "key": "rilis_update",
     "title": "📢 Rilis & Update",
     "message_thread_id": 5,
     "closed": true,
-    "created_at": "2026-12-11T19:20:22.560Z"
+    "created_at": "2026-12-11T19:20:22.560Z",
+    "content_message_id": 19,
+    "content_published_at": "2026-12-11T19:27:29.451Z"
   },
   "artikel": {
     "key": "artikel",
     "title": "📰 Artikel & Tutorial",
     "message_thread_id": 7,
     "closed": true,
-    "created_at": "2026-12-11T19:20:23.686Z"
+    "created_at": "2026-12-11T19:20:23.686Z",
+    "content_message_id": 20,
+    "content_published_at": "2026-12-11T19:27:31.221Z"
   },
   "tanya_jawab": {
     "key": "tanya_jawab",
     "title": "❓ Tanya Jawab",
     "message_thread_id": 9,
     "closed": false,
-    "created_at": "2026-12-11T19:20:27.987Z"
+    "created_at": "2026-12-11T19:20:27.987Z",
+    "content_message_id": 21,
+    "content_published_at": "2026-12-11T19:27:32.949Z"
   },
   "skill_agent": {
     "key": "skill_agent",
     "title": "🧩 Skill & Agent",
     "message_thread_id": 10,
     "closed": false,
-    "created_at": "2026-12-11T19:20:28.793Z"
+    "created_at": "2026-12-11T19:20:28.793Z",
+    "content_message_id": 22,
+    "content_published_at": "2026-12-11T19:27:34.677Z"
   },
   "self_host": {
     "key": "self_host",
     "title": "⚙️ Self Host & Infra",
     "message_thread_id": 11,
     "closed": false,
-    "created_at": "2026-12-11T19:20:29.592Z"
+    "created_at": "2026-12-11T19:20:29.592Z",
+    "content_message_id": 23,
+    "content_published_at": "2026-12-11T19:27:36.417Z"
   },
   "mcp_tools": {
     "key": "mcp_tools",
     "title": "🛠️ MCP & Tools",
     "message_thread_id": 12,
     "closed": false,
-    "created_at": "2026-12-11T19:20:30.382Z"
+    "created_at": "2026-12-11T19:20:30.382Z",
+    "content_message_id": 24,
+    "content_published_at": "2026-12-11T19:27:38.117Z"
   },
   "log_admin": {
     "key": "log_admin",
     "title": "🛡️ Log Admin",
     "message_thread_id": 13,
     "closed": true,
-    "created_at": "2026-12-11T19:20:31.171Z"
+    "created_at": "2026-12-11T19:20:31.171Z",
+    "content_message_id": 25,
+    "content_published_at": "2026-12-11T19:27:39.836Z"
   }
 }
