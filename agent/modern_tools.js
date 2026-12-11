@@ -545,6 +545,98 @@ async function delegateParallel(args, ctx) {
   return `${result.mode === 'worktree' ? 'Parallel worktree' : 'Parallel fallback'}: ${result.results.length} task\n\n${result.summary || ''}`;
 }
 
+async function jobCreate(args, ctx) {
+  const delegation = require('./delegation');
+  const prompt = String(args.prompt || args.task || '').trim();
+  if (!prompt) throw new Error('prompt wajib diisi.');
+  const result = delegation.enqueue(prompt, {
+    workspace: ctx.workspace,
+    model: args.model || ctx.model,
+    title: args.title || prompt.slice(0, 120),
+    priority: args.priority,
+    maxAttempts: args.max_attempts,
+  });
+  if (!result.ok) throw new Error(result.error);
+  if (args.wait === true || args.wait === 'true') {
+    const done = await delegation.runJob(result.job.id, ctx);
+    return `${done.ok ? 'Job selesai' : 'Job gagal'}: ${result.job.id}\n${String(done.result?.output || done.error || '').slice(0, 4000)}`;
+  }
+  return `Job dibuat: ${result.job.id} (${result.job.state})`;
+}
+
+function engineStatus() {
+  const engine = require('./autonomy/engine');
+  return engine.format(engine.status());
+}
+
+function engineRecover() {
+  const result = require('./autonomy/engine').recover();
+  return `Recovery: ${result.jobs.length} job, ${result.cards.length} card`;
+}
+
+function jobList(args = {}) {
+  const jobs = require('./job_store');
+  const items = jobs.list({ limit: Number(args.limit) || 20, state: args.state });
+  if (!items.length) return 'Tidak ada job.';
+  return items.map((job) => `${job.id} · ${job.state} · ${job.type} · ${job.title}`).join('\n');
+}
+
+function jobSteer(args) {
+  const result = require('./delegation').steer(args.job_id || args.id, args.message || args.text);
+  if (!result.ok) throw new Error(result.error);
+  return `Steering dikirim ke ${args.job_id || args.id}.`;
+}
+
+function jobCancel(args) {
+  const id = args.job_id || args.id;
+  const result = require('./delegation').cancel(id, args.reason);
+  if (!result.ok) throw new Error(result.error);
+  return `Job dibatalkan: ${id}`;
+}
+
+function jobTranscript(args) {
+  const items = require('./delegation').transcript(args.job_id || args.id, Number(args.limit) || 50);
+  if (!items.length) return 'Transcript kosong.';
+  return items.map((item) => `${item.type || ''} ${item.tool || ''} ${String(item.result || item.output || item.error || '').slice(0, 300)}`).join('\n');
+}
+
+function kanbanAdd(args, ctx = {}) {
+  const result = require('./kanban').create({
+    title: args.title || args.prompt,
+    prompt: args.prompt || args.task,
+    deps: args.deps,
+    priority: args.priority,
+    baseWorkspace: args.workspace || ctx.workspace,
+  });
+  if (!result.ok) throw new Error(result.error);
+  return `Card dibuat: ${result.card.id}`;
+}
+
+function kanbanList(args = {}) {
+  const board = require('./kanban').board();
+  const cards = board.cards.filter((card) => !args.column || card.column === args.column);
+  if (!cards.length) return 'Kanban kosong.';
+  return cards.map((card) => `${card.id} · ${card.column} · ${card.title}`).join('\n');
+}
+
+function kanbanReview(args) {
+  const result = require('./kanban').review(args.card_id || args.id, args.decision || args.action, args.note);
+  if (!result.ok) throw new Error(result.error);
+  return `Card ${args.card_id || args.id}: ${result.card.column}`;
+}
+
+async function batchRun(args, ctx = {}) {
+  const tasks = Array.isArray(args.tasks) ? args.tasks : String(args.prompt || args.task || '').split(/\n+/).filter(Boolean);
+  if (!tasks.length) throw new Error('tasks wajib diisi.');
+  const result = await require('./batch').run(tasks, {
+    concurrency: Number(args.concurrency) || 2,
+    workspace: args.workspace || ctx.workspace,
+    maxSteps: Number(args.max_steps) || 5,
+  });
+  if (!result.ok) throw new Error(result.error || 'Batch gagal.');
+  return `Batch ${result.runId}: ${result.passed}/${result.total} lulus\n${result.results.map((item) => `${item.ok ? 'OK' : 'FAIL'} ${String(item.output || item.error || '').slice(0, 500)}`).join('\n')}`;
+}
+
 function calculator(args) {
   const expression = String(args.expression || args.input || '').trim();
   if (!expression) throw new Error('expression wajib diisi.');
@@ -1564,6 +1656,90 @@ const BASE_TOOLS = [
     run: delegateParallel,
   },
   {
+    name: 'job_create',
+    description: 'Buat job otonom durable untuk subagent; bisa ditunggu atau berjalan di background.',
+    args: '{"prompt":"...","title":"...","priority":0,"max_attempts":3,"wait":false}',
+    risk: 'exec',
+    approval: true,
+    run: jobCreate,
+  },
+  {
+    name: 'engine_status',
+    description: 'Lihat status mesin otonomi: job, delegation, Kanban, scheduler, goal, dan loop.',
+    args: '{}',
+    risk: 'read',
+    run: engineStatus,
+  },
+  {
+    name: 'engine_recover',
+    description: 'Pulihkan job dan card yang lease-nya kedaluwarsa.',
+    args: '{}',
+    risk: 'write',
+    approval: true,
+    run: engineRecover,
+  },
+  {
+    name: 'job_list',
+    description: 'Lihat job otonom dan statusnya.',
+    args: '{"state":"queued|running|done|failed","limit":20}',
+    risk: 'read',
+    run: jobList,
+  },
+  {
+    name: 'job_steer',
+    description: 'Kirim instruksi baru ke job yang sedang berjalan.',
+    args: '{"job_id":"...","message":"..."}',
+    risk: 'write',
+    approval: true,
+    run: jobSteer,
+  },
+  {
+    name: 'job_cancel',
+    description: 'Batalkan job otonom.',
+    args: '{"job_id":"...","reason":"..."}',
+    risk: 'write',
+    approval: true,
+    run: jobCancel,
+  },
+  {
+    name: 'job_transcript',
+    description: 'Baca live transcript job otonom.',
+    args: '{"job_id":"...","limit":50}',
+    risk: 'read',
+    run: jobTranscript,
+  },
+  {
+    name: 'kanban_add',
+    description: 'Tambah card Kanban lokal.',
+    args: '{"title":"...","prompt":"...","deps":["card-id"],"priority":0}',
+    risk: 'write',
+    approval: true,
+    run: kanbanAdd,
+  },
+  {
+    name: 'kanban_list',
+    description: 'Lihat board Kanban lokal.',
+    args: '{"column":"ready|running|review|done"}',
+    risk: 'read',
+    run: kanbanList,
+  },
+  {
+    name: 'kanban_review',
+    description: 'Setujui atau minta perubahan pada card Kanban.',
+    args: '{"card_id":"...","decision":"approve|changes","note":"..."}',
+    risk: 'write',
+    approval: true,
+    run: kanbanReview,
+  },
+  {
+    name: 'batch_run',
+    description: 'Jalankan batch task lokal dengan concurrency terbatas dan trajectory.',
+    args: '{"tasks":["..."],"concurrency":2,"max_steps":5}',
+    risk: 'exec',
+    approval: true,
+    run: batchRun,
+  },
+  {
     name: 'calculator',
     description: 'Hitung ekspresi matematika.',
     args: '{"expression":"2+2*3"}',
@@ -1785,6 +1961,17 @@ const BASE_META = {
   skill_save: { toolset: 'skills', risk: 'write', approval: true },
   delegate_task: { toolset: 'agent' },
   delegate_parallel: { toolset: 'agent', cache: false },
+  job_create: { toolset: 'agent', cache: false },
+  engine_status: { toolset: 'agent', cache: false },
+  engine_recover: { toolset: 'agent', cache: false },
+  job_list: { toolset: 'agent', cache: false },
+  job_steer: { toolset: 'agent', cache: false },
+  job_cancel: { toolset: 'agent', cache: false },
+  job_transcript: { toolset: 'agent', cache: false },
+  kanban_add: { toolset: 'agent', cache: false },
+  kanban_list: { toolset: 'agent', cache: false },
+  kanban_review: { toolset: 'agent', cache: false },
+  batch_run: { toolset: 'agent', cache: false },
   calculator: { toolset: 'agent' },
   repo_map: { toolset: 'code', cache: false },
   search_symbols: { toolset: 'code', cache: false },
@@ -2045,6 +2232,13 @@ const REQUIRED_ARGS = {
   todo_write: ['todos'],
   skill_view: ['name'],
   delegate_task: ['task'],
+  job_create: ['prompt'],
+  job_steer: ['job_id', 'message'],
+  job_cancel: ['job_id'],
+  job_transcript: ['job_id'],
+  kanban_add: ['prompt'],
+  kanban_review: ['card_id'],
+  batch_run: ['tasks'],
 };
 
 const NATIVE_PROPERTIES = {
@@ -2075,6 +2269,15 @@ const NATIVE_PROPERTIES = {
   tags: { type: 'array', items: { type: 'string' }, description: 'Tag.' },
   tools: { type: 'array', items: { type: 'string' }, description: 'Tool yang diizinkan untuk subagent.' },
   tasks: { type: 'array', items: { type: 'string' }, description: 'Daftar subtask paralel.' },
+  job_id: { type: 'string', description: 'ID job otonom.' },
+  card_id: { type: 'string', description: 'ID card Kanban.' },
+  decision: { type: 'string', description: 'Keputusan review: approve atau changes.' },
+  note: { type: 'string', description: 'Catatan review.' },
+  deps: { type: 'array', items: { type: 'string' }, description: 'Dependency card.' },
+  priority: { type: 'number', description: 'Prioritas job/card.' },
+  max_attempts: { type: 'number', description: 'Batas percobaan job.' },
+  concurrency: { type: 'number', description: 'Jumlah worker paralel.' },
+  wait: { type: 'boolean', description: 'Tunggu job selesai.' },
   todos: {
     type: 'array',
     items: {

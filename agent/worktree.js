@@ -43,7 +43,8 @@ function create(name, options = {}) {
   const branch = String(options.branch || `exelyn/${slug}`);
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   if (fs.existsSync(dir)) return { ok: false, error: `Worktree sudah ada: ${dir}` };
-  const result = run(['worktree', 'add', '-b', branch, dir], options);
+  let result = run(['worktree', 'add', '-b', branch, dir], options);
+  if (!result.ok && /already exists/i.test(result.error)) result = run(['worktree', 'add', branch, dir], options);
   if (!result.ok) return result;
   return { ok: true, name: slug, branch, path: dir };
 }

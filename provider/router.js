@@ -6,7 +6,7 @@ const quota = require('./quota');
 const { redactSecrets, safeErrorMessage } = require('../utils/redact');
 const { debugEnabled } = require('../utils/debug');
 
-const SUPPORTED = ['gemini', 'nvidia', 'groq', 'openrouter', 'ollama', 'openai'];
+const SUPPORTED = ['gemini', 'nvidia', 'groq', 'openrouter', 'ollama', 'openai', 'local'];
 
 function currentProvider() {
   if (require('../agent/offline').isEnabled()) return 'ollama';
@@ -53,6 +53,9 @@ const ROLE_MODELS = {
   ollama: {
     default   : process.env.OLLAMA_MODEL || 'llama3.2',
   },
+  local: {
+    default   : process.env.EXELYN_LLM_MODEL || process.env.LOCAL_LLM_MODEL || 'local-model',
+  },
 };
 
 function resolveModel(providerName, role) {
@@ -97,6 +100,7 @@ const MODEL_CHOICES = {
   gemini: ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-pro'],
   openai: ['gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo'],
   ollama: ['llama3.2', 'llama3.1', 'mistral', 'codellama', 'deepseek-r1'],
+  local: [process.env.EXELYN_LLM_MODEL || 'local-model'],
 };
 
 function getModel(role) {
@@ -111,6 +115,7 @@ const FALLBACK_ORDER = {
   gemini    : ['groq', 'nvidia', 'openrouter', 'openai'],
   openai    : ['groq', 'nvidia', 'openrouter', 'gemini'],
   ollama    : ['groq', 'nvidia', 'openrouter'],
+  local     : ['ollama'],
 };
 
 function hasKey(provider) {
@@ -121,6 +126,7 @@ function hasKey(provider) {
     groq       : 'GROQ_API_KEY',
     openrouter : 'OPENROUTER_API_KEY',
     ollama     : null, // tidak perlu key
+    local      : null, // endpoint lokal
   };
   const key = keyMap[provider];
   if (!key) return true;
@@ -232,7 +238,9 @@ async function stream(prompt, options = {}, onToken) {
 }
 
 function hasAnyProvider() {
-  return SUPPORTED.some((name) => name !== 'ollama' && hasKey(name)) || currentProvider() === 'ollama';
+  return SUPPORTED.some((name) => name !== 'ollama' && name !== 'local' && hasKey(name))
+    || currentProvider() === 'ollama'
+    || currentProvider() === 'local';
 }
 
 function providerHasNative(providerName) {

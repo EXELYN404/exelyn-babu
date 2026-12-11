@@ -3,7 +3,7 @@
 const capabilities = require('./capabilities');
 const skills = require('./skills');
 
-const ACTION_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device)\b/i;
+const ACTION_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device|otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron)\b/i;
 const RESEARCH_HINTS = /\b(riset|research|cari|search|berita|news|artikel|article|paper|dokumen|document|web|internet)\b/i;
 const DATA_HINTS = /\b(database|sql|supabase|postgres|mysql|query|tabel|table|data|analytics|analisis|dashboard)\b/i;
 const OPS_HINTS = /\b(deploy|deployment|docker|kubernetes|k8s|aws|gcp|azure|cloud|server|monitoring|log|logs|ci|cd|pipeline)\b/i;
@@ -25,6 +25,7 @@ function profileFor(input, ctx = {}) {
   if (ctx.profile) return capabilities.profile(ctx.profile);
   const domains = detectDomains(input);
   if (domains.includes('media') || domains.includes('channel')) return capabilities.profile('full');
+  if (/\b(otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron)\b/i.test(String(input || ''))) return capabilities.profile('full');
   if (ctx.freeProfile) return capabilities.profile('free');
   if (domains.includes('data')) return capabilities.profile('data');
   if (domains.includes('ops')) return capabilities.profile('ops');
