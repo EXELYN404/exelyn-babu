@@ -42,7 +42,7 @@ function buildPrompt(state, answer) {
     .slice(-8)
     .map((item) => `- ${item.tool}: ${String(item.result || '').slice(0, 900)}`)
     .join('\n');
-  return `Kamu adalah judge independen untuk task software agent.
+  return `You are an independent judge for a software agent task.
 
 TASK USER:
 ${state.input}
@@ -51,12 +51,12 @@ JAWABAN FINAL:
 ${answer}
 
 LANGKAH TOOL:
-${steps || '(tidak ada)'}
+${steps || '(none)'}
 
 OBSERVASI TERAKHIR:
-${observations || '(tidak ada)'}
+${observations || '(none)'}
 
-Nilai apakah jawaban benar-benar menyelesaikan task berdasarkan bukti di atas. Jangan menilai gaya bahasa. Jangan mengarang hasil. Kalau task hanya percakapan biasa, pass.
+Judge whether the answer actually completes the task based on the evidence above. Do not judge writing style. Do not invent results. If the task is ordinary conversation, pass.
 
 Balas HANYA JSON:
 {"verdict":"pass"|"fail","reason":"...","missing":["..."]}`;
@@ -96,7 +96,7 @@ async function evaluate(state, answer, ctx = {}) {
     });
     raw = await Promise.race([
       provider.call(prompt, {
-        systemPrompt: 'Kamu judge kritis. Balas JSON valid saja. Jangan memuji. Jangan mengarang bukti.',
+        systemPrompt: 'You are a critical judge. Reply with valid JSON only. Do not praise. Do not invent evidence.',
         model: judgeModel(),
         role: 'checker',
         provider: process.env.EXELYN_JUDGE_PROVIDER || undefined,
@@ -111,7 +111,7 @@ async function evaluate(state, answer, ctx = {}) {
     clearTimeout(timer);
   }
   const verdict = parseVerdict(raw);
-  if (!verdict) return { ok: true, skipped: true, error: 'Judge tidak mengembalikan JSON valid.' };
+  if (!verdict) return { ok: true, skipped: true, error: 'Judge did not return valid JSON.' };
   cache.set(cacheKey, { at: Date.now(), value: verdict });
   if (cache.size > 100) cache.delete(cache.keys().next().value);
   return verdict;

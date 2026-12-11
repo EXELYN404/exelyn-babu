@@ -53,6 +53,8 @@ function isSmallTask(input, ctx = {}) {
     if (require('./web_quality').isWebBuildTask(text)) return false;
   } catch {}
   if (/\b(refactor|migrasi|migrate|seluruh|semua file|multi-file|arsitektur|deploy|debug|test suite|perbaiki bug|implementasi fitur|project ini|repo ini)\b/i.test(text)) return false;
+  if (ctx.creationMode || ctx.workspaceState?.empty) return false;
+  if (/\b(?:(?:project|proyek)\s+(?:baru|new)|(?:buat|buatkan|bikin)\s+(?:sebuah\s+)?(?:project|proyek|aplikasi|app|website|web app|game|sistem|platform)|dari nol|from scratch|full.?stack|struktur\s+(?:project|proyek|folder)|scaffold|boilerplate|package\.json)\b/i.test(text)) return false;
   const files = text.match(/\.(?:js|jsx|ts|tsx|py|go|rs|java|php|rb|sh|md|json|ya?ml)\b/gi) || [];
   return files.length <= 1;
 }
@@ -134,7 +136,7 @@ function injectPathTriggeredSkills(state, ctx, messages) {
 
 function routeTools(state, ctx) {
   if (Array.isArray(ctx.tools) && ctx.tools.length) {
-    const tools = [...new Set([...ctx.tools, 'tool_search'])];
+    const tools = [...new Set([...ctx.tools, 'tool_search', ...(ctx.creationMode ? ['write_file', 'edit_file', 'run_command', 'todo_write'] : [])])];
     const routing = { profile: 'explicit', tools, skills: [], entries: [], skillEntries: [], tokens: 0, budget: null };
     ctx.tools = tools;
     ctx.capabilityRouting = routing;
@@ -142,6 +144,9 @@ function routeTools(state, ctx) {
   }
   const routing = toolRouter.route(state.input, { ...ctx, state });
   ctx.tools = routing.tools;
+  if (ctx.creationMode) {
+    ctx.tools = [...new Set([...ctx.tools, 'write_file', 'edit_file', 'run_command', 'todo_write'])];
+  }
   ctx.capabilityRouting = routing;
   return routing;
 }
@@ -178,7 +183,7 @@ function resolveProject(ctx = {}) {
 function loadContextFiles(root = ROOT) {
   const base = path.resolve(root || ROOT);
   return cache.memo('context-files:' + base, 5000, () => {
-    const candidates = ['AGENTS.md', 'SOUL.md', '.exelyn.md', '.cursorrules'];
+    const candidates = ['AGENTS.md', '.exelyn.md', '.cursorrules'];
     const parts = [];
     for (const name of candidates) {
       const file = path.join(base, name);
@@ -222,7 +227,7 @@ function workingMemoryText(state, ctx = {}) {
 }
 
 function observationText(observations, limit = 8, max = 3500) {
-  if (!observations.length) return '(belum ada)';
+  if (!observations.length) return '(none)';
   return observations
     .slice(-limit)
     .map((item) => `[${item.step}] ${item.tool}(${JSON.stringify(item.args)})\n${cap(item.result, max)}`)
@@ -240,7 +245,7 @@ function olderObservationText(observations, keep = 8, limit = 12) {
 }
 
 function todoText(todos) {
-  if (!todos.length) return '(belum ada)';
+  if (!todos.length) return '(none)';
   return todos.map((todo) => `[${todo.status}] ${todo.id}. ${todo.content}`).join('\n');
 }
 
@@ -250,10 +255,10 @@ function pendingTodos(state) {
 
 function todoGateMessage(pending) {
   return [
-    'TODO BELUM SELESAI. Jangan menjawab final sebelum semua item selesai atau ditandai blocked.',
+    'TODO IS NOT COMPLETE. Do not answer final until every item is done or marked blocked.',
     ...pending.map((todo) => `- [${todo.status}] ${todo.id}. ${todo.content}`),
     '',
-    'Lanjutkan dengan satu langkah konkret: pilih satu todo, jalankan tool yang diperlukan, lalu panggil todo_write untuk memperbarui statusnya. Jika ada blocker nyata, tandai todo itu blocked dan jelaskan buktinya.',
+    'Continue with one concrete step: pick one todo, run the required tool, then call todo_write to update its status. If a real blocker exists, mark that todo blocked and explain the evidence.',
   ].join('\n');
 }
 
@@ -314,7 +319,7 @@ async function runVerification(state, ctx, step) {
       timeout: Math.max(5000, Number(ctx.verifyTimeoutMs || process.env.EXELYN_VERIFY_TIMEOUT_MS) || 120000),
     });
   } catch (err) {
-    const message = `Verifikasi gagal: ${command} (${redactSecrets(err.message)})`;
+    const message = `Verification failed: ${command} (${redactSecrets(err.message)})`;
     state.observations.push({ step, tool: 'verify', args: { command }, result: message });
     if (ctx.onEvent) ctx.onEvent({ type: 'verification', ok: false, command, output: message, step });
     return { ok: false, message, kind: 'verify' };
@@ -327,8 +332,8 @@ async function runVerification(state, ctx, step) {
       ? 'timeout'
       : `exit ${result.status == null ? 'unknown' : result.status}`;
   const message = ok
-    ? `Verifikasi lulus: ${command}`
-    : `Verifikasi gagal: ${command} (${reason})\n${cap(redactSecrets(output), 3000)}`;
+    ? `Verification passed: ${command}`
+    : `Verification failed: ${command} (${reason})\n${cap(redactSecrets(output), 3000)}`;
   state.observations.push({ step, tool: 'verify', args: { command }, result: message });
   if (ctx.onEvent) {
     ctx.onEvent({
@@ -413,26 +418,26 @@ function missingRequiredActions(state) {
   return missing;
 }
 
-const PENDING_CLAIM = /\b(akan|sedang|masih proses|proses berjalan|mencari|mencoba|menunggu)\b/i;
-const BLOCKER_CLAIM = /\b(gagal|tidak bisa|tidak dapat|blocker|error|butuh persetujuan|menunggu persetujuan)\b/i;
+const PENDING_CLAIM = /\b(akan|sedang|masih proses|proses berjalan|mencari|mencoba|menunggu|will|going to|currently|in progress|working on|trying|waiting)\b/i;
+const BLOCKER_CLAIM = /\b(gagal|tidak bisa|tidak dapat|blocker|error|butuh persetujuan|menunggu persetujuan|failed|cannot|can't|blocked|needs approval|waiting for approval)\b/i;
 
 function actionGateMessage(state, missing, pending = false) {
   if (missing.length) {
     return [
-      'Aksi wajib belum dijalankan. Jangan menjawab final atau mengaku selesai.',
-      `Yang belum ada buktinya: ${missing.join('; ')}.`,
-      'Panggil tool yang benar sekarang. Setelah tool selesai, baru laporkan hasil nyata dari output tool.',
+      'A required action has not been executed. Do not answer final or claim completion.',
+      `Missing evidence: ${missing.join('; ')}.`,
+      'Call the correct tool now. Only after the tool returns may you report the real result from its output.',
     ].join('\n');
   }
   if (pending) {
     return [
-      'Jawaban masih berupa rencana atau proses, bukan hasil.',
-      'Jangan menjawab final dengan "akan", "sedang", atau "proses berjalan". Selesaikan tool yang sedang dibutuhkan, lalu laporkan hasil nyata.',
+      'The answer is still a plan or a process, not a result.',
+      'Do not answer final with "will", "currently", or "in progress". Finish the required tool, then report the real result.',
     ].join('\n');
   }
   return [
-    'Kamu hanya menjelaskan aksi, belum menjalankannya. Jangan menjawab final sebelum memanggil tool yang benar-benar melakukan aksi.',
-    'Pilih tool yang relevan sekarang, jalankan, lalu lanjut sampai task selesai atau ada blocker nyata dari tool.',
+    'You only described an action; you did not execute it. Do not answer final before calling the tool that actually performs it.',
+    'Choose the relevant tool now, run it, and continue until the task is complete or a real blocker is proven by the tool.',
   ].join('\n');
 }
 
@@ -483,10 +488,10 @@ function failureGate(state, ctx) {
     ok: false,
     kind: 'failure',
     message: [
-      `TOOL TERAKHIR GAGAL: ${failure.step.role}. Task belum selesai.`,
-      'Jangan menjawab final, jangan menyalin error mentah ke chat, dan jangan mengulang perintah yang sama.',
+      `LAST TOOL FAILED: ${failure.step.role}. The task is not complete.`,
+      'Do not answer final, do not paste the raw error into chat, and do not repeat the same command.',
       codingGuard.repairText(raw),
-      'Baca error di bawah, perbaiki file/argumen/strategi, lalu jalankan ulang sampai berhasil atau verifikasi lulus.',
+      'Read the error below, fix the file, arguments, or strategy, then rerun until it succeeds or verification passes.',
       detail,
     ].filter(Boolean).join('\n'),
   };
@@ -496,12 +501,12 @@ function failureRecoveryHint(tool, result) {
   const text = String(result || '');
   const runtime = /(Traceback \(most recent call last\)|EOFError|SyntaxError|ModuleNotFoundError|ImportError|TypeError|ValueError|IndentationError|command not found|No such file or directory)/i.test(text);
   return [
-    `[AGENT RECOVERY] ${tool} gagal. Task belum selesai.`,
+    `[AGENT RECOVERY] ${tool} failed. The task is not complete.`,
     codingGuard.repairText(text),
     runtime
-      ? 'Ini error runtime. Perbaiki kode/file yang relevan, lalu jalankan ulang. Untuk program interaktif, jangan biarkan menunggu stdin tanpa default: deteksi stdin non-TTY, sediakan argumen/default, atau ubah loop input agar bisa diuji.'
-      : 'Jangan final dan jangan mengulang argumen yang sama. Ubah file, argumen, atau strategi lalu coba lagi.',
-    'Jangan menampilkan error mentah ini sebagai jawaban akhir; gunakan sebagai bukti untuk langkah perbaikan.',
+      ? 'This is a runtime error. Fix the relevant code or file, then rerun. For interactive programs, do not leave stdin waiting without a default: detect non-TTY stdin, provide arguments or a default, or change the input loop so it can be tested.'
+      : 'Do not answer final and do not repeat the same arguments. Change the file, arguments, or strategy and try again.',
+    'Do not show this raw error as the final answer; use it as evidence for the repair step.',
   ].filter(Boolean).join('\n');
 }
 
@@ -770,7 +775,7 @@ function buildPrompt(state, ctx) {
     availableTools: allowed || undefined,
     availableToolsets: (() => { try { return require('./toolsets').enabled(ctx); } catch { return undefined; } })(),
   };
-  const skillLimit = ctx.fast ? 10 : (ctx.autoContext ? 24 : 55);
+  const skillLimit = ctx.fast ? 8 : (ctx.autoContext ? 24 : 55);
   const skillIndex = skills.promptBlock(state.input, { ...skillContext, limit: skillLimit, descriptionLimit: ctx.fast ? 110 : (ctx.autoContext ? 150 : 220) });
   const recommendedSkills = ctx.fast ? skills.recommendText(state.input, 3, 120) : skills.recommendText(state.input, 8);
   const triggeredSkills = skills.triggeredBlock(state.input, { ...skillContext, limit: 3, maxChars: ctx.fast ? 1600 : 3500 });
@@ -781,34 +786,35 @@ function buildPrompt(state, ctx) {
       repoMapText = [`files=${map.files} symbols=${map.symbols}`, ...map.byFile.slice(0, 24)].join('\n');
     } catch {}
   }
-  let prompt = `Kamu menjalankan satu turn agent otonom. Balas HANYA satu objek JSON valid, tanpa markdown dan tanpa teks di luar JSON.
+  let prompt = `You are running one autonomous agent turn. Reply with exactly one valid JSON object, with no markdown and no text outside the JSON.
 
-PROTOKOL
-- Untuk memakai tool:
-  {"thought":"alasan singkat","action":"nama_tool","args":{...}}
-- Untuk menjawab user:
-  {"thought":"alasan singkat","action":"final","answer":"jawaban lengkap"}
-- Jangan mengarang hasil tool. Tunggu observasi.
-- Jangan menulis "Tool akan...", "Proses berjalan", "sudah dikirim", atau "kamera aktif" sebelum tool benar-benar dipanggil dan mengembalikan hasil. Untuk kamera/foto/Telegram, panggil take_photo, photo_to_telegram, atau telegram_photo sekarang.
-- Jangan memanggil tool yang sama dengan argumen yang sama dua kali. Kalau hasilnya sudah ada, pakai hasil itu.
-- Kalau task butuh lebih dari satu langkah, tulis todo dulu dengan todo_write, lalu kerjakan satu tool per turn.
-- Kalau sudah cukup, jawab final. Jangan memanggil tool yang tidak perlu.
-- Kamu bekerja sampai selesai. JANGAN menjawab final selama masih ada todo berstatus pending atau in_progress.
-- TODO di bagian TODO adalah satu-satunya todo aktif untuk turn ini. Jangan menyalin todo dari RIWAYAT PERCAKAPAN.
-- WAJIB scan <available_skills>. Jika ada skill yang relevan, panggil skill_view(name) atau invoke_skill(name) dan ikuti prosedurnya sebelum menjawab. Jangan mengandalkan pengetahuan umum jika skill tersedia.
-- Jika ada SKILL PRELOAD atau SKILL TRIGGERED yang cocok, ikuti prosedurnya. Jangan mengabaikan skill lalu mengulang tool yang sama.
-- Setelah setiap tool, perbarui todo_write. Jika tool berulang, ganti strategi dan jangan mengulang argumen yang sama.
-- Pertahankan markdown pada jawaban final. Jangan mengubah istilah teknis, kode, angka, atau nama file.
-- Jika user hanya ngobrol, jawab final langsung. Jangan memaksakan tool.
-- Jika butuh keputusan user yang mahal ditebak, tanya lewat jawaban final; jangan menebak.
-- WAJIB baca WORKING MEMORY sebelum memilih tool. File/artefak di sana adalah kelanjutan task yang sedang dikerjakan.
-- Kalau permintaan terbaru berbentuk lanjutan ("buat jadi...", "ubah", "tambah", "bisa tidak..."), ubah artefak yang sudah ada. Jangan mengganti topik, objek, atau membuat proyek baru kecuali user memintanya eksplisit.
-- Sebelum mengubah file lama, baca file itu dulu dan pertahankan fitur yang tidak diminta berubah.
-- TASK CODING: jangan audit seluruh repo. Baca hanya file yang relevan, lalu edit. Setelah edit wajib jalankan verifikasi (syntax check/test/script). Jika error, baca traceback file:line, perbaiki akar masalah, lalu jalankan ulang. Jangan final sebelum verifikasi lulus.
-- Jika perintah timeout atau menggantung, jangan ulangi perintah yang sama. Periksa input/stdin/loop, perbaiki kode, lalu jalankan ulang setelah edit.
-- Tulis "thought" maksimal 2 kalimat: file/target yang dipilih dan langkah berikutnya. Jangan menulis esai.
+PROTOCOL
+- To use a tool:
+  {"thought":"short reason","action":"tool_name","args":{...}}
+- To answer the user:
+  {"thought":"short reason","action":"final","answer":"complete answer"}
+- Never invent tool results. Wait for the observation.
+- Never write "I will...", "working on it", "already sent", or "camera active" before a tool has actually been called and returned that result. For camera, photo, Telegram, SMS, notification, or device actions, call the concrete tool now: take_photo, photo_to_telegram, telegram_photo, notify, or sms_send.
+- Never call the same tool with the same arguments twice. If the result already exists, use it.
+- If the task needs more than one step, create a todo list with todo_write first, then execute one tool per turn.
+- When the evidence is sufficient, answer final. Do not call unnecessary tools.
+- Keep working until the task is complete. Do NOT answer final while any todo is pending or in progress.
+- The TODO section is the only active todo list for this turn. Do not copy todos from conversation history.
+- You MUST scan <available_skills>. If a skill is relevant, call skill_view(name) or invoke_skill(name) and follow its procedure before answering. Do not rely on general knowledge when a skill is available.
+- If SKILL PRELOAD or SKILL TRIGGERED matches, follow its procedure. Do not ignore a skill and repeat the same tool.
+- After every tool, update todo_write. If a tool repeats, change strategy and do not reuse the same arguments.
+- Preserve markdown in the final answer. Do not alter technical terms, code, numbers, or file names.
+- If the user is only chatting, answer final directly. Do not force a tool.
+- If a user decision is too expensive to guess, ask in the final answer; do not guess.
+- Read WORKING MEMORY before choosing a tool. Files and artifacts there are the continuation of the active task.
+- If the latest request is a continuation ("make it...", "change", "add", "can it..."), modify the existing artifact. Do not switch topic, object, or start a new project unless the user explicitly asks.
+- Before editing an existing file, read it and preserve behavior the user did not ask to change.
+- CODING TASK: do not audit the whole repository. Read only the relevant files, then edit. After an edit, run a real verification step (syntax check, test, or script). If it fails, read the traceback file:line, fix the root cause, and rerun. Do not answer final before verification passes.
+- If a command times out or hangs, do not repeat the same command. Inspect input/stdin/loops, fix the code, then rerun after the edit.
+- Keep "thought" to at most two sentences: the selected file/target and the next step. Do not write an essay.
+- All internal instructions are in English. Answer the user in the language of their latest message. Keep code, commands, identifiers, and file paths unchanged.
 
-TOOLS YANG TERSEDIA
+TOOLS AVAILABLE
 ${tools.describe(allowed, ctx)}
 
 PROJECT
@@ -816,34 +822,42 @@ ${project ? `${project.id} · ${project.name}\n${(project.folders || []).map((fo
 
 ${ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : ''}
 
+${ctx.fast ? '' : `## TASK CONTRACT
+Goal: ${(state.workingMemory && state.workingMemory.goal) || state.input}
+Current request: ${state.input}
+Mode: ${ctx.creationMode ? 'NEW PROJECT — create files; do not scan outside the workspace' : 'EXISTING PROJECT — read only relevant files'}
+Complete only this task; do not switch object or topic.`}
+
+${ctx.fast ? '' : require('./workspace_state').renderCurrent(ctx)}
+
 ${ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : ''}
 
 ${thinkingBlock}
 
-SKILLS TERSEDIA (progressive disclosure; panggil skill_view untuk isi lengkap)
+AVAILABLE SKILLS (progressive disclosure; call skill_view for the full body)
 ${skillIndex}
 
-SKILL RELEVAN UNTUK TASK INI (prioritaskan untuk dibaca dengan skill_view)
+RELEVANT SKILLS FOR THIS TASK (read them with skill_view first)
 ${recommendedSkills}
 
-SKILL TRIGGERED (otomatis aktif karena kata kunci/task; WAJIB diikuti)
-${triggeredSkills || '(tidak ada trigger otomatis)'}
+TRIGGERED SKILLS (automatically active from keywords/task; MUST follow)
+${triggeredSkills || '(no automatic trigger)'}
 
-SKILL PRELOAD (WAJIB diikuti; ini bukan saran opsional)
-${ctx.fast ? '(task kecil; skill tidak di-preload)' : preloadSkills(state.input)}
+PRELOADED SKILLS (MUST follow; these are not optional suggestions)
+${ctx.fast ? '(small task; no skill preload)' : preloadSkills(state.input)}
 
 CONTEXT FILES
-${contextFiles || '(tidak ada)'}
+${contextFiles || '(none)'}
 
 REPO MAP
-${repoMapText || '(tidak tersedia)'}
+${repoMapText || '(not available)'}
 
-MEMORY RELEVAN
-${relevant.length ? relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n') : '(tidak ada)'}
+RELEVANT MEMORY
+${relevant.length ? relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n') : '(none)'}
 
-${workingMemoryText(state, ctx) || '## WORKING MEMORY\n(belum ada task aktif)'}
+${workingMemoryText(state, ctx) || '## WORKING MEMORY\n(no active task)'}
 
-RIWAYAT PERCAKAPAN
+CONVERSATION HISTORY
 ${historyText(state.history)}
 
 TODO
@@ -851,32 +865,35 @@ ${todoText(state.todos)}
 
 ${codingGuard.buildPromptBlock(state, ctx, effectiveRequest(state)) || ''}
 
-STATUS EKSEKUSI
-${state.mustAct ? 'TASK BELUM SELESAI. Jangan jawab final. Panggil tool untuk memperbaiki dan verifikasi hasilnya.' : 'Belum ada status gagal yang aktif.'}
+EXECUTION STATUS
+${state.mustAct ? 'TASK NOT COMPLETE. Do not answer final. Call a tool to fix the issue and verify the result.' : 'No active failure status.'}
 ${state.recoveryDirective ? `\n${state.recoveryDirective}` : ''}
-${state.lastFailure ? `Kegagalan terakhir: ${state.lastFailure.tool} — ${cap(state.lastFailure.result, 700)}` : ''}
-${state.finalFeedback ? `Umpan balik verifikasi terakhir:\n${cap(state.finalFeedback, 1200)}` : (state.judgeFeedback ? `Judge menolak jawaban final sebelumnya:\n${cap(state.judgeFeedback, 1200)}` : '')}
+${state.lastFailure ? `Last failure: ${state.lastFailure.tool} — ${cap(state.lastFailure.result, 700)}` : ''}
+${state.finalFeedback ? `Latest verification feedback:\n${cap(state.finalFeedback, 1200)}` : (state.judgeFeedback ? `Judge rejected the previous final answer:\n${cap(state.judgeFeedback, 1200)}` : '')}
 
-${ctx.plan && ctx.plan.length ? `RENCANA YANG SUDAH DISETUJUI USER:
+${ctx.plan && ctx.plan.length ? `USER-APPROVED PLAN:
 ${ctx.plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}
-Ikuti rencana ini; kalau ada blocker, jelaskan dan sesuaikan.` : ''}
+Follow this plan; if a blocker appears, explain it and adapt.` : ''}
 
-RINGKASAN OBSERVASI SEBELUMNYA
-${state.observationSummary || olderObservationText(state.observations, ctx.fast ? 4 : 8, ctx.fast ? 6 : 12) || '(belum ada)'}
+PREVIOUS OBSERVATION SUMMARY
+${state.observationSummary || olderObservationText(state.observations, ctx.fast ? 4 : 8, ctx.fast ? 6 : 12) || '(none)'}
 
-OBSERVASI TOOL
+TOOL OBSERVATIONS
 ${observationText(state.observations, ctx.fast ? 4 : 8, ctx.fast ? 1400 : 3500)}
 
-AUTO CONTEXT (PERTAHANKAN; jangan tebak struktur proyek)
-${autoContextBlock || '(tidak ada)'}
+AUTO CONTEXT (PRESERVE; do not guess project structure)
+${autoContextBlock || '(none)'}
 
-TASK USER
+USER TASK
 ${effectiveRequest(state)}
 
-${ctx.planOnly ? 'MODE PLAN ONLY: jangan memanggil tool. Balas final berisi rencana langkah yang konkret, urut, dan bisa diverifikasi.' : ''}
-${ctx.agentPrompt ? `INSTRUKSI AGENT KHUSUS:\n${ctx.agentPrompt}` : ''}
+## CURRENT TASK (verbatim)
+${state.input}
 
-Sekarang balas JSON untuk langkah berikutnya.`;
+${ctx.planOnly ? 'PLAN-ONLY MODE: do not call tools. Reply final with a concrete, ordered, verifiable plan.' : ''}
+${ctx.agentPrompt ? `SPECIAL AGENT INSTRUCTIONS:\n${ctx.agentPrompt}` : ''}
+
+Now reply with JSON for the next step.`;
 
   return capPreserveTail(prompt, MAX_CONTEXT_CHARS);
 }
@@ -1153,7 +1170,7 @@ function isRecoverableStopReason(reason) {
 }
 
 function isNonRetryableStopReason(reason) {
-  return /hanya menjelaskan aksi|belum dijalankannya|Jawaban final kosong|Model tidak menghasilkan jawaban|tidak menghasilkan jawaban atau tool call/i.test(String(reason || ''));
+  return /hanya menjelaskan aksi|belum dijalankannya|Jawaban final kosong|Model tidak menghasilkan jawaban|tidak menghasilkan jawaban atau tool call|only described an action|did not execute it|empty final answer|model produced no answer|produced no answer or tool call|still a plan or a process/i.test(String(reason || ''));
 }
 
 function budgetReason(ctx) {
@@ -1269,6 +1286,17 @@ async function executeWithTimeout(name, args, ctx) {
   }
 }
 
+function refreshWorkspaceState(state, ctx, messages = null) {
+  try {
+    const next = require('./workspace_state').inspect({ workspace: ctx.workspace });
+    const wasEmpty = Boolean(state.workspaceState && state.workspaceState.empty);
+    state.workspaceState = next;
+    if (messages && wasEmpty && !next.empty) {
+      messages.push({ role: 'system', content: require('./workspace_state').render(next) });
+    }
+  } catch {}
+}
+
 function toolContext(ctx, state, id, tool, step) {
   return {
     ...ctx,
@@ -1343,6 +1371,8 @@ async function runJson(input, ctx = {}) {
     autoSkills: Boolean(ctx.autoSkills),
     workingMemory: initialWorkingMemory(String(input || '').trim(), ctx),
     taskFrame: ctx.taskFrame || null,
+    workspaceState: ctx.workspaceState || null,
+    creationMode: Boolean(ctx.creationMode),
     mustAct: false,
     lastFailure: null,
     recoveryRounds: 0,
@@ -1564,9 +1594,13 @@ async function runJson(input, ctx = {}) {
     if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(result);
     state.callResults.set(signature, result);
     const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
-    const wroteViaCommand = ok && spec.name === 'run_command' && args.path && /^File ditulis:/i.test(String(result));
+    const wroteViaCommand = ok && spec.name === 'run_command' && args.path && /^File written:/i.test(String(result));
+    if (ok && (spec.name === 'run_script' || (spec.name === 'run_command' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(args.command || ''))))) {
+      state.workspaceTouched = true;
+    }
     if (ok && (EDIT_TOOLS.has(spec.name) || wroteViaCommand) && args.path) {
       state.savedFiles.push(String(args.path));
+      refreshWorkspaceState(state, ctx);
       guardrails.clearAfterEdit(state.guard);
       let absolute = null;
       try { absolute = tools.safePath(args.path, ctx); } catch {}
@@ -1663,16 +1697,18 @@ function nativeSystemPrompt(ctx) {
     `PROJECT: ${project ? `${project.id} · ${project.name}` : '(default)'}`,
     project ? (project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n') : '',
     ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : '',
+    compact ? '' : `TASK CONTRACT\nGoal: ${(ctx.workingMemory && ctx.workingMemory.goal) || ctx.input || ''}\nCurrent request: ${ctx.input || ''}\nMode: ${ctx.creationMode ? 'NEW PROJECT — create files; do not scan outside the workspace' : 'EXISTING PROJECT — read only relevant files'}`,
+    compact ? '' : require('./workspace_state').renderCurrent(ctx),
     ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : '',
     ctx.thinkingBlock || '',
     compact ? '' : (loadContextFiles(project ? projects.primary(project) : ROOT) || ''),
-    `SKILLS TERSEDIA (progressive disclosure; WAJIB panggil skill_view/invoke_skill jika relevan):\n${skills.promptBlock(ctx.input || '', { availableTools: Array.isArray(ctx.tools) ? ctx.tools : undefined, limit: compact ? 10 : (ctx.autoContext ? 24 : 55), descriptionLimit: compact ? 110 : (ctx.autoContext ? 150 : 220) })}`,
-    `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${compact ? skills.recommendText(ctx.input || '', 3, 120) : skills.recommendText(ctx.input || '', 8)}`,
-    `SKILL TRIGGERED (otomatis aktif; WAJIB diikuti):\n${skills.triggeredBlock(ctx.input || '', { limit: 3, maxChars: compact ? 1600 : 3500 }) || '(tidak ada trigger otomatis)'}`,
-    `SKILL PRELOAD (WAJIB diikuti):\n${compact ? '(task kecil; skill tidak di-preload)' : preloadSkills(ctx.input || '')}`,
+    `AVAILABLE SKILLS (progressive disclosure; MUST call skill_view/invoke_skill when relevant):\n${skills.promptBlock(ctx.input || '', { availableTools: Array.isArray(ctx.tools) ? ctx.tools : undefined, limit: compact ? 10 : (ctx.autoContext ? 24 : 55), descriptionLimit: compact ? 110 : (ctx.autoContext ? 150 : 220) })}`,
+    `RELEVANT SKILLS FOR THIS TASK (read with skill_view):\n${compact ? skills.recommendText(ctx.input || '', 3, 120) : skills.recommendText(ctx.input || '', 8)}`,
+    `TRIGGERED SKILLS (automatically active; MUST follow):\n${skills.triggeredBlock(ctx.input || '', { limit: 3, maxChars: compact ? 1600 : 3500 }) || '(no automatic trigger)'}`,
+    `PRELOADED SKILLS (MUST follow):\n${compact ? '(small task; no skill preload)' : preloadSkills(ctx.input || '')}`,
     !compact ? (() => { try { const map = require('./repo_map').summary(ctx, 20); return `REPO MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
-    ctx.autoContext ? `AUTO CONTEXT (PERTAHANKAN):\n${cap(ctx.autoContext, 14000)}` : '',
-    relevant.length ? `MEMORY RELEVAN:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
+    ctx.autoContext ? `AUTO CONTEXT (PRESERVE):\n${cap(ctx.autoContext, 14000)}` : '',
+    relevant.length ? `RELEVANT MEMORY:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
     workingMemoryText({ workingMemory: ctx.workingMemory, input: ctx.input }, ctx),
     ctx.codingContext || '',
   ].filter(Boolean).join('\n\n');
@@ -1684,22 +1720,22 @@ function nativeSystemPrompt(ctx) {
     memoryRelevant: relevant,
     extra: [
       providerPrompts.nvidiaToolProtocol(ctx),
-      'Gunakan native tool calls. Jangan menampilkan JSON action ke user.',
-      'WAJIB baca WORKING MEMORY sebelum memilih tool. File/artefak di sana adalah kelanjutan task yang sedang dikerjakan.',
-      'Kalau permintaan terbaru berbentuk lanjutan ("buat jadi...", "ubah", "tambah", "bisa tidak..."), ubah artefak yang sudah ada. Jangan mengganti topik, objek, atau membuat proyek baru kecuali user memintanya eksplisit.',
-      'Sebelum mengubah file lama, baca file itu dulu dan pertahankan fitur yang tidak diminta berubah.',
-      'Kalau user menyebut file, folder, perintah, repo, atau data yang harus dicek, WAJIB panggil tool yang relevan dulu. Jangan menjawab seolah sudah membaca atau menjalankan sesuatu.',
-      'Jangan menulis "Tool akan...", "Proses berjalan", "sudah dikirim", atau "kamera aktif" sebelum tool benar-benar dipanggil. Untuk kamera/foto/Telegram, panggil take_photo, photo_to_telegram, atau telegram_photo sekarang.',
-      'Jangan mengulang tool dengan argumen yang sama; pakai hasil sebelumnya.',
-      'Kalau tool yang dibutuhkan tidak terlihat, panggil tool_search dengan deskripsi tugas. Setelah itu tool yang ditemukan akan muncul di langkah berikutnya.',
-      'Kalau task panjang, buat todo dulu dan perbarui statusnya.',
-      'Kamu bekerja sampai selesai. Jangan menjawab final selama masih ada todo pending atau in_progress. Setelah setiap tool, perbarui todo_write.',
-      'TODO di bagian TODO adalah satu-satunya todo aktif untuk turn ini. Jangan menyalin todo dari riwayat percakapan.',
-      'WAJIB scan <available_skills>. Jika ada skill yang relevan, panggil skill_view(name) atau invoke_skill(name) dan ikuti prosedurnya sebelum menjawab.',
-      'Jika ada SKILL PRELOAD atau SKILL TRIGGERED yang cocok, ikuti prosedurnya. Jangan mengabaikan skill lalu mengulang tool yang sama.',
-      ctx.planOnly ? 'MODE PLAN ONLY: jangan memanggil tool. Jawab dengan rencana langkah yang konkret.' : '',
-      ctx.plan && ctx.plan.length ? `RENCANA YANG SUDAH DISETUJUI USER:\n${ctx.plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}` : '',
-      ctx.agentPrompt ? `INSTRUKSI AGENT KHUSUS:\n${ctx.agentPrompt}` : '',
+      'Use native tool calls. Do not show JSON actions to the user.',
+      'Read WORKING MEMORY before choosing a tool. Files and artifacts there are the continuation of the active task.',
+      'If the latest request is a continuation ("make it...", "change", "add", "can it..."), modify the existing artifact. Do not switch topic, object, or start a new project unless the user explicitly asks.',
+      'Before editing an existing file, read it and preserve behavior the user did not ask to change.',
+      'If the user names a file, folder, command, repository, or data source that must be checked, you MUST call the relevant tool first. Do not answer as if you already read or ran something.',
+      'Never write "I will...", "working on it", "already sent", or "camera active" before a tool is actually called. For camera/photo/Telegram, call take_photo, photo_to_telegram, or telegram_photo now.',
+      'Do not repeat a tool with the same arguments; use the previous result.',
+      'If a needed tool is not visible, call tool_search with a concrete task description. The discovered tool will appear on the next step.',
+      'For long tasks, create a todo list first and keep its status current.',
+      'Keep working until the task is complete. Do not answer final while any todo is pending or in progress. After every tool, update todo_write.',
+      'The TODO section is the only active todo list for this turn. Do not copy todos from conversation history.',
+      'You MUST scan <available_skills>. If a skill is relevant, call skill_view(name) or invoke_skill(name) and follow its procedure before answering.',
+      'If SKILL PRELOAD or SKILL TRIGGERED matches, follow its procedure. Do not ignore a skill and repeat the same tool.',
+      ctx.planOnly ? 'PLAN-ONLY MODE: do not call tools. Answer with a concrete, ordered plan.' : '',
+      ctx.plan && ctx.plan.length ? `USER-APPROVED PLAN:\n${ctx.plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}` : '',
+      ctx.agentPrompt ? `SPECIAL AGENT INSTRUCTIONS:\n${ctx.agentPrompt}` : '',
       context,
     ].filter(Boolean).join('\n\n'),
   }), MAX_CONTEXT_CHARS);
@@ -1857,6 +1893,8 @@ async function runNative(input, ctx = {}) {
     autoSkills: Boolean(ctx.autoSkills),
     workingMemory: initialWorkingMemory(String(input || '').trim(), ctx),
     taskFrame: ctx.taskFrame || null,
+    workspaceState: ctx.workspaceState || null,
+    creationMode: Boolean(ctx.creationMode),
     mustAct: false,
     lastFailure: null,
     recoveryRounds: 0,
@@ -2182,9 +2220,15 @@ async function runNative(input, ctx = {}) {
         const failure = guardrails.recordResult(state.guard, item.spec.name, item.args, item.ok, item.result);
         const recovery = item.ok ? '' : `\n\n${failureRecoveryHint(item.spec.name, item.result)}`;
         state.steps.push({ role: item.spec.name, status: item.ok ? 'done' : 'failed', ok: item.ok, summary: cap(item.result, 160), durationMs: item.durationMs });
-        if (item.ok && EDIT_TOOLS.has(item.spec.name) && item.args.path) state.savedFiles.push(String(item.args.path));
+        if (item.ok && (item.spec.name === 'run_script' || (item.spec.name === 'run_command' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(item.args.command || ''))))) {
+          state.workspaceTouched = true;
+        }
+        if (item.ok && EDIT_TOOLS.has(item.spec.name) && item.args.path) {
+          state.savedFiles.push(String(item.args.path));
+        }
         state.observations.push({ step, tool: item.spec.name, args: item.args, result: `${cap(item.result, 5000)}${recovery}` });
         messages.push({ role: 'tool', tool_call_id: item.call.id, name: item.spec.name, tool_name: item.spec.name, content: `${cap(item.result, 10000)}${recovery}` });
+        if (item.ok && EDIT_TOOLS.has(item.spec.name) && item.args.path) refreshWorkspaceState(state, ctx);
         if (item.ok) {
           state.lastFailure = null;
           if (!NON_PROGRESS_TOOLS.has(item.spec.name)) {
@@ -2280,7 +2324,10 @@ async function runNative(input, ctx = {}) {
       if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(result);
       state.callResults.set(signature, result);
       const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
-      const wroteViaCommand = ok && spec.name === 'run_command' && args.path && /^File ditulis:/i.test(String(result));
+      const wroteViaCommand = ok && spec.name === 'run_command' && args.path && /^File written:/i.test(String(result));
+      if (ok && (spec.name === 'run_script' || (spec.name === 'run_command' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(args.command || ''))))) {
+        state.workspaceTouched = true;
+      }
       if (ok && (EDIT_TOOLS.has(spec.name) || wroteViaCommand) && args.path) {
         state.savedFiles.push(String(args.path));
         injectPathTriggeredSkills(state, ctx, messages);
@@ -2294,6 +2341,7 @@ async function runNative(input, ctx = {}) {
       state.observations.push({ step, tool: spec.name, args, result: `${cap(result, 5000)}${recovery}` });
       mergeDiscovered(state, ctx);
       messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: `${cap(result, 10000)}${recovery}` });
+      if (ok && (EDIT_TOOLS.has(spec.name) || wroteViaCommand) && args.path) refreshWorkspaceState(state, ctx, messages);
       if (ok) {
         state.lastFailure = null;
         if (!NON_PROGRESS_TOOLS.has(spec.name)) {
@@ -2528,6 +2576,15 @@ async function runInner(input, ctx = {}) {
     }
   }
   try {
+    const workspaceState = require('./workspace_state');
+    const state = workspaceState.inspect({ workspace: ctx.workspace });
+    const creationMode = workspaceState.creationMode(preparedInput, { ...ctx, workspaceState: state });
+    ctx = { ...ctx, workspaceState: state, creationMode };
+    if (ctx.onEvent) ctx.onEvent({ type: 'workspace_state', ...state, creationMode });
+  } catch (err) {
+    if (ctx.onEvent) ctx.onEvent({ type: 'workspace_state', ok: false, error: redactSecrets(err.message) });
+  }
+  try {
     const frame = require('./task_frame').analyze(preparedInput, {
       ...ctx,
       workingMemory: ctx.workingMemory || workingMemory.load(ctx.workspace),
@@ -2538,7 +2595,13 @@ async function runInner(input, ctx = {}) {
     if (ctx.onEvent) ctx.onEvent({ type: 'task_frame', ok: false, error: redactSecrets(err.message) });
   }
   ctx = { ...ctx, input: preparedInput };
-  if (isSimpleChat(preparedInput, { ...ctx, contextRefs: contextRefs?.refs })) return runSimpleChat(preparedInput, ctx);
+  const simpleChat = isSimpleChat(preparedInput, { ...ctx, contextRefs: contextRefs?.refs });
+  if (!simpleChat && !ctx.fast) {
+    try {
+      await require('./repo_map').ensureAsync({ workspace: ctx.workspace, project: ctx.project });
+    } catch {}
+  }
+  if (simpleChat) return runSimpleChat(preparedInput, ctx);
   const nativeEnabled = ctx.nativeTools !== false;
   if (
     nativeEnabled &&

@@ -85,8 +85,8 @@ function checkRepeat(state, name, args) {
       count: state.calls.get(key) || 0,
       repeated: state.repeatSteers.get(key) || 0,
       message: hardStop
-        ? `Hard stop: tool ${name} terus dipanggil setelah diblokir. Hentikan pengulangan dan laporkan blocker.`
-        : `Tool ${name} diblokir untuk sisa turn karena argumen yang sama terus diulang. Gunakan hasil sebelumnya, pilih tool lain, atau ubah pendekatan.`,
+        ? `Hard stop: tool ${name} is still being called after it was blocked. Stop repeating it and report the blocker.`
+        : `Tool ${name} is blocked for the rest of the turn because the same arguments keep repeating. Use the previous result, choose another tool, or change approach.`,
     };
   }
   const count = state.calls.get(key) || 0;
@@ -104,10 +104,10 @@ function checkRepeat(state, name, args) {
       count,
       repeated,
       message: hardStop
-        ? `Hard stop: tool ${name} terus dipanggil dengan argumen yang sama (${count + repeated} kali). Hentikan pengulangan dan laporkan blocker.`
+        ? `Hard stop: tool ${name} keeps being called with the same arguments (${count + repeated} times). Stop repeating it and report the blocker.`
         : state.blocked.has(key)
-          ? `Tool ${name} diblokir untuk sisa turn: argumen yang sama sudah diulang ${count + repeated} kali. Pilih tool lain, ubah argumen, atau jawab final hanya jika todo sudah selesai.`
-          : `Tool ${name} sudah dipanggil ${count + repeated} kali dengan argumen yang sama. Jangan ulangi; gunakan hasil sebelumnya atau ubah pendekatan.`,
+          ? `Tool ${name} is blocked for the rest of the turn: the same arguments repeated ${count + repeated} times. Choose another tool, change the arguments, or answer final only when the todo list is complete.`
+          : `Tool ${name} has been called ${count + repeated} times with the same arguments. Do not repeat it; use the previous result or change approach.`,
     };
   }
   state.calls.set(key, count + 1);
@@ -136,7 +136,7 @@ function recordResult(state, name, args, ok, result) {
       blocked: true,
       timeout: true,
       count: entry.count,
-      message: `${name} timeout. Perintah menggantung dan dihentikan. Jangan ulangi perintah yang sama; periksa input/stdin/loop, perbaiki kode, lalu jalankan ulang setelah edit.`,
+      message: `${name} timed out. The command was hanging and was stopped. Do not repeat it; inspect input/stdin/loops, fix the code, then rerun after the edit.`,
     };
   }
   const hardStop = state.config.failureHardStop && state.config.hardStop && entry.count >= state.config.failureHardStopAfter;
@@ -145,7 +145,7 @@ function recordResult(state, name, args, ok, result) {
     hardStop,
     count: entry.count,
     message: hardStop
-      ? `Hard stop: tool ${name} gagal ${entry.count} kali dengan argumen berbeda. Hentikan percobaan dan laporkan blocker.`
+      ? `Hard stop: tool ${name} failed ${entry.count} times with different arguments. Stop trying and report the blocker.`
       : '',
   };
 }

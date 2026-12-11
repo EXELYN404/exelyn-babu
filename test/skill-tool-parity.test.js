@@ -79,7 +79,7 @@ test('tool_call validates required arguments and executes a batch', async () => 
     calls: [{ name: 'read_file', arguments: {} }],
   }, { toolsets: 'all', state: {} }));
   assert.equal(missing.ok, false);
-  assert.match(missing.results[0].error, /Argumen wajib/);
+  assert.match(missing.results[0].error, /Missing required arguments/);
 
   const batch = JSON.parse(await tools.execute('tool_call', {
     calls: [

@@ -25,7 +25,7 @@ test.after(() => {
 test('working memory survives a fresh session and is hydrated from disk', () => {
   const history = [
     { role: 'user', content: 'buat file hitung.py', ts: 1 },
-    { role: 'tool', name: 'write_file', content: '{"path":"hitung.py"}', result: 'File ditulis', ts: 2 },
+    { role: 'tool', name: 'write_file', content: '{"path":"hitung.py"}', result: 'File written', ts: 2 },
   ];
   const state = workingMemory.derive(history, 'buat file hitung.py', null);
   assert.equal(workingMemory.save(state, '/tmp/exelyn-workspace'), true);

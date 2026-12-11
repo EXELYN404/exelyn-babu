@@ -51,7 +51,7 @@ async function run(ctx) {
         webContext = `SNIPPETS:\n${result.data.snippets}`;
       }
     } catch (err) {
-      webContext = `CATATAN: pencarian web gagal (${redactSecrets(err.message)}). Jangan mengarang data web.`;
+      webContext = `NOTE: web search failed (${redactSecrets(err.message)}). Do not invent web data.`;
     }
   }
 
@@ -61,15 +61,15 @@ async function run(ctx) {
     mode: ctx.mode || 'chat',
     userName: process.env.USER_NAME || '',
     memoryRelevant: ctx.memoryRelevant,
-    extra: `Waktu runtime: ${waktu}. ${needsBrowse ? 'Gunakan data web yang diberikan; sebut sumber yang dipakai.' : 'Tidak perlu browsing untuk pesan ini.'}`,
+    extra: `Runtime time: ${waktu}. ${needsBrowse ? 'Use the provided web data; cite the sources you used.' : 'No browsing is needed for this message.'}`,
   });
 
-  const prompt = `Percakapan terakhir:
-${historyText() || '(kosong)'}
+  const prompt = `Recent conversation:
+${historyText() || '(empty)'}
 
 ${ragContext(ctx.input)}${webContext ? `${webContext}\n` : ''}
 User: ${ctx.input}
-Balas sebagai Exelyn Babu (Exelyn Agent). Jawab langsung, natural, dan jangan memakai template sapaan.`;
+Reply as Exelyn Babu (Exelyn Agent). Answer directly and naturally, without a greeting template.`;
 
   try {
     let output;

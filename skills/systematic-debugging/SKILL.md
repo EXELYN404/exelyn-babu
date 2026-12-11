@@ -1,13 +1,18 @@
 ---
 name: systematic-debugging
-description: Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes
+description: "Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes"
 tags: [debugging, superpowers, famous, verification, engineering]
 version: 1.0.0
 author: obra/superpowers
-source: https://github.com/obra/superpowers/blob/main/skills/systematic-debugging/SKILL.md
+source: "https://github.com/obra/superpowers/blob/main/skills/systematic-debugging/SKILL.md"
 license: MIT
+uses: 7
+successes: 0
+failures: 0
+quality: 1
+last_used: "2026-12-11T21:36:28.798Z"
+updated: "2026-12-11T21:36:28.798Z"
 ---
-
 > Imported from obra/superpowers (MIT) for Exelyn Babu. Source: https://github.com/obra/superpowers/blob/main/skills/systematic-debugging/SKILL.md
 
 # Systematic Debugging

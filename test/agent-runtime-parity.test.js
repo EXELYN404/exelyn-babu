@@ -209,7 +209,7 @@ test('memory writes are staged when approval mode is on', async () => {
   process.env.EXELYN_WRITE_APPROVAL = '1';
   try {
     const message = await tools.execute('memory_save', { target: 'memory', content: 'approval test entry', mode: 'append' }, {});
-    assert.match(String(message), /menunggu approval/);
+    assert.match(String(message), /waiting for approval/);
     const item = review.pending().find((entry) => entry.op === 'memory' && entry.payload.content === 'approval test entry');
     assert.ok(item);
     assert.equal(review.reject(item.id).ok, true);

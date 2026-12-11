@@ -32,30 +32,30 @@ function parseJSON(raw) {
 }
 
 async function decide(input, history = '', classifierIntent = 'chat') {
-  const prompt = `Kamu adalah intent classifier untuk AI agent Exelyn Babu (Exelyn Agent).
-Jawab HANYA dengan JSON, tidak ada teks lain.
+  const prompt = `You are the intent classifier for the Exelyn Babu AI agent (Exelyn Agent).
+Reply with JSON only, with no other text.
 
 INPUT: "${input}"
-HISTORY: ${history || '(kosong)'}
+HISTORY: ${history || '(empty)'}
 CLASSIFIER: ${classifierIntent}
 
 INTENT:
-- chat: ngobrol, opini, sapaan, follow-up ringan, reaksi singkat
-- research: butuh data internet (berita, fakta, lirik, harga, kebijakan)
-- build: buat/bikin kode/script/app/bot/tool
-- fix: debug/perbaiki error kode
-- automation: sistem otomatis/terjadwal
+- chat: conversation, opinion, greeting, light follow-up, short reaction
+- research: needs internet data (news, facts, lyrics, prices, policy)
+- build: create code/script/app/bot/tool
+- fix: debug or fix a code error
+- automation: automated or scheduled system
 
-BROWSE = true HANYA jika butuh data real-time/eksternal.
-BROWSE = false untuk opini, chat, follow-up, pertanyaan umum.
+BROWSE = true ONLY when real-time or external data is required.
+BROWSE = false for opinion, chat, follow-up, and general questions.
 
-RULE PENTING:
-- Pertanyaan tentang error SISTEM/AI (bukan kode user) → chat
-- Fix HANYA kalau user paste kode/stacktrace atau minta debug kode spesifik
-- "error kenapa?" tanpa kode/stacktrace → chat
-- kalimat pendek < 5 kata tanpa konteks teknis → chat
-- follow-up pendek ("berat ga?", "yang tadi?", "trus?") → chat, no browse
-- kalau ragu chat vs lainnya → pilih chat
+IMPORTANT RULES:
+- Questions about a SYSTEM/AI error (not the user's code) -> chat
+- Fix ONLY when the user pastes code/a stack trace or asks to debug specific code
+- "why is there an error?" without code/stack trace -> chat
+- short sentences under 5 words without technical context -> chat
+- short follow-ups ("is it heavy?", "the one from before?", "then?") -> chat, no browse
+- when unsure between chat and another intent -> choose chat
 
 {"intent":"...","should_browse":false,"confidence":0.0,"reason":"..."}`;
 

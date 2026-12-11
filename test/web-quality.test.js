@@ -88,8 +88,8 @@ test('task frame persists into working memory', () => {
   const result = frame.analyze('buat landing page SaaS');
   const state = workingMemory.applyTaskFrame(workingMemory.derive([], 'buat landing page SaaS', null), result);
   const rendered = workingMemory.render(state);
-  assert.match(rendered, /Jenis task: web-build/);
-  assert.match(rendered, /Kriteria selesai/);
+  assert.match(rendered, /Task kind: web-build/);
+  assert.match(rendered, /Acceptance criteria/);
 });
 
 test('web task routing prioritizes anti-slop and design QA skills', () => {

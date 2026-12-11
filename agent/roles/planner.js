@@ -10,30 +10,30 @@ async function run(ctx) {
     : 'none';
   const tone = ctx.tone || 'santai';
 
-  const prompt = `Kamu adalah Project Planner.
-Buat rencana eksekusi untuk task berikut.
+  const prompt = `You are a Project Planner.
+Create an execution plan for the following task.
 
 TASK: ${ctx.input}
 
 REQUIREMENT:
 ${source}
 
-REFERENSI: ${skillHint}
-GAYA USER: ${tone}
+REFERENCE: ${skillHint}
+USER TONE: ${tone}
 
-PENTING: Task sudah JELAS — langsung buat rencana.
-Jangan output CLARIFICATION_NEEDED kecuali benar-benar tidak bisa dimengerti.
+IMPORTANT: The task is CLEAR — create the plan directly.
+Do not output CLARIFICATION_NEEDED unless it is genuinely impossible to understand.
 
-OUTPUT FORMAT (wajib):
-GOAL: [tujuan akhir]
+OUTPUT FORMAT (required):
+GOAL: [final objective]
 
 STEPS:
-1. [langkah 1]
-2. [langkah 2]
+1. [step 1]
+2. [step 2]
 
-TECH_STACK: [teknologi]
+TECH_STACK: [technology]
 COMPLEXITY: [low/medium/high]
-NOTES: [atau "none"]`;
+NOTES: [or "none"]`;
 
   let output;
   try {
@@ -49,13 +49,13 @@ NOTES: [atau "none"]`;
   if (output.trimStart().startsWith('CLARIFICATION_NEEDED')) {
     return {
       ok: false,
-      error: 'Task ambigu',
+      error: 'Ambiguous task',
       clarification: output.replace('CLARIFICATION_NEEDED:', '').trim(),
     };
   }
 
   if (!output.includes('GOAL:') || !output.includes('STEPS:')) {
-    return { ok: false, error: 'Output planner tidak sesuai format' };
+    return { ok: false, error: 'Planner output does not match the format' };
   }
 
   return { ok: true, output, role: 'planner' };

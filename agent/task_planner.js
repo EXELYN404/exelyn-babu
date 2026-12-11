@@ -10,20 +10,20 @@ const OUTPUT_DIR = path.resolve(__dirname, '../output');
 
 async function planTask(input) {
   const systemPrompt = withIdentity(
-    `Kamu adalah project manager yang breakdown task kompleks.
-Analisis task dan buat sub-tasks yang spesifik dan actionable.
-Setiap sub-task harus bisa dikerjakan secara independen.`,
+    `You are a project manager who breaks down complex tasks.
+Analyze the task and create specific, actionable subtasks.
+Each subtask must be independently executable.`,
     { role: 'planner' }
   );
 
   const prompt = `Task: ${input}
 
-Breakdown jadi sub-tasks yang spesifik. Jawab HANYA JSON:
+Break the task into specific subtasks. Reply with JSON ONLY:
 {
-  "projectName": "nama_folder_project",
-  "description": "deskripsi singkat",
+  "projectName": "project_folder_name",
+  "description": "short description",
   "subtasks": [
-    {"id": 1, "title": "judul", "prompt": "instruksi detail untuk builder", "type": "build|config|docs"},
+    {"id": 1, "title": "title", "prompt": "detailed instruction for the builder", "type": "build|config|docs"},
     ...
   ]
 }`;
@@ -53,17 +53,17 @@ async function executeSubtask(subtask, projectDir, prevResults = '') {
   const path = require('path');
 
   const prompt = prevResults
-    ? `${subtask.prompt}\n\nKonteks dari subtask sebelumnya:\n${prevResults.slice(0, 500)}`
+    ? `${subtask.prompt}\n\nContext from previous subtasks:\n${prevResults.slice(0, 500)}`
     : subtask.prompt;
 
   const systemPrompt = withIdentity(
-    `Kamu adalah Senior Software Engineer.
-Buat kode yang LENGKAP dan PROFESIONAL.
-PENTING: Semua file harus disimpan di folder: ${projectDir}
+    `You are a senior Software Engineer.
+Write COMPLETE, PROFESSIONAL code.
+IMPORTANT: Every file must be saved inside: ${projectDir}
 
-FORMAT WAJIB:
-=== FILE: ${projectDir}/nama_file.js ===
-[kode]
+REQUIRED FORMAT:
+=== FILE: ${projectDir}/filename.js ===
+[code]
 === END FILE ===`,
     { role: 'builder' }
   );

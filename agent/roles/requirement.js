@@ -25,36 +25,36 @@ async function run(ctx) {
   const tone = ctx.tone || 'santai';
   const clear = isIntentClear(ctx.input);
 
-  const prompt = `Kamu adalah Requirements Analyst untuk project software.
-Analisis input user dan buat requirement yang jelas.
+  const prompt = `You are a Requirements Analyst for a software project.
+Analyze the user input and produce clear requirements.
 
 INPUT: ${ctx.input}
-GAYA USER: ${tone}
+USER TONE: ${tone}
 
 ${
   clear
-    ? `PENTING: Intent user SUDAH JELAS. 
-Langsung buat requirement tanpa minta klarifikasi.
-Gunakan asumsi default yang reasonable.`
-    : `Jika input JELAS → langsung buat requirement.
-Jika AMBIGU → output: CLARIFICATION_NEEDED: [pertanyaan singkat]
-Ambigu = tidak bisa sama sekali dibuat tanpa info tambahan.
-JANGAN terlalu perfeksionis — kalau bisa diasumsikan, asumsikan saja.`
+    ? `IMPORTANT: The user intent is CLEAR.
+Create requirements directly without asking for clarification.
+Use reasonable default assumptions.`
+    : `If the input is CLEAR -> create requirements directly.
+If AMBIGUOUS -> output: CLARIFICATION_NEEDED: [short question]
+Ambiguous means it cannot be built at all without additional information.
+Do not be a perfectionist — if you can assume it, assume it.`
 }
 
-FORMAT (jika jelas):
+FORMAT (when clear):
 GOAL:
-[tujuan utama]
+[primary objective]
 
 FUNCTIONAL_REQUIREMENTS:
 - FR1: [requirement 1]
 - FR2: [requirement 2]
 
 ASSUMPTIONS:
-- [asumsi default yang dipakai]
+- [default assumptions used]
 
 OUT_OF_SCOPE:
-- [yang tidak dikerjakan, atau "none"]`;
+- [not being built, or "none"]`;
 
   let output;
   try {
@@ -69,7 +69,7 @@ OUT_OF_SCOPE:
   if (output.trimStart().startsWith('CLARIFICATION_NEEDED')) {
     return {
       ok: false,
-      error: 'Task perlu klarifikasi',
+      error: 'Task needs clarification',
       clarification: output.replace('CLARIFICATION_NEEDED:', '').trim(),
       role: 'requirement',
     };
@@ -81,7 +81,7 @@ OUT_OF_SCOPE:
   ) {
     return {
       ok: false,
-      error: 'Output requirement tidak sesuai format',
+      error: 'Requirement output does not match the format',
       role: 'requirement',
     };
   }

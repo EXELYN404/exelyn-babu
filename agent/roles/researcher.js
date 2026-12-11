@@ -12,7 +12,7 @@ async function run(ctx) {
   if (!searchResults || searchResults.length === 0) {
     return {
       ok    : true,
-      output: `Gue udah cari "${input}" tapi gak nemu hasil yang relevan.`,
+      output: `I searched for "${input}" but found no relevant results.`,
       role  : 'researcher',
     };
   }

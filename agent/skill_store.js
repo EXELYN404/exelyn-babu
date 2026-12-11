@@ -31,13 +31,22 @@ function writeJson(file, data) {
   fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
 }
 
+let usageCache = null;
+let usageCacheAt = 0;
+const USAGE_CACHE_MS = Math.max(250, Number(process.env.EXELYN_SKILL_USAGE_CACHE_MS) || 2000);
+
 function usage() {
+  if (usageCache && Date.now() - usageCacheAt < USAGE_CACHE_MS) return usageCache;
   const data = readJson(USAGE_FILE, {});
-  return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  usageCache = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  usageCacheAt = Date.now();
+  return usageCache;
 }
 
 function saveUsage(data) {
   writeJson(USAGE_FILE, data);
+  usageCache = data;
+  usageCacheAt = Date.now();
 }
 
 function entry(slug) {

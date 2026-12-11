@@ -311,8 +311,21 @@ class App {
       const timer = setTimeout(() => { try { task(); } catch {} }, delay);
       timer.unref?.();
     };
-    schedule(2000, () => require('../agent/skills').list());
-    schedule(4000, () => require('../agent/repo_map').ensure({ workspace: this.currentWorkspace() }));
+    schedule(2000, () => this.warmSkillIndex());
+    schedule(4000, () => {
+      require('../agent/repo_map').ensureAsync({ workspace: this.currentWorkspace() }).catch(() => {});
+    });
+  }
+
+  warmSkillIndex() {
+    if (this.busy || this.editor.text) {
+      const timer = setTimeout(() => this.warmSkillIndex(), 1500);
+      timer.unref?.();
+      return;
+    }
+    const skillIndex = require('../agent/skills');
+    skillIndex.list();
+    skillIndex.warm();
   }
 
   installSignals() {

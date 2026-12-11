@@ -108,7 +108,7 @@ function render(cwd = process.cwd()) {
 function write(cwd = process.cwd(), options = {}) {
   const file = path.join(path.resolve(cwd), 'AGENTS.md');
   if (fs.existsSync(file) && !options.force) {
-    return { ok: false, error: 'AGENTS.md sudah ada. Pakai /init --force untuk menimpa.' };
+    return { ok: false, error: 'AGENTS.md already exists. Use /init --force to overwrite it.' };
   }
   const content = render(cwd);
   fs.writeFileSync(file, content);

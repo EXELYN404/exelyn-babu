@@ -82,15 +82,15 @@ function extractFiles(text) {
 }
 
 function actionFor(tool) {
-  if (/^write_|^append_|^prepend_|^make_dir$|^copy_|^move_/.test(tool)) return 'ditulis';
-  if (/^edit_|^replace_/.test(tool)) return 'diedit';
-  if (/^delete_|^remove_/.test(tool)) return 'dihapus';
-  if (/^read_|^list_|^search_/.test(tool)) return 'dibaca';
-  return 'disebut';
+  if (/^write_|^append_|^prepend_|^make_dir$|^copy_|^move_/.test(tool)) return 'written';
+  if (/^edit_|^replace_/.test(tool)) return 'edited';
+  if (/^delete_|^remove_/.test(tool)) return 'deleted';
+  if (/^read_|^list_|^search_/.test(tool)) return 'read';
+  return 'mentioned';
 }
 
 function priority(action) {
-  return { dihapus: 5, diedit: 4, ditulis: 3, dibaca: 2, disebut: 1 }[action] || 0;
+  return { deleted: 5, edited: 4, written: 3, read: 2, mentioned: 1 }[action] || 0;
 }
 
 function addArtifact(map, file, action, tool, ts) {
@@ -148,7 +148,7 @@ function derive(messages = [], currentInput = '', previous = null) {
     if (role === 'user' && text) uniquePush(requests, text, MAX_REQUESTS);
     if (role === 'assistant' && text) {
       uniquePush(decisions, text, MAX_DECISIONS);
-      for (const file of extractFiles(message.content)) addArtifact(artifacts, file, 'disebut', 'assistant', message.ts);
+      for (const file of extractFiles(message.content)) addArtifact(artifacts, file, 'mentioned', 'assistant', message.ts);
     }
     if (role === 'tool') {
       const args = parseArgs(message);
@@ -239,42 +239,42 @@ function applyTaskFrame(state, frame) {
 
 function render(state) {
   if (!state || (!state.goal && !state.artifacts?.length && !state.commands?.length && !state.constraints?.length)) return '';
-  const lines = ['## WORKING MEMORY — TASK AKTIF'];
-  if (state.goal) lines.push(`Tujuan: ${state.goal}`);
-  if (state.latest && state.latest !== state.goal) lines.push(`Permintaan terbaru: ${state.latest}`);
-  if (state.continuation) lines.push('Status: LANJUTAN dari tugas/artefak sebelumnya.');
-  if (state.taskKind) lines.push(`Jenis task: ${state.taskKind}`);
+  const lines = ['## WORKING MEMORY — ACTIVE TASK'];
+  if (state.goal) lines.push(`Goal: ${state.goal}`);
+  if (state.latest && state.latest !== state.goal) lines.push(`Latest request: ${state.latest}`);
+  if (state.continuation) lines.push('Status: CONTINUATION of the previous task or artifact.');
+  if (state.taskKind) lines.push(`Task kind: ${state.taskKind}`);
   const artifacts = (state.artifacts || []).filter((item) => item.path);
   if (artifacts.length) {
-    lines.push('File/artefak aktif:');
+    lines.push('Active files/artifacts:');
     for (const item of artifacts.slice(-8)) lines.push(`- ${item.path} (${item.action}${item.tool ? ` · ${item.tool}` : ''})`);
   }
   if (state.constraints?.length) {
-    lines.push('Batasan aktif:');
+    lines.push('Active constraints:');
     for (const item of state.constraints.slice(0, 6)) lines.push(`- ${item}`);
   }
   if (state.acceptance?.length) {
-    lines.push('Kriteria selesai:');
+    lines.push('Acceptance criteria:');
     for (const item of state.acceptance.slice(0, 6)) lines.push(`- ${item}`);
   }
   if (state.evidence?.length) {
-    lines.push('Bukti verifikasi terakhir:');
+    lines.push('Latest verification evidence:');
     for (const item of state.evidence.slice(-4)) lines.push(`- ${item}`);
   }
   if (state.commands?.length) {
-    lines.push('Perintah terakhir:');
+    lines.push('Recent commands:');
     for (const command of state.commands.slice(-4)) lines.push(`- ${command}`);
   }
   if (state.decisions?.length) {
-    lines.push('Keputusan/hasil terakhir:');
+    lines.push('Latest decisions/results:');
     for (const decision of state.decisions.slice(-2)) lines.push(`- ${decision}`);
   }
   lines.push(
-    'ATURAN KONTINUITAS:',
-    '- Permintaan terbaru adalah perubahan pada artefak di atas, bukan izin mengganti topik.',
-    '- Baca file aktif sebelum mengubahnya; pertahankan fitur lama yang tidak diminta berubah.',
-    '- Jangan membuat file/proyek/objek baru kalau user hanya meminta variasi, perbaikan, atau mode tambahan.',
-    '- Kalau niat user ambigu, sebut file target yang kamu pilih dan lanjutkan pada file itu.'
+    'CONTINUITY RULES:',
+    '- The latest request changes the artifact above; it is not permission to switch topics.',
+    '- Read the active file before editing it; preserve existing behavior the user did not ask to change.',
+    '- Do not create a new file, project, or object when the user only asks for a variation, fix, or extra mode.',
+    '- If the user intent is ambiguous, name the target file you chose and continue on that file.'
   );
   return lines.join('\n');
 }

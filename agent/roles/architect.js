@@ -13,33 +13,33 @@ async function run(ctx) {
     ? ctx.skillMatch.summary?.slice(0, 150)
     : 'none';
 
-  const prompt = `Kamu adalah Software Architect senior.
-Rancang arsitektur teknis. JANGAN tulis kode.
+  const prompt = `You are a senior Software Architect.
+Design the technical architecture. Do NOT write code.
 
 TASK: ${ctx.input}
 
 PLAN:
 ${source}
 
-REFERENSI: ${skillHint}
+REFERENCE: ${skillHint}
 
-OUTPUT FORMAT (wajib):
+OUTPUT FORMAT (required):
 TECH_STACK:
 - Runtime: [...]
 - Language: [...]
 - Libraries: [...]
 
 FILE_STRUCTURE:
-[struktur folder/file]
+[folder/file structure]
 
 MODULES:
-- [modul]: [tanggung jawab]
+- [module]: [responsibility]
 
 DATA_FLOW:
-[alur data singkat]
+[short data flow]
 
 RISKS:
-- [potensi masalah atau "none"]`;
+- [potential issue or "none"]`;
 
   let output;
   try {
@@ -54,7 +54,7 @@ RISKS:
   if (!output.includes('TECH_STACK:') || !output.includes('FILE_STRUCTURE:')) {
     return {
       ok: false,
-      error: 'Output architect tidak sesuai format',
+      error: 'Architect output does not match the format',
       role: 'architect',
     };
   }

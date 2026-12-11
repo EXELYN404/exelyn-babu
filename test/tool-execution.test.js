@@ -53,7 +53,7 @@ test('every native schema only advertises its own arguments', () => {
 test('git_commit rejects when git itself fails', async () => {
   await assert.rejects(
     tools.execute('git_commit', { message: 'smoke' }, { workspace: workspace() }),
-    /git gagal/
+    /git failed/
   );
 });
 

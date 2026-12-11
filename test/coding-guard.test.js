@@ -31,7 +31,7 @@ test('a coding task cannot finish from audit/read steps alone', () => {
     const gate = coding.codingGate(state, { workspace }, state.input);
     assert.equal(gate.ok, false);
     assert.equal(gate.kind, 'coding');
-    assert.match(gate.message, /BELUM MENGUBAH FILE/);
+    assert.match(gate.message, /HAS NOT CHANGED ANY FILE/);
   } finally {
     fs.rmSync(workspace, { recursive: true, force: true });
   }
@@ -50,7 +50,7 @@ test('an edited code file needs verification before final', () => {
     };
     const blocked = coding.codingGate(state, { workspace }, state.input);
     assert.equal(blocked.ok, false);
-    assert.match(blocked.message, /BELUM DIVERIFIKASI/);
+    assert.match(blocked.message, /NOT VERIFIED/);
 
     state.steps.push({ role: 'run_command', status: 'done' });
     const passed = coding.codingGate(state, { workspace }, state.input);
@@ -69,7 +69,7 @@ test('a write performed through run_command counts as an edit and can be verifie
       history: [],
       savedFiles: ['hello.js'],
       steps: [
-        { role: 'run_command', status: 'done', summary: 'File ditulis: hello.js (21 karakter)' },
+        { role: 'run_command', status: 'done', summary: 'File written: hello.js (21 characters)' },
         { role: 'run_command', status: 'done', summary: 'exit=0 [sandbox]' },
       ],
       observations: [],
@@ -97,7 +97,7 @@ test('a syntax error in an edited file blocks final with file and line context',
     };
     const gate = coding.codingGate(state, { workspace }, state.input);
     assert.equal(gate.ok, false);
-    assert.match(gate.message, /KODE MASIH ERROR/);
+    assert.match(gate.message, /STILL HAS AN ERROR/);
     assert.match(gate.message, /hitung\.py/);
   } finally {
     fs.rmSync(workspace, { recursive: true, force: true });
@@ -114,8 +114,8 @@ test('repair hints name the traceback target and the bytes/encode mistake', () =
   assert.equal(hint.file, '/tmp/hitung.py');
   assert.equal(hint.line, '27');
   assert.equal(hint.type, 'AttributeError');
-  assert.match(hint.hint, /sudah bytes/);
-  assert.match(coding.repairText('ERROR: timeout setelah 8000 ms'), /Perintah menggantung/);
+  assert.match(hint.hint, /already bytes/);
+  assert.match(coding.repairText('ERROR: timeout setelah 8000 ms'), /command is hanging/);
 });
 
 test('the loop rejects a code final until the script is run after the edit', async () => {
@@ -138,7 +138,7 @@ test('the loop rejects a code final until the script is run after the edit', asy
     assert.equal(result.success, true);
     assert.equal(result.blocked, undefined);
     assert.match(result.output, /mencetak 1/);
-    assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'coding' && /BELUM DIVERIFIKASI/.test(event.message)));
+    assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'coding' && /NOT VERIFIED/.test(event.message)));
   } finally {
     fs.rmSync(workspace, { recursive: true, force: true });
   }

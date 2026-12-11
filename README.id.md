@@ -48,7 +48,7 @@ exelyn-babu           # TUI
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.14.1/install-v2.14.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.15.0/install-v2.15.0.sh | bash
 ```
 
 Dari source:
@@ -73,7 +73,7 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/ins
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.14.1/install-v2.14.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.15.0/install-v2.15.0.sh | bash
 ```
 
 Untuk checkout source:

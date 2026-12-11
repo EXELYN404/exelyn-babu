@@ -3,6 +3,7 @@
 const { spawn, spawnSync } = require('child_process');
 
 let dockerCache = null;
+let dockerProbe = null;
 
 function mode() {
   return String(process.env.EXELYN_SANDBOX || 'auto').toLowerCase();
@@ -15,10 +16,42 @@ function dockerAvailable() {
   return dockerCache;
 }
 
+function dockerAvailableAsync() {
+  if (dockerCache != null) return Promise.resolve(dockerCache);
+  if (dockerProbe) return dockerProbe;
+  dockerProbe = new Promise((resolve) => {
+    let child;
+    const finish = (available) => {
+      clearTimeout(timer);
+      dockerCache = available;
+      dockerProbe = null;
+      resolve(available);
+    };
+    const timer = setTimeout(() => {
+      try { child?.kill('SIGKILL'); } catch {}
+      finish(false);
+    }, 1500);
+    timer.unref?.();
+    try {
+      child = spawn('docker', ['info'], { stdio: 'ignore' });
+      child.once('error', () => finish(false));
+      child.once('close', (code) => finish(code === 0));
+    } catch {
+      finish(false);
+    }
+  });
+  return dockerProbe;
+}
+
 function backend() {
   if (mode() === 'off' || mode() === 'process') return 'process';
   if (mode() === 'docker') return dockerAvailable() ? 'docker' : 'process';
   return dockerAvailable() ? 'docker' : 'process';
+}
+
+async function backendAsync() {
+  if (mode() === 'off' || mode() === 'process') return 'process';
+  return (await dockerAvailableAsync()) ? 'docker' : 'process';
 }
 
 function safeEnv(extra = {}) {
@@ -33,10 +66,10 @@ function quote(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
-function run(command, options = {}) {
+async function run(command, options = {}) {
   const cwd = options.cwd || process.cwd();
   const timeout = Math.max(1000, Number(options.timeout) || 60000);
-  const selected = options.fullAccess ? 'process' : (options.backend || backend());
+  const selected = options.fullAccess ? 'process' : (options.backend || await backendAsync());
   const detached = process.platform !== 'win32';
   const child = selected === 'docker'
     ? spawn('docker', [
@@ -103,4 +136,4 @@ function run(command, options = {}) {
   });
 }
 
-module.exports = { mode, backend, dockerAvailable, safeEnv, run, quote };
+module.exports = { mode, backend, backendAsync, dockerAvailable, dockerAvailableAsync, safeEnv, run, quote };

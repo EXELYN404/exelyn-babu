@@ -11,43 +11,43 @@ const { buildSystemPrompt } = require('../system_prompt');
 const TOOLS = [
   {
     name       : 'baca_sms',
-    description: 'Baca SMS masuk dari HP. Gunakan kalau user minta lihat/baca/cek SMS atau pesan masuk.',
-    params     : 'jumlah (angka, default 5), filter (semua/belum_dibaca)',
+    description: 'Read incoming SMS from the phone. Use when the user asks to view, read, or check SMS or incoming messages.',
+    params     : 'count (number, default 5), filter (all/unread)',
   },
   {
     name       : 'kirim_notifikasi',
-    description: 'Kirim notifikasi ke HP. Gunakan kalau user minta kasih notif atau reminder.',
-    params     : 'judul, isi',
+    description: 'Send a notification to the phone. Use when the user asks for a notification or reminder.',
+    params     : 'title, body',
   },
   {
     name       : 'cek_baterai',
-    description: 'Cek status baterai HP.',
-    params     : 'tidak ada',
+    description: 'Check the phone battery status.',
+    params     : 'none',
   },
   {
     name       : 'cek_lokasi',
-    description: 'Ambil lokasi GPS saat ini.',
-    params     : 'tidak ada',
+    description: 'Get the current GPS location.',
+    params     : 'none',
   },
   {
     name       : 'ambil_foto',
-    description: 'Ambil foto dari kamera HP.',
-    params     : 'kamera (depan/belakang)',
+    description: 'Take a photo with the phone camera.',
+    params     : 'camera (front/back)',
   },
   {
     name       : 'tts',
-    description: 'Bacain teks pakai suara (text-to-speech).',
-    params     : 'teks yang mau dibacain',
+    description: 'Read text aloud with text-to-speech.',
+    params     : 'text to read aloud',
   },
   {
     name       : 'cek_clipboard',
-    description: 'Lihat isi clipboard HP.',
-    params     : 'tidak ada',
+    description: 'Read the phone clipboard.',
+    params     : 'none',
   },
   {
     name       : 'cek_wifi',
-    description: 'Cek info WiFi dan device.',
-    params     : 'tidak ada',
+    description: 'Check WiFi and device information.',
+    params     : 'none',
   },
 ];
 
@@ -61,30 +61,30 @@ async function decide(input) {
     `- ${t.name}: ${t.description} (params: ${t.params})`
   ).join('\n');
 
-  const prompt = `Kamu adalah AI yang menentukan apakah user butuh tool atau tidak.
+  const prompt = `You decide whether the user's input needs a tool.
 
-INPUT USER: "${input}"
+USER INPUT: "${input}"
 
-TOOLS YANG TERSEDIA:
+AVAILABLE TOOLS:
 ${toolList}
 
-Tugasmu:
-1. Tentukan apakah input user butuh salah satu tool di atas
-2. Kalau butuh, tentukan tool mana dan parameternya
-3. Kalau tidak butuh tool, jawab NONE
+Your job:
+1. Decide whether the input needs one of the tools above.
+2. If it does, choose the tool and its parameters.
+3. If it does not, answer NONE.
 
-Contoh:
-- 'cek lokasi sekarang' → {"tool": "cek_lokasi", "params": {}}
-- 'bacain halo dunia' → {"tool": "tts", "params": {"teks": "halo dunia"}}
-- 'baca sms' → {"tool": "baca_sms", "params": {"jumlah": 5}}
-- 'kasih notif test' → {"tool": "kirim_notifikasi", "params": {"judul": "Exelyn Babu", "isi": "test"}}
-- 'foto kamera depan' → {"tool": "ambil_foto", "params": {"kamera": "depan"}}
-- 'cuaca hari ini' → {"tool": "NONE"}
+Examples:
+- 'check location now' -> {"tool": "cek_lokasi", "params": {}}
+- 'read hello world aloud' -> {"tool": "tts", "params": {"teks": "hello world"}}
+- 'read sms' -> {"tool": "baca_sms", "params": {"jumlah": 5}}
+- 'send a test notification' -> {"tool": "kirim_notifikasi", "params": {"judul": "Exelyn Babu", "isi": "test"}}
+- 'front camera photo' -> {"tool": "ambil_foto", "params": {"kamera": "depan"}}
+- 'weather today' -> {"tool": "NONE"}
 
-Jawab HANYA dengan format JSON ini tanpa markdown:
-{"tool": "nama_tool", "params": {"key": "value"}}
+Reply with ONLY this JSON format, no markdown:
+{"tool": "tool_name", "params": {"key": "value"}}
 
-Atau kalau tidak butuh tool:
+Or when no tool is needed:
 {"tool": "NONE"}`;
 
   try {
@@ -119,9 +119,9 @@ async function execute(toolName, params = {}) {
       const limit    = parseInt(params.jumlah) || 5;
       const unread   = params.filter === 'belum_dibaca';
       const sms      = api.getSMS({ limit, type: 'inbox' });
-      if (!sms || sms.length === 0) return 'Tidak ada SMS masuk.';
+      if (!sms || sms.length === 0) return 'No incoming SMS.';
       const filtered = unread ? sms.filter(s => s.read === false) : sms;
-      if (filtered.length === 0) return 'Tidak ada SMS yang belum dibaca.';
+      if (filtered.length === 0) return 'No unread SMS.';
       return filtered.map((s, i) =>
         `[${i+1}] Dari: ${s.address}\nWaktu: ${s.received}\nIsi: ${s.body}`
       ).join('\n\n');
@@ -129,18 +129,18 @@ async function execute(toolName, params = {}) {
 
     case 'kirim_notifikasi': {
       const ok = api.notify(params.judul || 'Exelyn Agent', params.isi || '', { sound: true });
-      return ok ? 'Notifikasi berhasil dikirim.' : 'Gagal kirim notifikasi.';
+      return ok ? 'Notification sent.' : 'Failed to send notification.';
     }
 
     case 'cek_baterai': {
       const b = api.getBattery();
-      if (!b) return 'Gagal baca baterai.';
+      if (!b) return 'Failed to read the battery.';
       return `Baterai ${b.percentage}%, status: ${b.status}`;
     }
 
     case 'cek_lokasi': {
       const loc = await api.getLocation();
-      if (!loc) return 'Gagal baca lokasi. Pastiin GPS aktif.';
+      if (!loc) return 'Failed to read location. Make sure GPS is enabled.';
       return `Lokasi: ${loc.latitude}, ${loc.longitude} (akurasi ${loc.accuracy}m)`;
     }
 
@@ -150,12 +150,12 @@ async function execute(toolName, params = {}) {
       fs.mkdirSync(outputDir, { recursive: true });
       const output = path.join(outputDir, `foto_${Date.now()}.jpg`);
       const ok     = api.takePicture(output, depan ? 1 : 0);
-      return ok ? `Foto tersimpan di: ${output}` : 'Gagal ambil foto.';
+      return ok ? `Photo saved at: ${output}` : 'Failed to take the photo.';
     }
 
     case 'tts': {
       const ok = api.speak(params.teks || '', { lang: 'id' });
-      return ok ? `Dibacain: "${params.teks}"` : 'Gagal TTS.';
+      return ok ? `Read aloud: "${params.teks}"` : 'TTS failed.';
     }
 
     case 'cek_clipboard': {
@@ -165,7 +165,7 @@ async function execute(toolName, params = {}) {
 
     case 'cek_wifi': {
       const info = api.getDeviceInfo();
-      const wifi = info.wifi ? `WiFi: ${info.wifi.ssid}` : 'Tidak terhubung ke WiFi';
+      const wifi = info.wifi ? `WiFi: ${info.wifi.ssid}` : 'Not connected to WiFi';
       const bat  = info.battery ? `, Baterai: ${info.battery.percentage}%` : '';
       return wifi + bat;
     }

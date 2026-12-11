@@ -17,27 +17,27 @@ async function run(ctx) {
   const codeSection =
     codeBlocks.length > 0 ? codeBlocks.join('\n---\n') : source.slice(0, 1200);
 
-  const prompt = `Kamu adalah Code Reviewer. Review singkat kode berikut.
+  const prompt = `You are a Code Reviewer. Review the following code briefly.
 
 TASK: ${original}
 
-KODE:
+CODE:
 ${codeSection}
 
-ATURAN PENILAIAN:
-- STATUS: PASS → kode bisa jalan dan memenuhi task
-- STATUS: FAIL → HANYA jika ada syntax error parah atau logika yang bikin crash total
+REVIEW RULES:
+- STATUS: PASS -> the code runs and satisfies the task
+- STATUS: FAIL -> ONLY for a severe syntax error or logic that crashes completely
 
-JANGAN FAIL karena:
-- kurang fitur
-- bisa lebih optimal
-- style tidak sempurna
-- error handling kurang lengkap
+DO NOT FAIL for:
+- missing features
+- possible optimization
+- imperfect style
+- incomplete error handling
 
 OUTPUT FORMAT:
 STATUS: [PASS / FAIL]
-ISSUES: [deskripsi singkat atau "none"]
-SUMMARY: [1 kalimat]`;
+ISSUES: [short description or "none"]
+SUMMARY: [one sentence]`;
 
   let output;
   try {
@@ -65,7 +65,7 @@ SUMMARY: [1 kalimat]`;
     return {
       ok: false,
       output,
-      error: 'Checker: ada bug CRITICAL',
+      error: 'Checker: CRITICAL bug found',
       role: 'checker',
     };
   }

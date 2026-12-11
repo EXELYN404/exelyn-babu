@@ -125,7 +125,7 @@ test('modern loop continues after repeated identical calls and reaches a final a
   assert.equal(result.output, 'Sudah dibaca tanpa mengulang tool.');
   assert.equal(events.filter((event) => event.type === 'tool_start').length, 1);
   assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'repeat'));
-  assert.ok(events.some((event) => event.type === 'guardrail' && /diblokir/.test(event.message)));
+  assert.ok(events.some((event) => event.type === 'guardrail' && /blocked/.test(event.message)));
   assert.ok(!events.some((event) => event.type === 'guardrail' && event.kind === 'hard_stop'));
 });
 
@@ -160,7 +160,7 @@ test('run_command accepts write arguments when a local model uses the wrong tool
     path: 'fallback.txt',
     content: 'halo',
   }, { workspace, autoApprove: true });
-  assert.match(output, /File ditulis: fallback\.txt/);
+  assert.match(output, /File written: fallback\.txt/);
   assert.equal(fs.readFileSync(path.join(workspace, 'fallback.txt'), 'utf8'), 'halo');
 });
 
@@ -258,7 +258,7 @@ test('modern loop runs the verification command before accepting a final answer'
   });
   assert.equal(result.success, true);
   assert.equal(result.blocked, true);
-  assert.match(result.error, /Verifikasi gagal/);
+  assert.match(result.error, /Verification failed/);
   assert.ok(events.some((event) => event.type === 'verification' && event.ok === false));
 });
 
@@ -372,7 +372,7 @@ test('a command timeout blocks the hanging call without ending the turn', () => 
   assert.equal(first.hardStop, false);
   assert.equal(first.timeout, true);
   assert.equal(first.blocked, true);
-  assert.match(first.message, /periksa input\/stdin\/loop/i);
+  assert.match(first.message, /inspect input\/stdin\/loops/i);
   assert.equal(guardrails.checkRepeat(guard, 'run_command', args).blocked, true);
 
   guardrails.clearAfterEdit(guard);
@@ -507,7 +507,7 @@ test('action request cannot be finalized with a promise and no tool call', async
   });
   assert.equal(result.success, true);
   assert.equal(result.blocked, true);
-  assert.match(result.error, /belum menjalankannya/);
+  assert.match(result.error, /did not execute it/);
   assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'action'));
 });
 
@@ -571,7 +571,7 @@ test('action gate rejects a final that only promises ongoing work', async () => 
   });
   assert.equal(result.success, true);
   assert.equal(result.output, 'Angkanya 42.');
-  assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'action' && /rencana atau proses/.test(event.message)));
+  assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'action' && /plan or a process/.test(event.message)));
 });
 
 test('failed tool blocks the final answer until the agent repairs it', async () => {

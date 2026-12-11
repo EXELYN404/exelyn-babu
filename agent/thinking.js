@@ -4,40 +4,55 @@ const evidence = require('./evidence');
 
 const PHASES = {
   coding: [
-    { id: 'understand', label: 'Pahami file, simbol, dan batasan' },
-    { id: 'implement', label: 'Implementasikan perubahan minimal' },
-    { id: 'verify', label: 'Jalankan verifikasi nyata' },
-    { id: 'report', label: 'Laporkan hasil dan bukti' },
+    { id: 'understand', label: 'Understand files, symbols, and constraints' },
+    { id: 'implement', label: 'Implement the minimal change' },
+    { id: 'verify', label: 'Run real verification' },
+    { id: 'report', label: 'Report results and evidence' },
+  ],
+  'coding-new': [
+    { id: 'scaffold', label: 'Create the new project structure' },
+    { id: 'implement', label: 'Implement the core feature' },
+    { id: 'verify', label: 'Run real verification' },
+    { id: 'report', label: 'Report results and evidence' },
+  ],
+  'web-new': [
+    { id: 'scaffold', label: 'Create the new web project structure' },
+    { id: 'build', label: 'Build or change the UI' },
+    { id: 'audit', label: 'Audit source and anti-slop quality' },
+    { id: 'verify', label: 'Verify render and accessibility' },
+    { id: 'report', label: 'Report results and evidence' },
   ],
   'web-build': [
-    { id: 'inspect', label: 'Inspeksi stack, entry, token, dan komponen' },
-    { id: 'build', label: 'Bangun atau ubah UI' },
-    { id: 'audit', label: 'Audit source dan anti-slop' },
-    { id: 'verify', label: 'Verifikasi render dan aksesibilitas' },
-    { id: 'report', label: 'Laporkan hasil dan bukti' },
+    { id: 'inspect', label: 'Inspect stack, entry points, tokens, and components' },
+    { id: 'build', label: 'Build or change the UI' },
+    { id: 'audit', label: 'Audit source and anti-slop quality' },
+    { id: 'verify', label: 'Verify render and accessibility' },
+    { id: 'report', label: 'Report results and evidence' },
   ],
   'web-question': [
-    { id: 'scope', label: 'Tentukan pertanyaan dan konteks' },
-    { id: 'inspect', label: 'Baca source atau referensi yang relevan' },
-    { id: 'synthesize', label: 'Susun jawaban berbasis bukti' },
-    { id: 'report', label: 'Laporkan hasil' },
+    { id: 'scope', label: 'Define the question and context' },
+    { id: 'inspect', label: 'Read relevant source or references' },
+    { id: 'synthesize', label: 'Synthesize an evidence-based answer' },
+    { id: 'report', label: 'Report results' },
   ],
   research: [
-    { id: 'scope', label: 'Tentukan pertanyaan dan kriteria bukti' },
-    { id: 'gather', label: 'Kumpulkan sumber yang benar-benar dibuka' },
-    { id: 'synthesize', label: 'Pisahkan fakta, inferensi, dan ketidakpastian' },
-    { id: 'report', label: 'Laporkan hasil dan sumber' },
+    { id: 'scope', label: 'Define the question and evidence criteria' },
+    { id: 'gather', label: 'Gather sources actually opened' },
+    { id: 'synthesize', label: 'Separate facts, inferences, and uncertainty' },
+    { id: 'report', label: 'Report results and sources' },
   ],
   general: [
-    { id: 'understand', label: 'Pahami permintaan dan konteks' },
-    { id: 'execute', label: 'Jalankan langkah yang diperlukan' },
-    { id: 'verify', label: 'Verifikasi hasil' },
-    { id: 'report', label: 'Laporkan hasil' },
+    { id: 'understand', label: 'Understand the request and context' },
+    { id: 'execute', label: 'Execute the required steps' },
+    { id: 'verify', label: 'Verify the result' },
+    { id: 'report', label: 'Report results' },
   ],
 };
 
 const PHASE_ORDER = {
   coding: { understand: 0, implement: 1, verify: 2, report: 3 },
+  'coding-new': { scaffold: 0, implement: 1, verify: 2, report: 3 },
+  'web-new': { scaffold: 0, build: 1, audit: 2, verify: 3, report: 4 },
   'web-build': { inspect: 0, build: 1, audit: 2, verify: 3, report: 4 },
   'web-question': { scope: 0, inspect: 1, synthesize: 2, report: 3 },
   research: { scope: 0, gather: 1, synthesize: 2, report: 3 },
@@ -46,9 +61,13 @@ const PHASE_ORDER = {
 
 function kindFor(state, ctx = {}) {
   const frame = state?.taskFrame || ctx.taskFrame || {};
+  const creation = Boolean(state?.creationMode || ctx.creationMode);
+  if (creation && frame.kind === 'coding') return 'coding-new';
+  if (creation && frame.webBuild) return 'web-new';
   if (frame.kind && PHASES[frame.kind]) return frame.kind;
   if (frame.webBuild) return 'web-build';
   if (frame.web) return 'web-question';
+  if (creation && !frame.kind) return 'coding-new';
   return 'general';
 }
 
@@ -61,8 +80,9 @@ function createPlan(state, ctx = {}) {
   }));
   const frame = state?.taskFrame || ctx.taskFrame || {};
   const notes = [];
-  if (Array.isArray(frame.acceptance) && frame.acceptance[0]) notes.push(`Kriteria utama: ${String(frame.acceptance[0]).slice(0, 220)}`);
-  if (Array.isArray(ctx.autoContextFiles) && ctx.autoContextFiles.length) notes.push(`File konteks awal: ${ctx.autoContextFiles.slice(0, 5).join(', ')}`);
+  if (Array.isArray(frame.acceptance) && frame.acceptance[0]) notes.push(`Primary criterion: ${String(frame.acceptance[0]).slice(0, 220)}`);
+  if (ctx.workspaceState?.empty) notes.push('Empty workspace: start from scaffold; do not scan outside folders.');
+  if (Array.isArray(ctx.autoContextFiles) && ctx.autoContextFiles.length) notes.push(`Initial context files: ${ctx.autoContextFiles.slice(0, 5).join(', ')}`);
   return {
     kind,
     goal: String(state?.input || ctx.input || '').slice(0, 500),
@@ -97,6 +117,7 @@ function normalizePhase(kind, phase) {
   if (phase === 'understand' && kind === 'web-build') return 'inspect';
   if (phase === 'understand' && kind === 'web-question') return 'inspect';
   if (phase === 'implement' && kind === 'web-build') return 'build';
+  if (phase === 'implement' && kind === 'web-new') return 'build';
   if (phase === 'execute' && kind === 'research') return 'gather';
   return phase;
 }
@@ -116,7 +137,12 @@ function observe(state, ctx, observation) {
   state.evidenceLedger = evidence.record(state.evidenceLedger, observation);
   const kind = plan.kind || kindFor(state, ctx);
   const raw = phaseFor(observation.tool, observation.args || {});
-  const phaseId = normalizePhase(kind, raw);
+  let phaseId = normalizePhase(kind, raw);
+  if ((kind === 'coding-new' && phaseId === 'implement' && !state.scaffolded)
+    || (kind === 'web-new' && phaseId === 'build' && !state.scaffolded)) {
+    phaseId = 'scaffold';
+    state.scaffolded = true;
+  }
   const order = PHASE_ORDER[kind] || PHASE_ORDER.general;
   const index = order[phaseId];
   if (index == null) return { changed: true, phase: '', boundary: false };
@@ -198,28 +224,28 @@ function reflect(state, ctx = {}, step = 0, trigger = '') {
   const mutation = ledger.lastMutation;
   const verification = ledger.lastVerification;
   const lines = [`[PLAN REFLECTION step ${step}]`];
-  lines.push(`Fase: ${current?.label || 'tidak diketahui'} (${current?.id || '-'})`);
-  lines.push(`Bukti: ${ledger.entries.length} langkah, ${mutation ? 'ada perubahan' : 'belum ada perubahan'}, ${verification ? `verifikasi terakhir ${verification.ok ? 'lulus' : 'gagal'}` : 'belum ada verifikasi'}.`);
+  lines.push(`Phase: ${current?.label || 'unknown'} (${current?.id || '-'})`);
+  lines.push(`Evidence: ${ledger.entries.length} steps, ${mutation ? 'changes present' : 'no changes yet'}, ${verification ? `last verification ${verification.ok ? 'passed' : 'failed'}` : 'no verification yet'}.`);
   if (failure) {
-    lines.push(`Kegagalan terakhir: ${failure.tool}${failure.path ? ` ${failure.path}` : ''} — ${failure.summary}`);
-    lines.push('Jangan ulangi argumen yang sama. Baca error, ubah akar masalah, lalu verifikasi ulang.');
+    lines.push(`Last failure: ${failure.tool}${failure.path ? ` ${failure.path}` : ''} — ${failure.summary}`);
+    lines.push('Do not repeat the same arguments. Read the error, fix the root cause, then verify again.');
   }
   if (current?.id === 'implement' || current?.id === 'build') {
-    if (!mutation) lines.push('Belum ada perubahan file. Pilih target konkret dan tulis perubahan minimal sekarang.');
+    if (!mutation) lines.push('No file changes yet. Pick a concrete target and write the minimal change now.');
   }
   if (current?.id === 'verify' || current?.id === 'audit') {
-    if (!verification) lines.push('Fase verifikasi belum punya bukti. Jalankan test/build/audit yang relevan.');
-    else if (!verification.ok) lines.push('Verifikasi gagal. Perbaiki penyebabnya sebelum menjawab final.');
-    else lines.push('Verifikasi lulus. Cek acceptance criteria, lalu jawab final dengan bukti.');
+    if (!verification) lines.push('The verification phase has no evidence yet. Run the relevant test, build, or audit.');
+    else if (!verification.ok) lines.push('Verification failed. Fix the cause before answering final.');
+    else lines.push('Verification passed. Check the acceptance criteria, then answer final with evidence.');
   }
   if (plan.phases.every((phase) => phase.status === 'done')) {
-    lines.push('Semua fase utama selesai. Jawab final dengan ringkasan hasil dan bukti nyata.');
+    lines.push('All main phases are complete. Answer final with a summary of results and real evidence.');
   } else if (!failure && !trigger) {
-    lines.push(`Langkah berikutnya: selesaikan fase ${current?.label || 'aktif'} sebelum pindah.`);
+    lines.push(`Next step: finish the ${current?.label || 'active'} phase before moving on.`);
   }
   if (failure && (current?.id === 'verify' || current?.id === 'audit')) {
     plan.replans = Number(plan.replans || 0) + 1;
-    plan.notes = [`Verifikasi gagal; fokus perbaikan akar masalah sebelum audit ulang.`, ...(plan.notes || [])].slice(0, 8);
+    plan.notes = [`Verification failed; focus on fixing the root cause before re-auditing.`, ...(plan.notes || [])].slice(0, 8);
   }
   state.reflection = lines.join('\n').slice(0, 2400);
   state.lastReflectionAt = step;
@@ -252,7 +278,7 @@ function renderPlan(plan) {
     lines.push(`${index + 1}. [${mark}] ${phase.label}${phase.evidence ? ` (${phase.evidence} bukti)` : ''}`);
   });
   if (plan.notes?.length) {
-    lines.push('Catatan rencana:');
+    lines.push('Plan notes:');
     for (const note of plan.notes.slice(0, 4)) lines.push(`- ${note}`);
   }
   return lines.join('\n');

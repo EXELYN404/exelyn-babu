@@ -30,7 +30,7 @@ test('init writes AGENTS.md once and requires force to replace it', () => {
   const original = fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8');
   const second = init.write(dir);
   assert.equal(second.ok, false);
-  assert.match(second.error, /sudah ada/);
+  assert.match(second.error, /already exists/);
   fs.writeFileSync(path.join(dir, 'AGENTS.md'), 'custom');
   const forced = init.write(dir, { force: true });
   assert.equal(forced.ok, true);
