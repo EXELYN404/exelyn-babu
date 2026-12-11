@@ -85,4 +85,36 @@ async function chat(messages, options = {}, config = {}) {
   };
 }
 
-module.exports = { chat, requestJson, usesCompletionTokens };
+async function chatStream(messages, options = {}, config = {}, onDelta) {
+  const apiKey = process.env[config.keyEnv];
+  if (!apiKey) throw new Error(`${config.keyEnv} belum di-set di .env`);
+
+  const model = options.model || config.model;
+  const reasoning = usesCompletionTokens(model);
+  const tokenLimit = Math.max(options.maxTokens || 2048, reasoning ? 4096 : 0);
+  const payload = {
+    model,
+    messages,
+    temperature: options.temperature ?? 0.2,
+  };
+  payload[reasoning ? 'max_completion_tokens' : 'max_tokens'] = tokenLimit;
+  if (Array.isArray(options.tools) && options.tools.length) {
+    payload.tools = options.tools;
+    payload.tool_choice = options.toolChoice || 'auto';
+  }
+
+  const result = await require('./chat_stream').chatStream({
+    hostname: config.hostname,
+    path: config.path,
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      ...(config.headers || {}),
+    },
+    payload,
+    onDelta,
+    timeoutMs: config.timeoutMs || 120000,
+  });
+  return { ...result, model };
+}
+
+module.exports = { chat, chatStream, requestJson, usesCompletionTokens };

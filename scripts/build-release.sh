@@ -13,18 +13,27 @@ mkdir -p "$STAGE"
 
 tar -cf - -C "$ROOT" \
   --exclude='.git' \
+  --exclude='.github' \
+  --exclude='.openhands' \
+  --exclude='.exelyn' \
+  --exclude='.exelyn-agent' \
   --exclude='node_modules' \
   --exclude='dist' \
+  --exclude='build' \
   --exclude='logs' \
   --exclude='memory' \
+  --exclude='temp' \
+  --exclude='backups' \
+  --exclude='output' \
+  --exclude='.cache' \
   --exclude='.env' \
+  --exclude='mcp.json' \
   --exclude='bin' \
-  --exclude='.exelyn-agent' \
   --exclude='test' \
   --exclude='android' \
-  --exclude='.github' \
-  --exclude='.exelyn/repo-map*' \
   --exclude='*.apk' \
+  --exclude='*.log' \
+  --exclude='*.mp4' \
   . | tar -xf - -C "$STAGE"
 
 mkdir -p "$STAGE/memory" "$STAGE/logs"

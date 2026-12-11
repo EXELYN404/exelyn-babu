@@ -597,3 +597,86 @@ test('failed tool blocks the final answer until the agent repairs it', async () 
   assert.equal(result.steps[1].ok, true);
   assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'failure'));
 });
+
+test('native loop streams tokens and clears preamble before tool calls', async () => {
+  const provider = require('../provider/router');
+  const workspace = tempWorkspace();
+  fs.writeFileSync(path.join(workspace, 'catatan.txt'), 'isi rahasia 42\n');
+
+  const original = {
+    supportsNativeTools: provider.supportsNativeTools,
+    chatStream: provider.chatStream,
+    currentProvider: provider.currentProvider,
+  };
+  let call = 0;
+  provider.supportsNativeTools = () => true;
+  provider.currentProvider = () => 'nvidia';
+  provider.chatStream = async (messages, options, onDelta) => {
+    call += 1;
+    if (call === 1) {
+      onDelta('Saya baca dulu. ');
+      return {
+        content: 'Saya baca dulu.',
+        tool_calls: [{
+          id: 'call-1',
+          type: 'function',
+          function: { name: 'read_file', arguments: JSON.stringify({ path: 'catatan.txt' }) },
+        }],
+      };
+    }
+    onDelta('Angkanya 42.');
+    return { content: 'Angkanya 42.', tool_calls: [] };
+  };
+
+  const tokens = [];
+  const events = [];
+  try {
+    const result = await loop.runNative('Baca catatan.txt dan sebutkan angkanya.', {
+      workspace,
+      stream: true,
+      judge: false,
+      autoSkills: false,
+      maxSteps: 3,
+      onToken: (token) => tokens.push(token),
+      onEvent: (event) => events.push(event),
+    });
+    assert.equal(result.success, true);
+    assert.match(result.output, /42/);
+    assert.ok(events.some((event) => event.type === 'assistant_reset'));
+    assert.deepEqual(tokens, ['Saya baca dulu. ', 'Angkanya 42.']);
+  } finally {
+    provider.supportsNativeTools = original.supportsNativeTools;
+    provider.chatStream = original.chatStream;
+    provider.currentProvider = original.currentProvider;
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('simple chat streams its answer without duplicating the final text', async () => {
+  const provider = require('../provider/router');
+  const original = {
+    supportsNativeTools: provider.supportsNativeTools,
+    chatStream: provider.chatStream,
+  };
+  provider.supportsNativeTools = () => true;
+  provider.chatStream = async (messages, options, onDelta) => {
+    onDelta('Halo ');
+    onDelta('dunia');
+    return { content: 'Halo dunia', tool_calls: [] };
+  };
+  const tokens = [];
+  try {
+    const result = await loop.runSimpleChat('halo', {
+      stream: true,
+      judge: false,
+      autoSkills: false,
+      onToken: (token) => tokens.push(token),
+    });
+    assert.equal(result.success, true);
+    assert.equal(result.output, 'Halo dunia');
+    assert.deepEqual(tokens, ['Halo ', 'dunia']);
+  } finally {
+    provider.supportsNativeTools = original.supportsNativeTools;
+    provider.chatStream = original.chatStream;
+  }
+});

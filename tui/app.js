@@ -978,6 +978,14 @@ class App {
 
   handleAgentEvent(event) {
     if (!event || !event.type) return;
+    if (event.type === 'assistant_reset') {
+      if (this.assistantMessage && this.assistantMessage.streaming) {
+        this.assistantMessage.content = '';
+        this.promptLeakBlocked = false;
+        this.dirty = true;
+      }
+      return;
+    }
     if (INTERNAL_EVENT_TYPES.has(event.type)) {
       if (this.traceId) {
         try { require('../agent/trace').append(this.traceId, event); } catch {}

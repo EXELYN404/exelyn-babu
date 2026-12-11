@@ -9,6 +9,8 @@ const CACHE_FILE = path.join(CACHE_DIR, 'repo-map.json');
 const crypto = require('crypto');
 const MAX_FILES = 4000;
 const MAX_FILE_BYTES = 300 * 1024;
+const summaryCache = new Map();
+const SUMMARY_TTL_MS = 3000;
 
 const EXTENSIONS = new Set([
   '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs',
@@ -136,9 +138,11 @@ function save(index) {
 function ensure(ctx = {}) {
   const root = projectRoot(ctx);
   const index = load(root);
+  let changed = false;
   if (index.root !== root) {
     index.root = root;
     index.files = {};
+    changed = true;
   }
   const files = [];
   walk(root, root, files);
@@ -152,10 +156,19 @@ function ensure(ctx = {}) {
     if (current && current.mtime === stat.mtimeMs && current.size === stat.size) continue;
     const parsed = parseFile(file, root);
     if (parsed) index.files[rel] = parsed;
+    changed = true;
   }
-  for (const rel of Object.keys(index.files)) if (!seen.has(rel)) delete index.files[rel];
-  index.generatedAt = Date.now();
-  save(index);
+  for (const rel of Object.keys(index.files)) {
+    if (!seen.has(rel)) {
+      delete index.files[rel];
+      changed = true;
+    }
+  }
+  if (changed) {
+    index.generatedAt = Date.now();
+    save(index);
+    summaryCache.clear();
+  }
   return index;
 }
 
@@ -173,10 +186,15 @@ function updateFile(file, ctx = {}) {
   }
   index.generatedAt = Date.now();
   save(index);
+  summaryCache.clear();
   return index;
 }
 
 function summary(ctx = {}, limit = 120) {
+  const root = projectRoot(ctx);
+  const key = `${root}::${limit}`;
+  const hit = summaryCache.get(key);
+  if (hit && Date.now() - hit.at < SUMMARY_TTL_MS) return hit.value;
   const index = ensure(ctx);
   const files = Object.values(index.files);
   const symbols = files.flatMap((file) => file.symbols.map((symbol) => ({ ...symbol, file: file.path })));
@@ -185,7 +203,7 @@ function summary(ctx = {}, limit = 120) {
     .sort((a, b) => b.symbols.length - a.symbols.length)
     .slice(0, limit)
     .map((file) => `${file.path} · ${file.symbols.length} symbol · ${file.imports.length} import`);
-  return {
+  const value = {
     root: index.root,
     files: files.length,
     symbols: symbols.length,
@@ -193,6 +211,8 @@ function summary(ctx = {}, limit = 120) {
     byFile,
     topSymbols: symbols.slice(0, 80),
   };
+  summaryCache.set(key, { at: Date.now(), value });
+  return value;
 }
 
 function searchSymbols(query, ctx = {}, limit = 20) {

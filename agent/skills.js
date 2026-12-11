@@ -13,6 +13,35 @@ const CATALOG_DIR = path.join(DIR, 'catalog');
 const ALLOWED_SUBDIRS = new Set(['references', 'templates', 'scripts', 'assets']);
 const MAX_SKILL_CONTENT = 100000;
 
+// Reading every SKILL.md on each prompt build is the dominant CPU cost of a
+// turn. Cache the parsed index and invalidate it on writes or directory
+// changes so the agent never works from a stale skill list.
+let listCache = null;
+let listCacheFingerprint = null;
+
+function invalidateListCache() {
+  listCache = null;
+  listCacheFingerprint = null;
+}
+
+function statMtime(target) {
+  try {
+    return String(fs.statSync(target).mtimeMs);
+  } catch {
+    return '0';
+  }
+}
+
+function listFingerprint() {
+  const parts = [statMtime(DIR), statMtime(HUB_FILE), statMtime(LEGACY_FILE)];
+  try {
+    for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
+      if (entry.isDirectory()) parts.push(`${entry.name}:${statMtime(path.join(DIR, entry.name))}`);
+    }
+  } catch {}
+  return parts.join('|');
+}
+
 function now() {
   return new Date().toISOString();
 }
@@ -186,6 +215,8 @@ function legacySkills() {
 }
 
 function list() {
+  const fingerprint = listFingerprint();
+  if (listCache && listCacheFingerprint === fingerprint) return listCache.slice();
   const items = [];
   const seen = new Set();
   for (const item of installedFiles().map(readSkillFile).filter(Boolean)) {
@@ -199,7 +230,9 @@ function list() {
       seen.add(legacy.slug);
     }
   }
-  return items.sort((a, b) => a.name.localeCompare(b.name));
+  listCache = items.sort((a, b) => a.name.localeCompare(b.name));
+  listCacheFingerprint = fingerprint;
+  return listCache.slice();
 }
 
 function find(key) {
@@ -264,6 +297,7 @@ function save(args = {}) {
   };
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(file, formatFrontmatter(meta) + body + '\n', 'utf8');
+  invalidateListCache();
   return { ok: true, skill: readSkillFile(file) };
 }
 function remove(key) {
@@ -274,10 +308,12 @@ function remove(key) {
       const items = JSON.parse(fs.readFileSync(LEGACY_FILE, 'utf8'));
       fs.writeFileSync(LEGACY_FILE, JSON.stringify(items.filter((item) => slugify(item.pattern || item.id) !== skill.slug), null, 2));
     } catch {}
+    invalidateListCache();
     return { ok: true, removed: skill.name, legacy: true };
   }
   try {
     fs.rmSync(path.dirname(skill.file), { recursive: true, force: true });
+    invalidateListCache();
     return { ok: true, removed: skill.name };
   } catch (err) {
     return { ok: false, error: err.message };
@@ -422,6 +458,7 @@ function manageOne(op = {}) {
       ? before.split(oldString).join(String(op.new_string || ''))
       : before.replace(oldString, String(op.new_string || ''));
     fs.writeFileSync(target, next, 'utf8');
+    invalidateListCache();
     return { ok: true, action, name: skill.name, slug: skill.slug, file: target };
   }
   if (action === 'delete') return remove(name);
@@ -469,6 +506,7 @@ function manage(args = {}) {
         if (created?.file) fs.rmSync(path.dirname(created.file), { recursive: true, force: true });
       }
     }
+    invalidateListCache();
     return { ok: false, error: results[failedIndex].error, results, rolledBack: true };
   }
   return { ok: true, results };
@@ -498,6 +536,7 @@ function recordOutcome(key, outcome = 'view', note = '') {
     updated: now(),
   };
   fs.writeFileSync(skill.file, formatFrontmatter(nextMeta) + nextBody + '\n', 'utf8');
+  invalidateListCache();
   return { ok: true, skill: readSkillFile(skill.file) };
 }
 
