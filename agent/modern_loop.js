@@ -19,6 +19,7 @@ const stuckDetector = require('./stuck_detector');
 const codingGuard = require('./coding_guard');
 const cache = require('./cache');
 const judge = require('./judge');
+const thinking = require('./thinking');
 const lsp = require('./lsp');
 const skills = require('./skills');
 const toolRouter = require('./tool_router');
@@ -342,7 +343,7 @@ async function runVerification(state, ctx, step) {
   return { ok, message, kind: 'verify' };
 }
 
-const NON_PROGRESS_TOOLS = new Set(['todo_write', 'todo_read', 'todo_update', 'todo_clear', 'clarify', 'plan', 'protocol', 'judge', 'lsp', 'todo_gate', 'action_gate', 'verify']);
+const NON_PROGRESS_TOOLS = new Set(['todo_write', 'todo_read', 'todo_update', 'todo_clear', 'clarify', 'plan', 'reflection', 'protocol', 'judge', 'lsp', 'todo_gate', 'action_gate', 'evidence_gate', 'web_gate', 'coding_gate', 'failure_gate', 'verify']);
 const FOLLOW_UP = /^(ya|iya|yup|lanjut|terus|teruskan|gimana|bagaimana|mana|hasilnya|udah|sudah|selesai|kok|kenapa|masih|bisa|bisakah|dapat|boleh|tolong|mohon|ubah|ubahkan|ganti|gantikan|tambah|tambahkan|kurangi|hapus|hapuskan|jadikan|sekarang|tadi|yang tadi|itu|ini|file|program|game|aplikasi|kode|script|versi|animasi|interaktif|tampilan|ui)\b/i;
 const FOLLOW_UP_BUAT = /^buat(?:kan)?\b.*\b(jadi|menjadi|versi|animasi|interaktif|3d|ulang|lagi|tambahan|modifikasi)\b/i;
 
@@ -706,6 +707,10 @@ async function completionGate(state, ctx, step, answer = '') {
     const webGate = require('./web_quality').gate(state, ctx);
     if (!webGate.ok) return webGate;
   } catch {}
+  try {
+    const evidenceGate = thinking.gate(state, ctx, answer);
+    if (!evidenceGate.ok) return evidenceGate;
+  } catch {}
   return actionGate(state, ctx, answer);
 }
 
@@ -731,8 +736,12 @@ function recordGate(state, ctx, step, gate) {
     state.observations.push({ step, tool: 'web_gate', args: {}, result: gate.message });
     state.mustAct = true;
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'web', message: gate.message, step });
+  } else if (gate.kind === 'evidence') {
+    state.observations.push({ step, tool: 'evidence_gate', args: {}, result: gate.message });
+    state.mustAct = true;
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'evidence', message: gate.message, step });
   }
-  if (gate.kind === 'action' || gate.kind === 'todo' || gate.kind === 'lsp' || gate.kind === 'verify' || gate.kind === 'coding' || gate.kind === 'web') {
+  if (gate.kind === 'action' || gate.kind === 'todo' || gate.kind === 'lsp' || gate.kind === 'verify' || gate.kind === 'coding' || gate.kind === 'web' || gate.kind === 'evidence') {
     state.mustAct = true;
   }
 }
@@ -751,6 +760,9 @@ function preloadSkills(query) {
 
 function buildPrompt(state, ctx) {
   const relevant = Array.isArray(ctx.memoryRelevant) ? ctx.memoryRelevant : [];
+  const autoBudget = Math.max(2500, Math.min(14000, Math.floor(MAX_CONTEXT_CHARS * 0.32)));
+  const autoContextBlock = ctx.autoContext ? capPreserveTail(ctx.autoContext, autoBudget) : '';
+  const thinkingBlock = thinking.promptBlock(state);
   const project = resolveProject(ctx);
   const contextFiles = ctx.fast ? '' : loadContextFiles(project ? projects.primary(project) : ROOT);
   const allowed = Array.isArray(ctx.tools) ? ctx.tools : null;
@@ -806,6 +818,8 @@ ${ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : ''}
 
 ${ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : ''}
 
+${thinkingBlock}
+
 SKILLS TERSEDIA (progressive disclosure; panggil skill_view untuk isi lengkap)
 ${skillIndex}
 
@@ -848,10 +862,13 @@ ${ctx.plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}
 Ikuti rencana ini; kalau ada blocker, jelaskan dan sesuaikan.` : ''}
 
 RINGKASAN OBSERVASI SEBELUMNYA
-${olderObservationText(state.observations, ctx.fast ? 4 : 8, ctx.fast ? 6 : 12) || '(belum ada)'}
+${state.observationSummary || olderObservationText(state.observations, ctx.fast ? 4 : 8, ctx.fast ? 6 : 12) || '(belum ada)'}
 
 OBSERVASI TOOL
 ${observationText(state.observations, ctx.fast ? 4 : 8, ctx.fast ? 1400 : 3500)}
+
+AUTO CONTEXT (PERTAHANKAN; jangan tebak struktur proyek)
+${autoContextBlock || '(tidak ada)'}
 
 TASK USER
 ${effectiveRequest(state)}
@@ -861,10 +878,6 @@ ${ctx.agentPrompt ? `INSTRUKSI AGENT KHUSUS:\n${ctx.agentPrompt}` : ''}
 
 Sekarang balas JSON untuk langkah berikutnya.`;
 
-  if (ctx.autoContext) {
-    const remaining = MAX_CONTEXT_CHARS - prompt.length - 1200;
-    if (remaining > 800) prompt += `\n\n${capPreserveTail(ctx.autoContext, remaining)}`;
-  }
   return capPreserveTail(prompt, MAX_CONTEXT_CHARS);
 }
 
@@ -994,6 +1007,14 @@ async function finalAnswer(state, ctx, answer, options = {}) {
   if (checked.action === 'redact' && ctx.audit) ctx.audit({ type: 'safety_rail', rail: checked.rail, action: 'redact', step: state.steps?.length || 0 });
   const text = checked.text.trim();
   if (!text) return null;
+  const evidenceGate = thinking.gate(state, ctx, text);
+  if (!evidenceGate.ok) {
+    state.finalFeedback = evidenceGate.message;
+    state.mustAct = true;
+    state.observations.push({ step: state.steps?.length || 0, tool: 'evidence_gate', args: {}, result: evidenceGate.message });
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'evidence', message: evidenceGate.message, step: state.steps?.length || 0 });
+    return null;
+  }
   if (!options.skipJudge && !ctx.planOnly) {
     const verdict = await judge.evaluate(state, text, ctx);
     if (!verdict.ok) {
@@ -1081,7 +1102,8 @@ async function finalAnswer(state, ctx, answer, options = {}) {
       if (ctx.onEvent) ctx.onEvent({ type: created.created ? 'skill_created' : 'skill_updated', ...created });
     }
   }
-  if (ctx.onEvent) ctx.onEvent({ type: 'final', text });
+  thinking.complete(state);
+  if (ctx.onEvent) ctx.onEvent({ type: 'final', text, plan: state.plan });
   if (typeof ctx.onToken === 'function' && !options.skipToken) ctx.onToken(text);
   return {
     success: true,
@@ -1096,6 +1118,9 @@ async function finalAnswer(state, ctx, answer, options = {}) {
     diagnostics: state.diagnostics || [],
     judge: state.judgeVerdict || null,
     critic: state.criticVerdict || null,
+    plan: state.plan || null,
+    reflection: state.reflection || '',
+    evidence: state.evidenceLedger || null,
     condensations: state.condensations || [],
     autoContext: Array.isArray(ctx.autoContextFiles) ? ctx.autoContextFiles : [],
     skill: createdSkill,
@@ -1191,6 +1216,9 @@ async function finishBlocked(state, ctx, reason) {
     diagnostics: state.diagnostics || [],
     judge: state.judgeVerdict || null,
     critic: state.criticVerdict || null,
+    plan: state.plan || null,
+    reflection: state.reflection || '',
+    evidence: state.evidenceLedger || null,
     condensations: state.condensations || [],
     autoContext: Array.isArray(ctx.autoContextFiles) ? ctx.autoContextFiles : [],
     skill: null,
@@ -1325,12 +1353,20 @@ async function runJson(input, ctx = {}) {
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
+  thinking.start(state, ctx);
+  ctx = { ...ctx, thinkingBlock: thinking.promptBlock(state) };
+  if (ctx.onEvent) ctx.onEvent({ type: 'plan', plan: state.plan, steps: state.plan.phases.map((phase) => phase.label) });
   const resume = ctx.resume && typeof ctx.resume === 'object' ? ctx.resume : autoResumeState(state.input, ctx);
   if (resume) {
     if (Array.isArray(resume.observations)) state.observations = resume.observations;
     if (Array.isArray(resume.steps)) state.steps = resume.steps;
     if (Array.isArray(resume.savedFiles)) state.savedFiles = resume.savedFiles;
     if (Array.isArray(resume.todos)) state.todos = resume.todos;
+    if (resume.plan && typeof resume.plan === 'object') state.plan = resume.plan;
+    if (resume.evidenceLedger && typeof resume.evidenceLedger === 'object') state.evidenceLedger = resume.evidenceLedger;
+    if (resume.reflection) state.reflection = resume.reflection;
+    if (resume.observationSummary) state.observationSummary = resume.observationSummary;
+    if (typeof resume.evidenceCursor === 'number') state.evidenceCursor = resume.evidenceCursor;
   }
   ctx = freeContext(state.input, fastContext(state.input, ctx));
   await refreshMcpQuickly();
@@ -1377,6 +1413,14 @@ async function runJson(input, ctx = {}) {
     if (state.observations.length) {
       state.workingMemory = workingMemory.mergeObservations(state.workingMemory, state.observations);
     }
+    const sync = thinking.sync(state, ctx);
+    if (sync.boundary) thinking.compactObservations(state, ctx);
+    const reflection = thinking.maybeReflect(state, ctx, step, state.lastFailure ? 'failure' : '');
+    if (reflection) {
+      state.observations.push({ step, tool: 'reflection', args: {}, result: reflection });
+      if (ctx.onEvent) ctx.onEvent({ type: 'reflection', text: reflection, step });
+    }
+    ctx = { ...ctx, thinkingBlock: thinking.promptBlock(state) };
     const lastObservation = state.observations[state.observations.length - 1];
     const thinkingText = step === 1
       ? 'Menganalisis permintaan...'
@@ -1417,7 +1461,8 @@ async function runJson(input, ctx = {}) {
 
     if (decision.action === 'plan') {
       const plan = Array.isArray(decision.plan) ? decision.plan.map(String) : [String(decision.plan)];
-      state.plan = plan;
+      state.modelPlan = plan;
+      thinking.setPlan(state, plan);
       if (ctx.onEvent) ctx.onEvent({ type: 'plan', steps: plan });
       state.observations.push({ step, tool: 'plan', args: {}, result: `Rencana dicatat:\n${plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}` });
       continue;
@@ -1574,6 +1619,7 @@ async function runJson(input, ctx = {}) {
     return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
   }
 
+  thinking.sync(state, ctx);
   const budgetGate = await completionGate(state, ctx, maxSteps);
   if (!budgetGate.ok) {
     recordGate(state, ctx, maxSteps, budgetGate);
@@ -1618,13 +1664,14 @@ function nativeSystemPrompt(ctx) {
     project ? (project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n') : '',
     ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : '',
     ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : '',
+    ctx.thinkingBlock || '',
     compact ? '' : (loadContextFiles(project ? projects.primary(project) : ROOT) || ''),
     `SKILLS TERSEDIA (progressive disclosure; WAJIB panggil skill_view/invoke_skill jika relevan):\n${skills.promptBlock(ctx.input || '', { availableTools: Array.isArray(ctx.tools) ? ctx.tools : undefined, limit: compact ? 10 : (ctx.autoContext ? 24 : 55), descriptionLimit: compact ? 110 : (ctx.autoContext ? 150 : 220) })}`,
     `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${compact ? skills.recommendText(ctx.input || '', 3, 120) : skills.recommendText(ctx.input || '', 8)}`,
     `SKILL TRIGGERED (otomatis aktif; WAJIB diikuti):\n${skills.triggeredBlock(ctx.input || '', { limit: 3, maxChars: compact ? 1600 : 3500 }) || '(tidak ada trigger otomatis)'}`,
     `SKILL PRELOAD (WAJIB diikuti):\n${compact ? '(task kecil; skill tidak di-preload)' : preloadSkills(ctx.input || '')}`,
     !compact ? (() => { try { const map = require('./repo_map').summary(ctx, 20); return `REPO MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
-    ctx.autoContext || '',
+    ctx.autoContext ? `AUTO CONTEXT (PERTAHANKAN):\n${cap(ctx.autoContext, 14000)}` : '',
     relevant.length ? `MEMORY RELEVAN:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
     workingMemoryText({ workingMemory: ctx.workingMemory, input: ctx.input }, ctx),
     ctx.codingContext || '',
@@ -1742,6 +1789,11 @@ function persistCheckpoint(state, ctx, step, messages) {
     steps: state.steps.slice(-40),
     savedFiles: state.savedFiles.slice(-50),
     todos: state.todos,
+    plan: state.plan || null,
+    evidenceLedger: state.evidenceLedger || null,
+    evidenceCursor: state.evidenceCursor || 0,
+    reflection: state.reflection || '',
+    observationSummary: state.observationSummary || '',
     summary: state.observations.at(-1)?.result?.slice(0, 500) || '',
     updatedAt: new Date().toISOString(),
   };
@@ -1815,6 +1867,9 @@ async function runNative(input, ctx = {}) {
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
+  thinking.start(state, ctx);
+  ctx = { ...ctx, thinkingBlock: thinking.promptBlock(state) };
+  if (ctx.onEvent) ctx.onEvent({ type: 'plan', plan: state.plan, steps: state.plan.phases.map((phase) => phase.label) });
   ctx = freeContext(state.input, fastContext(state.input, { ...ctx, input: state.input, workingMemory: state.workingMemory }));
   await refreshMcpQuickly();
   routeTools(state, ctx);
@@ -1824,14 +1879,20 @@ async function runNative(input, ctx = {}) {
     : maxStepsFor(state.input, ctx);
   const project = resolveProject(ctx);
   ctx.codingContext = codingGuard.buildPromptBlock(state, ctx, state.input);
-  const systemPrompt = nativeSystemPrompt(ctx);
   const resume = ctx.resume && typeof ctx.resume === 'object' ? ctx.resume : autoResumeState(state.input, ctx);
   if (resume) {
     if (Array.isArray(resume.observations)) state.observations = resume.observations;
     if (Array.isArray(resume.steps)) state.steps = resume.steps;
     if (Array.isArray(resume.savedFiles)) state.savedFiles = resume.savedFiles;
     if (Array.isArray(resume.todos)) state.todos = resume.todos;
+    if (resume.plan && typeof resume.plan === 'object') state.plan = resume.plan;
+    if (resume.evidenceLedger && typeof resume.evidenceLedger === 'object') state.evidenceLedger = resume.evidenceLedger;
+    if (resume.reflection) state.reflection = resume.reflection;
+    if (resume.observationSummary) state.observationSummary = resume.observationSummary;
+    if (typeof resume.evidenceCursor === 'number') state.evidenceCursor = resume.evidenceCursor;
   }
+  ctx.thinkingBlock = thinking.promptBlock(state);
+  const systemPrompt = nativeSystemPrompt(ctx);
   const messages = Array.isArray(resume?.messages) && resume.messages.length
     ? [...resume.messages]
     : [
@@ -1842,6 +1903,7 @@ async function runNative(input, ctx = {}) {
           .map((message) => ({ role: message.role, content: String(message.content) })),
         { role: 'user', content: state.input },
       ];
+  state.thinkingDirty = false;
   cache.warm({ ctx, systemPrompt, toolsDescription: tools.describe(ctx.tools, ctx), contextFiles: loadContextFiles(project ? projects.primary(project) : ROOT) });
 
   if (ctx.onEvent) ctx.onEvent({ type: 'start', input: state.input, maxSteps, native: true });
@@ -1874,6 +1936,38 @@ async function runNative(input, ctx = {}) {
     if (state.observations.length) {
       state.workingMemory = workingMemory.mergeObservations(state.workingMemory, state.observations);
     }
+    const sync = thinking.sync(state, ctx);
+    if (sync.boundary) {
+      thinking.compactObservations(state, ctx);
+      if (ctx.boundaryCompaction !== false) {
+        try {
+          const condenser = require('./condenser');
+          const compacted = await condenser.compactAtBoundary(messages, {
+            ...ctx,
+            state,
+            taskFrame: state.taskFrame,
+            thinkingBlock: thinking.promptBlock(state),
+          });
+          if (compacted.changed) {
+            messages.splice(0, messages.length, ...compacted.messages);
+            if (ctx.onEvent) ctx.onEvent({ type: 'condensation', boundary: true, dropped: compacted.dropped, beforeChars: compacted.beforeChars, afterChars: compacted.afterChars });
+          }
+        } catch (err) {
+          if (ctx.onEvent) ctx.onEvent({ type: 'condensation', boundary: true, ok: false, error: redactSecrets(err.message) });
+        }
+      }
+    }
+    const reflection = thinking.maybeReflect(state, ctx, step, state.lastFailure ? 'failure' : '');
+    if (reflection) {
+      state.observations.push({ step, tool: 'reflection', args: {}, result: reflection });
+      messages.push({ role: 'system', content: reflection });
+      if (ctx.onEvent) ctx.onEvent({ type: 'reflection', text: reflection, step });
+    }
+    if (state.thinkingDirty) {
+      messages.push({ role: 'system', content: thinking.promptBlock(state) });
+      state.thinkingDirty = false;
+    }
+    ctx = { ...ctx, thinkingBlock: thinking.promptBlock(state) };
     const lastObservation = state.observations[state.observations.length - 1];
     const thinkingText = step === 1
       ? 'Menganalisis permintaan...'
@@ -2232,6 +2326,7 @@ async function runNative(input, ctx = {}) {
     }
   }
 
+  thinking.sync(state, ctx);
   const budgetGate = await completionGate(state, ctx, maxSteps);
   if (!budgetGate.ok) {
     recordGate(state, ctx, maxSteps, budgetGate);

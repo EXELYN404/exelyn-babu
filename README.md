@@ -53,7 +53,7 @@ The installer selects the right package, installs into `~/.local/share/exelyn-ba
 To pin a release instead:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.11.0/install-v2.11.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.12.0/install-v2.12.0.sh | bash
 ```
 
 ### From source
@@ -117,11 +117,13 @@ exelyn-babu --help
 - **Paralel dan tahan gangguan.** Read-only berjalan paralel; penulisan independen dapat berjalan bersamaan setelah approval. Turn yang terputus dipulihkan dari checkpoint lokal.
 - **Memori yang belajar.** Setiap catatan punya sumber, keyakinan, dan masa berlaku. Reviewer mempelajari turn sukses maupun gagal, lalu memperbarui memory atau skill tanpa mengulang kesalahan yang sama.
 - **Otonomi dengan kendali.** Job, Kanban, delegasi, cron, dan batch berjalan lokal; hasil, transcript, steering, budget, policy, dan approval tetap terlihat dan dapat dihentikan. Delegasi menerima skema output JSON dan memvalidasi hasil subagent sebelum dikembalikan ke parent.
-- **Konteks yang sadar isi dan otomatis.** Workspace dipindai otomatis untuk file yang relevan dengan permintaan, lalu snippet terbaik dimasukkan ke prompt tanpa perlu mengetik `@file`. Referensi eksplisit tetap tersedia: `@file:path`, `@file:path:10-40`, `@folder:path`, `@diff`, `@staged`, dan `@url:https://...`. Output tool lama dipangkas lebih dulu, lalu konteks besar diringkas otomatis tanpa mengulang pekerjaan yang sudah selesai.
+- **Rencana aktif dan refleksi.** Setiap task non-chat membentuk plan berfase (pahami, kerjakan, verifikasi, laporkan). Plan diperbarui dari hasil tool, direfleksikan setiap beberapa langkah atau saat gagal, dan dipakai kembali setelah resume. Agent tidak hanya mengulang tool; ia mengganti strategi dan mencatat alasan perubahan.
+- **Konteks hybrid yang sadar isi.** Workspace dipindai dengan tiga sinyal: path/simbol, isi file, dan indeks semantik. Enam file terbaik dipilih otomatis, snippet tetap dipertahankan saat prompt penuh, dan referensi eksplisit tetap tersedia: `@file:path`, `@file:path:10-40`, `@folder:path`, `@diff`, `@staged`, dan `@url:https://...`. Output tool lama dipangkas, lalu konteks diringkas di batas fase task tanpa kehilangan plan dan bukti.
+- **Evidence ledger dan contradiction gate.** Setiap perubahan, verifikasi, dan sumber dicatat sebagai bukti. Jawaban final ditolak jika mengklaim sukses padahal verifikasi terakhir gagal, audit web masih merah, atau ada perubahan setelah verifikasi terakhir.
 - **Cepat di terminal nyata.** Cache prompt, watchdog token pertama, fallback provider, pemangkasan output tool, kondensasi bertahap, dan profil model gratis menjaga latensi tetap rendah. Critic berjalan deterministik secara default sehingga tidak menambah panggilan model di setiap turn.
 - **Aman secara default.** Approval untuk write/command, analisis risiko untuk perintah destruktif dan eksfiltrasi kredensial, sandbox Docker opsional, policy path/command/tool, redaksi secret, serta audit lokal.
 - **Kualitas web yang terverifikasi.** Task web memakai task frame, audit source `web_audit`, audit render Chromium `web_verify` di 390/768/1440 px, dan gate yang menahan jawaban final sampai temuan high diperbaiki. Routing tool di-cache agar tetap cepat.
-- **Kualitas yang dapat diukur.** Impact-aware tests, replay/fork, undo/redo, security pack, SBOM, dan benchmark gate sebelum rilis.
+- **Kualitas yang dapat diukur.** Impact-aware tests, replay/fork, undo/redo, security pack, SBOM, benchmark gate, dan long-horizon benchmark sebelum rilis.
 - **Model-agnostic.** Provider hosted, Ollama lokal, dan server OpenAI-compatible memakai alur yang sama.
 
 ## Providers
@@ -207,7 +209,7 @@ node benchmarks/run-nim-benchmark.js \
   --out benchmarks/results/nim.json
 ```
 
-See `deploy/README.md` for Brev Launchables, cloud NIM, and self-hosted NIM containers. See `benchmarks/README.md` for the coding fixture and the deterministic protocol smoke test.
+See `deploy/README.md` for Brev Launchables, cloud NIM, and self-hosted NIM containers. See `benchmarks/README.md` for the coding fixture and the deterministic protocol smoke test. Run `npm run benchmark:long` for plan adherence, hybrid context recall, boundary compaction, evidence contradictions, and a multi-step loop.
 
 ## Commands
 
@@ -322,7 +324,7 @@ These features are local-first and work without a hosted service.
 - **Contract blackboard.** `/blackboard add <title> | <prompt> | <criterion1;criterion2>` creates a task. Workers submit output and evidence; `review` only approves when all acceptance checks pass. Tasks can run through the durable delegation engine.
 - **Fast turns.** Chat and read-only turns skip the extra judge model call; mutating coding turns still get the independent check. MCP discovery runs in the background after a short 300 ms window instead of blocking every step. Judge results are cached for repeated answers. Old tool output is pruned before condensation, and the critic is deterministic unless explicitly enabled, so normal turns do not pay for an extra model call.
 - **Bounded recovery.** Repeated action-gate/protocol blockers stop after two observations, recovery extensions require new evidence, and total recovery is capped (`EXELYN_RECOVERY_MAX_TOTAL`, default 64). A stuck task no longer spends dozens of extra model calls before reporting a blocker.
-- **Benchmark gate.** `/benchmark run` stores latency, token, and pass-rate results. `/benchmark baseline` records the current run as the baseline. `npm run benchmark:gate` fails when pass rate drops or latency/token use regresses beyond the configured threshold.
+- **Benchmark gate.** `/benchmark run` stores latency, token, and pass-rate results. `/benchmark baseline` records the current run as the baseline. `npm run benchmark:gate` fails when pass rate drops or latency/token use regresses beyond the configured threshold. `npm run benchmark:long` covers plan adherence, hybrid context, boundary compaction, contradiction detection, and a long loop.
 
 ## Configuration
 
@@ -350,7 +352,10 @@ Common environment variables:
 | `EXELYN_JUDGE_FAST` | Set `0` to always run the judge LLM; by default the judge is skipped when verification already passed |
 | `EXELYN_RECOVERY_ATTEMPTS` | Different-strategy attempts per turn before the agent reports a blocker; default `6` |
 | `EXELYN_RECOVERY_MIN_STEPS` | Minimum remaining steps after a recovery; the budget is extended below this; default `6` |
-| `EXELYN_MAX_CONTEXT_CHARS` | JSON prompt budget; the middle is trimmed while the task and latest observations are preserved; default `36000` |
+| `EXELYN_MAX_CONTEXT_CHARS` | JSON prompt budget; the middle is trimmed while the task, plan, latest observations, and auto context are preserved; default `36000` |
+| `EXELYN_HYBRID_CONTEXT` | Set `0` to use lexical context only; semantic and symbol signals are enabled by default |
+| `EXELYN_AUTO_CONTEXT_FILES` | Maximum auto-context files; default `6` |
+| `EXELYN_REFLECT_EVERY` | Reflect on the active plan every N steps; default `4` |
 | `EXELYN_NATIVE_CONTEXT_CHARS` | Native message budget before older turns are replaced with a digest; default `60000` |
 | `EXELYN_AUTO_CONTINUE_ROUNDS` | Fresh recovery rounds after an in-loop recovery is exhausted; default `3` |
 | `EXELYN_FREE_PROFILE` | Set `0` to disable the compact free-model profile |
@@ -397,10 +402,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v2.11.0):
+To pin a release instead (example: v2.12.0):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.11.0/install-v2.11.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.12.0/install-v2.12.0.sh | bash
 ```
 
 For a Git checkout:

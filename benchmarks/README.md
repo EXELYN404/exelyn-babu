@@ -49,3 +49,13 @@ PASS coding-fix-sum
 - `--keep-workspace` preserves the temporary fixture for inspection.
 - `--out <path>` writes the JSON report.
 - `--model <id>` pins the model for the run.
+
+## Long-horizon benchmark
+
+This deterministic suite measures the context and reasoning infrastructure without spending model tokens. It covers hybrid context recall, plan/reflection in a multi-step loop, task-boundary compaction, and evidence contradiction detection.
+
+```bash
+npm run benchmark:long
+```
+
+The command exits non-zero if a case fails. It is intended for CI and pre-release checks alongside `npm run benchmark:gate`.

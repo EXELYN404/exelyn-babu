@@ -6,12 +6,13 @@ const crypto = require('crypto');
 const cache = require('./cache');
 const { isSensitivePath } = require('./context_refs');
 
-const MAX_FILES = Math.max(1, Number(process.env.EXELYN_AUTO_CONTEXT_FILES) || 4);
+const MAX_FILES = Math.max(1, Number(process.env.EXELYN_AUTO_CONTEXT_FILES) || 6);
 const MAX_CHARS = Math.max(2000, Number(process.env.EXELYN_AUTO_CONTEXT_CHARS) || 8000);
 const MAX_FILE_CHARS = Math.max(800, Number(process.env.EXELYN_AUTO_CONTEXT_FILE_CHARS) || 2000);
 const MAX_CANDIDATES = Math.max(10, Number(process.env.EXELYN_AUTO_CONTEXT_CANDIDATES) || 32);
 const MIN_SCORE = Math.max(1, Number(process.env.EXELYN_AUTO_CONTEXT_MIN_SCORE) || 3);
 const MANIFESTS = ['package.json', 'pyproject.toml', 'requirements.txt', 'Cargo.toml', 'go.mod'];
+const HYBRID = process.env.EXELYN_HYBRID_CONTEXT !== '0';
 
 const STOPWORDS = new Set([
   'yang', 'dan', 'atau', 'untuk', 'dengan', 'dari', 'pada', 'ini', 'itu', 'saya', 'kamu',
@@ -62,7 +63,7 @@ function explicitFiles(input) {
 }
 
 function pathTokens(value) {
-  return String(value || '').toLowerCase().split(/[^a-z0-9_$]+/).filter((item) => item.length >= 2);
+  return String(value || '').toLowerCase().split(/[^a-z0-9]+/).filter((item) => item.length >= 2);
 }
 
 function pathScore(file, query) {
@@ -212,10 +213,35 @@ function discover(input, ctx = {}) {
   } catch {
     return { changed: false, text: '', files: [], chars: 0 };
   }
-  const cacheKey = `auto-context:${crypto.createHash('sha1').update(`${root}\n${index.generatedAt}\n${text}`).digest('hex')}`;
+  const cacheKey = `auto-context:${crypto.createHash('sha1').update(`${root}\n${index.generatedAt}\n${text}\n${HYBRID ? 'hybrid' : 'lexical'}`).digest('hex')}`;
   return cache.memo(cacheKey, 30000, () => {
     const explicitSet = new Set(explicit);
     const testIntent = query.some((token) => /^(?:test|tests|testing|spec|specs|coverage)$/.test(token));
+    const hybrid = { semantic: 0, symbols: 0, builtAt: 0 };
+    const semanticResults = [];
+    const symbolResults = [];
+    if (HYBRID) {
+      try {
+        const semantic = require('./semantic_index');
+        const result = semantic.search(text, { workspace: root, limit: 10 });
+        semanticResults.push(...(result.results || []));
+        hybrid.semantic = semanticResults.length;
+        hybrid.builtAt = Date.parse(result.builtAt || '') || 0;
+      } catch {}
+      try {
+        const repo = require('./repo_map');
+        const seen = new Set();
+        for (const token of query.slice(0, 8)) {
+          for (const symbol of repo.searchSymbols(token, { workspace: root }, 8)) {
+            const key = `${symbol.file}:${symbol.name}:${symbol.line}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            symbolResults.push(symbol);
+          }
+        }
+        hybrid.symbols = symbolResults.length;
+      } catch {}
+    }
     const byPath = new Map();
     for (const file of Object.values(index.files || {})) {
       if (supportPath(file.path)) continue;
@@ -231,6 +257,20 @@ function discover(input, ctx = {}) {
       const score = item.score - penalty;
       const current = merged.get(item.path);
       if (!current || score > current.score) merged.set(item.path, { path: item.path, score });
+    }
+    for (const item of semanticResults) {
+      if (supportPath(item.file)) continue;
+      if (!testIntent && /^(?:test|tests|__tests__|fixtures)\//.test(item.file)) continue;
+      const current = merged.get(item.file);
+      const score = 4 + Math.min(10, Math.round((Number(item.score) || 0) * 2));
+      if (!current || score > current.score) merged.set(item.file, { path: item.file, score });
+    }
+    for (const symbol of symbolResults) {
+      if (supportPath(symbol.file)) continue;
+      if (!testIntent && /^(?:test|tests|__tests__|fixtures)\//.test(symbol.file)) continue;
+      const current = merged.get(symbol.file);
+      const score = 8 + (String(symbol.name || '').toLowerCase() === query[0] ? 4 : 0);
+      if (!current || score > current.score) merged.set(symbol.file, { path: symbol.file, score });
     }
     const candidates = [...merged.values()];
     const manifestIntent = query.some((token) => /^(?:dependency|dependencies|install|package|npm|pip|requirements|script|scripts|build|test|testing)$/.test(token));
@@ -258,6 +298,7 @@ function discover(input, ctx = {}) {
       text: textBlock,
       files,
       chars: textBlock.length,
+      hybrid,
     };
   });
 }

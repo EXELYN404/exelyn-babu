@@ -124,9 +124,8 @@ async function llmSummary(dropped, ctx, cfg) {
   const chars = dropped.reduce((sum, message) => sum + messageChars(message), 0);
   if (chars < cfg.llmMinChars) return '';
   const taskFrame = ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : '';
-  const prompt = `Ringkas percakapan agent berikut agar sesi bisa dilanjutkan tanpa membaca ulang semua pesan lama.
-
-${taskFrame ? `TASK FRAME (jangan diubah):\n${taskFrame}\n\n` : ''}Pertahankan:
+  const thinking = ctx.thinkingBlock ? `RENCANA DAN BUKTI (jangan diubah):\n${String(ctx.thinkingBlock).slice(0, 5000)}\n\n` : '';
+  const prompt = `Ringkas percakapan agent berikut agar sesi bisa dilanjutkan tanpa membaca ulang semua pesan lama.\n\n${taskFrame ? `TASK FRAME (jangan diubah):\n${taskFrame}\n\n` : ''}${thinking}Pertahankan:
 - tujuan dan permintaan user yang masih aktif
 - keputusan, batasan, dan preferensi user
 - file yang dibuat/diubah dan path penting
@@ -167,7 +166,8 @@ function splitForCondensation(messages, cfg) {
   const system = messages[0]?.role === 'system' ? messages[0] : null;
   const start = system ? 1 : 0;
   const firstUser = messages.slice(start).find((message) => message?.role === 'user') || null;
-  let tailStart = Math.max(start, messages.length - cfg.tail);
+  const tailSize = Math.max(2, Number(cfg.tail) || 10);
+  let tailStart = Math.max(start, messages.length - tailSize);
   while (tailStart < messages.length - 1 && messages[tailStart]?.role === 'tool') tailStart += 1;
   if (tailStart <= start) tailStart = Math.max(start, messages.length - 1);
   const tail = messages.slice(tailStart);
@@ -181,6 +181,7 @@ async function condense(messages, ctx = {}) {
   if (!cfg.enabled || !Array.isArray(messages) || messages.length < 6) {
     return { ok: true, changed: false, messages };
   }
+  const force = ctx.force === true || ctx.boundary === true;
   const chars = totalChars(messages);
   const pruned = pruneToolOutputs(messages);
   if (pruned.changed) {
@@ -188,7 +189,7 @@ async function condense(messages, ctx = {}) {
     if (ctx.onEvent) ctx.onEvent({ type: 'tool_prune', saved: pruned.saved });
   }
   const active = pruned.messages;
-  if (totalChars(active) < Math.max(cfg.minChars, cfg.maxChars * cfg.ratio) && active.length <= cfg.maxMessages) {
+  if (!force && totalChars(active) < Math.max(cfg.minChars, cfg.maxChars * cfg.ratio) && active.length <= cfg.maxMessages) {
     return { ok: true, changed: pruned.changed, messages: active, pruned: pruned.saved };
   }
   const parts = splitForCondensation(active, cfg);
@@ -199,7 +200,7 @@ async function condense(messages, ctx = {}) {
   let summary = cached && Date.now() - cached.at < 300000 ? cached.summary : '';
   let source = 'deterministic';
   if (!summary) {
-    summary = await llmSummary(parts.dropped, ctx, cfg);
+    summary = await llmSummary(parts.dropped, { ...ctx, thinkingBlock: ctx.thinkingBlock || '' }, cfg);
     if (summary) source = 'llm';
     else summary = deterministicSummary(parts.dropped, cfg.maxSummaryChars);
     CACHE.set(fingerprint, { at: Date.now(), summary, source });
@@ -209,9 +210,10 @@ async function condense(messages, ctx = {}) {
   }
   const beforeCondense = totalChars(active);
   const taskFrame = ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : '';
+  const thinking = ctx.thinkingBlock ? String(ctx.thinkingBlock).slice(0, 5000) : '';
   const summaryMessage = {
     role: 'system',
-    content: `${summary}${taskFrame ? `\n\n${taskFrame}` : ''}\n\n[KONDENSASI ${parts.dropped.length} pesan lama; ${chars} karakter -> ${summary.length} karakter]`,
+    content: `${summary}${taskFrame ? `\n\n${taskFrame}` : ''}${thinking ? `\n\n${thinking}` : ''}\n\n[KONDENSASI${ctx.boundary ? ' BATAS TASK' : ''} ${parts.dropped.length} pesan lama; ${chars} karakter -> ${summary.length} karakter]`,
     condensed: true,
   };
   const next = [parts.system, summaryMessage, ...parts.prefix, ...parts.tail].filter(Boolean);
@@ -224,6 +226,7 @@ async function condense(messages, ctx = {}) {
       afterChars: totalChars(next),
       summaryChars: summary.length,
       source,
+      boundary: Boolean(ctx.boundary),
     });
   }
   if (ctx.onEvent) {
@@ -233,13 +236,19 @@ async function condense(messages, ctx = {}) {
       beforeChars: beforeCondense,
       afterChars: totalChars(next),
       source,
+      boundary: Boolean(ctx.boundary),
     });
   }
-  return { ok: true, changed: true, messages: next, dropped: parts.dropped.length, source, beforeChars: chars, afterChars: totalChars(next) };
+  return { ok: true, changed: true, messages: next, dropped: parts.dropped.length, source, boundary: Boolean(ctx.boundary), beforeChars: chars, afterChars: totalChars(next) };
+}
+
+async function compactAtBoundary(messages, ctx = {}) {
+  if (!Array.isArray(messages) || messages.length < 10) return { ok: true, changed: false, messages };
+  return condense(messages, { ...ctx, force: true, boundary: true });
 }
 
 function clearCache() {
   CACHE.clear();
 }
 
-module.exports = { settings, shouldCondense, condense, pruneToolOutputs, prunableChars, deterministicSummary, splitForCondensation, totalChars, messageText, clearCache };
+module.exports = { settings, shouldCondense, condense, compactAtBoundary, pruneToolOutputs, prunableChars, deterministicSummary, splitForCondensation, totalChars, messageText, clearCache };
