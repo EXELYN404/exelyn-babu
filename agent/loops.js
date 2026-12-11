@@ -145,6 +145,24 @@ async function tick(sessionId, ctx = {}) {
   schedule(loop, ctx);
 }
 
+function parseArgs(input) {
+  const parts = String(input || '').trim().split(/\s+/).filter(Boolean);
+  let interval = '5m';
+  if (parts.length && /^\d+(?:\.\d+)?(?:s|m|h|sec|min|menit|jam)?$/i.test(parts[0])) interval = parts.shift();
+  const options = { interval, prompt: '', times: 0, until: '', selfPaced: false };
+  const prompt = [];
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index];
+    if (part === '--times') { options.times = Number(parts[index + 1]) || 0; index += 1; continue; }
+    if (part === '--until') { options.until = parts.slice(index + 1).join(' '); break; }
+    if (part === '--self-paced') { options.selfPaced = true; continue; }
+    if (part === '--forever') { options.times = 0; continue; }
+    prompt.push(part);
+  }
+  options.prompt = prompt.join(' ');
+  return options;
+}
+
 function start(options = {}, ctx = {}) {
   const sessionId = options.sessionId || ctx.sessionId || 'default';
   stop(sessionId);
@@ -183,4 +201,4 @@ function format(loop) {
   ].filter(Boolean).join('\n');
 }
 
-module.exports = { DIR, fileFor, parseInterval, start, stop, pause, resume, status, format, tick };
+module.exports = { DIR, fileFor, parseInterval, parseArgs, start, stop, pause, resume, status, format, tick };

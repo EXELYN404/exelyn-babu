@@ -128,6 +128,16 @@ function isLockedPath(target) {
   return null;
 }
 
+function lockedDirs() {
+  const dirs = [];
+  for (const skill of skills.list()) {
+    if (skill.legacy) continue;
+    const item = entry(skill.slug);
+    if (item && item.locked) dirs.push(path.dirname(skill.file));
+  }
+  return dirs;
+}
+
 function ledger(limit = 50) {
   try {
     return fs.readFileSync(LEDGER_FILE, 'utf8')
@@ -144,10 +154,46 @@ function ledger(limit = 50) {
 }
 
 function appendLedger(item) {
+  const entry = { id: `ledger-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, ts: Date.now(), ...item };
   try {
     fs.mkdirSync(skills.DIR, { recursive: true });
-    fs.appendFileSync(LEDGER_FILE, `${JSON.stringify({ ts: Date.now(), ...item })}\n`, 'utf8');
+    fs.appendFileSync(LEDGER_FILE, `${JSON.stringify(entry)}\n`, 'utf8');
   } catch {}
+  return entry.id;
+}
+
+function backupRoot(id) {
+  return path.join(BACKUP_DIR, 'entries', id);
+}
+
+function captureEntry(skill, existed = true) {
+  const id = `entry-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const dir = backupRoot(id);
+  const relative = skill && skill.file ? path.relative(skills.DIR, path.dirname(skill.file)).replace(/\\/g, '/') : '';
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    writeJson(path.join(dir, 'manifest.json'), { id, skill: skill?.slug || '', path: relative, existed });
+    if (existed && skill && skill.file) fs.cpSync(path.dirname(skill.file), path.join(dir, 'content'), { recursive: true });
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+function rollbackEntry(id) {
+  const dir = backupRoot(id);
+  const meta = readJson(path.join(dir, 'manifest.json'), null);
+  if (!meta || !meta.path) return { ok: false, error: 'Backup entry tidak ditemukan.' };
+  const target = path.join(skills.DIR, ...String(meta.path).split('/').filter(Boolean));
+  try {
+    fs.rmSync(target, { recursive: true, force: true });
+    if (meta.existed) fs.cpSync(path.join(dir, 'content'), target, { recursive: true });
+    skills.invalidateListCache();
+    appendLedger({ actor: 'user', action: 'rollback_entry', skill: meta.skill || '*', before: [], after: [], evidence: { backup: id } });
+    return { ok: true, id, skill: meta.skill, path: target };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
 }
 
 function hashFile(file) {
@@ -188,7 +234,7 @@ function archive(key, reason = 'manual') {
     update(skill.slug, { state: 'archived', archived_at: now(), archived_path: path.relative(skills.DIR, source).replace(/\\/g, '/') });
     skills.invalidateListCache();
     appendLedger({ actor: 'user', action: 'archive', skill: skill.slug, before, after: [], evidence: { reason } });
-    return { ok: true, archived: skill.name, path: target };
+    return { ok: true, archived: skill.name, slug: skill.slug, path: target };
   } catch (err) {
     return { ok: false, error: err.message };
   }
@@ -310,10 +356,12 @@ function lockPath(skill) {
 
 function save(args = {}, ctx = {}) {
   const actor = ctx.actor || args.createdBy || 'user';
+  const existing = skills.find(args.name || args.slug);
+  const backup = existing ? captureEntry(existing, true) : null;
   const result = skills.save({ ...args, createdBy: actor });
   if (result.ok) {
     ensure(result.skill, actor);
-    appendLedger({ actor, action: 'save', skill: result.skill.slug, before: [], after: manifestFor(result.skill), evidence: { source: 'skill_save' } });
+    appendLedger({ actor, action: 'save', skill: result.skill.slug, before: [], after: manifestFor(result.skill), evidence: { source: 'skill_save', backup: backup || captureEntry(result.skill, false) } });
   }
   return result;
 }
@@ -322,7 +370,12 @@ function manage(args = {}, ctx = {}) {
   const operations = Array.isArray(args.operations) ? args.operations : [args];
   const actor = ctx.actor || 'agent';
   const readSkills = ctx.readSkills || ctx.state?.loadedSkills || (actor === 'agent' ? new Set() : undefined);
-  for (const op of operations) {
+  const backups = operations.map((op) => {
+    const skill = skills.find(op.name);
+    return skill ? captureEntry(skill, true) : null;
+  });
+  for (let index = 0; index < operations.length; index += 1) {
+    const op = operations[index];
     const action = String(op.action || '').toLowerCase();
     const skill = skills.find(op.name);
     if (skill && isLocked(skill.slug)) {
@@ -336,17 +389,20 @@ function manage(args = {}, ctx = {}) {
     if (action === 'delete' && !ctx.allowDelete) {
       const archived = archive(op.name, 'agent-delete');
       if (!archived.ok) return archived;
+      appendLedger({ actor, action: 'archive', skill: archived.slug || op.name, before: [], after: [], evidence: { source: 'skill_manage', backup: backups[index] } });
       return { ok: true, results: [{ ok: true, action: 'delete', name: op.name, archived: true }] };
     }
   }
   const result = skills.manage(args, { ...ctx, readSkills });
   if (result.ok) {
-    for (const op of operations) {
+    for (let index = 0; index < operations.length; index += 1) {
+      const op = operations[index];
       const skill = skills.find(op.name);
       if (!skill) continue;
       if (String(op.action || '').toLowerCase() === 'create') setProvenance(skill.slug, actor);
       bump(skill.slug, 'patch');
-      appendLedger({ actor, action: String(op.action || '').toLowerCase(), skill: skill.slug, before: [], after: manifestFor(skill), evidence: { source: 'skill_manage' } });
+      const backup = backups[index] || captureEntry(skill, false);
+      appendLedger({ actor, action: String(op.action || '').toLowerCase(), skill: skill.slug, before: [], after: manifestFor(skill), evidence: { source: 'skill_manage', backup } });
     }
   }
   return result;
@@ -369,6 +425,7 @@ module.exports = {
   unlock,
   isLocked,
   isLockedPath,
+  lockedDirs,
   ledger,
   appendLedger,
   manifestFor,
@@ -378,6 +435,8 @@ module.exports = {
   snapshot,
   listSnapshots,
   rollback,
+  rollbackEntry,
+  captureEntry,
   stage,
   listPending,
   dropPending,

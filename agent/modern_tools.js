@@ -50,6 +50,11 @@ function rel(file, ctx = {}) {
   return projects.displayPath(file, project);
 }
 
+function assertSkillWritable(target) {
+  const locked = require('./skill_store').isLockedPath(target);
+  if (locked) throw new Error(`Skill ${locked.name} terkunci. Buka lock lewat /curator unlock ${locked.slug}.`);
+}
+
 async function reviewMutation(file, before, after, label, ctx) {
   if (before.length + after.length > 200000) {
     if (typeof ctx.approve === 'function') {
@@ -150,6 +155,7 @@ function searchFiles(args, ctx) {
 
 async function writeFile(args, ctx) {
   const file = safePath(args.path, ctx);
+  assertSkillWritable(file);
   const content = String(args.content == null ? '' : args.content);
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const review = await reviewMutation(file, before, content, `write ${rel(file, ctx)}`, ctx);
@@ -162,6 +168,7 @@ async function writeFile(args, ctx) {
 
 async function editFile(args, ctx) {
   const file = safePath(args.path, ctx);
+  assertSkillWritable(file);
   if (!fs.existsSync(file)) throw new Error(`File tidak ada: ${args.path}`);
   const oldText = String(args.old == null ? args.old_string : args.old);
   const newText = String(args.new == null ? args.new_string : args.new);
@@ -195,6 +202,13 @@ async function runCommand(args, ctx) {
     throw new Error(`command wajib diisi (diterima: ${keys}). Contoh: {"command":"npm test"}`);
   }
   const cwd = safePath(args.cwd || '.', ctx);
+  const mutating = /(^|[;&|])\s*(rm|mv|cp|install|touch|mkdir|rmdir|chmod|chown|sed\s+-i|perl\s+-i|tee|truncate|dd|git\s+(apply|checkout|restore|reset|clean|rm|mv))\b|>>?\s*\S/.test(command);
+  for (const dir of require('./skill_store').lockedDirs()) {
+    const relative = path.relative(workspace(ctx), dir).replace(/\\/g, '/');
+    const inCwd = cwd === dir || cwd.startsWith(`${dir}${path.sep}`);
+    const inCommand = mutating && (command.includes(dir) || (relative && relative !== '..' && new RegExp(`(^|[\\s'\"])${relative.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\s'\"/]|$)`).test(command)));
+    if (inCwd || inCommand) throw new Error(`Skill ${path.basename(dir)} terkunci. Buka lock lewat /curator unlock.`);
+  }
   const timeout = commandTimeoutMs(command, args.timeout);
   const result = await sandbox.run(command, { cwd, timeout, ctx, fullAccess: Boolean(ctx.fullAccess) });
   const body = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
@@ -370,6 +384,11 @@ function memorySave(args) {
   if (!content && requestedMode !== 'remove') throw new Error('content wajib diisi.');
   if (target === 'memory' || target === 'user') {
     const mode = requestedMode;
+    if (process.env.EXELYN_WRITE_APPROVAL === '1') {
+      const action = mode === 'replace' ? 'replace' : mode === 'append' ? 'add' : mode;
+      const staged = require('./skill_store').stage('memory', { action, target, content, old_text: args.old_text });
+      return `Perubahan ${target === 'user' ? 'USER.md' : 'MEMORY.md'} menunggu approval (${staged.id}). Jalankan /review approve ${staged.id}.`;
+    }
     if (mode === 'patch') {
       const saved = durableMemory.patch(target, args.old_text, content);
       return `Dipatch di ${target === 'user' ? 'USER.md' : 'MEMORY.md'} (${saved.length}/${saved.limit}).`;
@@ -505,7 +524,7 @@ async function delegateTask(args, ctx) {
     maxSteps: Math.max(1, Math.min(12, Number(args.max_steps) || (custom ? 8 : 3))),
     isSubagent: true,
     tools: Array.isArray(args.tools) ? args.tools : custom?.tools || undefined,
-    model: custom?.model || ctx.model,
+    model: args.model || custom?.model || ctx.model,
     agentPrompt: custom?.body || ctx.agentPrompt,
     onEvent: (event) => ctx.onEvent && ctx.onEvent({ ...event, subagent: true, agent: custom?.name || null }),
   });
@@ -541,6 +560,7 @@ function currentTime() {
 
 async function appendFile(args, ctx) {
   const file = safePath(args.path, ctx);
+  assertSkillWritable(file);
   const content = String(args.content == null ? '' : args.content);
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const review = await reviewMutation(file, before, before + content, `append ${rel(file, ctx)}`, ctx);
@@ -553,6 +573,7 @@ async function appendFile(args, ctx) {
 
 async function prependFile(args, ctx) {
   const file = safePath(args.path, ctx);
+  assertSkillWritable(file);
   const content = String(args.content == null ? '' : args.content);
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const review = await reviewMutation(file, before, content + before, `prepend ${rel(file, ctx)}`, ctx);
@@ -565,6 +586,7 @@ async function prependFile(args, ctx) {
 
 async function deleteFile(args, ctx) {
   const file = safePath(args.path, ctx);
+  assertSkillWritable(file);
   if (!fs.existsSync(file)) throw new Error(`File tidak ada: ${args.path}`);
   if (fs.statSync(file).isDirectory()) throw new Error('Gunakan remove_dir untuk folder.');
   const before = fs.readFileSync(file, 'utf8');
@@ -579,6 +601,8 @@ async function deleteFile(args, ctx) {
 function moveFile(args, ctx) {
   const from = safePath(args.from || args.source || args.path, ctx);
   const to = safePath(args.to || args.destination, ctx);
+  assertSkillWritable(from);
+  assertSkillWritable(to);
   if (!fs.existsSync(from)) throw new Error(`Sumber tidak ada: ${args.from || args.source || args.path}`);
   checkpoints.create(from, `move ${rel(from, ctx)}`, { turnId: ctx.turnId });
   checkpoints.create(to, `move ${fs.existsSync(to) ? 'overwrite ' : ''}${rel(to, ctx)}`, { turnId: ctx.turnId });
@@ -590,6 +614,7 @@ function moveFile(args, ctx) {
 function copyFile(args, ctx) {
   const from = safePath(args.from || args.source || args.path, ctx);
   const to = safePath(args.to || args.destination, ctx);
+  assertSkillWritable(to);
   if (!fs.existsSync(from)) throw new Error(`Sumber tidak ada: ${args.from || args.source || args.path}`);
   checkpoints.create(to, `copy ${fs.existsSync(to) ? 'overwrite ' : ''}${rel(to, ctx)}`, { turnId: ctx.turnId });
   fs.mkdirSync(path.dirname(to), { recursive: true });
@@ -599,6 +624,7 @@ function copyFile(args, ctx) {
 
 function makeDir(args, ctx) {
   const dir = safePath(args.path, ctx);
+  assertSkillWritable(dir);
   fs.mkdirSync(dir, { recursive: true });
   return `Folder dibuat: ${rel(dir, ctx)}`;
 }
@@ -619,6 +645,7 @@ function checkpointTree(dir, ctx) {
 
 function removeDir(args, ctx) {
   const dir = safePath(args.path, ctx);
+  assertSkillWritable(dir);
   if (!fs.existsSync(dir)) throw new Error(`Folder tidak ada: ${args.path}`);
   if (!fs.statSync(dir).isDirectory()) throw new Error(`Bukan folder: ${args.path}`);
   if (!args.recursive) {
@@ -693,6 +720,7 @@ function replaceInFiles(args, ctx) {
       return;
     }
     if (!content.includes(query)) return;
+    assertSkillWritable(full);
     checkpoints.create(full, `replace ${rel(full, ctx)}`, { turnId: ctx.turnId });
     fs.writeFileSync(full, content.split(query).join(replacement), 'utf8');
     changed.push(rel(full, ctx));
@@ -994,8 +1022,9 @@ async function scratchRun(args, ctx = {}) {
 
 function scratchKeep(args, ctx = {}) {
   const turnId = ctx.state?.turnId || ctx.turnId;
-  const result = require('./workspace_scratch').keep(turnId, ctx.workspace);
-  return `Scratch dipertahankan: ${result.dir}`;
+  const result = require('./workspace_scratch').keep(turnId, ctx.workspace, { artifacts: args.artifacts });
+  const artifactLine = result.artifacts?.files?.length ? `\nArtifact disalin (${result.artifacts.files.length}): ${result.artifacts.dir}` : '';
+  return `Scratch dipertahankan: ${result.dir}${artifactLine}`;
 }
 
 function scratchCleanup(args, ctx = {}) {
@@ -1016,6 +1045,9 @@ async function codeExec(args, ctx = {}) {
     language: args.language,
     timeout: args.timeout,
     cwd: ctx.workspace,
+    rpc: args.rpc === true || Array.isArray(args.tools),
+    tools: args.tools,
+    ctx,
   });
   return require('./code_exec').format(result);
 }
@@ -1519,7 +1551,7 @@ const BASE_TOOLS = [
   {
     name: 'delegate_task',
     description: 'Serahkan subtask ke subagent dengan konteks terisolasi.',
-    args: '{"task":"...","max_steps":5,"tools":["read_file","search_files"],"tasks":[{"task":"...","model":"...","schema":{}}]}',
+    args: '{"task":"...","model":"...","max_steps":5,"tools":["read_file","search_files"],"tasks":[{"task":"...","model":"...","schema":{}}]}',
     risk: 'read',
     run: delegateTask,
   },
@@ -1846,10 +1878,10 @@ const EXTRA_TOOLS = [
 
   tool('scratch_write', 'file', 'Tulis file sementara di scratch turn ini. File scratch dibersihkan otomatis saat turn sukses.', '{"path":"test.js","content":"..."}', 'write', scratchWrite, { cache: false }),
   tool('scratch_run', 'terminal', 'Jalankan file scratch turn ini (.js/.py/.sh) dan kembalikan stdout/stderr.', '{"path":"test.js","args":[],"timeout":120000}', 'exec', scratchRun, { cache: false }),
-  tool('scratch_keep', 'file', 'Pertahankan scratch turn ini (jangan dibersihkan otomatis).', '{}', 'read', scratchKeep, { cache: false }),
+  tool('scratch_keep', 'file', 'Pertahankan scratch turn ini dan salin artifact yang dipilih ke .exelyn/artifacts.', '{"artifacts":["test.js"]}', 'read', scratchKeep, { cache: false }),
   tool('scratch_cleanup', 'file', 'Bersihkan scratch turn ini. Hanya file yang dicatat manifest yang dihapus.', '{"force":false}', 'read', scratchCleanup, { cache: false }),
   tool('scratch_status', 'file', 'Lihat file scratch turn ini.', '{}', 'read', scratchStatus, { cache: false }),
-  tool('code_exec', 'terminal', 'Jalankan potongan kode JavaScript/Python di sandbox lokal atau RPC eksternal. Butuh approval.', '{"language":"javascript","code":"...","timeout":30000}', 'exec', codeExec, { cache: false }),
+  tool('code_exec', 'terminal', 'Jalankan kode JavaScript/Python. rpc=true memberi akses tool agent; hanya stdout yang masuk konteks. Butuh approval.', '{"language":"javascript","code":"...","rpc":true,"tools":["read_file"],"timeout":30000}', 'exec', codeExec, { cache: false }),
 
   tool('todo_update', 'todo', 'Perbarui status/isi todo.', '{"id":1,"status":"done"}', 'read', todoUpdate, { cache: false }),
   tool('todo_clear', 'todo', 'Bersihkan todo list.', '{}', 'read', todoClear, { cache: false }),

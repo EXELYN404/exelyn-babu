@@ -201,7 +201,13 @@ function lock(name) { return store.setFlag(name, 'locked', true); }
 function unlock(name) { return store.setFlag(name, 'locked', false); }
 function archive(name) { return store.archive(name, 'manual'); }
 function restore(name) { return store.restore(name); }
-function rollback(id) { return store.rollback(id); }
+function rollback(id) {
+  const value = String(id || '');
+  if (value.startsWith('entry-')) return store.rollbackEntry(value);
+  const item = store.ledger(1000).find((entry) => entry.id === value);
+  if (item?.evidence?.backup) return store.rollbackEntry(item.evidence.backup);
+  return store.rollback(value);
+}
 function snapshots() { return store.listSnapshots(); }
 function ledger(limit) { return store.ledger(limit); }
 

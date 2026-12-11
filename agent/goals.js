@@ -35,17 +35,44 @@ function maxTurns() {
   return Number.isFinite(value) && value > 0 ? value : 20;
 }
 
+function parseArgs(input) {
+  const parts = String(input || '').trim().split(/\s+/).filter(Boolean);
+  const options = { contract: {}, gates: [], maxTurns: 0 };
+  const prompt = [];
+  const map = { '--outcome': 'outcome', '--verification': 'verification', '--constraints': 'constraints', '--boundaries': 'boundaries', '--stop': 'stopWhen' };
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index];
+    if (map[part]) {
+      const value = [];
+      while (index + 1 < parts.length && !parts[index + 1].startsWith('--')) value.push(parts[++index]);
+      options.contract[map[part]] = value.join(' ');
+      continue;
+    }
+    if (part === '--max') { options.maxTurns = Number(parts[index + 1]) || 0; index += 1; continue; }
+    if (part === '--gate') {
+      const value = [];
+      while (index + 1 < parts.length && !parts[index + 1].startsWith('--')) value.push(parts[++index]);
+      options.gates.push(value.join(' '));
+      continue;
+    }
+    prompt.push(part);
+  }
+  options.text = prompt.join(' ');
+  return options;
+}
+
 function create(sessionId, text, options = {}) {
+  const contract = options.contract && typeof options.contract === 'object' ? options.contract : options;
   return save({
     id: `goal-${Date.now().toString(36)}`,
     sessionId: sessionId || 'default',
     text: String(text || '').trim(),
     contract: {
-      outcome: String(options.outcome || '').trim(),
-      verification: String(options.verification || '').trim(),
-      constraints: String(options.constraints || '').trim(),
-      boundaries: String(options.boundaries || '').trim(),
-      stopWhen: String(options.stopWhen || '').trim(),
+      outcome: String(contract.outcome || '').trim(),
+      verification: String(contract.verification || '').trim(),
+      constraints: String(contract.constraints || '').trim(),
+      boundaries: String(contract.boundaries || '').trim(),
+      stopWhen: String(contract.stopWhen || '').trim(),
     },
     gates: Array.isArray(options.gates) ? options.gates.map(String).filter(Boolean) : [],
     maxTurns: Number(options.maxTurns) || maxTurns(),
@@ -220,4 +247,4 @@ function format(goal) {
   ].filter(Boolean).join('\n');
 }
 
-module.exports = { DIR, fileFor, create, load, save, update, status, pause, resume, clear, addGate, judge, runGates, runGoal, format, parseVerdict };
+module.exports = { DIR, fileFor, parseArgs, create, load, save, update, status, pause, resume, clear, addGate, judge, runGates, runGoal, format, parseVerdict };
