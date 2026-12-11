@@ -54,7 +54,7 @@ async function main() {
     console.log(`pass=${gate.summary.passRate} avg=${gate.summary.avgMs}ms p95=${gate.summary.p95Ms}ms tokens=${gate.summary.tokens}`);
   }
   for (const reason of gate.reasons || []) console.log(`- ${reason}`);
-  if (gate.ok && flag('--update-baseline') && current) {
+  if (gate.ok && flag('--update-baseline')) {
     const saved = benchmark.saveBaseline(current || undefined);
     console.log(saved.ok ? `Baseline diperbarui: ${saved.baseline}` : saved.error);
   }
