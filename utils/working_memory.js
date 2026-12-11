@@ -15,6 +15,7 @@ const MAX_REQUESTS = 6;
 const MAX_ARTIFACTS = 12;
 const MAX_COMMANDS = 8;
 const MAX_DECISIONS = 4;
+const MAX_EVIDENCE = 6;
 const MAX_TEXT = 320;
 
 const FILE_TOOLS = new Set([
@@ -23,6 +24,7 @@ const FILE_TOOLS = new Set([
   'read_file', 'read_json', 'list_dir', 'search_files', 'replace_in_files',
 ]);
 const SHELL_TOOLS = new Set(['run_command', 'bash', 'terminal', 'shell', 'exec', 'execute']);
+const EVIDENCE_TOOLS = new Set(['web_audit', 'web_verify', 'security_scan', 'run_command', 'run_script', 'test_run', 'git_diff']);
 
 const CONTINUATION = /^(bisa|bisakah|dapat|boleh|tolong|mohon|ubah|ubahkan|ganti|gantikan|tambah|tambahkan|kurangi|hapus|hapuskan|jadikan|lanjut|lanjutkan|terus|teruskan|sekarang|tadi|yang tadi|itu|ini|file|program|game|aplikasi|kode|script|versi|animasi|interaktif|tampilan|ui)\b/i;
 const CONTINUATION_BUAT = /^buat(?:kan)?\b.*\b(jadi|menjadi|versi|animasi|interaktif|3d|ulang|lagi|tambahan|modifikasi)\b/i;
@@ -122,6 +124,10 @@ function create() {
     artifacts: [],
     commands: [],
     decisions: [],
+    evidence: [],
+    taskKind: '',
+    constraints: [],
+    acceptance: [],
     updatedAt: new Date().toISOString(),
   };
 }
@@ -187,6 +193,7 @@ function mergeObservations(state, observations = []) {
   const next = state && typeof state === 'object' ? state : create();
   const artifacts = new Map((next.artifacts || []).map((item) => [item.path, item]));
   const commands = Array.isArray(next.commands) ? [...next.commands] : [];
+  const evidence = Array.isArray(next.evidence) ? [...next.evidence] : [];
   for (const item of observations) {
     if (!item || !item.tool) continue;
     const tool = String(item.tool);
@@ -198,7 +205,9 @@ function mergeObservations(state, observations = []) {
       const command = commandFromArgs(args);
       if (command) uniquePush(commands, clean(command, 240), MAX_COMMANDS);
     }
+    if (EVIDENCE_TOOLS.has(tool) && item.result) uniquePush(evidence, clean(`${tool}: ${item.result}`, 280), MAX_EVIDENCE);
   }
+  next.evidence = evidence.slice(-MAX_EVIDENCE);
   next.artifacts = [...artifacts.values()]
     .sort((a, b) => (a.ts || 0) - (b.ts || 0))
     .slice(-MAX_ARTIFACTS);
@@ -218,16 +227,39 @@ function addAssistant(state, text) {
   return next;
 }
 
+function applyTaskFrame(state, frame) {
+  const next = state && typeof state === 'object' ? state : create();
+  if (!frame || typeof frame !== 'object') return next;
+  if (frame.kind) next.taskKind = String(frame.kind);
+  next.constraints = Array.isArray(frame.constraints) ? frame.constraints.map((item) => clean(item, 260)).slice(0, 10) : (next.constraints || []);
+  next.acceptance = Array.isArray(frame.acceptance) ? frame.acceptance.map((item) => clean(item, 260)).slice(0, 8) : (next.acceptance || []);
+  next.updatedAt = new Date().toISOString();
+  return next;
+}
+
 function render(state) {
-  if (!state || (!state.goal && !state.artifacts?.length && !state.commands?.length)) return '';
+  if (!state || (!state.goal && !state.artifacts?.length && !state.commands?.length && !state.constraints?.length)) return '';
   const lines = ['## WORKING MEMORY — TASK AKTIF'];
   if (state.goal) lines.push(`Tujuan: ${state.goal}`);
   if (state.latest && state.latest !== state.goal) lines.push(`Permintaan terbaru: ${state.latest}`);
   if (state.continuation) lines.push('Status: LANJUTAN dari tugas/artefak sebelumnya.');
+  if (state.taskKind) lines.push(`Jenis task: ${state.taskKind}`);
   const artifacts = (state.artifacts || []).filter((item) => item.path);
   if (artifacts.length) {
     lines.push('File/artefak aktif:');
     for (const item of artifacts.slice(-8)) lines.push(`- ${item.path} (${item.action}${item.tool ? ` · ${item.tool}` : ''})`);
+  }
+  if (state.constraints?.length) {
+    lines.push('Batasan aktif:');
+    for (const item of state.constraints.slice(0, 6)) lines.push(`- ${item}`);
+  }
+  if (state.acceptance?.length) {
+    lines.push('Kriteria selesai:');
+    for (const item of state.acceptance.slice(0, 6)) lines.push(`- ${item}`);
+  }
+  if (state.evidence?.length) {
+    lines.push('Bukti verifikasi terakhir:');
+    for (const item of state.evidence.slice(-4)) lines.push(`- ${item}`);
   }
   if (state.commands?.length) {
     lines.push('Perintah terakhir:');
@@ -292,6 +324,7 @@ module.exports = {
   derive,
   mergeObservations,
   addAssistant,
+  applyTaskFrame,
   render,
   load,
   hydrate,

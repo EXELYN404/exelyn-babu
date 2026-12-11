@@ -513,6 +513,34 @@ const CORE_SKILLS = [
   'frontend-design',
 ];
 
+const WEB_ROUTING = /\b(?:website|web app|webapp|frontend|front-end|landing|dashboard|ui|ux|antarmuka|tampilan|design system|tailwind|react|next\.?js|vue|svelte|astro|html|css|scss|component|komponen|responsive|a11y|aksesibilitas|accessibility|seo|anti.slop|hallmark|impeccable|taste|figma|wireframe|prototype|mockup)\b/i;
+const SECURITY_ROUTING = /\b(?:security|keamanan|vulnerability|celah|xss|csrf|sqli|auth|authentication|authorization|pentest|secret|owasp)\b/i;
+const WEB_BOOST = new Map([
+  ['anti-slop-design', 24], ['design-taste-frontend', 24], ['hallmark', 22], ['claude-design', 20],
+  ['design-qa', 20], ['impeccable', 18], ['frontend-design', 18], ['frontend-quality', 18],
+  ['popular-web-designs', 16], ['web-artifacts-builder', 12], ['frontend-development', 14],
+  ['webapp-testing', 16], ['dogfood', 14], ['playwright-pro', 12], ['pw', 10],
+  ['accessibility-engineering', 16], ['a11y-audit', 14], ['web-pentest', 14],
+  ['security-and-hardening', 14], ['security', 10], ['web-quality', 20],
+  ['ui-ux-pro-max', 16], ['ui-design-system', 10], ['senior-frontend', 10], ['epic-design', 10],
+]);
+const SECURITY_BOOST = new Map([
+  ['security-and-hardening', 20], ['security', 18], ['web-pentest', 18], ['security-guidance', 16],
+  ['security-pen-testing', 14], ['ai-security', 12], ['senior-security', 12], ['vibe-shield', 16],
+]);
+
+function routingBoost(skill, query) {
+  const slug = String(skill?.slug || skill?.name || '').toLowerCase();
+  let boost = 0;
+  if (WEB_ROUTING.test(String(query || ''))) boost += WEB_BOOST.get(slug) || 0;
+  if (SECURITY_ROUTING.test(String(query || ''))) boost += SECURITY_BOOST.get(slug) || 0;
+  return boost;
+}
+
+function webRouting(query) {
+  return WEB_ROUTING.test(String(query || ''));
+}
+
 function indexText(limit = 30) {
   const key = String(limit);
   const hit = indexCache.get(key);
@@ -588,6 +616,7 @@ function bm25Rank(items, query, textFor, options = {}) {
         if (description.includes(word)) score += 2;
       }
       score += (doc.item.quality ?? 0.5) * 2 + Math.min(2, Math.log10((doc.item.uses || 0) + 1));
+      score += routingBoost(doc.item, query);
       return { item: doc.item, score };
     })
     .filter((item) => item.score > 0)
@@ -697,10 +726,23 @@ function pathTriggeredBlock(paths, ctx = {}) {
 }
 
 function triggered(query, ctx = {}) {
-  return list()
+  const direct = list()
     .filter((skill) => visible(skill, ctx) && skill.triggers.length)
-    .filter((skill) => skill.triggers.some((trigger) => tokenMatches(query, trigger)))
-    .slice(0, Math.max(1, Number(ctx.limit) || 3));
+    .filter((skill) => skill.triggers.some((trigger) => tokenMatches(query, trigger)));
+  const limit = Math.max(1, Number(ctx.limit) || 3);
+  if (!webRouting(query)) return direct.slice(0, limit);
+  const preferredSlugs = SECURITY_ROUTING.test(String(query || ''))
+    ? ['web-pentest', 'security-and-hardening', 'security', 'webapp-testing', 'anti-slop-design', 'design-qa']
+    : ['web-quality', 'anti-slop-design', 'design-taste-frontend', 'hallmark', 'claude-design', 'design-qa', 'frontend-design', 'webapp-testing'];
+  const preferred = preferredSlugs
+    .map((slug) => exact(slug) || find(slug))
+    .filter((skill) => skill && visible(skill, ctx));
+  const merged = [];
+  for (const skill of [...preferred, ...direct]) {
+    if (skill && !merged.some((item) => item.slug === skill.slug)) merged.push(skill);
+    if (merged.length >= limit) break;
+  }
+  return merged;
 }
 
 function xmlEscape(value) {
@@ -771,7 +813,7 @@ function triggeredBlock(query, ctx = {}) {
   return cachedBlock(triggeredCache, key, 30000, () => {
     const items = triggered(query, ctx).slice(0, limit);
     if (!items.length) return '';
-    return items.map((skill) => `### ${skill.slug}\nTrigger: ${skill.triggers.join(', ')}\n${String(skill.body || '').slice(0, maxChars)}`).join('\n\n');
+    return items.map((skill) => `### ${skill.slug}\nTrigger: ${skill.triggers.length ? skill.triggers.join(', ') : 'routing web task'}\n${String(skill.body || '').slice(0, maxChars)}`).join('\n\n');
   });
 }
 

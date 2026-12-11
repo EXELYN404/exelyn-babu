@@ -48,6 +48,9 @@ function isSmallTask(input, ctx = {}) {
   if (ctx.planOnly || ctx.goal || ctx.verifyCommand) return false;
   const text = String(input || '').trim();
   if (!text || text.length > 320) return false;
+  try {
+    if (require('./web_quality').isWebBuildTask(text)) return false;
+  } catch {}
   if (/\b(refactor|migrasi|migrate|seluruh|semua file|multi-file|arsitektur|deploy|debug|test suite|perbaiki bug|implementasi fitur|project ini|repo ini)\b/i.test(text)) return false;
   const files = text.match(/\.(?:js|jsx|ts|tsx|py|go|rs|java|php|rb|sh|md|json|ya?ml)\b/gi) || [];
   return files.length <= 1;
@@ -198,11 +201,12 @@ function historyText(history) {
 }
 
 function initialWorkingMemory(input, ctx = {}) {
-  return workingMemory.derive(
+  const state = workingMemory.derive(
     ctx.sessionMessages || ctx.history || [],
     input,
     ctx.workingMemory || null
   );
+  return workingMemory.applyTaskFrame(state, ctx.taskFrame);
 }
 
 function workingMemoryText(state, ctx = {}) {
@@ -698,6 +702,10 @@ async function completionGate(state, ctx, step, answer = '') {
   if (!failure.ok) return failure;
   const coding = await codingGuard.codingGateAsync(state, ctx, effectiveRequest(state));
   if (!coding.ok) return coding;
+  try {
+    const webGate = require('./web_quality').gate(state, ctx);
+    if (!webGate.ok) return webGate;
+  } catch {}
   return actionGate(state, ctx, answer);
 }
 
@@ -719,8 +727,12 @@ function recordGate(state, ctx, step, gate) {
     state.observations.push({ step, tool: 'coding_gate', args: {}, result: gate.message });
     state.mustAct = true;
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'coding', message: gate.message, step });
+  } else if (gate.kind === 'web') {
+    state.observations.push({ step, tool: 'web_gate', args: {}, result: gate.message });
+    state.mustAct = true;
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'web', message: gate.message, step });
   }
-  if (gate.kind === 'action' || gate.kind === 'todo' || gate.kind === 'lsp' || gate.kind === 'verify' || gate.kind === 'coding') {
+  if (gate.kind === 'action' || gate.kind === 'todo' || gate.kind === 'lsp' || gate.kind === 'verify' || gate.kind === 'coding' || gate.kind === 'web') {
     state.mustAct = true;
   }
 }
@@ -789,6 +801,10 @@ ${tools.describe(allowed, ctx)}
 
 PROJECT
 ${project ? `${project.id} · ${project.name}\n${(project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n')}` : '(default)'}
+
+${ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : ''}
+
+${ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : ''}
 
 SKILLS TERSEDIA (progressive disclosure; panggil skill_view untuk isi lengkap)
 ${skillIndex}
@@ -1298,6 +1314,7 @@ async function runJson(input, ctx = {}) {
     guard: guardrails.create(ctx),
     autoSkills: Boolean(ctx.autoSkills),
     workingMemory: initialWorkingMemory(String(input || '').trim(), ctx),
+    taskFrame: ctx.taskFrame || null,
     mustAct: false,
     lastFailure: null,
     recoveryRounds: 0,
@@ -1599,6 +1616,8 @@ function nativeSystemPrompt(ctx) {
   const context = [
     `PROJECT: ${project ? `${project.id} · ${project.name}` : '(default)'}`,
     project ? (project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n') : '',
+    ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : '',
+    ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : '',
     compact ? '' : (loadContextFiles(project ? projects.primary(project) : ROOT) || ''),
     `SKILLS TERSEDIA (progressive disclosure; WAJIB panggil skill_view/invoke_skill jika relevan):\n${skills.promptBlock(ctx.input || '', { availableTools: Array.isArray(ctx.tools) ? ctx.tools : undefined, limit: compact ? 10 : (ctx.autoContext ? 24 : 55), descriptionLimit: compact ? 110 : (ctx.autoContext ? 150 : 220) })}`,
     `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${compact ? skills.recommendText(ctx.input || '', 3, 120) : skills.recommendText(ctx.input || '', 8)}`,
@@ -1785,6 +1804,7 @@ async function runNative(input, ctx = {}) {
     guard: guardrails.create(ctx),
     autoSkills: Boolean(ctx.autoSkills),
     workingMemory: initialWorkingMemory(String(input || '').trim(), ctx),
+    taskFrame: ctx.taskFrame || null,
     mustAct: false,
     lastFailure: null,
     recoveryRounds: 0,
@@ -2264,6 +2284,9 @@ function isSimpleChat(input, ctx = {}) {
   if (ctx.forceIntent === 'chat') return true;
   const text = String(input || '').trim().toLowerCase();
   if (!text || text.length > 140) return false;
+  try {
+    if (require('./web_quality').isWebTask(text)) return false;
+  } catch {}
   if (/^(bisa apa|kamu bisa apa|bisa bantu apa|apa yang bisa)\b/.test(text)) return true;
   if (isFollowUpText(text) && historyHasAction(ctx.history, ctx.workingMemory)) return false;
   if (isFollowUpText(text) && ctx.workingMemory?.goal) return false;
@@ -2408,6 +2431,16 @@ async function runInner(input, ctx = {}) {
     } catch (err) {
       if (ctx.onEvent) ctx.onEvent({ type: 'auto_context', ok: false, error: redactSecrets(err.message) });
     }
+  }
+  try {
+    const frame = require('./task_frame').analyze(preparedInput, {
+      ...ctx,
+      workingMemory: ctx.workingMemory || workingMemory.load(ctx.workspace),
+    });
+    ctx = { ...ctx, taskFrame: frame };
+    if (ctx.onEvent) ctx.onEvent({ type: 'task_frame', frame });
+  } catch (err) {
+    if (ctx.onEvent) ctx.onEvent({ type: 'task_frame', ok: false, error: redactSecrets(err.message) });
   }
   ctx = { ...ctx, input: preparedInput };
   if (isSimpleChat(preparedInput, { ...ctx, contextRefs: contextRefs?.refs })) return runSimpleChat(preparedInput, ctx);

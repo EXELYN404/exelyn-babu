@@ -510,6 +510,28 @@ async function securityScan(args, ctx = {}) {
   return security.format(report);
 }
 
+function webAudit(args = {}, ctx = {}) {
+  const quality = require('./web_quality');
+  const root = args.path ? path.resolve(workspace(ctx), args.path) : workspace(ctx);
+  const report = quality.audit(root, {
+    includeTests: args.include_tests === true,
+    maxFiles: args.max_files,
+  });
+  if (ctx.state) ctx.state.webAudit = report;
+  return quality.format(report);
+}
+
+async function webVerify(args = {}, ctx = {}) {
+  const quality = require('./web_quality');
+  const report = await quality.browserAudit(args.url, {
+    viewports: args.viewports,
+    timeout: args.timeout,
+    output: args.output,
+  });
+  if (ctx.state) ctx.state.webVerify = report;
+  return quality.formatBrowser(report);
+}
+
 function normalizeTodos(value) {
   const list = Array.isArray(value) ? value : [];
   return list.slice(0, 30).map((item, index) => {
@@ -2044,6 +2066,20 @@ const BASE_TOOLS = [
     run: securityScan,
   },
   {
+    name: 'web_audit',
+    description: 'Audit statis frontend: security XSS/secret, accessibility, anti-slop, responsive, state, dan placeholder.',
+    args: '{"path":".","include_tests":false,"max_files":1200}',
+    risk: 'read',
+    run: webAudit,
+  },
+  {
+    name: 'web_verify',
+    description: 'Verifikasi render URL di Chromium: overflow, kontras, label, target, focus, console, dan screenshot 390/768/1440 px.',
+    args: '{"url":"http://localhost:3000","viewports":[390,768,1440],"timeout":30000}',
+    risk: 'read',
+    run: webVerify,
+  },
+  {
     name: 'todo_write',
     description: 'Buat/ganti todo list untuk task multi-langkah.',
     args: '{"todos":[{"content":"...","status":"pending"}]}',
@@ -2496,6 +2532,8 @@ const BASE_META = {
   ci_status: { toolset: 'agent', cache: false },
   pr_review: { toolset: 'agent', cache: false },
   security_scan: { toolset: 'agent', cache: false },
+  web_audit: { toolset: 'web', cache: false },
+  web_verify: { toolset: 'browser', cache: false },
   todo_write: { toolset: 'todo', cache: false },
   todo_read: { toolset: 'todo', cache: false },
   skill_list: { toolset: 'skills', cache: false },
@@ -2780,6 +2818,7 @@ const REQUIRED_ARGS = {
   run_script: ['path'],
   web_search: ['query'],
   fetch_url: ['url'],
+  web_verify: ['url'],
   todo_write: ['todos'],
   skill_view: ['name'],
   invoke_skill: ['name'],
@@ -2803,6 +2842,9 @@ const NATIVE_PROPERTIES = {
   command: { type: 'string', description: 'Perintah shell.' },
   cwd: { type: 'string', description: 'Direktori kerja relatif.' },
   url: { type: 'string', description: 'URL http/https.' },
+  viewports: { type: 'array', items: { type: 'number' }, description: 'Lebar viewport untuk web_verify.' },
+  include_tests: { type: 'boolean', description: 'Ikut audit file test.' },
+  max_files: { type: 'number', description: 'Batas file audit.' },
   old: { type: 'string', description: 'Teks lama yang diganti.' },
   new: { type: 'string', description: 'Teks pengganti.' },
   name: { type: 'string', description: 'Nama tool/skill/project.' },
@@ -2992,8 +3034,10 @@ function normalizeToolArgs(name, args) {
     next.id = firstText(next.id, next.todo_id, next.todoId);
   } else if (name === 'web_search') {
     next.query = firstText(next.query, next.q, next.search);
-  } else if (name === 'fetch_url') {
+  } else if (name === 'fetch_url' || name === 'web_verify') {
     next.url = firstText(next.url, next.link, next.href);
+  } else if (name === 'web_audit') {
+    next.path = firstText(next.path, next.dir, next.directory, next.folder, '.');
   } else if (name === 'skill_view') {
     next.name = firstText(next.name, next.skill, next.id, next.slug);
   } else if (name === 'delegate_task') {

@@ -102,6 +102,30 @@ function importPack(source) {
 function main() {
   const sources = [
     {
+      pack: 'web-anti-slop',
+      root: process.env.EXELYN_SKILL_ANTI_SLOP || '/tmp/anti-slop-design/skills',
+      url: 'https://github.com/wwewtech/anti-slop-design',
+      commit: process.env.EXELYN_SKILL_ANTI_SLOP_COMMIT || '071fd3c',
+      license: 'MIT',
+      exclude: ['zzprobe-'],
+    },
+    {
+      pack: 'web-hallmark',
+      root: process.env.EXELYN_SKILL_HALLMARK || '/tmp/hallmark/skills',
+      url: 'https://github.com/Nutlope/hallmark',
+      commit: process.env.EXELYN_SKILL_HALLMARK_COMMIT || '04977e1',
+      license: 'MIT',
+      exclude: [],
+    },
+    {
+      pack: 'web-taste',
+      root: process.env.EXELYN_SKILL_TASTE || '/tmp/taste-skill/skills',
+      url: 'https://github.com/Leonxlnx/taste-skill',
+      commit: process.env.EXELYN_SKILL_TASTE_COMMIT || '952435f',
+      license: 'MIT',
+      exclude: [],
+    },
+    {
       pack: 'hermes',
       root: process.env.EXELYN_SKILL_HERMES || '/tmp/hermes-agent/skills',
       url: 'https://github.com/NousResearch/hermes-agent',
@@ -143,8 +167,11 @@ function main() {
     },
   ];
   fs.mkdirSync(TARGET, { recursive: true });
-  const results = sources.map(importPack);
+  const available = sources.filter((source) => fs.existsSync(path.resolve(source.root)));
+  const missing = sources.filter((source) => !fs.existsSync(path.resolve(source.root))).map((source) => source.pack);
+  const results = available.map(importPack);
   for (const item of results) console.log(`${item.pack}: imported=${item.imported.length} skipped=${item.skipped.length}`);
+  if (missing.length) console.log(`skipped (missing source): ${missing.join(', ')}`);
 }
 
 main();

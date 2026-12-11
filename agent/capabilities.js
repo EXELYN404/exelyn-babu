@@ -92,6 +92,9 @@ function profiles() {
   return Object.entries(PROFILES).map(([id, value]) => ({ id, ...value }));
 }
 
+const WEB_QUERY = /\b(website|web app|webapp|frontend|front-end|landing page|dashboard|antarmuka|tampilan|tailwind|react|next\.?js|vue|svelte|astro|html|css|scss|komponen|component|responsive|a11y|aksesibilitas|accessibility|anti.slop|hallmark|impeccable)\b/i;
+const WEB_TOOLS = ['web_audit', 'web_verify'];
+
 const CORE_SKILL_SLUGS = new Set([
   'verification-before-completion', 'systematic-debugging', 'test-driven-development',
   'writing-plans', 'executing-plans', 'code-review', 'requesting-code-review',
@@ -312,6 +315,9 @@ function select(query, options = {}) {
     ? ESSENTIAL_TOOLS.filter((name) => !['tool_call', 'tool_describe', 'invoke_skill'].includes(name))
     : ESSENTIAL_TOOLS;
   for (const name of essential) push(all.find((entry) => entry.name === name));
+  if (WEB_QUERY.test(String(query || ''))) {
+    for (const name of WEB_TOOLS) push(all.find((entry) => entry.name === name));
+  }
   for (const entry of candidates) {
     if (picked.length >= budget.count) break;
     push(entry);

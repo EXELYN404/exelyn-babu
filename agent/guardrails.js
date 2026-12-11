@@ -157,8 +157,9 @@ function clearAfterEdit(state) {
   if (!state) return 0;
   let cleared = 0;
   const execPrefix = (key) => key.startsWith('run_command:') || key.startsWith('run_script:');
+  const verifyPrefix = (key) => ['web_audit:', 'web_verify:', 'security_scan:', 'browser_screenshot:'].some((prefix) => key.startsWith(prefix));
   for (const key of [...state.calls.keys()]) {
-    if (!execPrefix(key)) continue;
+    if (!execPrefix(key) && !verifyPrefix(key)) continue;
     state.calls.delete(key);
     state.repeatSteers.delete(key);
     state.blocked.delete(key);
@@ -166,12 +167,12 @@ function clearAfterEdit(state) {
     cleared += 1;
   }
   for (const key of [...state.blocked]) {
-    if (!execPrefix(key)) continue;
+    if (!execPrefix(key) && !verifyPrefix(key)) continue;
     state.blocked.delete(key);
     state.blockedHits.delete(key);
     cleared += 1;
   }
-  for (const tool of ['run_command', 'run_script']) state.failures.delete(tool);
+  for (const tool of ['run_command', 'run_script', 'web_audit', 'web_verify', 'security_scan', 'browser_screenshot']) state.failures.delete(tool);
   return cleared;
 }
 
