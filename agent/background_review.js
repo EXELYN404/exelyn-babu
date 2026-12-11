@@ -125,11 +125,11 @@ function applyMemory(action) {
   const content = String(action.content || '').trim();
   if (kind === 'add') {
     if (!content) return { action: kind, target, ok: false, error: 'content required' };
-    const result = durableMemory.append(target, content);
+    const result = durableMemory.append(target, content, { source: 'background-review', confidence: 0.7 });
     return { action: kind, target, ok: true, duplicate: result.duplicate };
   }
   if (kind === 'patch') {
-    const result = durableMemory.patch(target, action.old_text, content);
+    const result = durableMemory.patch(target, action.old_text, content, { source: 'background-review', confidence: 0.7 });
     return { action: kind, target, ok: true, length: result.length };
   }
   if (kind === 'remove') {

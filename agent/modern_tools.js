@@ -389,8 +389,14 @@ function memorySave(args) {
       const staged = require('./skill_store').stage('memory', { action, target, content, old_text: args.old_text });
       return `Perubahan ${target === 'user' ? 'USER.md' : 'MEMORY.md'} menunggu approval (${staged.id}). Jalankan /review approve ${staged.id}.`;
     }
+    const meta = {
+      source: String(args.source || 'agent'),
+      confidence: args.confidence,
+      expiresAt: args.expires_at || args.expiresAt || null,
+      tags: Array.isArray(args.tags) ? args.tags : undefined,
+    };
     if (mode === 'patch') {
-      const saved = durableMemory.patch(target, args.old_text, content);
+      const saved = durableMemory.patch(target, args.old_text, content, meta);
       return `Dipatch di ${target === 'user' ? 'USER.md' : 'MEMORY.md'} (${saved.length}/${saved.limit}).`;
     }
     if (mode === 'remove') {
@@ -399,7 +405,7 @@ function memorySave(args) {
     }
     const saved = mode === 'replace'
       ? durableMemory.write(target, content)
-      : durableMemory.append(target, content);
+      : durableMemory.append(target, content, meta);
     return `${saved.duplicate ? 'Sudah ada di' : 'Disimpan ke'} ${target === 'user' ? 'USER.md' : 'MEMORY.md'} (${saved.length}/${saved.limit}).`;
   }
   memory.saveLongTerm({
@@ -635,6 +641,110 @@ async function batchRun(args, ctx = {}) {
   });
   if (!result.ok) throw new Error(result.error || 'Batch gagal.');
   return `Batch ${result.runId}: ${result.passed}/${result.total} lulus\n${result.results.map((item) => `${item.ok ? 'OK' : 'FAIL'} ${String(item.output || item.error || '').slice(0, 500)}`).join('\n')}`;
+}
+
+function replayTool(args = {}) {
+  const replay = require('./replay');
+  const id = String(args.id || args.trace_id || args.job_id || '').trim();
+  if (!id) return replay.list(Number(args.limit) || 20).map((item) => `${item.kind.padEnd(9)} ${item.id}${item.state ? ` · ${item.state}` : ''}${item.title ? ` · ${item.title}` : ''}`).join('\n') || 'Belum ada replay.';
+  const data = args.step == null ? replay.inspect(id) : replay.at(id, args.step);
+  return replay.format(data);
+}
+
+function replayForkTool(args = {}) {
+  const id = String(args.id || args.job_id || '').trim();
+  if (!id) throw new Error('id job wajib diisi.');
+  const result = require('./replay').fork(id, { step: args.step, prompt: args.prompt, title: args.title });
+  if (!result.ok) throw new Error(result.error);
+  return `Fork job: ${result.job.id} · dari ${result.from} step ${result.step ?? '-'}`;
+}
+
+function impactTestsTool(args = {}, ctx = {}) {
+  const impact = require('./impact_tests');
+  const action = String(args.action || 'plan').toLowerCase();
+  const root = args.workspace || workspace(ctx);
+  if (action === 'run') return impact.format(impact.run({ workspace: root, timeout: args.timeout }));
+  if (action === 'last') return impact.format(impact.last());
+  const plan = impact.plan({ workspace: root, changedFiles: args.changed_files });
+  return [`changed: ${(plan.changed || []).join(', ') || '-'}`, `tests: ${(plan.tests || []).join(', ') || '-'}`, `command: ${plan.command || '-'}`, `reason: ${plan.reason}`].join('\n');
+}
+
+function memoryDoctorTool(args = {}) {
+  const provenance = require('../utils/memory_provenance');
+  const action = String(args.action || 'doctor').toLowerCase();
+  if (action === 'backfill') {
+    const result = provenance.backfill();
+    return `Provenance backfill: ${result.added} entri baru, total ${result.total}.`;
+  }
+  if (action === 'prune') {
+    const result = provenance.prune({ expired: true, lowConfidence: Boolean(args.low_confidence) });
+    return `Memory prune: ${result.removed} entri dihapus.`;
+  }
+  return provenance.format(provenance.doctor({ maxAgeDays: args.max_age_days, minConfidence: args.min_confidence }));
+}
+
+function blackboardTool(args = {}, ctx = {}) {
+  const board = require('./blackboard');
+  const action = String(args.action || 'list').toLowerCase();
+  if (action === 'add') {
+    const result = board.create({
+      title: args.title || args.prompt,
+      prompt: args.prompt || args.title,
+      priority: args.priority,
+      contract: {
+        goal: args.goal || args.prompt,
+        input: args.input,
+        output: args.output,
+        acceptance: args.acceptance || args.required,
+      },
+    });
+    return `Task blackboard dibuat: ${result.task.id}`;
+  }
+  if (action === 'summary') {
+    const summary = board.summary();
+    return `total=${summary.total} ${Object.entries(summary.counts).map(([key, value]) => `${key}=${value}`).join(' ')}`;
+  }
+  if (action === 'show') return board.format(board.get(args.id));
+  if (action === 'review') {
+    const result = board.review(args.id, args.decision || 'approve', args.note);
+    if (!result.ok) throw new Error(result.error);
+    return `Task ${args.id}: ${result.task.status}`;
+  }
+  if (action === 'submit') {
+    const result = board.submit(args.id, { output: args.output, evidence: args.evidence, artifacts: args.artifacts }, args.owner);
+    if (!result.ok) throw new Error(result.error);
+    return board.format(result.task);
+  }
+  if (action === 'run') return board.run(args.id, { ...ctx, workspace: args.workspace || workspace(ctx) }).then((result) => result.ok ? board.format(result.task) : (result.error || 'Blackboard run gagal.'));
+  const tasks = board.list({ status: args.status, limit: Number(args.limit) || 50 });
+  return board.formatList(tasks);
+}
+
+async function blackboardRunTool(args = {}, ctx = {}) {
+  const result = await require('./blackboard').run(args.id, { ...ctx, workspace: args.workspace || workspace(ctx), maxSteps: args.max_steps });
+  if (!result.ok) throw new Error(result.error || 'Blackboard run gagal.');
+  return require('./blackboard').format(result.task || require('./blackboard').get(args.id));
+}
+
+async function benchmarkTool(args = {}, ctx = {}) {
+  const benchmark = require('./benchmark');
+  const action = String(args.action || 'latest').toLowerCase();
+  if (action === 'run') return benchmark.format(await benchmark.run({ workspace: args.workspace || workspace(ctx), model: args.model, cases: args.cases }));
+  if (action === 'gate') {
+    const result = benchmark.gate({ current: args.id, baseline: args.baseline });
+    return [`gate: ${result.ok ? 'PASS' : 'FAIL'}`, ...(result.reasons || []).map((reason) => `- ${reason}`)].join('\n');
+  }
+  if (action === 'compare') return JSON.stringify(benchmark.compare(benchmark.load(args.baseline), benchmark.load(args.id)), null, 2);
+  if (action === 'baseline') return `Baseline: ${benchmark.saveBaseline(args.id).id}`;
+  return benchmark.format(benchmark.load(args.id));
+}
+
+function policyCheckTool(args = {}, ctx = {}) {
+  const result = require('./access_policy').evaluate(args.tool || 'run_command', {
+    path: args.path,
+    command: args.command,
+  }, { ...ctx, workspace: args.workspace || workspace(ctx), risk: args.risk });
+  return `decision=${result.decision}${result.reason ? `\nreason=${result.reason}` : ''}${result.rule ? `\nrule=${result.rule}` : ''}`;
 }
 
 function calculator(args) {
@@ -1740,6 +1850,83 @@ const BASE_TOOLS = [
     run: batchRun,
   },
   {
+    name: 'replay_show',
+    description: 'Replay trace/job, tampilkan timeline, atau lompat ke step tertentu.',
+    args: '{"id":"trace-or-job","step":4,"limit":20}',
+    risk: 'read',
+    run: replayTool,
+  },
+  {
+    name: 'replay_fork',
+    description: 'Fork job dari checkpoint step tertentu untuk time-travel.',
+    args: '{"id":"job-id","step":4,"prompt":"...","title":"..."}',
+    risk: 'write',
+    approval: true,
+    run: replayForkTool,
+  },
+  {
+    name: 'impact_tests',
+    description: 'Rencanakan atau jalankan hanya test yang terdampak oleh file berubah.',
+    args: '{"action":"plan|run|last","changed_files":["src/a.js"]}',
+    risk: 'exec',
+    approval: true,
+    run: impactTestsTool,
+  },
+  {
+    name: 'memory_doctor',
+    description: 'Cek provenance, stale/expired, confidence, duplikasi memori; prune terkontrol.',
+    args: '{"action":"doctor|provenance|backfill|prune","low_confidence":false}',
+    risk: 'write',
+    approval: true,
+    run: memoryDoctorTool,
+  },
+  {
+    name: 'blackboard_list',
+    description: 'Lihat blackboard lokal dan kontrak task.',
+    args: '{"status":"open|review|done","limit":50}',
+    risk: 'read',
+    run: (args, ctx) => blackboardTool({ ...args, action: 'list' }, ctx),
+  },
+  {
+    name: 'blackboard_add',
+    description: 'Tambah task blackboard dengan kontrak dan kriteria diterima.',
+    args: '{"title":"...","prompt":"...","acceptance":["test lulus"],"priority":0}',
+    risk: 'write',
+    approval: true,
+    run: (args, ctx) => blackboardTool({ ...args, action: 'add' }, ctx),
+  },
+  {
+    name: 'blackboard_run',
+    description: 'Jalankan task blackboard lewat delegation worker dan submit evidence.',
+    args: '{"id":"task-id","max_steps":8}',
+    risk: 'exec',
+    approval: true,
+    run: blackboardRunTool,
+  },
+  {
+    name: 'blackboard_review',
+    description: 'Approve atau minta perubahan pada hasil task blackboard.',
+    args: '{"id":"task-id","decision":"approve|changes","note":"..."}',
+    risk: 'write',
+    approval: true,
+    run: (args, ctx) => blackboardTool({ ...args, action: 'review' }, ctx),
+  },
+  {
+    name: 'benchmark_run',
+    description: 'Jalankan self-benchmark latency, token, pass rate; bisa gate terhadap baseline.',
+    args: '{"action":"run|gate|compare|baseline|latest","id":"...","baseline":"..."}',
+    risk: 'exec',
+    approval: true,
+    run: benchmarkTool,
+  },
+  {
+    name: 'policy_check',
+    description: 'Cek keputusan policy untuk tool, path, command, dan risk.',
+    args: '{"tool":"run_command","command":"npm test","path":".","risk":"exec"}',
+    risk: 'read',
+    run: policyCheckTool,
+  },
+  {
     name: 'calculator',
     description: 'Hitung ekspresi matematika.',
     args: '{"expression":"2+2*3"}',
@@ -2460,8 +2647,32 @@ async function execute(name, args, ctx = {}) {
     if (!approval || approval.approved === false) throw new Error(`Akses di luar workspace ditolak: ${outside}`);
     ctx = { ...ctx, allowOutside: true };
   }
-  const verdict = require('./access_policy').evaluate(name, normalized, ctx);
+  const policy = require('./access_policy');
+  const verdict = policy.evaluate(name, normalized, { ...ctx, risk: tool.risk });
   if (verdict.decision === 'deny') throw new Error(verdict.reason);
+  if (verdict.decision === 'ask') {
+    const auto = ctx.fullAccess || ctx.autoApprove || process.env.EXELYN_AUTO_APPROVE === '1';
+    const approval = auto
+      ? { approved: true, always: true, source: 'policy-auto' }
+      : (typeof ctx.approve === 'function'
+        ? await ctx.approve({
+          tool: name,
+          args: normalized,
+          risk: 'policy',
+          description: verdict.reason,
+          rule: verdict.rule,
+        })
+        : null);
+    if (!approval || approval.approved === false) throw new Error(`${verdict.reason} Tidak ada jalur approval.`);
+    policy.audit({
+      tool: name,
+      args: redactSecrets(JSON.stringify(normalized || {})).slice(0, 2000),
+      decision: 'allow',
+      approved: true,
+      rule: verdict.rule,
+      sessionId: ctx.sessionId || '',
+    }, ctx.workspace);
+  }
   const hooks = require('./hooks');
   const preHook = await hooks.preToolUse(name, normalized, ctx);
   if (preHook.block) throw new Error(preHook.reason || `Tool ${name} diblokir hook.`);

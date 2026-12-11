@@ -201,6 +201,7 @@ class App {
     this.waitingForUser = false;
     this.turnId = null;
     this.lastTurnId = null;
+    this.budget = require('../agent/budget').fromEnv();
     const configuredTimeout = options.turnTimeoutMs ?? process.env.EXELYN_TURN_TIMEOUT_MS;
     const timeoutValue = Number(configuredTimeout);
     this.turnTimeoutMs = configuredTimeout == null || configuredTimeout === '' || !Number.isFinite(timeoutValue) || timeoutValue < 0
@@ -774,6 +775,23 @@ class App {
       const orchestrator = require('../orchestrator');
       const project = this.currentProject();
       const workspace = this.currentWorkspace();
+      const turnBudget = require('../agent/budget').create({
+        maxTokens: this.budget?.maxTokens,
+        maxCost: this.budget?.maxCost,
+        maxMs: this.budget?.maxMs,
+        maxCommands: this.budget?.maxCommands,
+        maxToolCalls: this.budget?.maxToolCalls,
+      });
+      this.turnBudget = turnBudget;
+      let budgetNotified = false;
+      const budgetCheck = () => {
+        const check = turnBudget.check();
+        if (!check.ok && !budgetNotified) {
+          budgetNotified = true;
+          this.handleAgentEvent({ type: 'budget_stop', reason: check.reason, budget: check.snapshot });
+        }
+        return check.ok;
+      };
       if (!this.session.model) {
         this.session.model = features.resolveModel('default');
         try { sessions.saveSession(this.session); } catch {}
@@ -781,6 +799,7 @@ class App {
       const run = orchestrator.run(input, {
         stream: true,
         mode: this.mode,
+        judgeChat: this.mode === 'chat',
         forceIntent: options.forceIntent,
         planOnly: Boolean(options.planOnly) || (this.planMode && !options.planApproved),
         plan: options.plan || null,
@@ -800,12 +819,14 @@ class App {
         project,
         workspace,
         autoSkills: true,
-        isCancelled: () => this.cancelRequested || this.turnId !== turnId,
+        isCancelled: () => this.cancelRequested || this.turnId !== turnId || !budgetCheck(),
+        budget: turnBudget,
         approve: (request) => this.requestApproval(request),
         onEvent: (event) => {
           if (this.turnId === turnId) this.handleAgentEvent(event);
         },
         onToken: (token) => {
+          turnBudget.add(token);
           if (this.turnId !== turnId || this.promptLeakBlocked || !assistant.streaming) return;
           const next = assistant.content + token;
           if (containsSystemPrompt(next)) {
@@ -880,6 +901,7 @@ class App {
       if (timer) clearTimeout(timer);
       if (this.turnId === turnId) {
         this.turnId = null;
+        this.turnBudget = null;
         this.busy = false;
         this.state.busy = false;
         try { this.finishThinking(); } catch {}
@@ -1067,6 +1089,12 @@ class App {
       this.showToast(`Loop tick ${event.tick}`, 'info', 3000);
     } else if (event.type === 'loop_result') {
       this.showToast(`Loop tick ${event.tick}: ${event.ok ? 'ok' : 'gagal'}`, event.ok ? 'success' : 'warn', 3500);
+    } else if (event.type === 'budget_stop') {
+      const summary = event.budget
+        ? `token=${event.budget.tokens}/${event.budget.maxTokens || '-'} command=${event.budget.commands}/${event.budget.maxCommands || '-'} waktu=${Math.round((event.budget.elapsedMs || 0) / 1000)}s`
+        : '';
+      this.addMessage({ role: 'system', content: `Budget berhenti: ${event.reason || 'batas tercapai'}${summary ? `\n${summary}` : ''}` });
+      this.showToast(`Budget: ${event.reason || 'batas tercapai'}`, 'warn', 5000);
     }
     if (this.traceId) {
       try { require('../agent/trace').append(this.traceId, event); } catch {}
@@ -1313,17 +1341,28 @@ class App {
   }
 
   runReplay(args = '') {
-    const id = String(args || '').trim() || this.traceId;
-    if (!id) return this.showToast('Pakai: /replay <trace-id>', 'warn');
-    const events = require('../agent/trace').read(id, 2000);
-    if (!events.length) return this.showToast('Trace tidak ditemukan', 'warn');
-    const start = events[0].ts || Date.now();
-    const lines = events.map((event) => {
-      const delta = `+${((event.ts || start) - start)}ms`.padStart(8);
-      const body = String(event.text || event.output || event.message || '').replace(/\s+/g, ' ').slice(0, 220);
-      return `${c.faint(delta)} ${c.brand(event.type)}${event.tool ? ` ${c.accent(event.tool)}` : ''}${body ? `  ${c.muted(body)}` : ''}`;
-    });
-    return this.openBody(`Replay · ${id}`, lines, 'esc tutup · /evals from ' + id);
+    const replay = require('../agent/replay');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    let id = parts.shift() || this.traceId;
+    if (!id) return this.showToast('Pakai: /replay <id> [step N|fork N]', 'warn');
+    let step = null;
+    const action = parts[0] || '';
+    if (action === 'step' || action === 'fork') {
+      parts.shift();
+      step = Number(parts.shift());
+    } else {
+      const value = parts.find((item) => item.startsWith('--step='));
+      if (value) step = Number(value.slice(7));
+    }
+    if (action === 'fork') {
+      const result = replay.fork(id, { step });
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.addMessage({ role: 'system', content: `Fork job dibuat: ${result.job.id}\nDari ${id} step ${result.step ?? '-'} · jalankan /delegate run ${result.job.id}` });
+      return this.render();
+    }
+    const data = step == null ? replay.inspect(id) : replay.at(id, step);
+    if (!data.ok) return this.showToast(data.error, 'warn');
+    return this.openBody(`Replay · ${id}${step == null ? '' : ` · step ${step}`}`, replay.format(data).split('\n').map((line) => c.text(line)), 'esc tutup · /replay <id> fork <step>');
   }
 
   runEvalTrace(args = '') {
@@ -1447,15 +1486,198 @@ class App {
     this.showToast(this.planMode ? 'Plan mode aktif · agent hanya membaca dan menyusun rencana' : 'Plan mode nonaktif', 'info', 3000);
   }
 
-  runUndo() {
+  runBudget(args = '') {
+    const budget = require('../agent/budget');
+    const parts = String(args).trim().split(/\s+/).filter(Boolean);
+    const action = parts.shift() || 'status';
+    if (action === 'reset') {
+      this.budget = budget.fromEnv();
+      if (this.turnBudget) this.turnBudget.reset();
+      this.showToast('Budget direset dari environment', 'success');
+    } else if (action === 'set') {
+      const next = { ...this.budget };
+      for (const item of parts) {
+        const [key, value] = item.split('=');
+        const number = Number(value);
+        if (!Number.isFinite(number) || number < 0) continue;
+        if (key === 'tokens') next.maxTokens = number;
+        if (key === 'cost') next.maxCost = number;
+        if (key === 'ms') next.maxMs = number;
+        if (key === 'commands') next.maxCommands = number;
+        if (key === 'toolcalls' || key === 'tool_calls') next.maxToolCalls = number;
+      }
+      this.budget = next;
+      this.showToast('Budget turn berikutnya diperbarui', 'success');
+    }
+    const current = this.turnBudget ? this.turnBudget.snapshot() : null;
+    return this.openBody('Budget governor', [
+      `max tokens    ${this.budget.maxTokens || '∞'}`,
+      `max cost      ${this.budget.maxCost || '∞'}`,
+      `max waktu     ${this.budget.maxMs ? `${this.budget.maxMs}ms` : '∞'}`,
+      `max command   ${this.budget.maxCommands || '∞'}`,
+      `max tool-call ${this.budget.maxToolCalls || '∞'}`,
+      '',
+      current ? `turn aktif: token=${current.tokens} cost=${current.cost} command=${current.commands} tool=${current.toolCalls} elapsed=${current.elapsedMs}ms${current.stopped ? ` · STOP ${current.reason}` : ''}` : 'turn aktif: (tidak ada)',
+      '',
+      'Set: /budget set tokens=20000 cost=0.05 ms=300000 commands=10',
+      'Env: EXELYN_BUDGET_TOKENS, EXELYN_BUDGET_COST, EXELYN_BUDGET_MS, EXELYN_BUDGET_COMMANDS, EXELYN_BUDGET_TOOL_CALLS',
+    ].join('\n'), 'esc tutup');
+  }
+
+  async runTests(args = '') {
+    const impact = require('../agent/impact_tests');
+    const action = String(args).trim().split(/\s+/).filter(Boolean)[0] || 'plan';
+    if (action === 'run') {
+      const result = await this.withBusy('menjalankan impact test', () => impact.run({ workspace: this.currentWorkspace() }));
+      if (!result) return;
+      this.addMessage({ role: 'system', content: impact.format(result) });
+      this.showToast(result.pass ? `Impact test lulus · ${result.tests?.length || 0} file` : 'Impact test gagal', result.pass ? 'success' : 'warn', 5000);
+      return this.render();
+    }
+    if (action === 'last') {
+      const result = impact.last();
+      return this.openBody('Impact test terakhir', impact.format(result).split('\n'), 'esc tutup');
+    }
+    const plan = impact.plan({ workspace: this.currentWorkspace() });
+    return this.openBody('Impact test plan', [
+      `changed: ${(plan.changed || []).join(', ') || '-'}`,
+      `tests: ${(plan.tests || []).join(', ') || '-'}`,
+      `command: ${plan.command || '-'}`,
+      `reason: ${plan.reason}`,
+      '',
+      'Jalankan: /tests run',
+    ].join('\n'), 'esc tutup');
+  }
+
+  async runBlackboard(args = '') {
+    const board = require('../agent/blackboard');
+    const raw = String(args || '').trim();
+    const parts = raw.split(/\s+/).filter(Boolean);
+    const action = parts.shift() || 'list';
+    if (action === 'list') {
+      return this.openBody('Blackboard', board.formatList(board.list({ limit: 50 })), 'esc tutup');
+    }
+    if (action === 'summary') {
+      const summary = board.summary();
+      return this.openBody('Blackboard summary', `total: ${summary.total}\n${Object.entries(summary.counts).map(([key, value]) => `${key}: ${value}`).join('\n') || '(kosong)'}`, 'esc tutup');
+    }
+    if (action === 'add') {
+      const value = parts.join(' ');
+      const [title, prompt, accept] = value.split('|').map((item) => item.trim());
+      if (!title) return this.showToast('Pakai: /blackboard add <judul> | <prompt> | <kriteria1;kriteria2>', 'warn');
+      const result = board.create({
+        title,
+        prompt: prompt || title,
+        contract: {
+          goal: prompt || title,
+          acceptance: accept ? accept.split(';').map((item) => item.trim()).filter(Boolean) : [],
+        },
+      });
+      this.addMessage({ role: 'system', content: `Blackboard task dibuat: ${result.task.id}\n${board.format(result.task)}` });
+      return this.render();
+    }
+    const id = parts.shift();
+    if (!id) return this.showToast('Pakai: /blackboard show|run|review <id>', 'warn');
+    if (action === 'show') {
+      const task = board.get(id);
+      return this.openBody('Blackboard task', board.format(task).split('\n'), 'esc tutup');
+    }
+    if (action === 'run') {
+      const result = await this.withBusy('menjalankan blackboard worker', () => board.run(id, {
+        workspace: this.currentWorkspace(),
+        model: this.session?.model,
+        approvalMode: this.approvalMode,
+        autoApprove: this.autoApprove,
+        fullAccess: this.fullAccess,
+        approve: (request) => this.requestApproval(request),
+        onEvent: (event) => {
+          if (this.turnId) this.handleAgentEvent(event);
+        },
+      }));
+      if (!result) return;
+      this.addMessage({ role: 'system', content: board.format(result.task || board.get(id)) });
+      this.showToast(result.ok ? 'Task masuk review' : `Task gagal: ${result.error || 'unknown'}`, result.ok ? 'success' : 'warn', 5000);
+      return this.render();
+    }
+    if (action === 'review') {
+      const decision = parts.shift() || 'approve';
+      const note = parts.join(' ');
+      const result = board.review(id, decision, note);
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.addMessage({ role: 'system', content: `Blackboard ${id}: ${result.task.status}` });
+      return this.render();
+    }
+    return this.showToast(`Aksi blackboard tidak dikenal: ${action}`, 'warn');
+  }
+
+  async runBenchmark(args = '') {
+    const benchmark = require('../agent/benchmark');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = parts.shift() || 'list';
+    if (action === 'run') {
+      const result = await this.withBusy('menjalankan benchmark', () => benchmark.run({ workspace: this.currentWorkspace(), model: this.session?.model }));
+      if (!result) return;
+      this.addMessage({ role: 'system', content: benchmark.format(result) });
+      this.showToast(result.ok ? 'Benchmark selesai' : 'Benchmark gagal', result.ok ? 'success' : 'warn', 5000);
+      return this.render();
+    }
+    if (action === 'list') {
+      const runs = benchmark.list(20);
+      return this.openBody('Benchmark runs', runs.length ? runs.map((run) => `${run.id} · pass=${run.summary?.passRate ?? '-'} avg=${run.summary?.avgMs ?? '-'}ms`).join('\n') : 'Belum ada benchmark.', 'esc tutup');
+    }
+    if (action === 'show') {
+      const run = benchmark.load(parts[0]);
+      return this.openBody('Benchmark', benchmark.format(run).split('\n'), 'esc tutup');
+    }
+    if (action === 'compare') {
+      const result = benchmark.compare(benchmark.load(parts[0]), benchmark.load(parts[1]));
+      return this.openBody('Benchmark compare', JSON.stringify(result, null, 2), 'esc tutup');
+    }
+    if (action === 'baseline') {
+      const result = benchmark.saveBaseline(parts[0]);
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.showToast(`Baseline: ${result.id}`, 'success');
+      return this.render();
+    }
+    if (action === 'gate') {
+      const result = benchmark.gate({ current: parts[0] });
+      return this.openBody('Benchmark gate', [
+        `status: ${result.ok ? 'PASS' : 'FAIL'}`,
+        `current: ${result.current || '-'} · baseline: ${result.baseline || '-'}`,
+        ...(result.reasons || []).map((reason) => `- ${reason}`),
+      ].join('\n'), 'esc tutup');
+    }
+    return this.showToast('Pakai: /benchmark run|list|show <id>|compare <a> <b>|gate|baseline [id]', 'warn');
+  }
+
+  runMemory(args = '') {
+    const action = String(args || '').trim().split(/\s+/).filter(Boolean)[0] || '';
+    if (!action) return this.openBody('Memory', this.memoryBody());
+    const provenance = require('../utils/memory_provenance');
+    if (action === 'doctor' || action === 'provenance') {
+      return this.openBody('Memory doctor', provenance.format(provenance.doctor()).split('\n'), 'esc tutup');
+    }
+    if (action === 'backfill') {
+      const result = provenance.backfill();
+      this.addMessage({ role: 'system', content: `Provenance backfill: ${result.added} entri baru, total ${result.total}.` });
+      return this.render();
+    }
+    if (action === 'prune') {
+      const result = provenance.prune({ expired: true, lowConfidence: args.includes('low') });
+      this.addMessage({ role: 'system', content: `Memory prune: ${result.removed} entri dihapus.` });
+      return this.render();
+    }
+    return this.showToast('Pakai: /memory doctor|provenance|backfill|prune [low]', 'warn');
+  }
+
+  runUndo(args = '') {
     if (this.busy) return this.showToast('Tunggu task berjalan selesai dulu', 'warn');
-    const checkpoints = require('../agent/checkpoints');
-    const turnId = this.lastTurnId || checkpoints.lastTurn();
-    if (!turnId) return this.showToast('Tidak ada turn untuk di-undo', 'warn');
-    const result = checkpoints.undoTurn(turnId);
+    const replay = require('../agent/replay');
+    const key = String(args || '').trim() || this.lastTurnId || 'last';
+    const result = replay.undo(key);
     if (!result.ok) return this.showToast(result.error, 'warn');
     this.lastUndo = result.redoId;
-    this.addMessage({ role: 'system', content: `Undo ${turnId}: ${result.restored.length} file dipulihkan. /redo tersedia.` });
+    this.addMessage({ role: 'system', content: `Undo ${result.turnId || key}: ${result.restored.length} file dipulihkan. /redo tersedia.` });
     this.showToast(`Undo selesai · ${result.restored.length} file`, 'success', 4000);
     this.refreshStatus();
   }
@@ -1607,19 +1829,39 @@ class App {
   runPolicy(args = '') {
     const policy = require('../agent/access_policy');
     const parts = String(args).trim().split(/\s+/).filter(Boolean);
-    if (parts[0] === 'check' && parts[1]) {
-      const result = policy.evaluate(parts[1], { path: parts.slice(2).join(' ') || '' }, { workspace: this.workspace || process.cwd() });
-      this.addMessage({ role: 'system', content: `Policy ${parts[1]}: ${result.decision}${result.reason ? ` · ${result.reason}` : ''}` });
+    const action = parts.shift() || 'status';
+    const cwd = this.workspace || process.cwd();
+    if (action === 'init') {
+      const result = policy.init(cwd, { force: parts.includes('--force') });
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      this.showToast(`Policy dibuat: ${result.file}`, 'success');
       return this.render();
     }
-    const status = policy.status(this.workspace || process.cwd());
-    return this.openBody('Access policy', [
-      `file     ${status.file}`,
-      `default  ${status.default}`,
-      `network  ${status.network ? 'allow' : 'deny'}`,
-      `deny     ${(status.deny || []).join(', ') || '-'}`,
-      `paths    allow=${(status.paths.allow || []).join(', ') || '-'} deny=${(status.paths.deny || []).join(', ') || '-'}`,
-      `audit    ${status.audit}`,
+    if (action === 'audit') {
+      const entries = policy.recentAudit(cwd, 50);
+      return this.openBody('Policy audit', entries.length ? entries.map((item) => `${new Date(item.ts).toISOString()} ${item.decision} ${item.tool}${item.reason ? ` · ${item.reason}` : ''}`).join('\n') : 'Belum ada audit.', 'esc tutup');
+    }
+    if (action === 'check' && parts[0]) {
+      const tool = parts.shift();
+      const commandIndex = parts.indexOf('--cmd');
+      const command = commandIndex === -1 ? '' : parts.slice(commandIndex + 1).join(' ');
+      const path = commandIndex === -1 ? parts.join(' ') : parts.slice(0, commandIndex).join(' ');
+      const result = policy.evaluate(tool, { path, command }, { workspace: cwd, risk: 'exec' });
+      this.addMessage({ role: 'system', content: `Policy ${tool}: ${result.decision}${result.reason ? ` · ${result.reason}` : ''}` });
+      return this.render();
+    }
+    const status = policy.status(cwd);
+    return this.openBody('Policy engine', [
+      `file      ${status.file}`,
+      `default   ${status.default}`,
+      `network   ${status.network ? 'allow' : 'deny'}`,
+      `tools     deny=${(status.tools?.deny || []).join(', ') || '-'} ask=${(status.tools?.requireApproval || []).join(', ') || '-'}`,
+      `commands  deny=${(status.commands?.deny || []).join(', ') || '-'} ask=${(status.commands?.requireApproval || []).join(', ') || '-'}`,
+      `paths     allow=${(status.paths?.allow || []).join(', ') || '-'} deny=${(status.paths?.deny || []).join(', ') || '-'}`,
+      `risk      deny=${(status.risk?.deny || []).join(', ') || '-'} ask=${(status.risk?.requireApproval || []).join(', ') || '-'}`,
+      `audit     ${status.audit}`,
+      '',
+      '/policy init · /policy audit · /policy check run_command --cmd "npm test"',
     ].join('\n'), 'esc tutup');
   }
 
@@ -2408,7 +2650,7 @@ class App {
       case 'todos':
         return this.openTodos();
       case 'undo':
-        return this.runUndo();
+        return this.runUndo(args);
       case 'redo':
         return this.runRedo();
       case 'fork':
@@ -2429,6 +2671,14 @@ class App {
         return this.runOffline(args);
       case 'policy':
         return this.runPolicy(args);
+      case 'budget':
+        return this.runBudget(args);
+      case 'tests':
+        return this.runTests(args);
+      case 'blackboard':
+        return this.runBlackboard(args);
+      case 'benchmark':
+        return this.runBenchmark(args);
       case 'evals':
         return this.runEvals(args);
       case 'attach':
@@ -2488,7 +2738,7 @@ class App {
       case 'docs':
         return this.openBody('Knowledge base', this.docsBody());
       case 'memory':
-        return this.openBody('Memory', this.memoryBody());
+        return this.runMemory(args);
       case 'profile':
         return this.openBody('Profil user', this.profileBody());
       case 'read':

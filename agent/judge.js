@@ -1,10 +1,26 @@
 'use strict';
 
+const crypto = require('crypto');
 const provider = require('../provider/router');
 const { redactSecrets } = require('../utils/redact');
 
+const cache = new Map();
+const MUTATING = /^(?:write_file|edit_file|apply_patch|multi_edit|run_command|run_script|bash|shell|exec|execute|git_commit|git_push|delete_file)$/i;
+
 function enabled(ctx = {}) {
   return ctx.judge !== false;
+}
+
+function hasMutation(state = {}) {
+  return (state.steps || []).some((step) => MUTATING.test(String(step.role || '')) && step.status !== 'failed')
+    || (state.observations || []).some((item) => MUTATING.test(String(item.tool || '')));
+}
+
+function shouldEvaluate(state, ctx = {}) {
+  if (!enabled(ctx) || ctx.isSubagent || ctx.planOnly || ctx.judgeFast === false) return false;
+  if ((state.steps || []).length < Math.max(1, Number(process.env.EXELYN_JUDGE_MIN_STEPS) || 2)) return false;
+  if (ctx.judgeChat === false && !hasMutation(state) && !state.judgeFeedback) return false;
+  return true;
 }
 
 function judgeModel() {
@@ -60,10 +76,11 @@ function parseVerdict(raw) {
 }
 
 async function evaluate(state, answer, ctx = {}) {
-  if (!enabled(ctx) || ctx.isSubagent) return { ok: true, skipped: true };
-  const minSteps = Math.max(1, Number(process.env.EXELYN_JUDGE_MIN_STEPS) || 2);
-  if (!state.steps || state.steps.length < minSteps) return { ok: true, skipped: true };
+  if (!shouldEvaluate(state, ctx)) return { ok: true, skipped: true };
   const prompt = buildPrompt(state, answer);
+  const cacheKey = crypto.createHash('sha256').update(`${state.input}\n${answer}`).digest('hex');
+  const cached = cache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 600000) return { ...cached.value, cached: true };
   let raw;
   let timer;
   try {
@@ -88,7 +105,9 @@ async function evaluate(state, answer, ctx = {}) {
   }
   const verdict = parseVerdict(raw);
   if (!verdict) return { ok: true, skipped: true, error: 'Judge tidak mengembalikan JSON valid.' };
+  cache.set(cacheKey, { at: Date.now(), value: verdict });
+  if (cache.size > 100) cache.delete(cache.keys().next().value);
   return verdict;
 }
 
-module.exports = { enabled, judgeModel, buildPrompt, parseVerdict, evaluate };
+module.exports = { enabled, shouldEvaluate, hasMutation, judgeModel, buildPrompt, parseVerdict, evaluate };

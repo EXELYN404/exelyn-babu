@@ -33,7 +33,7 @@ const FAST_TOOLS = [
 // Fast turns still need the tools the request actually asks for. Restricting a
 // camera/Telegram/SMS turn to file tools made the model narrate an action it
 // could not call, so those domains keep the full registry.
-const ACTION_TOOL_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device|otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron)\b/i;
+const ACTION_TOOL_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device|otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron|replay|undo|fork|budget|blackboard|benchmark|impact|memory doctor|policy)\b/i;
 
 function needsActionTools(input) {
   return ACTION_TOOL_HINTS.test(String(input || ''));
@@ -781,6 +781,7 @@ async function finalAnswer(state, ctx, answer, options = {}) {
     diagnostics: state.diagnostics || [],
     judge: state.judgeVerdict || null,
     skill: createdSkill,
+    budget: ctx.budget ? ctx.budget.snapshot() : null,
     usage: (() => {
       const tokens = estimateTokens(text) + estimateTokens(JSON.stringify(state.observations));
       const route = ctx.costRoute || null;
@@ -801,7 +802,13 @@ async function finalAnswer(state, ctx, answer, options = {}) {
 }
 
 function isHardStopReason(reason) {
-  return /^(?:Model error:|Semua provider(?: native)? gagal\.|Tidak ada provider|Kuota harian provider habis|Provider .* gagal)/i.test(String(reason || '').trim());
+  return /^(?:Model error:|Semua provider(?: native)? gagal\.|Tidak ada provider|Kuota harian provider habis|Provider .* gagal|Budget )/i.test(String(reason || '').trim());
+}
+
+function budgetReason(ctx) {
+  if (!ctx || !ctx.budget || typeof ctx.budget.check !== 'function') return '';
+  const result = ctx.budget.check();
+  return result.ok ? '' : (result.reason || 'Budget habis.');
 }
 
 function isRetryableModelError(error) {
@@ -819,9 +826,11 @@ function blockerReport(state, reason) {
     `Saya menghentikan loop karena ${headline}${budget && !headline.includes(budget) ? ` (${budget})` : ''}.`,
     last ? `Langkah terakhir: ${last.role} ${last.ok === false ? 'gagal' : 'selesai'}${last.summary ? ` — ${cap(last.summary, 180)}` : ''}` : '',
     files.length ? `File yang sudah disentuh: ${files.join(', ')}` : '',
-    isHardStopReason(reason)
-      ? 'Task dihentikan karena provider/model gagal. Status task, file aktif, dan langkah terakhir sudah disimpan; perbaiki provider lalu lanjutkan.'
-      : 'Batas otonomi tercapai. Status task, file aktif, dan langkah terakhir sudah disimpan; turn berikutnya melanjutkan dari titik ini tanpa mengulang pekerjaan yang selesai.',
+    /^Budget /i.test(String(reason || ''))
+      ? 'Budget turn tercapai. Status task dan checkpoint sudah disimpan; naikkan limit dengan /budget atau lanjutkan di turn berikutnya.'
+      : isHardStopReason(reason)
+        ? 'Task dihentikan karena provider/model gagal. Status task, file aktif, dan langkah terakhir sudah disimpan; perbaiki provider lalu lanjutkan.'
+        : 'Batas otonomi tercapai. Status task, file aktif, dan langkah terakhir sudah disimpan; turn berikutnya melanjutkan dari titik ini tanpa mengulang pekerjaan yang selesai.',
   ].filter(Boolean).join('\n');
 }
 
@@ -854,6 +863,7 @@ async function finishBlocked(state, ctx, reason) {
     diagnostics: state.diagnostics || [],
     judge: state.judgeVerdict || null,
     skill: null,
+    budget: ctx.budget ? ctx.budget.snapshot() : null,
     usage: {
       steps: (state.steps || []).length,
       tools: (state.observations || []).length,
@@ -869,13 +879,23 @@ function toolTimeoutMs(ctx = {}) {
   return Number.isFinite(configured) && configured > 0 ? Math.max(1000, configured) : 120000;
 }
 
+let mcpQuickPromise = null;
+let mcpQuickStartedAt = 0;
+
 async function refreshMcpQuickly() {
+  if (!mcpQuickPromise || Date.now() - mcpQuickStartedAt > 60000) {
+    mcpQuickStartedAt = Date.now();
+    mcpQuickPromise = Promise.resolve(tools.refreshMcp()).catch(() => []);
+  }
+  let timer;
   try {
     await Promise.race([
-      Promise.resolve(tools.refreshMcp()).catch(() => []),
-      new Promise((resolve) => setTimeout(resolve, 1500)),
+      mcpQuickPromise,
+      new Promise((resolve) => { timer = setTimeout(resolve, 300); timer.unref?.(); }),
     ]);
-  } catch {}
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 async function executeWithTimeout(name, args, ctx) {
@@ -998,6 +1018,9 @@ async function runJson(input, ctx = {}) {
     if (ctx.isCancelled && ctx.isCancelled()) {
       return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
     }
+    if (ctx.budget && typeof ctx.budget.step === 'function') ctx.budget.step();
+    const budgetStop = budgetReason(ctx);
+    if (budgetStop) return finishBlocked(state, ctx, budgetStop);
 
     if (state.observations.length) {
       state.workingMemory = workingMemory.mergeObservations(state.workingMemory, state.observations);
@@ -1109,6 +1132,7 @@ async function runJson(input, ctx = {}) {
     const signature = guardrails.signature(spec.name, args);
     const toolId = `${Date.now().toString(36)}-${step}`;
     if (ctx.onEvent) ctx.onEvent({ type: 'tool_start', id: toolId, tool: spec.name, args, risk: spec.risk, step });
+    if (ctx.budget && typeof ctx.budget.tool === 'function') ctx.budget.tool(spec.name);
 
     const permission = await approve(spec, args, ctx);
     if (!permission.approved) {
@@ -1129,6 +1153,7 @@ async function runJson(input, ctx = {}) {
       result = `ERROR: ${redactSecrets(err.message)}`;
     }
     const durationMs = Date.now() - toolStarted;
+    if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(result);
     state.callResults.set(signature, result);
     const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
     const wroteViaCommand = ok && spec.name === 'run_command' && args.path && /^File ditulis:/i.test(String(result));
@@ -1383,6 +1408,9 @@ async function runNative(input, ctx = {}) {
     if (ctx.isCancelled && ctx.isCancelled()) {
       return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
     }
+    if (ctx.budget && typeof ctx.budget.step === 'function') ctx.budget.step();
+    const budgetStop = budgetReason(ctx);
+    if (budgetStop) return finishBlocked(state, ctx, budgetStop);
 
     if (state.observations.length) {
       state.workingMemory = workingMemory.mergeObservations(state.workingMemory, state.observations);
@@ -1515,6 +1543,7 @@ async function runNative(input, ctx = {}) {
           continue;
         }
         prepared.push({ call, spec, args, startedAt: Date.now() });
+        if (ctx.budget && typeof ctx.budget.tool === 'function') ctx.budget.tool(spec.name);
         if (ctx.onEvent) ctx.onEvent({ type: 'tool_start', id: call.id, tool: spec.name, args, risk: spec.risk, step });
       }
       const executed = await Promise.all(prepared.map(async (item) => {
@@ -1528,6 +1557,7 @@ async function runNative(input, ctx = {}) {
       let hardStop = null;
       for (const item of executed) {
         const signature = `${item.spec.name}:${JSON.stringify(item.args)}`;
+        if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(item.result);
         state.callResults.set(signature, item.result);
         const failure = guardrails.recordResult(state.guard, item.spec.name, item.args, item.ok, item.result);
         const recovery = item.ok ? '' : `\n\n${failureRecoveryHint(item.spec.name, item.result)}`;
@@ -1585,6 +1615,7 @@ async function runNative(input, ctx = {}) {
       }
 
       if (ctx.onEvent) ctx.onEvent({ type: 'tool_start', id: toolId, tool: spec.name, args, risk: spec.risk, step });
+      if (ctx.budget && typeof ctx.budget.tool === 'function') ctx.budget.tool(spec.name);
       const permission = await approve(spec, args, ctx);
       if (!permission.approved) {
         const reason = permission.reason || 'Ditolak user.';
@@ -1605,6 +1636,7 @@ async function runNative(input, ctx = {}) {
         result = `ERROR: ${redactSecrets(err.message)}`;
       }
       const durationMs = Date.now() - toolStarted;
+      if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(result);
       state.callResults.set(signature, result);
       const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
       const wroteViaCommand = ok && spec.name === 'run_command' && args.path && /^File ditulis:/i.test(String(result));

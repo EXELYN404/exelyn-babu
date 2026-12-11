@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const provenance = require('./memory_provenance');
 
 const ROOT = path.resolve(__dirname, '..');
 const MEMORY_DIR = process.env.EXELYN_MEMORY_DIR
@@ -32,7 +33,7 @@ function read(name = 'memory') {
   return fs.readFileSync(item.file, 'utf8').trim();
 }
 
-function write(name, content) {
+function write(name, content, meta = {}) {
   const item = target(name);
   const text = String(content == null ? '' : content).trim();
   if (!text) throw new Error('content wajib diisi.');
@@ -41,30 +42,41 @@ function write(name, content) {
   }
   ensure(item);
   fs.writeFileSync(item.file, `${text}\n`, 'utf8');
+  if (meta.resetProvenance === true) provenance.backfill();
+  else {
+    provenance.reconcile(item.key);
+    provenance.backfill();
+  }
   return { target: item.key, length: text.length, limit: item.limit, duplicate: false };
 }
 
-function append(name, content) {
+function append(name, content, meta = {}) {
   const item = target(name);
   const value = String(content == null ? '' : content).replace(/\s+/g, ' ').trim();
   if (!value) throw new Error('content wajib diisi.');
   const entry = value.startsWith('- ') ? value : `- ${value}`;
   const current = read(item.key);
   if (current.toLowerCase().includes(value.toLowerCase())) {
+    provenance.record(item.key, value, meta);
     return { target: item.key, length: current.length, limit: item.limit, duplicate: true };
   }
   const next = `${current}\n${entry}`;
-  return write(item.key, next);
+  const result = write(item.key, next);
+  provenance.record(item.key, value, meta);
+  return result;
 }
 
-function patch(name, oldText, newText) {
+function patch(name, oldText, newText, meta = {}) {
   const item = target(name);
   const needle = String(oldText || '').trim();
   if (!needle) throw new Error('old_text wajib diisi.');
   const current = read(item.key);
   if (!current.includes(needle)) throw new Error(`old_text tidak ditemukan di ${item.title}.md.`);
   const next = current.replace(needle, String(newText || '').trim());
-  return write(item.key, next);
+  const result = write(item.key, next);
+  provenance.forget(item.key, needle);
+  provenance.record(item.key, String(newText || '').trim(), meta);
+  return result;
 }
 
 function remove(name, oldText) {
@@ -75,7 +87,9 @@ function remove(name, oldText) {
   const lines = current.split('\n');
   const kept = lines.filter((line) => !line.toLowerCase().includes(needle.toLowerCase()));
   if (kept.length === lines.length) throw new Error(`old_text tidak ditemukan di ${item.title}.md.`);
-  return write(item.key, kept.join('\n'));
+  const result = write(item.key, kept.join('\n'));
+  provenance.forget(item.key, needle);
+  return result;
 }
 
 function entries(name = 'memory') {
@@ -96,7 +110,13 @@ function promptBlock() {
   for (const key of ['memory', 'user']) {
     try {
       const content = read(key);
-      if (content) parts.push(`## ${TARGETS[key].title}.md\n${content}`);
+      if (!content) continue;
+      const active = new Set(provenance.activeLines(key).map((line) => line.toLowerCase()));
+      const filtered = content.split('\n').filter((line) => {
+        if (!line.trim().startsWith('- ')) return true;
+        return active.has(line.replace(/^\s*-\s*/, '').replace(/\s+/g, ' ').trim().toLowerCase());
+      }).join('\n');
+      if (filtered) parts.push(`## ${TARGETS[key].title}.md\n${filtered}`);
     } catch {}
   }
   return parts.join('\n\n');

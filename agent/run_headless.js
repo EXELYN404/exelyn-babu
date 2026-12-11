@@ -5,7 +5,7 @@ const budgetFactory = require('./budget');
 const trace = require('./trace');
 
 function parseArgs(argv) {
-  const args = { input: [], json: false, approval: 'auto', maxSteps: 32, budget: 0, cwd: '', trace: true, model: '', remote: '' };
+  const args = { input: [], json: false, approval: 'auto', maxSteps: 32, budget: 0, budgetCost: 0, budgetMs: 0, budgetCommands: 0, budgetToolCalls: 0, cwd: '', trace: true, model: '', remote: '' };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--json') args.json = true;
@@ -16,6 +16,14 @@ function parseArgs(argv) {
     else if (arg.startsWith('--max-steps=')) args.maxSteps = Number(arg.slice(12)) || 32;
     else if (arg === '--budget') args.budget = Number(argv[++i]) || 0;
     else if (arg.startsWith('--budget=')) args.budget = Number(arg.slice(9)) || 0;
+    else if (arg === '--budget-cost') args.budgetCost = Number(argv[++i]) || 0;
+    else if (arg.startsWith('--budget-cost=')) args.budgetCost = Number(arg.slice(14)) || 0;
+    else if (arg === '--budget-ms') args.budgetMs = Number(argv[++i]) || 0;
+    else if (arg.startsWith('--budget-ms=')) args.budgetMs = Number(arg.slice(12)) || 0;
+    else if (arg === '--budget-commands') args.budgetCommands = Number(argv[++i]) || 0;
+    else if (arg.startsWith('--budget-commands=')) args.budgetCommands = Number(arg.slice(17)) || 0;
+    else if (arg === '--budget-tool-calls') args.budgetToolCalls = Number(argv[++i]) || 0;
+    else if (arg.startsWith('--budget-tool-calls=')) args.budgetToolCalls = Number(arg.slice(19)) || 0;
     else if (arg === '--cwd') args.cwd = String(argv[++i] || '');
     else if (arg.startsWith('--cwd=')) args.cwd = arg.slice(6);
     else if (arg === '--model') args.model = String(argv[++i] || '');
@@ -44,11 +52,11 @@ async function run(argv = [], io = {}) {
   const write = io.write || ((line) => process.stdout.write(line));
   const writeErr = io.writeErr || ((line) => process.stderr.write(line));
   if (argv.includes('--help') || argv.includes('-h')) {
-    write('Usage: exelyn run "task" [--json] [--approval auto|full|manual] [--max-steps 32] [--budget tokens] [--cwd path] [--remote url]\n');
+    write('Usage: exelyn run "task" [--json] [--approval auto|full|manual] [--max-steps 32] [--budget tokens] [--budget-cost usd] [--budget-ms ms] [--budget-commands n] [--cwd path] [--remote url]\n');
     return 0;
   }
   if (!input) {
-    writeErr('Usage: exelyn run "task" [--json] [--approval auto|full|manual] [--max-steps 32] [--budget tokens] [--cwd path] [--remote url]\n');
+    writeErr('Usage: exelyn run "task" [--json] [--approval auto|full|manual] [--max-steps 32] [--budget tokens] [--budget-cost usd] [--budget-ms ms] [--budget-commands n] [--cwd path] [--remote url]\n');
     return 2;
   }
   if (args.cwd) {
@@ -91,7 +99,14 @@ async function run(argv = [], io = {}) {
     return body.status >= 200 && body.status < 300 && body.json?.ok ? 0 : 1;
   }
   const sessionId = trace.newSessionId('run');
-  const budget = budgetFactory.create({ maxTokens: args.budget });
+  const budget = budgetFactory.create({
+    maxTokens: args.budget,
+    maxCost: args.budgetCost,
+    maxMs: args.budgetMs,
+    maxCommands: args.budgetCommands,
+    maxToolCalls: args.budgetToolCalls,
+  });
+  let budgetStopEmitted = false;
   const emit = (event) => {
     if (args.trace) trace.append(sessionId, event);
     if (args.json) write(`${JSON.stringify({ sessionId, ...event })}\n`);
@@ -112,10 +127,13 @@ async function run(argv = [], io = {}) {
       approve: args.approval === 'manual' ? askApproval : undefined,
       isCancelled: () => budget.stopped,
       onEvent: (event) => {
-        const text = event.text || event.content || event.message || '';
-        if (text) budget.add(text);
+        if (event.type === 'tool_start') budget.tool(event.tool);
+        if (event.type === 'tool_result' && event.result) budget.add(event.result);
         emit({ ...event, budget: budget.snapshot() });
-        if (budget.stopped) emit({ type: 'budget_stop', budget: budget.snapshot() });
+        if (budget.stopped && !budgetStopEmitted) {
+          budgetStopEmitted = true;
+          emit({ type: 'budget_stop', budget: budget.snapshot() });
+        }
       },
       onToken: (token) => {
         budget.add(token);
