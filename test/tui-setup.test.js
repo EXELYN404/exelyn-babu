@@ -107,3 +107,117 @@ test('provider picker shows connected, saved, and missing states', () => {
     features.providerConnection = originalConnection;
   }
 });
+
+test('settings exposes provider, model, and approval choices', () => {
+  const app = Object.create(App.prototype);
+  app.approvalMode = 'manual';
+  app.state = { status: { model: 'nvidia/nemotron-3.5-bolt-e4b' } };
+  app.providerSetupItems = () => [{
+    label: 'nvidia',
+    description: 'NVIDIA_API_KEY ✓ terhubung',
+    active: true,
+    action: 'setup-provider',
+    value: 'nvidia',
+  }];
+  app.openItems = (title, items) => { app.captured = { title, items }; };
+  app.openSettings();
+
+  assert.equal(app.captured.title, 'Settings');
+  assert.ok(app.captured.items.some((item) => item.label === 'model'));
+  assert.ok(app.captured.items.some((item) => item.label === 'approval'));
+  assert.equal(app.captured.items.find((item) => item.label === 'nvidia').action, 'setup-provider');
+});
+
+test('selecting a provider opens the setup wizard instead of silently switching', () => {
+  const app = Object.create(App.prototype);
+  let opened = null;
+  app.closeOverlay = () => {};
+  app.openSetup = (id) => { opened = id; };
+  app.activateOverlayItem({ action: 'setup-provider', value: 'nvidia' });
+  assert.equal(opened, 'nvidia');
+});
+
+test('onboarding model selection continues to the approval picker', () => {
+  const features = require('../tui/features');
+  const originalWrite = features.writeEnv;
+  features.writeEnv = () => {};
+  const app = Object.create(App.prototype);
+  app.setup = {
+    provider: 'nvidia',
+    onboarding: true,
+    index: 0,
+    models: [{ id: 'nvidia/nemotron-3.5-bolt-e4b', free: true, tools: true, context: 65536 }],
+  };
+  app.applyModel = () => true;
+  app.closeOverlay = () => {};
+  app.showToast = () => {};
+  let approval = null;
+  app.openApprovalMode = (options) => { approval = options; };
+  try {
+    app.chooseSetupModel();
+    assert.deepEqual(approval, { afterSetup: true });
+    assert.equal(app.setup, null);
+  } finally {
+    features.writeEnv = originalWrite;
+  }
+});
+
+test('model picker shows every model, free first, and selects with arrows', async () => {
+  const features = require('../tui/features');
+  const originalHas = features.hasProviderKey;
+  const originalModels = features.providerModels;
+  features.hasProviderKey = () => true;
+  features.providerModels = async () => [
+    { id: 'paid/model', free: false, tools: true, chat: true, context: 1000 },
+    { id: 'free/model:free', free: true, tools: true, chat: true, context: 1000 },
+    { id: 'nvidia/nv-embedqa-mistral-7b-v2', free: true, tools: false, chat: false, context: 0 },
+  ];
+  const app = new App({ terminal: {} });
+  app.session = { id: 'picker', title: 'picker', messages: [], updatedAt: Date.now(), model: 'free/model:free' };
+  app.state.messages = app.session.messages;
+  app.state.status = { agentName: 'Exelyn Babu' };
+  app.render = () => {};
+  app.refreshStatus = () => {};
+  app.saveSession = () => {};
+  try {
+    await app.runModel('');
+    assert.equal(app.overlay.title, 'Pilih model · nvidia');
+    assert.deepEqual(app.overlay.items.map((item) => item.label), [
+      'free/model:free',
+      'nvidia/nv-embedqa-mistral-7b-v2',
+      'paid/model',
+    ]);
+    assert.ok(!app.overlay.items.some((item) => item.label === 'Auto'));
+    app.handleOverlayData('x');
+    assert.equal(app.overlay.items.length, 3);
+    let chosen = null;
+    app.applyModel = (model, role) => { chosen = { model, role }; };
+    app.handleOverlayData('\u001b[B');
+    app.handleOverlayData('\u001b[B');
+    app.handleOverlayData('\r');
+    assert.deepEqual(chosen, { model: 'paid/model', role: 'default' });
+  } finally {
+    features.hasProviderKey = originalHas;
+    features.providerModels = originalModels;
+  }
+});
+
+test('setup model list does not truncate provider models', () => {
+  const models = Array.from({ length: 45 }, (_, index) => ({
+    id: `model-${String(index).padStart(2, '0')}`,
+    free: index % 2 === 0,
+    tools: true,
+    context: 1000,
+  }));
+  const app = setupApp({
+    step: 'model',
+    provider: 'openrouter',
+    keyName: 'OPENROUTER_API_KEY',
+    models,
+    index: 44,
+    error: '',
+  });
+  const plain = stripAnsi(app.setupBody().join('\n'));
+  assert.match(plain, /45 model/);
+  assert.match(plain, /model-44/);
+});

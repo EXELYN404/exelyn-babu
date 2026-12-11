@@ -11,7 +11,7 @@ const PROVIDERS = [
     baseUrl: 'https://integrate.api.nvidia.com/v1',
     modelsUrl: 'https://integrate.api.nvidia.com/v1/models',
     chatUrl: 'https://integrate.api.nvidia.com/v1/chat/completions',
-    defaultModel: 'exelyn-auto/free',
+    defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
     freeTier: true,
     fallback: ['groq', 'openrouter', 'gemini', 'github', 'ollama'],
     docs: 'https://build.nvidia.com',

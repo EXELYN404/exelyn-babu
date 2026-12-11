@@ -8,7 +8,6 @@ const toolRouter = require('../agent/tool_router');
 
 test('free models are detected from model id and provider', () => {
   assert.equal(loop.freeProfileEnabled({ model: 'nvidia/nemotron-3-ultra-550b-a55b:free' }), true);
-  assert.equal(loop.freeProfileEnabled({ model: 'exelyn-auto/free' }), true);
   assert.equal(loop.freeProfileEnabled({ model: 'gpt-4o-mini' }), false);
   assert.equal(loop.freeProfileEnabled({ model: 'gpt-4o-mini', freeProfile: true }), true);
   assert.equal(loop.freeProfileEnabled({ model: 'nvidia/nemotron-3-ultra-550b-a55b:free', freeProfile: false }), false);
@@ -42,4 +41,11 @@ test('media requests keep their action tools even on free profile', () => {
   assert.equal(routed.profile, 'full');
   assert.ok(routed.tools.includes('take_photo'));
   assert.ok(routed.tools.includes('photo_to_telegram'));
+});
+
+test('free profile skips the extra judge call unless explicitly requested', () => {
+  const ctx = loop.freeContext('buat file python dan jalankan test', { model: 'nvidia/nemotron-3-ultra-550b-a55b:free' });
+  assert.equal(ctx.judge, false);
+  const forced = loop.freeContext('buat file python dan jalankan test', { model: 'nvidia/nemotron-3-ultra-550b-a55b:free', judge: true });
+  assert.equal(forced.judge, true);
 });

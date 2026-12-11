@@ -9,7 +9,7 @@ const cache = new Map();
 
 function isFreeModelId(id) {
   const value = String(id || '').trim().toLowerCase();
-  return value.endsWith(':free') || value === 'openrouter/free' || value === 'exelyn-auto/free';
+  return value.endsWith(':free') || value === 'openrouter/free';
 }
 
 function hasTools(params) {
@@ -45,18 +45,33 @@ function normalizeGroq(raw = {}) {
 }
 
 const NVIDIA_CONTEXT = {
-  'nvidia/nemotron-3.5-super-vl-120b-a12b': 1000000,
-  'nvidia/nemotron-3-ultra-550b-a55b': 1000000,
+  'nvidia/nemotron-3.5-bolt-e4b': 65536,
+  'nvidia/nemotron-3.5-lightning-30b-a3b': 1048576,
+  'nvidia/nemotron-3.5-super-vl-120b-a12b': 262144,
+  'nvidia/nemotron-3-ultra-550b-a55b': 1048576,
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning': 262144,
+  'minimaxai/minimax-m3.1-flash': 1000000,
+  'mistralai/mistral-large-4-1t-a52b': 262144,
+  'moonshotai/kimi-k3.1-pro': 1048576,
+  'poolside/laguna-xs-2.1': 262144,
+  'stepfun-ai/step-5-preview': 1048576,
+  'thinkingmachines/inkling-2-mini': 1048576,
+  'thinkingmachines/inkling-2-small': 1048576,
+  'z-ai/glm-5.3-flash': 1048576,
 };
+
+const NVIDIA_NON_CHAT = /(?:^|\/)(?:.*(?:embed|rerank|clip|guard|safety|pii|translate|detector|calibration|parse|transcribe|riva|cosmos-reason|nvclip|gliner).*)$/i;
 
 function normalizeNvidia(raw = {}) {
   const id = String(raw.id || '');
+  const chat = !NVIDIA_NON_CHAT.test(id);
   return {
     id,
     name: id,
     provider: 'nvidia',
     free: true,
-    tools: true,
+    tools: chat,
+    chat,
     context: Number(raw.context_window || raw.context_length || NVIDIA_CONTEXT[id] || 0),
     active: true,
   };
@@ -125,6 +140,8 @@ function normalizeHuggingface(raw = {}) {
 
 const PINNED_MODELS = {
   nvidia: [
+    'nvidia/nemotron-3.5-lightning-30b-a3b',
+    'nvidia/nemotron-3.5-bolt-e4b',
     'nvidia/nemotron-3.5-super-vl-120b-a12b',
     'nvidia/nemotron-3-ultra-550b-a55b',
   ],

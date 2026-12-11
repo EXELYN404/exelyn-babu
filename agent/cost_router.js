@@ -15,7 +15,6 @@ const PRICES = {
   'nvidia/nemotron-3.5-lightning:free': 0,
   'google/gemma-4-31b-it:free': 0,
   'openrouter/free': 0,
-  'exelyn-auto/free': 0,
   'llama3.2': 0,
 };
 

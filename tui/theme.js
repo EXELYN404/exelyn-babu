@@ -11,27 +11,30 @@ function bg(color) {
   return `${ESC}48;5;${color}m`;
 }
 
+// Mascot palette: Axo's teal gills, amber check badge, slate body, and the
+// red/green terminal lights. Values are xterm-256 approximations so the TUI
+// still renders correctly in Termux and older terminals.
 const palette = {
   text: 252,
   strong: 255,
-  muted: 245,
-  faint: 240,
+  muted: 247,
+  faint: 243,
   border: 238,
-  borderBright: 244,
+  borderBright: 240,
   surface: 235,
   surfaceAlt: 236,
   surfaceRaised: 237,
-  brand: 45,
-  brandDeep: 39,
-  brandAlt: 214,
-  accent: 177,
-  user: 75,
-  exelyn: 183,
-  success: 42,
-  warn: 214,
-  error: 203,
-  info: 45,
-  crew: 141,
+  brand: 80,
+  brandDeep: 23,
+  brandAlt: 208,
+  accent: 221,
+  user: 208,
+  exelyn: 80,
+  success: 41,
+  warn: 208,
+  error: 196,
+  info: 80,
+  crew: 221,
 };
 
 const glyphs = {

@@ -57,11 +57,11 @@ function sharePage(id) {
 <title>EXELYN share ${escapeHtml(id)}</title>
 <style>
   :root { color-scheme: dark; }
-  body { font: 14px/1.55 system-ui, sans-serif; background: #0b0d10; color: #d7dde5; max-width: 960px; margin: 32px auto; padding: 0 20px; }
-  h1 { font-size: 18px; letter-spacing: .04em; }
-  details { background: #151a20; border: 1px solid #26303a; border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
-  summary { cursor: pointer; color: #8fd3ff; }
-  pre { white-space: pre-wrap; word-break: break-word; margin: 8px 0 0; color: #c9d4e0; }
+  body { font: 14px/1.55 system-ui, sans-serif; background: #131a26; color: #e2e8f0; max-width: 960px; margin: 32px auto; padding: 0 20px; }
+  h1 { font-size: 18px; letter-spacing: .04em; color: #47e4d5; }
+  details { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+  summary { cursor: pointer; color: #47e4d5; }
+  pre { white-space: pre-wrap; word-break: break-word; margin: 8px 0 0; color: #cbd5e1; }
 </style>
 <h1>EXELYN BABU trace · ${escapeHtml(id)}</h1>
 ${rows}`;

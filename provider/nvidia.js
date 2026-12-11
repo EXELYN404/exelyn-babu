@@ -1,21 +1,43 @@
 'use strict';
 
 const https = require('https');
-const auto = require('./exelyn_auto');
 const { redactSecrets, safeErrorMessage } = require('../utils/redact');
 const { debugEnabled } = require('../utils/debug');
 
-const MODEL = 'meta/llama-3.3-70b-instruct';
+const MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 const MAX_TOKENS = 2048;
 const MAX_RETRY = 2;
 const RETRY_DELAY = 500;
-const TIMEOUT_MS = 30000;
+const TIMEOUT_MS = Math.max(5000, Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 20000);
 
 function timeoutMs(options = {}) { return Math.max(5000, Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || TIMEOUT_MS); }
 function retryCount(options = {}) { return Math.max(1, Number(options.retries ?? process.env.EXELYN_PROVIDER_RETRIES) || MAX_RETRY); }
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+function buildPayload(model, options = {}, stream = false) {
+  const payload = {
+    model,
+    messages: Array.isArray(options.messages)
+      ? options.messages
+      : options.systemPrompt
+        ? [
+          { role: 'system', content: options.systemPrompt },
+          { role: 'user', content: options.prompt || '' },
+        ]
+        : [{ role: 'user', content: options.prompt || '' }],
+    max_tokens: options.maxTokens || 1024,
+    temperature: options.temperature ?? 0.7,
+    stream: Boolean(stream),
+  };
+  if (options.topP != null) payload.top_p = options.topP;
+  if (options.tools) {
+    payload.tools = options.tools;
+    payload.tool_choice = options.toolChoice || 'auto';
+  }
+  return payload;
 }
 
 async function callOnce(prompt, options = {}) {
@@ -90,8 +112,6 @@ async function callOnce(prompt, options = {}) {
 }
 
 async function call(prompt, options = {}) {
-  if (auto.isAutoModel(options.model)) return auto.call(prompt, options);
-
   let lastErr;
   const maxRetry = retryCount(options);
   for (let i = 1; i <= maxRetry; i++) {
@@ -119,17 +139,10 @@ async function call(prompt, options = {}) {
 }
 
 async function chat(messages, options = {}) {
-  if (auto.isAutoModel(options.model)) return auto.chat(messages, options);
-
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) throw new Error('NVIDIA_API_KEY belum di-set di .env');
 
-  const payload = auto.buildPayload(
-    { model: options.model || MODEL },
-    null,
-    { ...options, messages },
-    false
-  );
+  const payload = buildPayload(options.model || MODEL, { ...options, messages }, false);
   const body = JSON.stringify(payload);
 
   return new Promise((resolve, reject) => {
@@ -192,8 +205,6 @@ async function chat(messages, options = {}) {
 }
 
 async function stream(prompt, options = {}, onToken) {
-  if (auto.isAutoModel(options.model)) return auto.stream(prompt, options, onToken);
-
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) throw new Error('NVIDIA_API_KEY belum di-set di .env');
 
@@ -259,24 +270,20 @@ async function stream(prompt, options = {}, onToken) {
 }
 
 async function chatStream(messages, options = {}, onDelta, onReset) {
-  if (auto.isAutoModel(options.model)) return auto.chatStream(messages, options, onDelta, onReset);
-
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) throw new Error('NVIDIA_API_KEY belum di-set di .env');
 
-  const payload = auto.buildPayload(
-    { model: options.model || MODEL },
-    null,
-    { ...options, messages },
-    true
-  );
+  const payload = buildPayload(options.model || MODEL, { ...options, messages }, true);
   const result = await require('./chat_stream').chatStream({
     hostname: 'integrate.api.nvidia.com',
     path: '/v1/chat/completions',
     headers: { Authorization: `Bearer ${apiKey}` },
     payload,
     onDelta,
-    timeoutMs: Math.min(Number(options.timeoutMs) || 120000, 120000),
+    timeoutMs: Math.min(
+      Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 20000,
+      120000
+    ),
   });
   return { ...result, model: payload.model };
 }

@@ -19,11 +19,11 @@ const c = {
   reset: '\u001b[0m',
   bold: '\u001b[1m',
   dim: '\u001b[2m',
-  cyan: '\u001b[36m',
-  green: '\u001b[32m',
-  yellow: '\u001b[33m',
-  red: '\u001b[31m',
-  magenta: '\u001b[35m',
+  cyan: '\u001b[38;5;80m',
+  green: '\u001b[38;5;41m',
+  yellow: '\u001b[38;5;208m',
+  red: '\u001b[38;5;196m',
+  magenta: '\u001b[38;5;221m',
 };
 
 const AGENT_NAME = process.env.AGENT_NAME || 'Exelyn Babu';

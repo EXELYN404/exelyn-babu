@@ -59,8 +59,8 @@ test('catalog sorting puts free tool models first', () => {
   ]);
 });
 
-test('free model detection covers auto and OpenRouter aliases', () => {
-  assert.equal(catalog.isFreeModelId('exelyn-auto/free'), true);
+test('free model detection covers OpenRouter aliases and ignores removed auto ids', () => {
+  assert.equal(catalog.isFreeModelId('exelyn-auto/free'), false);
   assert.equal(catalog.isFreeModelId('openrouter/free'), true);
   assert.equal(catalog.isFreeModelId('nvidia/nemotron-3-ultra-550b-a55b:free'), true);
   assert.equal(catalog.isFreeModelId('gpt-4o-mini'), false);
@@ -87,20 +87,32 @@ test('model capability lookup reports tools and context', () => {
 test('NVIDIA pinned models lead the free tool-capable list', () => {
   const sorted = catalog.sortModels([
     { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', provider: 'nvidia', free: true, tools: true, context: 0, active: true },
+    { id: 'nvidia/nemotron-3.5-bolt-e4b', provider: 'nvidia', free: true, tools: true, context: 0, active: true },
     { id: 'nvidia/nemotron-3-ultra-550b-a55b', provider: 'nvidia', free: true, tools: true, context: 0, active: true },
     { id: 'nvidia/nemotron-3.5-super-vl-120b-a12b', provider: 'nvidia', free: true, tools: true, context: 0, active: true },
     { id: 'meta/llama-3.3-70b-instruct', provider: 'nvidia', free: true, tools: true, context: 0, active: true },
   ]);
   assert.deepEqual(sorted.slice(0, 2).map((model) => model.id), [
-    'nvidia/nemotron-3.5-super-vl-120b-a12b',
-    'nvidia/nemotron-3-ultra-550b-a55b',
+    'nvidia/nemotron-3.5-lightning-30b-a3b',
+    'nvidia/nemotron-3.5-bolt-e4b',
   ]);
 });
 
 test('NVIDIA fallback choices put the pinned models first', () => {
   const { MODEL_CHOICES } = require('../provider/router');
   assert.deepEqual(MODEL_CHOICES.nvidia.slice(0, 2), [
-    'nvidia/nemotron-3.5-super-vl-120b-a12b',
-    'nvidia/nemotron-3-ultra-550b-a55b',
+    'nvidia/nemotron-3.5-lightning-30b-a3b',
+    'nvidia/nemotron-3.5-bolt-e4b',
   ]);
+});
+
+test('NVIDIA catalog marks chat and embedding capabilities', () => {
+  const chat = catalog.normalizeNvidia({ id: 'nvidia/nemotron-3.5-lightning-30b-a3b' });
+  assert.equal(chat.chat, true);
+  assert.equal(chat.tools, true);
+  assert.equal(chat.context, 1048576);
+
+  const embed = catalog.normalizeNvidia({ id: 'nvidia/nv-embedqa-mistral-7b-v2' });
+  assert.equal(embed.chat, false);
+  assert.equal(embed.tools, false);
 });

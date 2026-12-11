@@ -99,8 +99,10 @@ async function models(providerId, options = {}) {
     baseUrl: registry.baseUrl(id),
   });
   const sorted = policy.sort(fetched, {
-    freeOnly: options.freeOnly ?? policy.settings().freeOnly,
-    allowPaid: options.allowPaid ?? policy.settings().allowPaid,
+    // The picker shows every model the provider returns; free models are ranked
+    // first by policy.sort. Callers that need a free-only subset pass it in.
+    freeOnly: options.freeOnly ?? false,
+    allowPaid: options.allowPaid ?? true,
     requireTools: options.requireTools,
     requireVision: options.requireVision,
   });

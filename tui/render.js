@@ -822,6 +822,7 @@ function overlayBox(state, width, height) {
     }
   } else if (overlay.items) {
     const items = overlay.items;
+    if (!items.length) content.push(c.faint('  tidak ada pilihan'));
     items.forEach((item, index) => {
       const selected = index === overlay.index;
       const marker = item.active ? c.success(glyphs.dot) : selected ? c.brand(glyphs.arrow) : ' ';
