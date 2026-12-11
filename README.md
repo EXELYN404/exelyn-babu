@@ -53,7 +53,7 @@ The installer selects the right package, installs into `~/.local/share/exelyn-ba
 To pin a release instead:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.10.0/install-v2.10.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.11.0/install-v2.11.0.sh | bash
 ```
 
 ### From source
@@ -112,7 +112,7 @@ exelyn-babu --help
 ## Features
 
 - **Menyelesaikan pekerjaan, bukan hanya menjawab.** Agent menyusun rencana, menjalankan tool, memverifikasi hasil, dan melanjutkan dengan strategi baru saat menemui blocker. Turn panjang tetap dibatasi langkah, budget, dan checkpoint.
-- **Skill intelligence.** 719 skill kurasi dari pustaka publik dipilih dengan BM25, trigger task, trigger path, dan filter tool/profile. Prompt hanya memuat ringkasan; `skill_view` dan `invoke_skill` memuat prosedur lengkap, sedangkan `skill_run` menjalankan script pendukung di folder skill dengan approval.
+- **Skill intelligence.** 723 skill kurasi dari pustaka publik dipilih dengan BM25, trigger task, trigger path, dan filter tool/profile. Prompt hanya memuat ringkasan; `skill_view` dan `invoke_skill` memuat prosedur lengkap, sedangkan `skill_run` menjalankan script pendukung di folder skill dengan approval.
 - **Tool discovery yang dapat dipercaya.** `tool_search`, `tool_describe`, dan `tool_call` membuat model menemukan tool yang tepat, melihat skema, dan menjalankan batch dengan validasi argumen wajib.
 - **Paralel dan tahan gangguan.** Read-only berjalan paralel; penulisan independen dapat berjalan bersamaan setelah approval. Turn yang terputus dipulihkan dari checkpoint lokal.
 - **Memori yang belajar.** Setiap catatan punya sumber, keyakinan, dan masa berlaku. Reviewer mempelajari turn sukses maupun gagal, lalu memperbarui memory atau skill tanpa mengulang kesalahan yang sama.
@@ -120,6 +120,7 @@ exelyn-babu --help
 - **Konteks yang sadar isi dan otomatis.** Workspace dipindai otomatis untuk file yang relevan dengan permintaan, lalu snippet terbaik dimasukkan ke prompt tanpa perlu mengetik `@file`. Referensi eksplisit tetap tersedia: `@file:path`, `@file:path:10-40`, `@folder:path`, `@diff`, `@staged`, dan `@url:https://...`. Output tool lama dipangkas lebih dulu, lalu konteks besar diringkas otomatis tanpa mengulang pekerjaan yang sudah selesai.
 - **Cepat di terminal nyata.** Cache prompt, watchdog token pertama, fallback provider, pemangkasan output tool, kondensasi bertahap, dan profil model gratis menjaga latensi tetap rendah. Critic berjalan deterministik secara default sehingga tidak menambah panggilan model di setiap turn.
 - **Aman secara default.** Approval untuk write/command, analisis risiko untuk perintah destruktif dan eksfiltrasi kredensial, sandbox Docker opsional, policy path/command/tool, redaksi secret, serta audit lokal.
+- **Kualitas web yang terverifikasi.** Task web memakai task frame, audit source `web_audit`, audit render Chromium `web_verify` di 390/768/1440 px, dan gate yang menahan jawaban final sampai temuan high diperbaiki. Routing tool di-cache agar tetap cepat.
 - **Kualitas yang dapat diukur.** Impact-aware tests, replay/fork, undo/redo, security pack, SBOM, dan benchmark gate sebelum rilis.
 - **Model-agnostic.** Provider hosted, Ollama lokal, dan server OpenAI-compatible memakai alur yang sama.
 
@@ -396,10 +397,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v2.10.0):
+To pin a release instead (example: v2.11.0):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.10.0/install-v2.10.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.11.0/install-v2.11.0.sh | bash
 ```
 
 For a Git checkout:
