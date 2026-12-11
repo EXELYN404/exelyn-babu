@@ -105,6 +105,25 @@ function mergeDiscovered(state, ctx) {
   return current.size !== before;
 }
 
+function injectPathTriggeredSkills(state, ctx, messages) {
+  if (!Array.isArray(state.savedFiles) || !state.savedFiles.length) return;
+  try {
+    const items = skills.triggeredByPaths(state.savedFiles, { limit: 3 });
+    const fresh = items.filter((skill) => !state.loadedSkills?.has(skill.slug));
+    for (const skill of fresh) {
+      state.loadedSkills.add(skill.slug);
+      const body = String(skill.body || '').slice(0, 3500);
+      if (body) {
+        messages.push({
+          role: 'system',
+          content: `[SKILL PATH TRIGGER] File yang disentuh mengaktifkan skill ${skill.slug}. Ikuti prosedurnya.\n\n### ${skill.slug}\nPath trigger: ${(skill.paths || []).join(', ')}\n${body}`,
+        });
+      }
+      if (ctx.onEvent) ctx.onEvent({ type: 'skill_path_trigger', skill: skill.slug, paths: skill.paths });
+    }
+  } catch {}
+}
+
 function routeTools(state, ctx) {
   if (Array.isArray(ctx.tools) && ctx.tools.length) {
     const tools = [...new Set([...ctx.tools, 'tool_search'])];
@@ -472,6 +491,9 @@ function canParallelWrites(calls, ctx = {}) {
 function canRecover(state, ctx) {
   if (ctx.planOnly || ctx.autoContinue === false || ctx.maxSteps) return false;
   if (!isActionRequest(state)) return false;
+  const recent = (state.observations || []).slice(-4).map((item) => String(item.tool || ''));
+  const repeatedGate = recent.filter((tool) => ['action_gate', 'protocol', 'guardrail'].includes(tool)).length;
+  if (repeatedGate >= 2) return false;
   if (pendingTodos(state).length) return true;
   if (state.mustAct || lastToolFailure(state)) return true;
   // A task that has already produced tool work is not finished just because the
@@ -481,13 +503,18 @@ function canRecover(state, ctx) {
 
 function extendBudget(state, ctx, maxSteps) {
   const configuredRounds = ctx.autoContinueRounds ?? process.env.EXELYN_RECOVERY_ROUNDS;
-  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : 4;
+  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : 2;
   if ((state.recoveryRounds || 0) >= rounds) return maxSteps;
   if (!canRecover(state, ctx)) return maxSteps;
+  const observations = (state.observations || []).length;
+  if ((state.recoveryRounds || 0) > 0 && state.lastRecoveryObservationCount === observations) return maxSteps;
+  state.lastRecoveryObservationCount = observations;
   state.recoveryRounds = (state.recoveryRounds || 0) + 1;
   const configuredSteps = ctx.autoContinueSteps ?? process.env.EXELYN_RECOVERY_STEPS;
-  const extra = Number.isFinite(Number(configuredSteps)) ? Math.max(1, Number(configuredSteps)) : 12;
-  const next = Math.min(200, maxSteps + extra);
+  const extra = Number.isFinite(Number(configuredSteps)) ? Math.max(1, Number(configuredSteps)) : 8;
+  const configuredMax = Number(ctx.recoveryMaxTotal ?? process.env.EXELYN_RECOVERY_MAX_TOTAL);
+  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 64;
+  const next = Math.min(200, maxTotal, maxSteps + extra);
   if (next <= maxSteps) return maxSteps;
   if (ctx.onEvent) {
     ctx.onEvent({
@@ -587,8 +614,10 @@ function ensureRecoveryBudget(state, ctx, step, maxSteps) {
   const minRemaining = Number.isFinite(configuredMin) && configuredMin > 0 ? configuredMin : 6;
   if (maxSteps - step >= minRemaining) return maxSteps;
   const configuredExtra = Number(ctx.autoContinueSteps ?? process.env.EXELYN_RECOVERY_STEPS);
-  const extra = Number.isFinite(configuredExtra) && configuredExtra > 0 ? configuredExtra : 12;
-  const next = Math.min(200, maxSteps + extra);
+  const extra = Number.isFinite(configuredExtra) && configuredExtra > 0 ? configuredExtra : 8;
+  const configuredMax = Number(ctx.recoveryMaxTotal ?? process.env.EXELYN_RECOVERY_MAX_TOTAL);
+  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 64;
+  const next = Math.min(200, maxTotal, maxSteps + extra);
   if (next > maxSteps && ctx.onEvent) {
     ctx.onEvent({
       type: 'recovery',
@@ -671,7 +700,8 @@ function buildPrompt(state, ctx) {
     availableTools: allowed || undefined,
     availableToolsets: (() => { try { return require('./toolsets').enabled(ctx); } catch { return undefined; } })(),
   };
-  const skillIndex = skills.promptBlock(state.input, { ...skillContext, limit: ctx.fast ? 10 : 55, descriptionLimit: ctx.fast ? 110 : 220 });
+  const skillLimit = ctx.fast ? 10 : (ctx.autoContext ? 24 : 55);
+  const skillIndex = skills.promptBlock(state.input, { ...skillContext, limit: skillLimit, descriptionLimit: ctx.fast ? 110 : (ctx.autoContext ? 150 : 220) });
   const recommendedSkills = ctx.fast ? skills.recommendText(state.input, 3, 120) : skills.recommendText(state.input, 8);
   const triggeredSkills = skills.triggeredBlock(state.input, { ...skillContext, limit: 3, maxChars: ctx.fast ? 1600 : 3500 });
   let repoMapText = '';
@@ -681,7 +711,7 @@ function buildPrompt(state, ctx) {
       repoMapText = [`files=${map.files} symbols=${map.symbols}`, ...map.byFile.slice(0, 24)].join('\n');
     } catch {}
   }
-  const prompt = `Kamu menjalankan satu turn agent otonom. Balas HANYA satu objek JSON valid, tanpa markdown dan tanpa teks di luar JSON.
+  let prompt = `Kamu menjalankan satu turn agent otonom. Balas HANYA satu objek JSON valid, tanpa markdown dan tanpa teks di luar JSON.
 
 PROTOKOL
 - Untuk memakai tool:
@@ -749,7 +779,7 @@ STATUS EKSEKUSI
 ${state.mustAct ? 'TASK BELUM SELESAI. Jangan jawab final. Panggil tool untuk memperbaiki dan verifikasi hasilnya.' : 'Belum ada status gagal yang aktif.'}
 ${state.recoveryDirective ? `\n${state.recoveryDirective}` : ''}
 ${state.lastFailure ? `Kegagalan terakhir: ${state.lastFailure.tool} — ${cap(state.lastFailure.result, 700)}` : ''}
-${state.judgeFeedback ? `Judge menolak jawaban final sebelumnya:\n${cap(state.judgeFeedback, 1200)}` : ''}
+${state.finalFeedback ? `Umpan balik verifikasi terakhir:\n${cap(state.finalFeedback, 1200)}` : (state.judgeFeedback ? `Judge menolak jawaban final sebelumnya:\n${cap(state.judgeFeedback, 1200)}` : '')}
 
 ${ctx.plan && ctx.plan.length ? `RENCANA YANG SUDAH DISETUJUI USER:
 ${ctx.plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}
@@ -769,6 +799,10 @@ ${ctx.agentPrompt ? `INSTRUKSI AGENT KHUSUS:\n${ctx.agentPrompt}` : ''}
 
 Sekarang balas JSON untuk langkah berikutnya.`;
 
+  if (ctx.autoContext) {
+    const remaining = MAX_CONTEXT_CHARS - prompt.length - 1200;
+    if (remaining > 800) prompt += `\n\n${capPreserveTail(ctx.autoContext, remaining)}`;
+  }
   return capPreserveTail(prompt, MAX_CONTEXT_CHARS);
 }
 
@@ -855,8 +889,30 @@ const REVIEWED_MUTATIONS = new Set(['write_file', 'write_json', 'edit_file', 'ap
 
 async function approve(spec, args, ctx) {
   if (!spec.approval) return { approved: true };
+  const security = require('./security_analyzer').analyze(spec.name, args, ctx);
+  const highRisk = security.risk === 'HIGH' && !ctx.fullAccess && ctx.allowHighRisk !== true;
+  if (highRisk) {
+    if (typeof ctx.approve !== 'function') {
+      return {
+        approved: false,
+        reason: `Aksi berisiko tinggi diblokir tanpa approval: ${security.summary}`,
+      };
+    }
+    try {
+      const result = await ctx.approve({
+        tool: spec.name,
+        args,
+        risk: 'high',
+        security,
+        description: security.summary,
+      });
+      return result || { approved: false, reason: 'Approval tidak diberikan.' };
+    } catch (err) {
+      return { approved: false, reason: `Approval error: ${err.message}` };
+    }
+  }
   if (typeof ctx.reviewDiff === 'function' && REVIEWED_MUTATIONS.has(spec.name)) return { approved: true, deferred: true };
-  if (ctx.fullAccess || ctx.autoApprove || process.env.EXELYN_AUTO_APPROVE === '1') return { approved: true, always: true };
+  if (ctx.fullAccess || ctx.autoApprove || process.env.EXELYN_AUTO_APPROVE === '1') return { approved: true, always: true, security };
   if (typeof ctx.approve !== 'function') {
     return {
       approved: false,
@@ -864,7 +920,7 @@ async function approve(spec, args, ctx) {
     };
   }
   try {
-    const result = await ctx.approve({ tool: spec.name, args, risk: spec.risk, description: spec.description });
+    const result = await ctx.approve({ tool: spec.name, args, risk: spec.risk, security, description: spec.description });
     return result || { approved: false, reason: 'Approval tidak diberikan.' };
   } catch (err) {
     return { approved: false, reason: `Approval error: ${err.message}` };
@@ -878,6 +934,7 @@ async function finalAnswer(state, ctx, answer, options = {}) {
     const verdict = await judge.evaluate(state, text, ctx);
     if (!verdict.ok) {
       state.judgeFeedback = [verdict.reason, ...(verdict.missing || []).map((item) => `- ${item}`)].filter(Boolean).join('\n');
+      state.finalFeedback = `Judge menolak jawaban final:\n${state.judgeFeedback}`;
       state.mustAct = true;
       state.observations.push({ step: 'judge', tool: 'judge', args: {}, result: `JUDGE FAIL: ${state.judgeFeedback}` });
       if (ctx.onEvent) ctx.onEvent({ type: 'judge', ok: false, reason: verdict.reason, missing: verdict.missing || [] });
@@ -886,6 +943,29 @@ async function finalAnswer(state, ctx, answer, options = {}) {
     if (verdict.verdict === 'pass') {
       state.judgeVerdict = verdict;
       if (ctx.onEvent) ctx.onEvent({ type: 'judge', ok: true, reason: verdict.reason || '' });
+    }
+  }
+  if (options.skipCritic !== true && !ctx.planOnly) {
+    const critic = require('./critic');
+    const verdict = await critic.evaluate(state, text, ctx);
+    state.criticVerdict = verdict;
+    if (ctx.onEvent) {
+      ctx.onEvent({
+        type: 'critic',
+        ok: verdict.ok !== false,
+        score: verdict.score,
+        threshold: verdict.threshold,
+        reasons: verdict.reasons || [],
+        source: verdict.source || 'heuristic',
+        skipped: Boolean(verdict.skipped),
+      });
+    }
+    if (verdict.ok === false && options.allowRefine !== false && critic.shouldRefine(state, verdict, ctx)) {
+      state.criticIterations = (state.criticIterations || 0) + 1;
+      state.finalFeedback = critic.followup(verdict);
+      state.mustAct = true;
+      state.observations.push({ step: 'critic', tool: 'critic', args: {}, result: `CRITIC REFINE: ${state.finalFeedback}` });
+      return null;
     }
   }
   memory.saveShortTerm(state.input, text);
@@ -951,6 +1031,9 @@ async function finalAnswer(state, ctx, answer, options = {}) {
     scratch: scratchInfo,
     diagnostics: state.diagnostics || [],
     judge: state.judgeVerdict || null,
+    critic: state.criticVerdict || null,
+    condensations: state.condensations || [],
+    autoContext: Array.isArray(ctx.autoContextFiles) ? ctx.autoContextFiles : [],
     skill: createdSkill,
     budget: ctx.budget ? ctx.budget.snapshot() : null,
     usage: (() => {
@@ -978,6 +1061,10 @@ function isHardStopReason(reason) {
 
 function isRecoverableStopReason(reason) {
   return /^(?:Hard stop:|Tool .* diblokir)/i.test(String(reason || '').trim());
+}
+
+function isNonRetryableStopReason(reason) {
+  return /hanya menjelaskan aksi|belum dijalankannya|Jawaban final kosong|Model tidak menghasilkan jawaban|tidak menghasilkan jawaban atau tool call/i.test(String(reason || ''));
 }
 
 function budgetReason(ctx) {
@@ -1029,7 +1116,7 @@ async function finishBlocked(state, ctx, reason) {
   return {
     success: true,
     blocked: true,
-    retryable: !isHardStopReason(reason) || isRecoverableStopReason(reason),
+    retryable: !isNonRetryableStopReason(reason) && (!isHardStopReason(reason) || isRecoverableStopReason(reason)),
     error: reason,
     output,
     steps: state.steps,
@@ -1039,6 +1126,9 @@ async function finishBlocked(state, ctx, reason) {
     observations: state.observations,
     diagnostics: state.diagnostics || [],
     judge: state.judgeVerdict || null,
+    critic: state.criticVerdict || null,
+    condensations: state.condensations || [],
+    autoContext: Array.isArray(ctx.autoContextFiles) ? ctx.autoContextFiles : [],
     skill: null,
     budget: ctx.budget ? ctx.budget.snapshot() : null,
     usage: {
@@ -1091,6 +1181,7 @@ function toolContext(ctx, state, id, tool, step) {
   return {
     ...ctx,
     state,
+    securityApproved: true,
     onToolOutput: (chunk, stream) => {
       if (!ctx.onEvent) return;
       const text = String(chunk == null ? '' : chunk).slice(0, 4000);
@@ -1250,7 +1341,7 @@ async function runJson(input, ctx = {}) {
       }
       const result = await finalAnswer(state, ctx, decision.answer);
       if (result) return result;
-      state.observations.push({ step, tool: 'protocol', args: {}, result: state.judgeFeedback ? `Judge menolak jawaban final. Perbaiki ini sebelum final:\n${state.judgeFeedback}` : 'Jawaban final kosong. Tulis jawaban final yang berisi hasil untuk user.' });
+      state.observations.push({ step, tool: 'protocol', args: {}, result: state.finalFeedback || (state.judgeFeedback ? `Judge menolak jawaban final. Perbaiki ini sebelum final:\n${state.judgeFeedback}` : 'Jawaban final kosong. Tulis jawaban final yang berisi hasil untuk user.') });
       continue;
     }
 
@@ -1438,7 +1529,7 @@ JAWABAN FINAL:`;
     const answer = await callModel(finalPrompt, systemPrompt, ctx, 1800);
     const decision = normalizeDecision(answer);
     if (decision.action === 'final' && decision.answer) {
-      const result = await finalAnswer(state, ctx, decision.answer);
+      const result = await finalAnswer(state, ctx, decision.answer, { allowRefine: false });
       if (result) return result;
     }
   } catch (err) {
@@ -1456,11 +1547,12 @@ function nativeSystemPrompt(ctx) {
     `PROJECT: ${project ? `${project.id} · ${project.name}` : '(default)'}`,
     project ? (project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n') : '',
     compact ? '' : (loadContextFiles(project ? projects.primary(project) : ROOT) || ''),
-    `SKILLS TERSEDIA (progressive disclosure; WAJIB panggil skill_view/invoke_skill jika relevan):\n${skills.promptBlock(ctx.input || '', { availableTools: Array.isArray(ctx.tools) ? ctx.tools : undefined, limit: compact ? 10 : 55, descriptionLimit: compact ? 110 : 220 })}`,
+    `SKILLS TERSEDIA (progressive disclosure; WAJIB panggil skill_view/invoke_skill jika relevan):\n${skills.promptBlock(ctx.input || '', { availableTools: Array.isArray(ctx.tools) ? ctx.tools : undefined, limit: compact ? 10 : (ctx.autoContext ? 24 : 55), descriptionLimit: compact ? 110 : (ctx.autoContext ? 150 : 220) })}`,
     `SKILL RELEVAN UNTUK TASK INI (baca dengan skill_view):\n${compact ? skills.recommendText(ctx.input || '', 3, 120) : skills.recommendText(ctx.input || '', 8)}`,
     `SKILL TRIGGERED (otomatis aktif; WAJIB diikuti):\n${skills.triggeredBlock(ctx.input || '', { limit: 3, maxChars: compact ? 1600 : 3500 }) || '(tidak ada trigger otomatis)'}`,
     `SKILL PRELOAD (WAJIB diikuti):\n${compact ? '(task kecil; skill tidak di-preload)' : preloadSkills(ctx.input || '')}`,
     !compact ? (() => { try { const map = require('./repo_map').summary(ctx, 20); return `REPO MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
+    ctx.autoContext || '',
     relevant.length ? `MEMORY RELEVAN:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
     workingMemoryText({ workingMemory: ctx.workingMemory, input: ctx.input }, ctx),
     ctx.codingContext || '',
@@ -1692,6 +1784,18 @@ async function runNative(input, ctx = {}) {
   agentLoop: for (let step = startStep; step <= maxSteps; step++) {
     if (step === maxSteps) maxSteps = extendBudget(state, ctx, maxSteps);
     for (const message of takeSteeringMessages(ctx)) messages.push(message);
+    try {
+      const condenser = require('./condenser');
+      if (condenser.shouldCondense(messages, ctx)) {
+        const condensed = await condenser.condense(messages, { ...ctx, state });
+        if (condensed.changed) {
+          messages.splice(0, messages.length, ...condensed.messages);
+          state.condensed = true;
+        }
+      }
+    } catch (err) {
+      if (ctx.onEvent) ctx.onEvent({ type: 'condensation', ok: false, error: redactSecrets(err.message) });
+    }
     persistCheckpoint(state, ctx, step - 1, messages);
     if (ctx.isCancelled && ctx.isCancelled()) {
       return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
@@ -1776,7 +1880,7 @@ async function runNative(input, ctx = {}) {
         const result = await finalAnswer(state, ctx, content, { skipToken: streamedThisStep });
         if (result) return result;
         resetStream();
-        messages.push({ role: 'user', content: `Judge menolak jawaban final. Perbaiki ini sebelum final:\n${state.judgeFeedback || 'Bukti belum cukup.'}` });
+        messages.push({ role: 'user', content: state.finalFeedback || `Judge menolak jawaban final. Perbaiki ini sebelum final:\n${state.judgeFeedback || 'Bukti belum cukup.'}` });
         continue;
       }
       return { success: false, error: 'Model tidak menghasilkan jawaban atau tool call.', steps: state.steps, output: null };
@@ -1881,6 +1985,7 @@ async function runNative(input, ctx = {}) {
         const failure = guardrails.recordResult(state.guard, item.spec.name, item.args, item.ok, item.result);
         const recovery = item.ok ? '' : `\n\n${failureRecoveryHint(item.spec.name, item.result)}`;
         state.steps.push({ role: item.spec.name, status: item.ok ? 'done' : 'failed', ok: item.ok, summary: cap(item.result, 160), durationMs: item.durationMs });
+        if (item.ok && EDIT_TOOLS.has(item.spec.name) && item.args.path) state.savedFiles.push(String(item.args.path));
         state.observations.push({ step, tool: item.spec.name, args: item.args, result: `${cap(item.result, 5000)}${recovery}` });
         messages.push({ role: 'tool', tool_call_id: item.call.id, name: item.spec.name, tool_name: item.spec.name, content: `${cap(item.result, 10000)}${recovery}` });
         if (item.ok) {
@@ -1899,6 +2004,7 @@ async function runNative(input, ctx = {}) {
         }
         if (failure.hardStop) hardStop = { reason: failure.message, tool: item.spec.name, args: item.args };
       }
+      injectPathTriggeredSkills(state, ctx, messages);
       mergeDiscovered(state, ctx);
       if (hardStop) {
         if (recover(state, ctx, step, { ...hardStop, kind: 'failure', messages })) {
@@ -1980,6 +2086,7 @@ async function runNative(input, ctx = {}) {
       const wroteViaCommand = ok && spec.name === 'run_command' && args.path && /^File ditulis:/i.test(String(result));
       if (ok && (EDIT_TOOLS.has(spec.name) || wroteViaCommand) && args.path) {
         state.savedFiles.push(String(args.path));
+        injectPathTriggeredSkills(state, ctx, messages);
         guardrails.clearAfterEdit(state.guard);
         let absolute = null;
         try { absolute = tools.safePath(args.path, ctx); } catch {}
@@ -2052,10 +2159,10 @@ async function runNative(input, ctx = {}) {
     if (reasoning && ctx.onEvent) ctx.onEvent({ type: 'thinking', text: reasoning, step: maxSteps, done: true });
     const answer = String(final.content || '').trim();
     if (answer) {
-      const result = await finalAnswer(state, ctx, answer, { skipToken: streamedFinal });
+      const result = await finalAnswer(state, ctx, answer, { skipToken: streamedFinal, allowRefine: false });
       if (result) return result;
       resetFinal();
-      return finishBlocked(state, ctx, `judge menolak jawaban akhir: ${state.judgeFeedback || 'bukti belum cukup'}`);
+      return finishBlocked(state, ctx, `verifikasi menolak jawaban akhir: ${state.finalFeedback || state.judgeFeedback || 'bukti belum cukup'}`);
     }
   } catch (err) {
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: `Model final error: ${redactSecrets(err.message)}`, step: maxSteps });
@@ -2068,6 +2175,8 @@ const TASK_WORDS = /\b(buat|buatkan|tulis|tuliskan|perbaiki|fix|debug|error|bug|
 
 function isSimpleChat(input, ctx = {}) {
   if (ctx.planOnly || ctx.goal || ctx.verifyCommand) return false;
+  if (Array.isArray(ctx.contextRefs) && ctx.contextRefs.length) return false;
+  if (ctx.autoContext) return false;
   if (ctx.forceIntent && ctx.forceIntent !== 'chat') return false;
   if (ctx.forceIntent === 'chat') return true;
   const text = String(input || '').trim().toLowerCase();
@@ -2155,7 +2264,7 @@ async function runSimpleChat(input, ctx = {}) {
     return { success: false, error: 'Model tidak menghasilkan jawaban.', steps: [], output: null };
   }
   if (decision.action !== 'final') resetStream();
-  return finalAnswer(state, ctx, answer, { skipToken: streamed });
+  return finalAnswer(state, ctx, answer, { skipToken: streamed, allowRefine: false });
 }
 
 async function run(input, ctx = {}) {
@@ -2169,7 +2278,43 @@ async function run(input, ctx = {}) {
 }
 
 async function runInner(input, ctx = {}) {
-  if (isSimpleChat(input, ctx)) return runSimpleChat(input, ctx);
+  let preparedInput = input;
+  let contextRefs = null;
+  try {
+    const refs = require('./context_refs');
+    const expanded = await refs.expand(input, ctx);
+    if (expanded.changed) {
+      preparedInput = expanded.text;
+      contextRefs = expanded;
+      ctx = { ...ctx, contextRefs: expanded.refs, originalInput: input };
+      if (ctx.onEvent) {
+        ctx.onEvent({
+          type: 'context_refs',
+          refs: expanded.refs,
+          warnings: expanded.warnings,
+          chars: expanded.chars,
+        });
+      }
+    }
+  } catch (err) {
+    if (ctx.onEvent) ctx.onEvent({ type: 'context_refs', ok: false, error: redactSecrets(err.message) });
+  }
+  if (!contextRefs) {
+    try {
+      const auto = require('./auto_context').discover(preparedInput, {
+        ...ctx,
+        autoContextCompact: Boolean(ctx.fast || isSmallTask(preparedInput, ctx)),
+      });
+      if (auto.changed) {
+        ctx = { ...ctx, autoContext: auto.text, autoContextFiles: auto.files };
+        if (ctx.onEvent) ctx.onEvent({ type: 'auto_context', files: auto.files, chars: auto.chars });
+      }
+    } catch (err) {
+      if (ctx.onEvent) ctx.onEvent({ type: 'auto_context', ok: false, error: redactSecrets(err.message) });
+    }
+  }
+  ctx = { ...ctx, input: preparedInput };
+  if (isSimpleChat(preparedInput, { ...ctx, contextRefs: contextRefs?.refs })) return runSimpleChat(preparedInput, ctx);
   const nativeEnabled = ctx.nativeTools !== false;
   if (
     nativeEnabled &&
@@ -2179,12 +2324,12 @@ async function runInner(input, ctx = {}) {
     provider.supportsNativeTools()
   ) {
     try {
-      return await runNative(input, ctx);
+      return await runNative(preparedInput, ctx);
     } catch (err) {
       if (err.code !== 'NATIVE_UNSUPPORTED') throw err;
     }
   }
-  return runJson(input, ctx);
+  return runJson(preparedInput, ctx);
 }
 
 module.exports = {

@@ -559,6 +559,33 @@ function skillManage(args, ctx = {}) {
   return lines.join('\n');
 }
 
+async function skillRun(args, ctx = {}) {
+  const skills = require('./skills');
+  const skill = skills.find(args.name);
+  if (!skill || !skill.file) throw new Error(`Skill tidak ditemukan: ${args.name}`);
+  const relative = String(args.script || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!relative.startsWith('scripts/')) throw new Error('script harus berada di dalam scripts/ milik skill.');
+  const root = path.resolve(path.dirname(skill.file));
+  const file = path.resolve(root, relative);
+  if (!file.startsWith(root + path.sep)) throw new Error('script keluar dari folder skill.');
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error(`Script tidak ditemukan: ${relative}`);
+  const sandbox = require('./sandbox');
+  const ext = path.extname(file).toLowerCase();
+  const interpreter = ext === '.py' ? 'python3' : ['.js', '.mjs', '.cjs'].includes(ext) ? process.execPath : ['.sh', '.bash'].includes(ext) ? 'sh' : '';
+  const argv = Array.isArray(args.argv) ? args.argv.map(String) : [];
+  const command = [interpreter, file, ...argv].filter(Boolean).map(sandbox.quote).join(' ');
+  const result = await sandbox.run(command, {
+    cwd: ctx.workspace || process.cwd(),
+    timeout: Math.max(1000, Math.min(300000, Number(args.timeout) || 60000)),
+    fullAccess: Boolean(ctx.fullAccess),
+    ctx,
+    env: { EXELYN_SKILL_DIR: root, SKILL_DIR: root, ...(args.env && typeof args.env === 'object' ? args.env : {}) },
+  });
+  const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
+  if (result.code !== 0) throw new Error(`Skill script ${relative} gagal (exit=${result.code}${result.killed ? ', timeout' : ''}):\n${cap(redactSecrets(output), 4000)}`);
+  return `Skill script ${skill.slug}/${relative} selesai (exit=0).\n${cap(redactSecrets(output), 8000) || '(tanpa output)'}`;
+}
+
 function skillSave(args, ctx = {}) {
   const result = require('./skill_store').save({
     name: args.name,
@@ -572,6 +599,76 @@ function skillSave(args, ctx = {}) {
   return `Skill disimpan: ${result.skill.name} (${result.skill.slug})`;
 }
 
+function parseJsonOutput(text) {
+  const raw = String(text || '').trim();
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const source = fenced ? fenced[1].trim() : raw;
+  try {
+    return { ok: true, value: JSON.parse(source) };
+  } catch {
+    const start = source.indexOf('{');
+    const end = source.lastIndexOf('}');
+    if (start === -1 || end <= start) return { ok: false, error: 'tidak ada JSON' };
+    try { return { ok: true, value: JSON.parse(source.slice(start, end + 1)) }; } catch (err) { return { ok: false, error: err.message }; }
+  }
+}
+
+function validateSchema(value, schema, at = '$') {
+  if (!schema || typeof schema !== 'object') return [];
+  const errors = [];
+  const type = String(schema.type || '').toLowerCase();
+  const actual = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+  if (type) {
+    const match = type === 'integer' ? Number.isInteger(value) : type === 'number' ? typeof value === 'number' : type === actual;
+    if (!match) errors.push(`${at}: harus ${type}, dapat ${actual}`);
+  }
+  if (Array.isArray(schema.enum) && !schema.enum.some((item) => JSON.stringify(item) === JSON.stringify(value))) {
+    errors.push(`${at}: nilai tidak ada di enum`);
+  }
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    for (const key of Array.isArray(schema.required) ? schema.required : []) {
+      if (!(key in value)) errors.push(`${at}.${key}: wajib ada`);
+    }
+    if (schema.properties && typeof schema.properties === 'object') {
+      for (const [key, child] of Object.entries(schema.properties)) {
+        if (key in value) errors.push(...validateSchema(value[key], child, `${at}.${key}`));
+      }
+    }
+  }
+  if (Array.isArray(value) && schema.items) {
+    value.forEach((item, index) => errors.push(...validateSchema(item, schema.items, `${at}[${index}]`)));
+  }
+  return errors;
+}
+
+function schemaFor(args = {}) {
+  const raw = args.schema || args.output_schema || args.outputSchema;
+  if (!raw) return null;
+  if (typeof raw === 'string') {
+    try { return JSON.parse(raw); } catch { return null; }
+  }
+  return typeof raw === 'object' ? raw : null;
+}
+
+async function delegateWithSchema(task, base, schema) {
+  let result = await require('./modern_loop').run(task, base);
+  let output = String(result?.output || result?.error || '');
+  let parsed = parseJsonOutput(output);
+  let errors = schema ? (parsed.ok ? validateSchema(parsed.value, schema) : [parsed.error || 'JSON tidak valid']) : [];
+  if (schema && errors.length) {
+    const correction = `${task}\n\nOutput sebelumnya tidak memenuhi skema. Balas HANYA JSON valid tanpa markdown, sesuai skema ini:\n${JSON.stringify(schema)}\n\nError validasi:\n${errors.slice(0, 8).join('\n')}\n\nOutput sebelumnya:\n${output.slice(0, 4000)}`;
+    result = await require('./modern_loop').run(correction, {
+      ...base,
+      maxSteps: Math.min(4, Math.max(2, Number(base.maxSteps) || 4)),
+      history: [{ role: 'assistant', content: `[OUTPUT SEBELUMNYA]\n${output.slice(0, 4000)}` }],
+    });
+    output = String(result?.output || result?.error || '');
+    parsed = parseJsonOutput(output);
+    errors = parsed.ok ? validateSchema(parsed.value, schema) : [parsed.error || 'JSON tidak valid'];
+  }
+  return { result, output, parsed, errors, schema };
+}
+
 async function delegateTask(args, ctx) {
   if (Array.isArray(args.tasks) && args.tasks.length > 1) {
     return delegateParallel(args, ctx);
@@ -580,27 +677,33 @@ async function delegateTask(args, ctx) {
   if (!task) throw new Error('task wajib diisi.');
   const custom = args.agent ? require('./agents').get(args.agent, ctx) : null;
   if (args.agent && !custom) throw new Error(`Agent tidak ditemukan: ${args.agent}`);
-  const loop = require('./modern_loop');
   const parentContext = String(args.context || '').trim();
-  const result = await loop.run(task, {
+  const schema = schemaFor(args);
+  const base = {
     ...ctx,
     history: parentContext
       ? [{ role: 'assistant', content: `[KONTEKS DARI PARENT — jangan ulang pekerjaan ini]\n${parentContext.slice(0, 6000)}` }]
       : [],
-    maxSteps: Math.max(1, Math.min(20, Number(args.max_steps) || (custom ? 10 : 8))),
+    maxSteps: Math.max(1, Math.min(20, Number(args.max_steps) || custom?.maxSteps || (custom ? 10 : 8))),
     isSubagent: true,
     tools: Array.isArray(args.tools) ? args.tools : custom?.tools || undefined,
     model: args.model || custom?.model || ctx.model,
     agentPrompt: custom?.body || ctx.agentPrompt,
     onEvent: (event) => ctx.onEvent && ctx.onEvent({ ...event, subagent: true, agent: custom?.name || null }),
-  });
-  const output = result.output || result.error || 'Subagent tidak menghasilkan output.';
+  };
+  const delegated = await delegateWithSchema(task, base, schema);
+  const result = delegated.result;
+  const output = delegated.output || 'Subagent tidak menghasilkan output.';
   const meta = [
     result.steps?.length ? `steps=${result.steps.length}` : '',
     result.savedFiles?.length ? `files=${result.savedFiles.slice(0, 12).join(', ')}` : '',
     result.diagnostics?.length ? `diagnostics=${result.diagnostics.length}` : '',
+    schema ? `schema_valid=${delegated.errors.length === 0}` : '',
   ].filter(Boolean).join(' · ');
-  return meta ? `${output}\n\n[SUBAGENT RESULT] ${meta}` : output;
+  const schemaNote = schema && delegated.errors.length
+    ? `\n\n[SCHEMA ERRORS]\n${delegated.errors.slice(0, 12).join('\n')}`
+    : '';
+  return meta ? `${output}${schemaNote}\n\n[SUBAGENT RESULT] ${meta}` : `${output}${schemaNote}`;
 }
 
 async function delegateParallel(args, ctx) {
@@ -1962,6 +2065,14 @@ const BASE_TOOLS = [
     run: invokeSkill,
   },
   {
+    name: 'skill_run',
+    description: 'Jalankan script yang disertakan skill di scripts/. Butuh approval.',
+    args: '{"name":"...","script":"scripts/run.py","argv":[],"timeout":60000}',
+    risk: 'exec',
+    approval: true,
+    run: skillRun,
+  },
+  {
     name: 'skill_save',
     description: 'Simpan prosedur/skill baru.',
     args: '{"name":"...","content":"..."}',
@@ -2377,6 +2488,7 @@ const BASE_META = {
   skill_view: { toolset: 'skills', cache: false },
   invoke_skill: { toolset: 'skills', cache: false },
   skill_save: { toolset: 'skills', risk: 'write', approval: true },
+  skill_run: { toolset: 'skills', risk: 'exec', approval: true },
   delegate_task: { toolset: 'agent' },
   delegate_parallel: { toolset: 'agent', cache: false },
   job_create: { toolset: 'agent', cache: false },
@@ -2653,6 +2765,7 @@ const REQUIRED_ARGS = {
   todo_write: ['todos'],
   skill_view: ['name'],
   invoke_skill: ['name'],
+  skill_run: ['name', 'script'],
   tool_call: ['calls'],
   delegate_task: ['task'],
   job_create: ['prompt'],
@@ -2675,6 +2788,10 @@ const NATIVE_PROPERTIES = {
   old: { type: 'string', description: 'Teks lama yang diganti.' },
   new: { type: 'string', description: 'Teks pengganti.' },
   name: { type: 'string', description: 'Nama tool/skill/project.' },
+  schema: { type: 'object', description: 'Skema JSON output subagent (subset JSON Schema).' },
+  output_schema: { type: 'object', description: 'Alias schema output subagent.' },
+  script: { type: 'string', description: 'Path script di dalam folder skill (scripts/...).' },
+  argv: { type: 'array', items: { type: 'string' }, description: 'Argumen untuk script skill.' },
   id: { type: 'string', description: 'ID resource.' },
   task: { type: 'string', description: 'Subtask untuk subagent.' },
   question: { type: 'string', description: 'Pertanyaan klarifikasi.' },
@@ -2892,6 +3009,13 @@ async function execute(name, args, ctx = {}) {
     return normalized[key] === undefined || normalized[key] === null || normalized[key] === '';
   });
   if (missing.length) throw new Error(`Argumen wajib belum ada untuk ${name}: ${missing.join(', ')}. Tool tidak dijalankan.`);
+  const security = require('./security_analyzer').analyze(name, normalized, ctx);
+  if (!ctx.securityApproved && security.risk === 'HIGH' && !ctx.fullAccess && ctx.allowHighRisk !== true) {
+    if (typeof ctx.approve !== 'function') throw new Error(`Aksi berisiko tinggi diblokir: ${security.summary}`);
+    const approval = await ctx.approve({ tool: name, args: normalized, risk: 'high', security, description: security.summary });
+    if (!approval || approval.approved === false) throw new Error(`Aksi berisiko tinggi ditolak: ${security.summary}`);
+    ctx = { ...ctx, securityApproved: true };
+  }
   const outside = ctx.fullAccess ? null : outsidePath(normalized, ctx);
   if (outside && typeof ctx.approve === 'function') {
     const approval = await ctx.approve({
@@ -2951,7 +3075,7 @@ async function execute(name, args, ctx = {}) {
   return result;
 }
 
-module.exports = { commandTimeoutMs,
+module.exports = { commandTimeoutMs, validateSchema, parseJsonOutput, schemaFor,
   TOOLS,
   allTools,
   refreshMcp,

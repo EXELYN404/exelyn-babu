@@ -53,7 +53,7 @@ async function run(input, ctx = {}) {
     });
 
     const configuredAutoRounds = ctx.autoContinueRounds ?? process.env.EXELYN_AUTO_CONTINUE_ROUNDS;
-    const autoRounds = Number.isFinite(Number(configuredAutoRounds)) ? Math.max(0, Number(configuredAutoRounds)) : 3;
+    const autoRounds = Number.isFinite(Number(configuredAutoRounds)) ? Math.max(0, Number(configuredAutoRounds)) : 2;
     for (let round = 1; result?.blocked && result.retryable !== false && round <= autoRounds; round++) {
       if (ctx.autoContinue === false || (typeof ctx.isCancelled === 'function' && ctx.isCancelled())) break;
       if (ctx.onEvent) {

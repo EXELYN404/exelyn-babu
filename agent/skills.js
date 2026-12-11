@@ -649,6 +649,53 @@ function tokenMatches(text, needle) {
   return pattern.test(String(text || ''));
 }
 
+function globToRegex(pattern) {
+  const value = String(pattern || '').replace(/\\/g, '/').trim();
+  if (!value) return null;
+  let source = '';
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index];
+    if (char === '*') {
+      if (value[index + 1] === '*') {
+        source += '.*';
+        index += 1;
+        if (value[index + 1] === '/') index += 1;
+      } else {
+        source += '[^/]*';
+      }
+    } else if (char === '?') {
+      source += '[^/]';
+    } else {
+      source += char.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+    }
+  }
+  return new RegExp(`^${source}$`, 'i');
+}
+
+function pathMatches(file, pattern) {
+  const target = String(file || '').replace(/\\/g, '/').replace(/^\.\//, '');
+  const raw = String(pattern || '').replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!target || !raw) return false;
+  const regex = globToRegex(raw.includes('/') ? raw : `**/${raw}`);
+  if (regex && regex.test(target)) return true;
+  if (raw.endsWith('/') && target.startsWith(raw)) return true;
+  return target.includes(raw);
+}
+
+function triggeredByPaths(paths, ctx = {}) {
+  const files = Array.isArray(paths) ? paths.filter(Boolean) : [paths].filter(Boolean);
+  if (!files.length) return [];
+  return list().filter((skill) => visible(skill, ctx) && skill.paths?.length)
+    .filter((skill) => files.some((file) => skill.paths.some((pattern) => pathMatches(file, pattern))))
+    .slice(0, Math.max(1, Number(ctx.limit) || 3));
+}
+
+function pathTriggeredBlock(paths, ctx = {}) {
+  const items = triggeredByPaths(paths, ctx);
+  if (!items.length) return '';
+  return items.map((skill) => `### ${skill.slug}\nPath trigger: ${skill.paths.join(', ')}\n${String(skill.body || '').slice(0, Math.max(500, Number(ctx.maxChars) || 3500))}`).join('\n\n');
+}
+
 function triggered(query, ctx = {}) {
   return list()
     .filter((skill) => visible(skill, ctx) && skill.triggers.length)
@@ -1148,6 +1195,10 @@ module.exports = {
   visible,
   promptVisible,
   triggered,
+  triggeredByPaths,
+  pathTriggeredBlock,
+  pathMatches,
+  globToRegex,
   promptBlock,
   triggeredBlock,
   locationFooter,
