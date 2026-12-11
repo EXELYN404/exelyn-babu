@@ -10,6 +10,10 @@ const workingMemory = require('../utils/working_memory');
 const durableMemory = require('../utils/durable_memory');
 const { buildSystemPrompt } = require('./system_prompt');
 const tools = require('./modern_tools');
+const toolCallArgs = require('./tool_call_args');
+const providerPrompts = require('./provider_prompts');
+const audit = require('./audit');
+const safetyRails = require('./safety_rails');
 const guardrails = require('./guardrails');
 const stuckDetector = require('./stuck_detector');
 const codingGuard = require('./coding_guard');
@@ -928,7 +932,9 @@ async function approve(spec, args, ctx) {
 }
 
 async function finalAnswer(state, ctx, answer, options = {}) {
-  const text = stripSystemPromptLeak(redactSecrets(String(answer == null ? '' : answer))).trim();
+  const checked = safetyRails.checkOutput(stripSystemPromptLeak(redactSecrets(String(answer == null ? '' : answer))));
+  if (checked.action === 'redact' && ctx.audit) ctx.audit({ type: 'safety_rail', rail: checked.rail, action: 'redact', step: state.steps?.length || 0 });
+  const text = checked.text.trim();
   if (!text) return null;
   if (!options.skipJudge && !ctx.planOnly) {
     const verdict = await judge.evaluate(state, text, ctx);
@@ -1234,6 +1240,7 @@ async function flushDiagnostics(state, ctx, step, extra = []) {
 }
 
 async function runJson(input, ctx = {}) {
+  ctx = audit.attach(ctx);
   const startedAt = Date.now();
   const state = {
     input: String(input || '').trim(),
@@ -1281,6 +1288,7 @@ async function runJson(input, ctx = {}) {
     mode: ctx.forceIntent || ctx.mode || 'chat',
     memoryRelevant: ctx.memoryRelevant || [],
     extra: [
+      providerPrompts.nvidiaToolProtocol(ctx),
       'Kamu sedang berada di loop agent. Gunakan tool hanya kalau perlu, dan jangan menampilkan protokol JSON ke user.',
       'Patuhi guardrail: jangan mengulang tool dengan argumen yang sama. Kalau tool gagal, baca error dan coba pendekatan atau argumen lain; jangan menyerah setelah satu kegagalan.',
       ctx.forceIntent && ctx.forceIntent !== 'chat' ? `User memilih intent "${ctx.forceIntent}". Prioritaskan alur itu, tetapi tetap verifikasi dengan tool.` : '',
@@ -1318,8 +1326,10 @@ async function runJson(input, ctx = {}) {
         : 'Meninjau konteks dan memilih langkah berikutnya...';
     if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: thinkingText, step, done: false });
     let raw;
+    const promptForModel = buildPrompt(state, ctx);
+    if (ctx.audit) ctx.audit({ type: 'model_request', step, model: ctx.model || '', prompt: promptForModel, maxTokens: 1400 });
     try {
-      raw = await callModel(buildPrompt(state, ctx), systemPrompt, ctx);
+      raw = await callModel(promptForModel, systemPrompt, ctx);
     } catch (err) {
       const reason = `Model error: ${redactSecrets(err.message)}`;
       if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: reason, step });
@@ -1330,6 +1340,7 @@ async function runJson(input, ctx = {}) {
       return finishBlocked(state, ctx, reason);
     }
 
+    if (ctx.audit) ctx.audit({ type: 'model_response', step, raw });
     const decision = normalizeDecision(raw);
     if (decision.thought && ctx.onEvent) ctx.onEvent({ type: 'thought', text: decision.thought, step });
 
@@ -1564,6 +1575,7 @@ function nativeSystemPrompt(ctx) {
     mode: ctx.forceIntent || ctx.mode || 'chat',
     memoryRelevant: relevant,
     extra: [
+      providerPrompts.nvidiaToolProtocol(ctx),
       'Gunakan native tool calls. Jangan menampilkan JSON action ke user.',
       'WAJIB baca WORKING MEMORY sebelum memilih tool. File/artefak di sana adalah kelanjutan task yang sedang dikerjakan.',
       'Kalau permintaan terbaru berbentuk lanjutan ("buat jadi...", "ubah", "tambah", "bisa tidak..."), ubah artefak yang sudah ada. Jangan mengganti topik, objek, atau membuat proyek baru kecuali user memintanya eksplisit.',
@@ -1604,16 +1616,8 @@ function reasoningText(response) {
 }
 
 function parseToolArguments(raw) {
-  if (raw == null) return {};
-  if (typeof raw === 'object') return raw;
-  const text = String(raw).trim();
-  if (!text) return {};
-  try {
-    const parsed = JSON.parse(text);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return { input: text };
-  }
+  const parsed = toolCallArgs.parse(raw);
+  return parsed.ok ? parsed.args : {};
 }
 
 function nativeContextChars() {
@@ -1723,6 +1727,7 @@ function takeSteeringMessages(ctx) {
 }
 
 async function runNative(input, ctx = {}) {
+  ctx = audit.attach(ctx);
   const startedAt = Date.now();
   const state = {
     input: String(input || '').trim(),
@@ -1837,6 +1842,15 @@ async function runNative(input, ctx = {}) {
         model: ctx.model,
         fast: Boolean(ctx.fast),
       };
+      if (ctx.audit) {
+        ctx.audit({
+          type: 'model_request',
+          step,
+          model: ctx.model || '',
+          prompt: trimNativeMessages(messages).slice(-8),
+          toolCount: nativeTools.length,
+        });
+      }
       response = canStream
         ? await provider.chatStream(trimNativeMessages(messages), requestOptions, (delta) => {
             streamedThisStep = true;
@@ -1860,6 +1874,16 @@ async function runNative(input, ctx = {}) {
       return finishBlocked(state, ctx, reason);
     }
 
+    if (ctx.audit && response) {
+      ctx.audit({
+        type: 'model_response',
+        step,
+        model: response.model || ctx.model || '',
+        content: response.content || '',
+        reasoning: reasoningText(response),
+        tool_calls: Array.isArray(response.tool_calls) ? response.tool_calls : [],
+      });
+    }
     const reasoning = reasoningText(response);
     if (reasoning && ctx.onEvent) ctx.onEvent({ type: 'thinking', text: reasoning, step, done: false });
 
@@ -1907,15 +1931,32 @@ async function runNative(input, ctx = {}) {
     });
 
     const nativeCalls = messages.at(-1).tool_calls;
-    const readOnlyParallel = nativeCalls.length > 1 && nativeCalls.every((call) => {
+    const runnableCalls = [];
+    for (const call of nativeCalls) {
+      const checked = toolCallArgs.parseAndValidate(call.function.arguments, call.function.name, tools);
+      if (checked.ok) {
+        runnableCalls.push(call);
+        continue;
+      }
+      const toolId = call.id || `call-invalid-${step}-${runnableCalls.length}`;
+      const message = toolCallArgs.repairMessage(call.function.name, checked.error);
+      messages.push({ role: 'tool', tool_call_id: toolId, name: call.function.name, tool_name: call.function.name, content: message });
+      state.steps.push({ role: call.function.name, status: 'failed', ok: false, summary: checked.error });
+      state.observations.push({ step, tool: call.function.name, args: {}, result: message });
+      state.lastFailure = { tool: call.function.name, args: {}, result: message, step };
+      state.mustAct = true;
+      if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'invalid_arguments', message, tool: call.function.name, step });
+    }
+    if (!runnableCalls.length) continue;
+    const readOnlyParallel = runnableCalls.length > 1 && runnableCalls.every((call) => {
       const spec = tools.get(call.function.name);
       return spec && spec.risk === 'read' && !spec.approval && tools.isAllowed(spec, ctx);
     });
-    const parallelReady = readOnlyParallel || canParallelWrites(nativeCalls, ctx);
+    const parallelReady = readOnlyParallel || canParallelWrites(runnableCalls, ctx);
     if (parallelReady) {
       const prepared = [];
       let blockedHardStop = null;
-      for (const call of nativeCalls) {
+      for (const call of runnableCalls) {
         const spec = tools.get(call.function.name);
         const args = parseToolArguments(call.function.arguments);
         if (blockedHardStop) {
@@ -2022,7 +2063,7 @@ async function runNative(input, ctx = {}) {
       continue;
     }
 
-    for (const call of nativeCalls) {
+    for (const call of runnableCalls) {
       const spec = tools.get(call.function.name);
       const args = parseToolArguments(call.function.arguments);
       const toolId = call.id;
@@ -2190,6 +2231,7 @@ function isSimpleChat(input, ctx = {}) {
 }
 
 async function runSimpleChat(input, ctx = {}) {
+  ctx = audit.attach(ctx);
   const startedAt = Date.now();
   const state = {
     input: String(input || '').trim(),
@@ -2268,6 +2310,12 @@ async function runSimpleChat(input, ctx = {}) {
 }
 
 async function run(input, ctx = {}) {
+  ctx = audit.attach(ctx);
+  const rail = safetyRails.checkInput(input);
+  if (!rail.allowed) {
+    if (ctx.audit) ctx.audit({ type: 'safety_rail', rail: rail.rail, action: 'block', reason: rail.reason });
+    return { success: false, error: rail.reason, output: null, steps: [], observations: [], blocked: true, rail: rail.rail };
+  }
   const hooks = require('./hooks');
   const pre = await hooks.preTurn(input, ctx);
   if (pre.block) return { success: false, error: pre.reason || 'Turn diblokir hook.', output: null, steps: [], observations: [] };
@@ -2278,6 +2326,12 @@ async function run(input, ctx = {}) {
 }
 
 async function runInner(input, ctx = {}) {
+  ctx = audit.attach(ctx);
+  const rail = safetyRails.checkInput(input);
+  if (!rail.allowed) {
+    if (ctx.audit) ctx.audit({ type: 'safety_rail', rail: rail.rail, action: 'block', reason: rail.reason });
+    return { success: false, error: rail.reason, output: null, steps: [], observations: [], blocked: true, rail: rail.rail };
+  }
   let preparedInput = input;
   let contextRefs = null;
   try {

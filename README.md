@@ -53,7 +53,7 @@ The installer selects the right package, installs into `~/.local/share/exelyn-ba
 To pin a release instead:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.8.0/install-v2.8.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.9.0/install-v2.9.0.sh | bash
 ```
 
 ### From source
@@ -127,7 +127,7 @@ exelyn-babu --help
 
 | Provider | Key | Notes |
 | --- | --- | --- |
-| NVIDIA NIM | `NVIDIA_API_KEY` | Fast NVIDIA NIM models, free tier |
+| NVIDIA NIM | `NVIDIA_API_KEY` or `NIM_API_KEY` | Hosted or self-hosted NIM; `NIM_BASE_URL` selects the endpoint |
 | Groq | `GROQ_API_KEY` | Free tier; fast tool-capable models |
 | OpenRouter | `OPENROUTER_API_KEY` | Free `:free` models; OAuth PKCE supported |
 | Google Gemini | `GEMINI_API_KEY` | Free tier; vision-capable models |
@@ -175,6 +175,38 @@ OLLAMA_NUM_CTX=4096
 On small machines, lower `OLLAMA_NUM_CTX` to `2048` and `OLLAMA_NUM_PREDICT` to `512`. Set `OLLAMA_THINK=0` for models such as Qwen 3 that otherwise spend the whole step budget on reasoning.
 
 API keys are stored in `~/.exelyn/providers.json` (mode `0600`) or read from the environment as a fallback. `.env` is gitignored and credentials are redacted from logs and transcripts.
+
+### NVIDIA NIM and Nemotron
+
+NIM uses the same OpenAI-compatible workflow as every other provider. Point it at NVIDIA's hosted endpoint or at a self-hosted container:
+
+```env
+AI_PROVIDER=nvidia
+NIM_BASE_URL=https://integrate.api.nvidia.com/v1
+NIM_API_KEY=nvapi-...
+NIM_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
+```
+
+For a local NIM container, use `NIM_BASE_URL=http://127.0.0.1:8000/v1`; the key is optional. `NVIDIA_API_KEY` and `NVIDIA_NIM_BASE_URL` remain supported as aliases. `/setup` tests the endpoint before saving it, and `/models` reads the live catalog from the configured base URL.
+
+Nemotron tool calls are normalized before execution. Missing required arguments, fenced JSON, trailing commas, and common field aliases are repaired once; a malformed call returns a precise repair message instead of ending the turn. Every model request, tool call, diff, and safety decision can be written to a redacted JSONL audit and replayed from a checkpoint.
+
+Safety rails are config-driven in `config/rails.json`: prompt-injection and secret-exfiltration requests are blocked before the model call, and tokens are redacted from final answers. Override the file with `EXELYN_RAILS_CONFIG`.
+
+Deployment and benchmark commands:
+
+```bash
+docker compose up --build
+bash deploy/brev-setup.sh
+
+node benchmarks/run-nim-benchmark.js \
+  --provider nvidia \
+  --base-url "$NIM_BASE_URL" \
+  --model "$NIM_MODEL" \
+  --out benchmarks/results/nim.json
+```
+
+See `deploy/README.md` for Brev Launchables, cloud NIM, and self-hosted NIM containers. See `benchmarks/README.md` for the coding fixture and the deterministic protocol smoke test.
 
 ## Commands
 
@@ -364,10 +396,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v2.8.0):
+To pin a release instead (example: v2.9.0):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.8.0/install-v2.8.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.9.0/install-v2.9.0.sh | bash
 ```
 
 For a Git checkout:

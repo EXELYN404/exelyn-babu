@@ -11,6 +11,7 @@ const { redactSecrets } = require('./utils/redact');
 const catalog = require('./provider/catalog');
 const vault = require('./provider/vault');
 const registry = require('./provider/registry');
+const nvidiaEndpoint = require('./provider/nvidia_endpoint');
 
 const ENV_FILE  = path.resolve(__dirname, '.env');
 const ROOT      = __dirname;
@@ -147,7 +148,7 @@ async function testProvider(id, apiKey, model) {
     const headers = { 'Content-Type': 'application/json' };
     let bodyObj = { model, messages: [{ role: 'user', content: 'hi' }], max_tokens: 5 };
 
-    if (id === 'nvidia')      { hostname = 'integrate.api.nvidia.com'; pathname = '/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; }
+    if (id === 'nvidia')      { const target = nvidiaEndpoint.chat(); hostname = target.hostname; pathname = target.path; useHttp = target.protocol === 'http:'; port = target.port; if (apiKey) headers.Authorization = `Bearer ${apiKey}`; }
     else if (id === 'groq')   { hostname = 'api.groq.com'; pathname = '/openai/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; }
     else if (id === 'openrouter') { hostname = 'openrouter.ai'; pathname = '/api/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; headers['HTTP-Referer'] = 'https://github.com/exelyn-babu'; headers['X-Title'] = 'Exelyn Babu'; }
     else if (id === 'gemini') { hostname = 'generativelanguage.googleapis.com'; pathname = `/v1beta/models/${model}:generateContent?key=${apiKey}`; bodyObj = { contents: [{ parts: [{ text: 'hi' }] }], generationConfig: { maxOutputTokens: 5 } }; }

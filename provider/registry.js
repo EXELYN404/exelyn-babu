@@ -210,12 +210,18 @@ function isLocal(id) {
 function baseUrl(id) {
   const provider = get(id);
   if (!provider) return null;
+  if (id === 'nvidia' && (process.env.NIM_BASE_URL || process.env.NVIDIA_NIM_BASE_URL || process.env.NVIDIA_BASE_URL)) {
+    return require('./nvidia_endpoint').baseUrl();
+  }
   return process.env[provider.baseUrlEnv] || provider.baseUrl || null;
 }
 
 function modelsUrl(id) {
   const provider = get(id);
   if (!provider) return null;
+  if (id === 'nvidia' && (process.env.NIM_BASE_URL || process.env.NVIDIA_NIM_BASE_URL || process.env.NVIDIA_BASE_URL)) {
+    return require('./nvidia_endpoint').models().url;
+  }
   if (provider.modelsUrl) return provider.modelsUrl;
   const base = baseUrl(id);
   if (!base) return null;
@@ -225,6 +231,9 @@ function modelsUrl(id) {
 function chatUrl(id) {
   const provider = get(id);
   if (!provider) return null;
+  if (id === 'nvidia' && (process.env.NIM_BASE_URL || process.env.NVIDIA_NIM_BASE_URL || process.env.NVIDIA_BASE_URL)) {
+    return require('./nvidia_endpoint').chat().url;
+  }
   if (provider.chatUrl) return provider.chatUrl;
   const base = baseUrl(id);
   if (!base) return null;

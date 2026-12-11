@@ -76,3 +76,9 @@ memory/benchmarks/
 memory/evals/
 memory/approvals/
 .exelyn/policy.json
+
+# Generated benchmark output
+benchmarks/results/
+
+# Agent audit log
+memory/audit/

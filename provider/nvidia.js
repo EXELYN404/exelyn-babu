@@ -1,10 +1,13 @@
 'use strict';
 
 const https = require('https');
+const http = require('http');
+const endpoint = require('./nvidia_endpoint');
 const { redactSecrets, safeErrorMessage } = require('../utils/redact');
 const { debugEnabled } = require('../utils/debug');
 
 const MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
+const DEFAULT_MODEL = () => process.env.NIM_MODEL || process.env.NVIDIA_MODEL || MODEL;
 const MAX_TOKENS = 2048;
 const REASONING_TOKENS = 4096;
 
@@ -57,8 +60,10 @@ function buildPayload(model, options = {}, stream = false) {
 }
 
 async function callOnce(prompt, options = {}) {
-  const apiKey = process.env.NVIDIA_API_KEY;
-  if (!apiKey) throw new Error('NVIDIA_API_KEY belum di-set di .env');
+  const apiKey = endpoint.apiKey();
+  if (!apiKey && !endpoint.isLocal()) throw new Error(endpoint.missingKeyMessage());
+  const target = endpoint.chat();
+  const lib = target.protocol === 'http:' ? http : https;
 
   const messages = options.systemPrompt
     ? [
@@ -68,22 +73,23 @@ async function callOnce(prompt, options = {}) {
     : [{ role: 'user', content: prompt }];
 
   const body = JSON.stringify({
-    model: options.model || MODEL,
+    model: options.model || DEFAULT_MODEL(),
     messages,
-    max_tokens: tokenBudget(options.model || MODEL, options.maxTokens || MAX_TOKENS),
+    max_tokens: tokenBudget(options.model || DEFAULT_MODEL(), options.maxTokens || MAX_TOKENS),
     temperature: options.temperature ?? 0.7,
     stream: false,
   });
 
   return new Promise((resolve, reject) => {
-    const req = https.request(
+    const req = lib.request(
       {
-        hostname: 'integrate.api.nvidia.com',
-        path: '/v1/chat/completions',
+        protocol: target.protocol,
+        hostname: target.hostname,
+        port: target.port,
+        path: target.path,
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
+          ...endpoint.headers(apiKey),
           'Content-Length': Buffer.byteLength(body),
         },
       },
@@ -155,21 +161,24 @@ async function call(prompt, options = {}) {
 }
 
 async function chat(messages, options = {}) {
-  const apiKey = process.env.NVIDIA_API_KEY;
-  if (!apiKey) throw new Error('NVIDIA_API_KEY belum di-set di .env');
+  const apiKey = endpoint.apiKey();
+  if (!apiKey && !endpoint.isLocal()) throw new Error(endpoint.missingKeyMessage());
+  const target = endpoint.chat();
+  const lib = target.protocol === 'http:' ? http : https;
 
-  const payload = buildPayload(options.model || MODEL, { ...options, messages }, false);
+  const payload = buildPayload(options.model || DEFAULT_MODEL(), { ...options, messages }, false);
   const body = JSON.stringify(payload);
 
   return new Promise((resolve, reject) => {
-    const req = https.request(
+    const req = lib.request(
       {
-        hostname: 'integrate.api.nvidia.com',
-        path: '/v1/chat/completions',
+        protocol: target.protocol,
+        hostname: target.hostname,
+        port: target.port,
+        path: target.path,
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
+          ...endpoint.headers(apiKey),
           'Content-Length': Buffer.byteLength(body),
         },
       },
@@ -221,8 +230,10 @@ async function chat(messages, options = {}) {
 }
 
 async function stream(prompt, options = {}, onToken) {
-  const apiKey = process.env.NVIDIA_API_KEY;
-  if (!apiKey) throw new Error('NVIDIA_API_KEY belum di-set di .env');
+  const apiKey = endpoint.apiKey();
+  if (!apiKey && !endpoint.isLocal()) throw new Error(endpoint.missingKeyMessage());
+  const target = endpoint.chat();
+  const lib = target.protocol === 'http:' ? http : https;
 
   const messages = options.systemPrompt
     ? [
@@ -232,9 +243,9 @@ async function stream(prompt, options = {}, onToken) {
     : [{ role: 'user', content: prompt }];
 
   const body = JSON.stringify({
-    model: options.model || MODEL,
+    model: options.model || DEFAULT_MODEL(),
     messages,
-    max_tokens: tokenBudget(options.model || MODEL, options.maxTokens || 1024),
+    max_tokens: tokenBudget(options.model || DEFAULT_MODEL(), options.maxTokens || 1024),
     temperature: options.temperature ?? 0.7,
     stream: true,
   });
@@ -242,14 +253,15 @@ async function stream(prompt, options = {}, onToken) {
   return new Promise((resolve, reject) => {
     let fullText = '',
       buffer = '';
-    const req = https.request(
+    const req = lib.request(
       {
-        hostname: 'integrate.api.nvidia.com',
-        path: '/v1/chat/completions',
+        protocol: target.protocol,
+        hostname: target.hostname,
+        port: target.port,
+        path: target.path,
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
+          ...endpoint.headers(apiKey),
           'Content-Length': Buffer.byteLength(body),
         },
       },
@@ -297,14 +309,15 @@ async function stream(prompt, options = {}, onToken) {
 }
 
 async function chatStream(messages, options = {}, onDelta, onReset) {
-  const apiKey = process.env.NVIDIA_API_KEY;
-  if (!apiKey) throw new Error('NVIDIA_API_KEY belum di-set di .env');
+  const apiKey = endpoint.apiKey();
+  if (!apiKey && !endpoint.isLocal()) throw new Error(endpoint.missingKeyMessage());
+  const target = endpoint.chat();
 
-  const requested = options.model || MODEL;
-  let models = [requested, MODEL, 'nvidia/nemotron-3.5-bolt-e4b', 'nvidia/nemotron-3-ultra-550b-a55b']
+  const requested = options.model || DEFAULT_MODEL();
+  let models = [requested, DEFAULT_MODEL(), 'nvidia/nemotron-3.5-bolt-e4b', 'nvidia/nemotron-3-ultra-550b-a55b']
     .filter((model, index, list) => list.indexOf(model) === index);
   if (options.fast && /(?:ultra|550b|large|pro)/i.test(requested)) {
-    models = [MODEL, ...models.filter((model) => model !== MODEL)];
+    models = [DEFAULT_MODEL(), ...models.filter((model) => model !== DEFAULT_MODEL())];
   }
   let lastError;
   for (let index = 0; index < models.length; index++) {
@@ -312,9 +325,11 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
     const payload = buildPayload(model, { ...options, messages }, true);
     try {
       const result = await require('./chat_stream').chatStream({
-        hostname: 'integrate.api.nvidia.com',
-        path: '/v1/chat/completions',
-        headers: { Authorization: `Bearer ${apiKey}` },
+        protocol: target.protocol,
+        hostname: target.hostname,
+        port: target.port,
+        path: target.path,
+        headers: endpoint.headers(apiKey),
         payload,
         onDelta,
         timeoutMs: Math.min(
@@ -326,7 +341,16 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
     } catch (err) {
       lastError = err;
       const timedOut = /timeout|timed out|deadline/i.test(String(err && err.message ? err.message : err));
-      if (shouldFallbackModel(err) && !timedOut) {
+      // A hung model must not consume the first-token budget once per fallback
+      // model. Stop here and let the router try another provider instead.
+      if (timedOut) {
+        if (typeof onReset === 'function') {
+          try { onReset(); } catch {}
+        }
+        break;
+      }
+      const clientError = /HTTP 4\d\d/i.test(String(err && err.message ? err.message : err));
+      if (shouldFallbackModel(err) && !clientError) {
         if (typeof onReset === 'function') {
           try { onReset(); } catch {}
         }

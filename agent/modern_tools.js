@@ -55,6 +55,18 @@ function assertSkillWritable(target) {
   if (locked) throw new Error(`Skill ${locked.name} terkunci. Buka lock lewat /curator unlock ${locked.slug}.`);
 }
 
+function recordDiff(ctx, file, review, label) {
+  if (!ctx.audit || !review?.diff) return;
+  ctx.audit({
+    type: 'file_diff',
+    tool: label,
+    path: rel(file, ctx),
+    added: review.diff.added || 0,
+    removed: review.diff.removed || 0,
+    diff: review.diff.text || '',
+  });
+}
+
 async function reviewMutation(file, before, after, label, ctx) {
   if (before.length + after.length > 200000) {
     if (typeof ctx.approve === 'function') {
@@ -159,6 +171,7 @@ async function writeFile(args, ctx) {
   const content = String(args.content == null ? '' : args.content);
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const review = await reviewMutation(file, before, content, `write ${rel(file, ctx)}`, ctx);
+  recordDiff(ctx, file, review, 'write_file');
   const checkpoint = checkpoints.create(file, `write ${rel(file, ctx)}`, { turnId: ctx.turnId });
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, review.content, 'utf8');
@@ -178,6 +191,7 @@ async function editFile(args, ctx) {
   if (count === 0) throw new Error('Teks lama tidak ditemukan.');
   const after = args.replace_all ? before.split(oldText).join(newText) : before.replace(oldText, newText);
   const review = await reviewMutation(file, before, after, `edit ${rel(file, ctx)}`, ctx);
+  recordDiff(ctx, file, review, 'edit_file');
   const checkpoint = checkpoints.create(file, `edit ${rel(file, ctx)}`, { turnId: ctx.turnId });
   fs.writeFileSync(file, review.content, 'utf8');
   try { require('./repo_map').updateFile(file, ctx); } catch {}
@@ -2751,6 +2765,10 @@ function describe(allowed, ctx = {}) {
     .join('\n');
 }
 
+function requiredArgs(name) {
+  return [...(REQUIRED_ARGS[name] || [])];
+}
+
 const REQUIRED_ARGS = {
   read_file: ['path'],
   read_json: ['path'],
@@ -3085,6 +3103,7 @@ module.exports = { commandTimeoutMs, validateSchema, parseJsonOutput, schemaFor,
   nativeSchemas,
   execute,
   normalizeToolArgs,
+  requiredArgs,
   normalizeTodos,
   workspace,
   safePath,

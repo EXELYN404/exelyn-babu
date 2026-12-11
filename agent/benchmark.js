@@ -43,6 +43,7 @@ function normalizeCase(value) {
   if (!value || typeof value !== 'object') return null;
   return {
     id: String(value.id || value.name || `case-${Math.random().toString(36).slice(2, 6)}`).slice(0, 120),
+    category: String(value.category || value.kind || 'general').slice(0, 40),
     prompt: String(value.prompt || value.input || value.task || '').trim(),
     expect: String(value.expect || value.contains || value.expected || ''),
     expectRegex: value.regex ? String(value.regex) : '',
@@ -63,7 +64,7 @@ function outputOf(result) {
 
 function toolsOf(result) {
   return Array.from(new Set((result?.steps || [])
-    .map((step) => step.tool || step.name)
+    .map((step) => step.tool || step.name || (step.role && step.role !== 'assistant' && step.role !== 'user' ? step.role : ''))
     .filter(Boolean)));
 }
 
@@ -74,17 +75,26 @@ function evaluateCase(testCase, result, durationMs) {
   const expectOk = !testCase.expect || output.toLowerCase().includes(testCase.expect.toLowerCase());
   const regexOk = !testCase.expectRegex || (() => { try { return new RegExp(testCase.expectRegex, 'i').test(output); } catch { return false; } })();
   const missingTools = testCase.expectedTools.filter((tool) => !tools.includes(tool));
-  const pass = success && expectOk && regexOk && missingTools.length === 0;
+  const blocked = /TASK CODING BELUM|batas \d+ langkah|Task dihentikan|DIBLOKIR|\bblocked\b/i.test(output);
+  const pass = success && !blocked && expectOk && regexOk && missingTools.length === 0;
+  const tokens = Number(result?.usage?.total_tokens || result?.usage?.totalTokens || result?.usage?.estimatedTokens || 0) || estimateTokens(output);
+  const toolAccuracy = testCase.expectedTools.length
+    ? Number(((testCase.expectedTools.length - missingTools.length) / testCase.expectedTools.length).toFixed(4))
+    : 1;
   return {
     id: testCase.id,
+    category: testCase.category,
     pass,
     success,
+    blocked,
     expectOk,
     regexOk,
     missingTools,
     tools,
+    toolAccuracy,
     durationMs,
-    tokens: Number(result?.usage?.total_tokens || result?.usage?.totalTokens || result?.usage?.estimatedTokens || 0) || estimateTokens(output),
+    tokens,
+    tokensPerSecond: durationMs > 0 ? Number((tokens / (durationMs / 1000)).toFixed(3)) : 0,
     output: output.slice(0, 4000),
     error: result?.error || null,
   };
@@ -153,6 +163,9 @@ function percentile(values, p) {
 function summarize(results, durationMs) {
   const passed = results.filter((item) => item.pass).length;
   const durations = results.map((item) => item.durationMs);
+  const tokens = results.reduce((sum, item) => sum + (item.tokens || 0), 0);
+  const coding = results.filter((item) => item.category === 'coding');
+  const codingPassed = coding.filter((item) => item.pass).length;
   return {
     total: results.length,
     passed,
@@ -161,7 +174,12 @@ function summarize(results, durationMs) {
     durationMs,
     avgMs: durations.length ? Math.round(durations.reduce((sum, value) => sum + value, 0) / durations.length) : 0,
     p95Ms: percentile(durations, 95),
-    tokens: results.reduce((sum, item) => sum + (item.tokens || 0), 0),
+    tokens,
+    tokensPerSecond: durationMs > 0 ? Number((tokens / (durationMs / 1000)).toFixed(3)) : 0,
+    toolAccuracy: results.length
+      ? Number((results.reduce((sum, item) => sum + (item.toolAccuracy ?? 1), 0) / results.length).toFixed(4))
+      : 0,
+    coding: { total: coding.length, passed: codingPassed, passRate: coding.length ? Number((codingPassed / coding.length).toFixed(4)) : 0 },
   };
 }
 
@@ -245,10 +263,11 @@ function format(run) {
   if (run.ok === false) return run.error || 'Benchmark gagal.';
   const lines = [
     `Benchmark ${run.id} · ${run.at}`,
-    `pass ${run.summary.passed}/${run.summary.total} (${Math.round(run.summary.passRate * 100)}%) · avg ${run.summary.avgMs}ms · p95 ${run.summary.p95Ms}ms · tokens ${run.summary.tokens}`,
+    `pass ${run.summary.passed}/${run.summary.total} (${Math.round(run.summary.passRate * 100)}%) · avg ${run.summary.avgMs}ms · p95 ${run.summary.p95Ms}ms · tokens ${run.summary.tokens} · tok/s ${run.summary.tokensPerSecond} · tool ${Math.round((run.summary.toolAccuracy || 0) * 100)}%`,
   ];
+  if (run.summary.coding?.total) lines.push(`coding ${run.summary.coding.passed}/${run.summary.coding.total} (${Math.round(run.summary.coding.passRate * 100)}%)`);
   for (const item of run.results || []) {
-    lines.push(`${item.pass ? 'PASS' : 'FAIL'} ${item.id} · ${item.durationMs}ms${item.error ? ` · ${item.error}` : ''}`);
+    lines.push(`${item.pass ? 'PASS' : 'FAIL'} ${item.id} · ${item.durationMs}ms · tok/s ${item.tokensPerSecond || 0}${item.error ? ` · ${item.error}` : ''}`);
   }
   return lines.join('\n');
 }

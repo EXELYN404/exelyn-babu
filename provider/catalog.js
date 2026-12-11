@@ -2,6 +2,7 @@
 
 const https = require('https');
 const http = require('http');
+const nvidiaEndpoint = require('./nvidia_endpoint');
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 12000;
@@ -192,7 +193,7 @@ function requestJson(url, headers = {}) {
 
 async function fetchModels(provider, apiKey, options = {}) {
   const name = String(provider || '').toLowerCase();
-  const key = `${name}:${String(apiKey || '').slice(0, 8)}`;
+  const key = `${name}:${String(apiKey || '').slice(0, 8)}:${name === 'nvidia' ? nvidiaEndpoint.baseUrl() : ''}`;
   const cached = cache.get(key);
   if (!options.refresh && cached && Date.now() - cached.ts < CACHE_TTL_MS) return cached.models;
 
@@ -211,9 +212,7 @@ async function fetchModels(provider, apiKey, options = {}) {
     const json = await requestJson('https://openrouter.ai/api/v1/models', headers);
     models = (json.data || []).map(normalizeOpenRouter);
   } else if (name === 'nvidia') {
-    const json = await requestJson('https://integrate.api.nvidia.com/v1/models', {
-      Authorization: `Bearer ${apiKey}`,
-    });
+    const json = await requestJson(nvidiaEndpoint.models().url, nvidiaEndpoint.headers(apiKey));
     models = (json.data || []).map(normalizeNvidia);
   } else if (name === 'openai') {
     const json = await requestJson('https://api.openai.com/v1/models', {
