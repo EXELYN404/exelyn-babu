@@ -4,10 +4,12 @@ const https = require('https');
 
 const MODEL      = 'nvidia/nemotron-3-ultra-550b-a55b:free';
 const MAX_TOKENS = 2048;
-const MAX_RETRY  = 3;
-const RETRY_DELAY = 2000;
+const MAX_RETRY  = 2;
+const RETRY_DELAY = 500;
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+function timeoutMs(options = {}) { return Math.max(5000, Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 30000); }
+function retryCount(options = {}) { return Math.max(1, Number(options.retries ?? process.env.EXELYN_PROVIDER_RETRIES) || MAX_RETRY); }
 
 async function callOnce(prompt, options = {}) {
   const apiKey = process.env.OPENROUTER_API_KEY;
@@ -52,7 +54,7 @@ async function callOnce(prompt, options = {}) {
       });
     });
     req.on('error', reject);
-    req.setTimeout(60000, () => req.destroy(new Error('OpenRouter: timeout (60s)')));
+    req.setTimeout(timeoutMs(options), () => req.destroy(new Error(`OpenRouter: timeout (${timeoutMs(options) / 1000}s)`)));
     req.write(body);
     req.end();
   });
@@ -60,14 +62,15 @@ async function callOnce(prompt, options = {}) {
 
 async function call(prompt, options = {}) {
   let lastErr;
-  for (let i = 1; i <= MAX_RETRY; i++) {
+  const maxRetry = retryCount(options);
+  for (let i = 1; i <= maxRetry; i++) {
     try {
       return await callOnce(prompt, options);
     } catch (err) {
       lastErr = err;
-      const isRetryable = /timeout|ETIMEDOUT|ECONNRESET|rate.limit/i.test(err.message);
-      if (!isRetryable || i === MAX_RETRY) break;
-      console.log(`[openrouter] Attempt ${i}/${MAX_RETRY} gagal: ${err.message}, retry...`);
+      const isRetryable = /rate.limit|429|503|ECONNRESET/i.test(err.message);
+      if (!isRetryable || i === maxRetry) break;
+      console.log(`[openrouter] Attempt ${i}/${maxRetry} gagal: ${err.message}, retry...`);
       await sleep(RETRY_DELAY * i);
     }
   }
@@ -123,7 +126,7 @@ async function stream(prompt, options = {}, onToken) {
       res.on('error', reject);
     });
     req.on('error', reject);
-    req.setTimeout(120000, () => req.destroy(new Error('OpenRouter stream timeout')));
+    req.setTimeout(timeoutMs(options), () => req.destroy(new Error('OpenRouter stream timeout')));
     req.write(body);
     req.end();
   });

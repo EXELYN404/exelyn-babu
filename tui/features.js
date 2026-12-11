@@ -6,17 +6,14 @@ const { spawn, execSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const projects = require('../utils/projects');
+const registry = require('../provider/registry');
+const vault = require('../provider/vault');
+const hub = require('../provider/hub');
+const policy = require('../provider/policy');
 const ENV_FILE = path.join(ROOT, '.env');
 const VERSION_FILE = path.join(ROOT, '.version');
-const PROVIDER_IDS = ['gemini', 'nvidia', 'groq', 'openrouter', 'ollama', 'openai'];
-const PROVIDER_KEYS = {
-  gemini: 'GEMINI_API_KEY',
-  nvidia: 'NVIDIA_API_KEY',
-  groq: 'GROQ_API_KEY',
-  openrouter: 'OPENROUTER_API_KEY',
-  openai: 'OPENAI_API_KEY',
-  ollama: null,
-};
+const PROVIDER_IDS = registry.ids();
+const PROVIDER_KEYS = Object.fromEntries(registry.list().map((provider) => [provider.id, provider.keyEnv || null]));
 
 function readVersion() {
   try {
@@ -35,8 +32,50 @@ function providerKeyName(id = currentProvider()) {
 }
 
 function hasProviderKey(id = currentProvider()) {
-  const key = providerKeyName(id);
-  return key ? Boolean(process.env[key]) : true;
+  const provider = registry.get(id);
+  if (!provider) return false;
+  if (provider.auth.includes('none')) return true;
+  return Boolean(vault.getKey(id));
+}
+
+function saveProviderKey(id, key) {
+  return vault.setKey(id, key);
+}
+
+function removeProviderKey(id) {
+  return vault.removeKey(id);
+}
+
+function hydrateProviderKeys() {
+  return vault.hydrate();
+}
+
+async function autoConfigureProviders() {
+  return hub.autoConfigure();
+}
+
+async function providerModels(id, options = {}) {
+  return hub.models(id, options);
+}
+
+async function connectProvider(id, key, options = {}) {
+  return hub.connect(id, key, options);
+}
+
+async function authorizeProvider(id, options = {}) {
+  return hub.authorize(id, options);
+}
+
+function providerStatus() {
+  return hub.status();
+}
+
+function providerRegistry() {
+  return registry.list();
+}
+
+function providerPolicy() {
+  return policy.describe();
 }
 
 function resolveModel(role = 'default') {
@@ -221,28 +260,20 @@ function writeEnv(updates) {
   for (const [key, value] of Object.entries(updates)) process.env[key] = value == null ? '' : String(value);
 }
 
-const PROVIDER_DEFAULT_MODELS = {
-  groq: 'llama-3.3-70b-versatile',
-  nvidia: 'exelyn-auto/free',
-  openrouter: 'nvidia/nemotron-3-ultra-550b-a55b:free',
-  gemini: 'gemini-2.5-flash',
-  openai: 'gpt-4o-mini',
-  ollama: process.env.OLLAMA_MODEL || 'llama3.2',
-};
+const PROVIDER_DEFAULT_MODELS = registry.defaults();
 
 function setProvider(id) {
   const provider = String(id || '').toLowerCase();
-  if (!PROVIDER_IDS.includes(provider)) {
+  if (!registry.isKnown(provider)) {
     return { ok: false, error: `Provider tidak dikenal. Pilih: ${PROVIDER_IDS.join(', ')}` };
   }
-  const updates = { AI_PROVIDER: provider };
-  if (PROVIDER_DEFAULT_MODELS[provider]) updates.EXELYN_MODEL = PROVIDER_DEFAULT_MODELS[provider];
-  writeEnv(updates);
+  const activated = hub.activate(provider, PROVIDER_DEFAULT_MODELS[provider]);
   const key = providerKeyName(provider);
   return {
     ok: true,
     provider,
-    warning: key && !process.env[key] ? `${key} belum di-set. Isi lewat /setup atau .env` : null,
+    model: activated.model,
+    warning: key && !vault.getKey(provider) ? `${key} belum di-set. Isi lewat /setup atau /provider add` : null,
   };
 }
 
@@ -616,6 +647,16 @@ module.exports = {
   currentProvider,
   providerKeyName,
   hasProviderKey,
+  saveProviderKey,
+  removeProviderKey,
+  hydrateProviderKeys,
+  autoConfigureProviders,
+  providerModels,
+  connectProvider,
+  authorizeProvider,
+  providerStatus,
+  providerRegistry,
+  providerPolicy,
   resolveModel,
   memoryInfo,
   quotaInfo,

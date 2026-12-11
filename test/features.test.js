@@ -6,7 +6,9 @@ const features = require('../tui/features');
 
 test('reads version and exposes every provider id', () => {
   assert.match(features.readVersion(), /^v?\d/);
-  assert.deepEqual(features.PROVIDER_IDS.sort(), ['gemini', 'groq', 'nvidia', 'ollama', 'openai', 'openrouter']);
+  for (const id of ['gemini', 'groq', 'nvidia', 'ollama', 'openai', 'openrouter', 'github', 'mistral', 'cerebras', 'huggingface', 'custom']) {
+    assert.ok(features.PROVIDER_IDS.includes(id), id);
+  }
 });
 
 test('resolves models with environment overrides', () => {

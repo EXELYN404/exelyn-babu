@@ -2,7 +2,7 @@
 
 const https = require('https');
 
-function requestJson(options, body) {
+function requestJson(options, body, timeoutMs = 30000) {
   return new Promise((resolve, reject) => {
     const req = https.request(options, (res) => {
       let data = '';
@@ -28,7 +28,7 @@ function requestJson(options, body) {
       });
     });
     req.on('error', reject);
-    req.setTimeout(90000, () => req.destroy(new Error('Native chat timeout (90s)')));
+    req.setTimeout(timeoutMs, () => req.destroy(new Error(`Native chat timeout (${timeoutMs / 1000}s)`)));
     req.write(body);
     req.end();
   });
@@ -39,8 +39,8 @@ function usesCompletionTokens(model) {
 }
 
 async function chat(messages, options = {}, config = {}) {
-  const apiKey = process.env[config.keyEnv];
-  if (!apiKey) throw new Error(`${config.keyEnv} belum di-set di .env`);
+  const apiKey = config.apiKey || (config.keyEnv ? process.env[config.keyEnv] : '');
+  if (!apiKey && !config.allowNoKey) throw new Error(`${config.keyEnv || 'API key'} belum di-set di .env`);
 
   const model = options.model || config.model;
   const reasoning = usesCompletionTokens(model);
@@ -59,16 +59,17 @@ async function chat(messages, options = {}, config = {}) {
   const body = JSON.stringify(payload);
   const headers = {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${apiKey}`,
     'Content-Length': Buffer.byteLength(body),
+    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
     ...(config.headers || {}),
   };
   const json = await requestJson({
     hostname: config.hostname,
+    port: config.port,
     path: config.path,
     method: 'POST',
     headers,
-  }, body);
+  }, body, Math.max(5000, Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 30000));
   const message = json.choices?.[0]?.message || {};
   const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
   const content = message.content || message.reasoning_content || message.reasoning || null;
@@ -86,8 +87,8 @@ async function chat(messages, options = {}, config = {}) {
 }
 
 async function chatStream(messages, options = {}, config = {}, onDelta) {
-  const apiKey = process.env[config.keyEnv];
-  if (!apiKey) throw new Error(`${config.keyEnv} belum di-set di .env`);
+  const apiKey = config.apiKey || (config.keyEnv ? process.env[config.keyEnv] : '');
+  if (!apiKey && !config.allowNoKey) throw new Error(`${config.keyEnv || 'API key'} belum di-set di .env`);
 
   const model = options.model || config.model;
   const reasoning = usesCompletionTokens(model);
@@ -105,14 +106,15 @@ async function chatStream(messages, options = {}, config = {}, onDelta) {
 
   const result = await require('./chat_stream').chatStream({
     hostname: config.hostname,
+    port: config.port,
     path: config.path,
     headers: {
-      Authorization: `Bearer ${apiKey}`,
+      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
       ...(config.headers || {}),
     },
     payload,
     onDelta,
-    timeoutMs: config.timeoutMs || 120000,
+    timeoutMs: Math.max(5000, Number(options.timeoutMs) || Number(config.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 30000),
   });
   return { ...result, model };
 }

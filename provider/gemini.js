@@ -63,7 +63,7 @@ async function call(prompt, options = {}) {
     );
 
     req.on('error', reject);
-    req.setTimeout(30000, () => {
+    req.setTimeout(Math.max(5000, Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 30000), () => {
       req.destroy(new Error('Gemini: request timeout (30s)'));
     });
 
@@ -176,7 +176,7 @@ async function chat(messages, options = {}) {
       });
     });
     req.on('error', reject);
-    req.setTimeout(90000, () => req.destroy(new Error('Gemini native timeout (90s)')));
+    req.setTimeout(Math.max(5000, Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 30000), () => req.destroy(new Error('Gemini native timeout')));
     req.write(body);
     req.end();
   });

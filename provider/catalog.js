@@ -100,6 +100,29 @@ function normalizeOllama(raw = {}) {
   };
 }
 
+function normalizeGeneric(raw = {}, provider = 'custom', free = false) {
+  const id = String(raw.id || raw.name || raw.model || '');
+  return {
+    id,
+    name: String(raw.name || raw.display_name || id),
+    provider,
+    free: Boolean(raw.free || free || isFreeModelId(id)),
+    tools: raw.tools !== false && raw.supports_tools !== false,
+    vision: Boolean(raw.vision || raw.supports_vision),
+    reasoning: Boolean(raw.reasoning || raw.supports_reasoning),
+    context: Number(raw.context_length || raw.context_window || raw.max_context_length || raw.max_input_tokens || 0),
+    active: raw.active !== false,
+  };
+}
+
+function normalizeGithub(raw = {}) {
+  return normalizeGeneric(raw, 'github', true);
+}
+
+function normalizeHuggingface(raw = {}) {
+  return normalizeGeneric(raw, 'huggingface', false);
+}
+
 const PINNED_MODELS = {
   nvidia: [
     'nvidia/nemotron-3.5-super-vl-120b-a12b',
@@ -183,6 +206,41 @@ async function fetchModels(provider, apiKey, options = {}) {
   } else if (name === 'gemini') {
     const json = await requestJson(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
     models = (json.models || []).map(normalizeGemini);
+  } else if (name === 'mistral') {
+    const json = await requestJson('https://api.mistral.ai/v1/models', {
+      Authorization: `Bearer ${apiKey}`,
+    });
+    models = (json.data || []).map((raw) => normalizeGeneric(raw, 'mistral', false));
+  } else if (name === 'cerebras') {
+    const json = await requestJson('https://api.cerebras.ai/v1/models', {
+      Authorization: `Bearer ${apiKey}`,
+    });
+    models = (json.data || []).map((raw) => normalizeGeneric(raw, 'cerebras', false));
+  } else if (name === 'github') {
+    const json = await requestJson('https://models.github.ai/catalog/models', {
+      Authorization: `Bearer ${apiKey}`,
+      Accept: 'application/vnd.github+json',
+    });
+    const rows = Array.isArray(json) ? json : json.data || json.models || [];
+    models = rows.map(normalizeGithub);
+  } else if (name === 'huggingface') {
+    const json = await requestJson('https://router.huggingface.co/v1/models', {
+      Authorization: `Bearer ${apiKey}`,
+    });
+    models = (json.data || []).map(normalizeHuggingface);
+  } else if (name === 'custom') {
+    const base = String(options.baseUrl || process.env.EXELYN_CUSTOM_BASE_URL || '').replace(/\/$/, '');
+    if (!base) throw new Error('EXELYN_CUSTOM_BASE_URL belum di-set.');
+    const headers = {};
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const json = await requestJson(`${base}/models`, headers);
+    models = (json.data || json.models || []).map((raw) => normalizeGeneric(raw, 'custom', true));
+  } else if (name === 'local') {
+    const base = String(options.baseUrl || process.env.EXELYN_LOCAL_BASE_URL || 'http://127.0.0.1:8000/v1').replace(/\/$/, '');
+    const headers = {};
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const json = await requestJson(`${base}/models`, headers);
+    models = (json.data || json.models || []).map((raw) => normalizeGeneric(raw, 'local', true));
   } else if (name === 'ollama') {
     const raw = String(options.host || apiKey || 'localhost').replace(/^https?:\/\//, '').replace(/\/.*$/, '');
     const [host, configuredPort] = raw.split(':');
@@ -222,6 +280,9 @@ module.exports = {
   normalizeOpenAI,
   normalizeGemini,
   normalizeOllama,
+  normalizeGeneric,
+  normalizeGithub,
+  normalizeHuggingface,
   sortModels,
   fetchModels,
   findModel,

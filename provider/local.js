@@ -8,13 +8,13 @@ const DEFAULT_URL = 'http://127.0.0.1:1234/v1';
 const cache = new Map();
 
 function baseUrl() {
-  return String(process.env.EXELYN_LLM_URL || process.env.EXELYN_LOCAL_URL || process.env.LOCAL_LLM_URL || DEFAULT_URL).replace(/\/+$/, '');
+  return String(process.env.EXELYN_LOCAL_BASE_URL || process.env.EXELYN_LLM_URL || process.env.EXELYN_LOCAL_URL || process.env.LOCAL_LLM_URL || DEFAULT_URL).replace(/\/+$/, '');
 }
 function modelName() {
   return process.env.EXELYN_LLM_MODEL || process.env.LOCAL_LLM_MODEL || 'local-model';
 }
-function timeoutMs() {
-  return Math.max(5000, Number(process.env.EXELYN_LOCAL_TIMEOUT_MS) || 300000);
+function timeoutMs(options = {}) {
+  return Math.max(5000, Number(options.timeoutMs) || Number(process.env.EXELYN_LOCAL_TIMEOUT_MS) || 120000);
 }
 function cacheEnabled() {
   return /^(1|true|yes|on)$/i.test(String(process.env.EXELYN_LLM_CACHE || process.env.EXELYN_LOCAL_CACHE || ''));
@@ -45,7 +45,7 @@ function endpoint() {
   return url;
 }
 
-function request(payload, onDelta) {
+function request(payload, onDelta, options = {}) {
   const url = endpoint();
   const body = JSON.stringify(payload);
   const lib = url.protocol === 'https:' ? https : http;
@@ -61,7 +61,7 @@ function request(payload, onDelta) {
         'Content-Length': Buffer.byteLength(body),
         ...(process.env.EXELYN_LLM_API_KEY || process.env.EXELYN_LOCAL_API_KEY ? { Authorization: `Bearer ${process.env.EXELYN_LLM_API_KEY || process.env.EXELYN_LOCAL_API_KEY}` } : {}),
       },
-      timeout: timeoutMs(),
+      timeout: timeoutMs(options),
     }, (res) => {
       const status = res.statusCode || 0;
       let raw = '';
@@ -130,7 +130,7 @@ function request(payload, onDelta) {
       });
       res.on('error', reject);
     });
-    req.on('timeout', () => req.destroy(new Error(`Local model timeout (${Math.round(timeoutMs() / 1000)}s)`)));
+    req.on('timeout', () => req.destroy(new Error(`Local model timeout (${Math.round(timeoutMs(options) / 1000)}s)`)));
     req.on('error', reject);
     req.write(body);
     req.end();
@@ -157,13 +157,13 @@ async function chat(messages, options = {}) {
   const key = cacheKey(payload);
   const cached = cacheGet(key);
   if (cached) return cached;
-  const result = await request(payload);
+  const result = await request(payload, undefined, options);
   if ((options.temperature ?? 0.2) === 0) cacheSet(key, result);
   return result;
 }
 
 async function chatStream(messages, options = {}, onDelta) {
-  return request(payloadFor(messages, options, true), onDelta);
+  return request(payloadFor(messages, options, true), onDelta, options);
 }
 
 async function call(prompt, options = {}) {

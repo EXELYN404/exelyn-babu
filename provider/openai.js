@@ -55,7 +55,7 @@ async function call(prompt, options = {}) {
       }
     );
     req.on('error', reject);
-    req.setTimeout(60000, () => req.destroy(new Error('OpenAI: timeout')));
+    req.setTimeout(Math.max(5000, Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 30000), () => req.destroy(new Error('OpenAI: timeout')));
     req.write(body);
     req.end();
   });

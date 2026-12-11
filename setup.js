@@ -9,6 +9,8 @@ const http     = require('http');
 const { execSync } = require('child_process');
 const { redactSecrets } = require('./utils/redact');
 const catalog = require('./provider/catalog');
+const vault = require('./provider/vault');
+const registry = require('./provider/registry');
 
 const ENV_FILE  = path.resolve(__dirname, '.env');
 const ROOT      = __dirname;
@@ -42,7 +44,7 @@ function banner() {
   console.log(`${c.cyan}${c.bold}`);
   console.log('  ╔══════════════════════════════════════════════════════╗');
   console.log('  ║                                                      ║');
-  console.log('  ║         EXELYN BABU — SETUP WIZARD v2.0              ║');
+  console.log('  ║         EXELYN BABU — SETUP WIZARD v2.1              ║');
   console.log('  ║                                                      ║');
   console.log('  ║   Terminal intelligence multi-provider · Termux      ║');
   console.log('  ║                                                      ║');
@@ -64,8 +66,9 @@ function loadEnv() {
 }
 
 function saveEnv(envObj) {
+  const secretKeys = new Set(registry.list().map((provider) => provider.keyEnv).filter(Boolean));
   const lines = Object.entries(envObj)
-    .filter(([, v]) => v !== undefined && v !== null)
+    .filter(([k, v]) => v !== undefined && v !== null && !secretKeys.has(k))
     .map(([k, v]) => `${k}=${v}`);
   fs.writeFileSync(ENV_FILE, lines.join('\n') + '\n');
 }
@@ -81,6 +84,10 @@ async function testProvider(id, apiKey, model) {
     else if (id === 'groq')   { hostname = 'api.groq.com'; pathname = '/openai/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; }
     else if (id === 'openrouter') { hostname = 'openrouter.ai'; pathname = '/api/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; headers['HTTP-Referer'] = 'https://github.com/exelyn-babu'; headers['X-Title'] = 'Exelyn Babu'; }
     else if (id === 'gemini') { hostname = 'generativelanguage.googleapis.com'; pathname = `/v1beta/models/${model}:generateContent?key=${apiKey}`; bodyObj = { contents: [{ parts: [{ text: 'hi' }] }], generationConfig: { maxOutputTokens: 5 } }; }
+    else if (id === 'github') { hostname = 'models.github.ai'; pathname = '/inference/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; headers.Accept = 'application/vnd.github+json'; }
+    else if (id === 'mistral') { hostname = 'api.mistral.ai'; pathname = '/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; }
+    else if (id === 'cerebras') { hostname = 'api.cerebras.ai'; pathname = '/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; }
+    else if (id === 'huggingface') { hostname = 'router.huggingface.co'; pathname = '/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; }
     else if (id === 'openai') { hostname = 'api.openai.com'; pathname = '/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; }
     else if (id === 'ollama') { hostname = apiKey || 'localhost'; pathname = '/api/chat'; useHttp = true; port = 11434; bodyObj = { model, messages: [{ role: 'user', content: 'hi' }], stream: false }; }
     else return resolve({ ok: false, error: 'Unknown provider' });
@@ -114,6 +121,10 @@ const PROVIDERS = [
   { id: 'nvidia',     name: 'NVIDIA NIM',    free: true,  keyName: 'NVIDIA_API_KEY',     hint: 'build.nvidia.com → Get API Key',        defaultModel: 'exelyn-auto/free',                     testModel: 'nvidia/nemotron-3.5-bolt-e4b', models: ['exelyn-auto/free','meta/llama-3.3-70b-instruct','nvidia/nemotron-3.5-lightning-30b-a3b','nvidia/nemotron-3.5-bolt-e4b','poolside/laguna-xs-2.1'] },
   { id: 'openrouter', name: 'OpenRouter',    free: true,  keyName: 'OPENROUTER_API_KEY', hint: 'openrouter.ai → Keys',                  defaultModel: 'nvidia/nemotron-3-ultra-550b-a55b:free', models: ['nvidia/nemotron-3-ultra-550b-a55b:free','meta/muse-ember-1.1:free','scaledown/toolcall:free','nvidia/nemotron-3.5-lightning:free','google/gemma-4-31b-it:free','openrouter/free'] },
   { id: 'gemini',     name: 'Google Gemini', free: true,  keyName: 'GEMINI_API_KEY',     hint: 'aistudio.google.com → Get API Key',     defaultModel: 'gemini-2.5-flash',                     models: ['gemini-2.5-flash','gemini-2.0-flash','gemini-1.5-pro'] },
+  { id: 'github',     name: 'GitHub Models', free: true,  keyName: 'GITHUB_TOKEN',       hint: 'github.com/settings/tokens → models:read', defaultModel: 'openai/gpt-4o-mini',                 models: ['openai/gpt-4o-mini','openai/gpt-4o','meta/llama-3.3-70b-instruct'] },
+  { id: 'mistral',    name: 'Mistral AI',    free: true,  keyName: 'MISTRAL_API_KEY',    hint: 'console.mistral.ai → API Keys',         defaultModel: 'mistral-small-latest',                 models: ['mistral-small-latest','mistral-large-latest','codestral-latest'] },
+  { id: 'cerebras',   name: 'Cerebras',      free: true,  keyName: 'CEREBRAS_API_KEY',   hint: 'cloud.cerebras.ai → API Keys',          defaultModel: 'llama3.1-8b',                           models: ['llama3.1-8b','llama-3.3-70b'] },
+  { id: 'huggingface',name: 'Hugging Face',  free: true,  keyName: 'HF_TOKEN',           hint: 'huggingface.co/settings/tokens',        defaultModel: 'meta-llama/Llama-3.1-8B-Instruct',      models: ['meta-llama/Llama-3.1-8B-Instruct','Qwen/Qwen2.5-7B-Instruct'] },
   { id: 'openai',     name: 'OpenAI',        free: false, keyName: 'OPENAI_API_KEY',     hint: 'platform.openai.com → API Keys',        defaultModel: 'gpt-4o-mini',                          models: ['gpt-4o-mini','gpt-4o','gpt-4-turbo'] },
   { id: 'ollama',     name: 'Ollama (Local)',free: true,  keyName: null,                 hint: 'ollama.ai — jalankan: ollama pull llama3.2', defaultModel: 'llama3.2',                         models: ['llama3.2','llama3.1','mistral','codellama','deepseek-r1'] },
 ];
@@ -278,6 +289,7 @@ async function setupProvider(env) {
       const result = await testProvider(primary.id, apiKey, primary.testModel || primary.defaultModel);
       if (result.ok) {
         console.log(`${c.green}✓ Berhasil!${c.reset}`);
+        vault.setKey(primary.id, apiKey);
         env[primary.keyName] = apiKey;
         break;
       } else {
@@ -326,6 +338,7 @@ async function setupProvider(env) {
         process.stdout.write(`  Testing ${fallback.name}... `);
         const r = await testProvider(fallback.id, fbKey, fallback.testModel || fallback.defaultModel);
         console.log(r.ok ? `${c.green}✓ OK${c.reset}` : `${c.yellow}⚠ Gagal, disimpan tapi mungkin tidak jalan${c.reset}`);
+        vault.setKey(fallback.id, fbKey);
         env[fallback.keyName] = fbKey;
       }
     }

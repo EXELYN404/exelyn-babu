@@ -3,10 +3,18 @@
 const auto = require('./exelyn_auto');
 const catalog = require('./catalog');
 const quota = require('./quota');
+const policy = require('./policy');
+const registry = require('./registry');
+const vault = require('./vault');
 const { redactSecrets, safeErrorMessage } = require('../utils/redact');
 const { debugEnabled } = require('../utils/debug');
 
-const SUPPORTED = ['gemini', 'nvidia', 'groq', 'openrouter', 'ollama', 'openai', 'local'];
+const SUPPORTED = registry.ids();
+const MODULE_NAMES = { github: 'github_models' };
+
+function providerModule(name) {
+  return require(`./${MODULE_NAMES[name] || name}`);
+}
 
 function currentProvider() {
   if (require('../agent/offline').isEnabled()) return 'ollama';
@@ -58,6 +66,10 @@ const ROLE_MODELS = {
   },
 };
 
+for (const [id, model] of Object.entries(registry.defaults())) {
+  if (!ROLE_MODELS[id]) ROLE_MODELS[id] = { default: model };
+}
+
 function resolveModel(providerName, role) {
   const roleKey = `MODEL_${String(role || 'default').toUpperCase()}`;
   const configured = process.env[roleKey] || process.env.EXELYN_MODEL;
@@ -103,6 +115,10 @@ const MODEL_CHOICES = {
   local: [process.env.EXELYN_LLM_MODEL || 'local-model'],
 };
 
+for (const provider of registry.list()) {
+  if (!MODEL_CHOICES[provider.id]) MODEL_CHOICES[provider.id] = [provider.defaultModel];
+}
+
 function getModel(role) {
   return resolveModel(currentProvider(), role);
 }
@@ -118,19 +134,28 @@ const FALLBACK_ORDER = {
   local     : ['ollama'],
 };
 
+for (const provider of registry.list()) {
+  if (!FALLBACK_ORDER[provider.id]) {
+    FALLBACK_ORDER[provider.id] = ['nvidia', 'openrouter', 'groq', 'gemini', 'github', 'ollama']
+      .filter((id) => id !== provider.id);
+  }
+}
+
 function hasKey(provider) {
-  const keyMap = {
-    nvidia     : 'NVIDIA_API_KEY',
-    gemini     : 'GEMINI_API_KEY',
-    openai     : 'OPENAI_API_KEY',
-    groq       : 'GROQ_API_KEY',
-    openrouter : 'OPENROUTER_API_KEY',
-    ollama     : null, // tidak perlu key
-    local      : null, // endpoint lokal
-  };
-  const key = keyMap[provider];
-  if (!key) return true;
-  return !!process.env[key];
+  const record = registry.get(provider);
+  if (!record) return false;
+  if (record.auth.includes('none')) return true;
+  return Boolean(vault.getKey(provider));
+}
+
+
+function withDeadline(promise, timeoutMs) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    const label = timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)}s` : `${timeoutMs}ms`;
+    timer = setTimeout(() => reject(new Error(`Provider timeout (${label})`)), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 function failureSummary(failures) {
@@ -145,13 +170,13 @@ async function call(prompt, options = {}) {
     throw new Error(`Provider "${provider}" tidak dikenal. Pilih: ${SUPPORTED.join(', ')}`);
   }
 
-  const tryProvider = async (providerName, attempt) => {
-    const p = require(`./${providerName}`);
+  const tryProvider = async (providerName, attempt, timeoutMs) => {
+    const p = providerModule(providerName);
     const model = options.model && providerName === provider
       ? options.model
       : resolveModel(providerName, options.role);
 
-    const opts = { ...options, model };
+    const opts = { ...options, model, timeoutMs: timeoutMs || options.timeoutMs || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 30000, totalTimeoutMs: options.totalTimeoutMs || timeoutMs || Number(process.env.EXELYN_AUTO_TOTAL_TIMEOUT_MS) || 30000 };
     if (debugEnabled()) {
       console.log(`[router] Attempt ${attempt}/6 via ${providerName}, model: ${redactSecrets(model)}`);
     }
@@ -160,6 +185,7 @@ async function call(prompt, options = {}) {
 
   const keyed = [provider, ...(FALLBACK_ORDER[provider] || [])]
     .filter(hasKey)
+    .filter((name) => name === provider || policy.providerAllowed(registry.get(name)))
     .filter((name) => require('../agent/offline').providerAllowed(name));
   const candidates = keyed.filter((name) => quota.available(name));
   if (candidates.length === 0) {
@@ -170,10 +196,16 @@ async function call(prompt, options = {}) {
 
   const failures = [];
   let attempt = 1;
+  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 45000);
   for (const candidate of candidates) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      failures.push({ provider: candidate, error: new Error('Fallback deadline habis') });
+      break;
+    }
     try {
       quota.record(candidate);
-      return await tryProvider(candidate, attempt);
+      return await withDeadline(tryProvider(candidate, attempt, Math.min(remaining, Number(options.timeoutMs) || 30000)), Math.min(remaining, Number(options.timeoutMs) || 30000));
     } catch (err) {
       failures.push({ provider: candidate, error: err });
       if (debugEnabled()) {
@@ -195,6 +227,7 @@ async function stream(prompt, options = {}, onToken) {
 
   const keyed = [provider, ...(FALLBACK_ORDER[provider] || [])]
     .filter(hasKey)
+    .filter((name) => name === provider || policy.providerAllowed(registry.get(name)))
     .filter((name) => require('../agent/offline').providerAllowed(name));
   const candidates = keyed.filter((name) => quota.available(name));
   if (candidates.length === 0) {
@@ -210,14 +243,20 @@ async function stream(prompt, options = {}, onToken) {
   };
 
   const failures = [];
+  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 45000);
   for (const candidate of candidates) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      failures.push({ provider: candidate, error: new Error('Fallback deadline habis') });
+      break;
+    }
     try {
       quota.record(candidate);
-      const p = require(`./${candidate}`);
+      const p = providerModule(candidate);
       const model = options.model && candidate === provider
         ? options.model
         : resolveModel(candidate, options.role);
-      const opts = { ...options, model };
+      const opts = { ...options, model, timeoutMs: Math.min(remaining, Number(options.timeoutMs) || 30000), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || 30000) };
       if (!p.stream) {
         const result = await p.call(prompt, opts);
         for (const word of result.split(' ')) {
@@ -238,15 +277,18 @@ async function stream(prompt, options = {}, onToken) {
 }
 
 function hasAnyProvider() {
-  return SUPPORTED.some((name) => name !== 'ollama' && name !== 'local' && hasKey(name))
-    || currentProvider() === 'ollama'
-    || currentProvider() === 'local';
+  return SUPPORTED.some((name) => {
+    const provider = registry.get(name);
+    if (!provider || provider.local) return false;
+    if (name === 'custom') return Boolean(process.env.EXELYN_CUSTOM_BASE_URL) && policy.providerAllowed(provider);
+    return hasKey(name) && policy.providerAllowed(provider);
+  }) || currentProvider() === 'ollama' || currentProvider() === 'local';
 }
 
 function providerHasNative(providerName) {
   if (!hasKey(providerName)) return false;
   try {
-    return typeof require(`./${providerName}`).chat === 'function';
+    return typeof providerModule(providerName).chat === 'function';
   } catch {
     return false;
   }
@@ -257,6 +299,7 @@ function supportsNativeTools(providerName) {
   const current = currentProvider();
   return [current, ...(FALLBACK_ORDER[current] || [])]
     .filter(hasKey)
+    .filter((name) => name === current || policy.providerAllowed(registry.get(name)))
     .filter((name) => quota.available(name))
     .some(providerHasNative);
 }
@@ -269,6 +312,7 @@ async function chat(messages, options = {}) {
   const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])]
     .filter((name) => name !== provider || hasKey(provider))
     .filter(hasKey)
+    .filter((name) => name === provider || policy.providerAllowed(registry.get(name)))
     .filter((name) => require('../agent/offline').providerAllowed(name))
     .filter(providerHasNative)
     .filter((name) => quota.available(name));
@@ -278,14 +322,17 @@ async function chat(messages, options = {}) {
     throw error;
   }
   const failures = [];
+  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 45000);
   for (const candidate of candidates) {
-    const module = require(`./${candidate}`);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    const module = providerModule(candidate);
     const model = options.model && candidate === provider
       ? options.model
       : resolveModel(candidate, options.role);
     try {
       quota.record(candidate);
-      return await module.chat(messages, { ...options, model });
+      return await withDeadline(module.chat(messages, { ...options, model, timeoutMs: Math.min(remaining, Number(options.timeoutMs) || 30000) }), Math.min(remaining, Number(options.timeoutMs) || 30000));
     } catch (err) {
       failures.push({ provider: candidate, error: err });
     }
@@ -305,6 +352,7 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
   const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])]
     .filter((name) => name !== provider || hasKey(provider))
     .filter(hasKey)
+    .filter((name) => name === provider || policy.providerAllowed(registry.get(name)))
     .filter((name) => require('../agent/offline').providerAllowed(name))
     .filter(providerHasNative)
     .filter((name) => quota.available(name));
@@ -314,17 +362,21 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
     throw error;
   }
   const failures = [];
+  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 45000);
   for (const candidate of candidates) {
-    const module = require(`./${candidate}`);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    const module = providerModule(candidate);
     const model = options.model && candidate === provider
       ? options.model
       : resolveModel(candidate, options.role);
     try {
       quota.record(candidate);
+      const opts = { ...options, model, timeoutMs: Math.min(remaining, Number(options.timeoutMs) || 30000), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || 30000) };
       if (typeof module.chatStream === 'function') {
-        return await module.chatStream(messages, { ...options, model }, onDelta, onReset);
+        return await module.chatStream(messages, opts, onDelta, onReset);
       }
-      const result = await module.chat(messages, { ...options, model });
+      const result = await module.chat(messages, opts);
       if (result?.content && typeof onDelta === 'function') {
         try {
           onDelta(result.content);

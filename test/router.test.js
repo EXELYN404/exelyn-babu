@@ -163,3 +163,33 @@ test('native chat reports every provider failure', async () => {
     else process.env.NVIDIA_API_KEY = prevNvidia;
   }
 });
+
+test('call abandons a hung provider at the per-request deadline', async () => {
+  const prevProvider = process.env.AI_PROVIDER;
+  const prevGroq = process.env.GROQ_API_KEY;
+  const prevNvidia = process.env.NVIDIA_API_KEY;
+  process.env.AI_PROVIDER = 'groq';
+  process.env.GROQ_API_KEY = 'test-groq-key';
+  process.env.NVIDIA_API_KEY = 'test-nvidia-key';
+  const groq = require('../provider/groq');
+  const nvidia = require('../provider/nvidia');
+  const originalGroq = groq.call;
+  const originalNvidia = nvidia.call;
+  groq.call = () => new Promise((resolve) => setTimeout(() => resolve('terlambat'), 500));
+  nvidia.call = async () => 'nvidia-ok';
+  try {
+    const started = Date.now();
+    const result = await router.call('halo', { timeoutMs: 30, deadlineMs: 5000 });
+    assert.equal(result, 'nvidia-ok');
+    assert.ok(Date.now() - started < 400, 'fallback harus cepat');
+  } finally {
+    groq.call = originalGroq;
+    nvidia.call = originalNvidia;
+    if (prevProvider === undefined) delete process.env.AI_PROVIDER;
+    else process.env.AI_PROVIDER = prevProvider;
+    if (prevGroq === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = prevGroq;
+    if (prevNvidia === undefined) delete process.env.NVIDIA_API_KEY;
+    else process.env.NVIDIA_API_KEY = prevNvidia;
+  }
+});

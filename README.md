@@ -53,7 +53,7 @@ The installer selects the right package, installs into `~/.local/share/exelyn-ba
 To pin a release instead:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.1.0/install-v2.1.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.2.0/install-v2.2.0.sh | bash
 ```
 
 ### From source
@@ -94,7 +94,7 @@ exelyn-babu --plain
 # then type: setup
 ```
 
-The wizard stores your provider, API key, and model in `.env`, tests the connection, and lets you pick from the provider's model catalog. Models tagged **GRATIS** appear first, followed by models that support native tools.
+The wizard tests the connection and lets you pick from the provider's live model catalog. Models tagged **GRATIS** appear first, followed by models that support native tools. Provider and model go to `.env`; API keys go to the local vault at `~/.exelyn/providers.json` with mode `0600`.
 
 Start the agent:
 
@@ -133,14 +133,23 @@ exelyn-babu --help
 | Provider | Key | Notes |
 | --- | --- | --- |
 | NVIDIA NIM | `NVIDIA_API_KEY` | Supports the `exelyn-auto/free` fallback chain |
-| Groq | `GROQ_API_KEY` | Paste a key in `/setup`; the live model list appears immediately |
-| OpenRouter | `OPENROUTER_API_KEY` | Free tool-capable defaults; live catalog in `/setup` |
-| Google Gemini | `GEMINI_API_KEY` | Gemini models |
-| OpenAI | `OPENAI_API_KEY` | Paid models |
+| Groq | `GROQ_API_KEY` | Free tier; fast tool-capable models |
+| OpenRouter | `OPENROUTER_API_KEY` | Free `:free` models; OAuth PKCE supported |
+| Google Gemini | `GEMINI_API_KEY` | Free tier; vision-capable models |
+| GitHub Models | `GITHUB_TOKEN` | Free rate-limited tier; GitHub CLI or device flow |
+| Mistral | `MISTRAL_API_KEY` | Free tier when available |
+| Cerebras | `CEREBRAS_API_KEY` | Free tier when available |
+| Hugging Face | `HF_TOKEN` | Router and inference models |
+| OpenAI | `OPENAI_API_KEY` | Paid models; disabled by default in free-only mode |
 | Ollama | — | Local models via `OLLAMA_HOST` and `OLLAMA_PORT` |
 | Local OpenAI-compatible | — | LM Studio, vLLM, llama.cpp, or any `/v1/chat/completions` server |
+| Custom | `EXELYN_CUSTOM_API_KEY` | Any OpenAI-compatible base URL |
 
-`/setup` is the recommended way to configure a provider. It fetches the provider catalog, marks free and tool-capable models, and locks the selected model to the current session so the agent does not switch models mid-task. Change it deliberately with `/model`.
+`/setup` and `/provider` are the recommended way to configure a provider. They fetch the live catalog, mark free and tool-capable models, and keep the selected model stable for the session. Paste a key directly with `/provider add <id> <key>`, or use `/auth <id>` for an official OAuth flow. `/models` lists every model with free models first. `/provider auto` detects environment keys and local servers automatically.
+
+API keys are stored in the local vault, not in `.env`. Environment variables remain supported as a fallback. Set `EXELYN_FREE_ONLY=0` and `EXELYN_ALLOW_PAID=1` only when you deliberately want paid models.
+
+Provider calls are bounded so one slow endpoint cannot stall the whole turn: 30 seconds per request, 45 seconds for the complete fallback chain, and timeouts are not retried. Raise `EXELYN_REQUEST_TIMEOUT_MS` or `EXELYN_FALLBACK_DEADLINE_MS` for slow local models.
 
 Free models automatically use the compact `free` profile. Set `EXELYN_FREE_PROFILE=0` to disable it.
 
@@ -168,7 +177,7 @@ OLLAMA_NUM_CTX=4096
 
 On small machines, lower `OLLAMA_NUM_CTX` to `2048` and `OLLAMA_NUM_PREDICT` to `512`. Set `OLLAMA_THINK=0` for models such as Qwen 3 that otherwise spend the whole step budget on reasoning.
 
-API keys are read from the environment. `.env` is gitignored and credentials are redacted from logs and transcripts.
+API keys are stored in `~/.exelyn/providers.json` (mode `0600`) or read from the environment as a fallback. `.env` is gitignored and credentials are redacted from logs and transcripts.
 
 ## Commands
 
@@ -201,7 +210,13 @@ Type `/help` for the full command list and shortcuts. The most used commands:
 | `/cron` | Cron expressions with timezone and history |
 | `/batch` | Local batch runs with bounded concurrency |
 | `/trajectory` | Inspect, export, and compress local traces |
-| `/setup` · `/provider` · `/model` | Reconfigure provider and model |
+| `/setup` · `/provider` · `/model` | Provider Hub, key vault, OAuth, and model selection |
+| `/models` | List every model, free models first |
+| `/auth <id>` | OAuth device/PKCE flow or automatic GitHub CLI token |
+| `/compare <prompt>` | Compare free models by output and latency |
+| `/prompt` | Local prompt library with variables |
+| `/lsp` · `/browser` · `/index` | Diagnostics, browser automation, and repo symbol index |
+| `/ci` · `/security` | Generate CI workflow and audit the workspace |
 | `/quota` | Show daily provider usage |
 | `/daemon` · `/crew-daemon` | Background task and crew queues |
 | `/gateway` | Telegram or WhatsApp gateway control |
@@ -281,9 +296,16 @@ Common environment variables:
 
 | Variable | Description |
 | --- | --- |
-| `AI_PROVIDER` | Active provider: `nvidia`, `groq`, `openrouter`, `gemini`, `openai`, `ollama`, or `local` |
+| `AI_PROVIDER` | Active provider: `nvidia`, `groq`, `openrouter`, `gemini`, `github`, `mistral`, `cerebras`, `huggingface`, `openai`, `ollama`, `local`, or `custom` |
 | `EXELYN_MODEL` | Model for the active provider |
 | `MODEL_<ROLE>` | Override a role model, for example `MODEL_BUILDER` |
+| `EXELYN_FREE_ONLY` | Default `1`; keep provider fallback on free-tier providers |
+| `EXELYN_ALLOW_PAID` | Set `1` only when you want paid models and paid fallback |
+| `EXELYN_REQUEST_TIMEOUT_MS` | Per-provider request timeout; default `30000` |
+| `EXELYN_PROVIDER_RETRIES` | Retries per provider request; default `2` |
+| `EXELYN_FALLBACK_DEADLINE_MS` | Total fallback deadline; default `45000` |
+| `EXELYN_AUTO_TOTAL_TIMEOUT_MS` | Total timeout for the `exelyn-auto/free` model chain |
+| `EXELYN_JUDGE_TIMEOUT_MS` | Independent final-answer judge timeout; default `5000` |
 | `EXELYN_FREE_PROFILE` | Set `0` to disable the compact free-model profile |
 | `EXELYN_QUOTA_<PROVIDER>` | Daily request limit; `0` means unlimited |
 | `EXELYN_TURN_TIMEOUT_MS` | Turn timeout; `0` disables it |
@@ -326,10 +348,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v2.1.0):
+To pin a release instead (example: v2.2.0):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.1.0/install-v2.1.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.2.0/install-v2.2.0.sh | bash
 ```
 
 For a Git checkout:
@@ -377,7 +399,8 @@ The agent loop is deliberate: observe, plan, act, verify, then continue. Tool ca
 
 ## Security
 
-- API keys are read from the environment and redacted from logs and transcripts.
+- API keys are stored in a local vault with `0600` permissions, or read from the environment as a fallback.
+- Keys are redacted from logs and transcripts.
 - `.env` is gitignored.
 - Write and command execution can require approval.
 - Command execution can use a Docker sandbox; otherwise it falls back to a scrubbed host process.
