@@ -6,6 +6,22 @@ const { debugEnabled } = require('../utils/debug');
 
 const MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 const MAX_TOKENS = 2048;
+const REASONING_TOKENS = 4096;
+
+function needsReasoningBudget(model) {
+  return /reasoning|omni|(?:^|[-/])vl(?:$|[-/])|super-vl/i.test(String(model || ''));
+}
+
+function tokenBudget(model, requested) {
+  const value = Math.max(1, Number(requested) || MAX_TOKENS);
+  return needsReasoningBudget(model) ? Math.max(value, REASONING_TOKENS) : value;
+}
+
+function shouldFallbackModel(err) {
+  return /respons stream kosong|reasoning kehabisan token|finish_reason=length|HTTP (?:400|404|422)|model.*(?:not found|unsupported|invalid)/i.test(
+    String(err && err.message ? err.message : err)
+  );
+}
 const MAX_RETRY = 2;
 const RETRY_DELAY = 500;
 const TIMEOUT_MS = Math.max(5000, Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 20000);
@@ -28,7 +44,7 @@ function buildPayload(model, options = {}, stream = false) {
           { role: 'user', content: options.prompt || '' },
         ]
         : [{ role: 'user', content: options.prompt || '' }],
-    max_tokens: options.maxTokens || 1024,
+    max_tokens: tokenBudget(model, options.maxTokens || 1024),
     temperature: options.temperature ?? 0.7,
     stream: Boolean(stream),
   };
@@ -54,7 +70,7 @@ async function callOnce(prompt, options = {}) {
   const body = JSON.stringify({
     model: options.model || MODEL,
     messages,
-    max_tokens: options.maxTokens || MAX_TOKENS,
+    max_tokens: tokenBudget(options.model || MODEL, options.maxTokens || MAX_TOKENS),
     temperature: options.temperature ?? 0.7,
     stream: false,
   });
@@ -218,7 +234,7 @@ async function stream(prompt, options = {}, onToken) {
   const body = JSON.stringify({
     model: options.model || MODEL,
     messages,
-    max_tokens: options.maxTokens || 1024,
+    max_tokens: tokenBudget(options.model || MODEL, options.maxTokens || 1024),
     temperature: options.temperature ?? 0.7,
     stream: true,
   });
@@ -248,7 +264,8 @@ async function stream(prompt, options = {}, onToken) {
             const data = trimmed.slice(5).trim();
             if (data === '[DONE]') continue;
             try {
-              const token = JSON.parse(data).choices?.[0]?.delta?.content || '';
+              const delta = JSON.parse(data).choices?.[0]?.delta || {};
+              const token = delta.content || delta.reasoning_content || delta.reasoning || '';
               if (token) {
                 fullText += token;
                 if (onToken) onToken(token);
@@ -256,7 +273,17 @@ async function stream(prompt, options = {}, onToken) {
             } catch {}
           }
         });
-        res.on('end', () => resolve(fullText.trim()));
+        res.on('end', () => {
+          if (res.statusCode < 200 || res.statusCode >= 300) {
+            reject(new Error(`NVIDIA HTTP ${res.statusCode}: ${redactSecrets(fullText).slice(0, 240)}`));
+            return;
+          }
+          if (!fullText.trim()) {
+            reject(new Error('NVIDIA: respons stream kosong'));
+            return;
+          }
+          resolve(fullText.trim());
+        });
         res.on('error', reject);
       }
     );
@@ -273,19 +300,46 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) throw new Error('NVIDIA_API_KEY belum di-set di .env');
 
-  const payload = buildPayload(options.model || MODEL, { ...options, messages }, true);
-  const result = await require('./chat_stream').chatStream({
-    hostname: 'integrate.api.nvidia.com',
-    path: '/v1/chat/completions',
-    headers: { Authorization: `Bearer ${apiKey}` },
-    payload,
-    onDelta,
-    timeoutMs: Math.min(
-      Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 20000,
-      120000
-    ),
-  });
-  return { ...result, model: payload.model };
+  const requested = options.model || MODEL;
+  const models = [requested, MODEL, 'nvidia/nemotron-3.5-bolt-e4b', 'nvidia/nemotron-3-ultra-550b-a55b']
+    .filter((model, index, list) => list.indexOf(model) === index);
+  let lastError;
+  for (let index = 0; index < models.length; index++) {
+    const model = models[index];
+    const payload = buildPayload(model, { ...options, messages }, true);
+    try {
+      const result = await require('./chat_stream').chatStream({
+        hostname: 'integrate.api.nvidia.com',
+        path: '/v1/chat/completions',
+        headers: { Authorization: `Bearer ${apiKey}` },
+        payload,
+        onDelta,
+        timeoutMs: Math.min(
+          Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 20000,
+          120000
+        ),
+      });
+      return { ...result, model: payload.model };
+    } catch (err) {
+      lastError = err;
+      if (shouldFallbackModel(err)) {
+        if (typeof onReset === 'function') {
+          try { onReset(); } catch {}
+        }
+        try {
+          const result = await module.exports.chat(messages, { ...options, model });
+          if (result.content && typeof onDelta === 'function') {
+            try { onDelta(result.content); } catch {}
+          }
+          return result;
+        } catch (chatError) {
+          lastError = chatError;
+        }
+      }
+      if (index === models.length - 1 || !shouldFallbackModel(err)) break;
+    }
+  }
+  throw lastError;
 }
 
 module.exports = { call, stream, chat, chatStream };

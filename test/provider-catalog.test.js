@@ -90,7 +90,7 @@ test('NVIDIA pinned models lead the free tool-capable list', () => {
     { id: 'nvidia/nemotron-3.5-bolt-e4b', provider: 'nvidia', free: true, tools: true, context: 0, active: true },
     { id: 'nvidia/nemotron-3-ultra-550b-a55b', provider: 'nvidia', free: true, tools: true, context: 0, active: true },
     { id: 'nvidia/nemotron-3.5-super-vl-120b-a12b', provider: 'nvidia', free: true, tools: true, context: 0, active: true },
-    { id: 'meta/llama-3.3-70b-instruct', provider: 'nvidia', free: true, tools: true, context: 0, active: true },
+    { id: 'nvidia/nemotron-3-ultra-550b-a55b', provider: 'nvidia', free: true, tools: true, context: 0, active: true },
   ]);
   assert.deepEqual(sorted.slice(0, 2).map((model) => model.id), [
     'nvidia/nemotron-3.5-lightning-30b-a3b',

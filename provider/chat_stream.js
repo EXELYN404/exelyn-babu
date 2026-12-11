@@ -30,7 +30,26 @@ function errorMessage(status, raw) {
 function createAccumulator(onDelta) {
   let buffer = '';
   let content = '';
+  let reasoning = '';
+  let finishReason = null;
   const toolCalls = [];
+
+  const handleChoice = (choice) => {
+    if (!choice || typeof choice !== 'object') return;
+    if (choice.finish_reason) finishReason = choice.finish_reason;
+    const delta = choice.delta || choice.message || {};
+    if (delta.content) {
+      content += delta.content;
+      if (typeof onDelta === 'function') {
+        try {
+          onDelta(delta.content);
+        } catch {}
+      }
+    }
+    const reasoningDelta = delta.reasoning_content ?? delta.reasoning ?? '';
+    if (reasoningDelta) reasoning += reasoningDelta;
+    if (delta.tool_calls) mergeToolCalls(toolCalls, delta.tool_calls);
+  };
 
   const handleLine = (line) => {
     const trimmed = String(line || '').trim();
@@ -43,16 +62,7 @@ function createAccumulator(onDelta) {
     } catch {
       return;
     }
-    const delta = json.choices?.[0]?.delta || {};
-    if (delta.content) {
-      content += delta.content;
-      if (typeof onDelta === 'function') {
-        try {
-          onDelta(delta.content);
-        } catch {}
-      }
-    }
-    if (delta.tool_calls) mergeToolCalls(toolCalls, delta.tool_calls);
+    handleChoice(json.choices?.[0]);
   };
 
   return {
@@ -69,10 +79,25 @@ function createAccumulator(onDelta) {
       }
       return {
         content: content || null,
+        reasoning_content: reasoning || null,
+        finish_reason: finishReason,
         tool_calls: toolCalls,
-        message: { content: content || null, tool_calls: toolCalls },
+        message: { content: content || null, reasoning_content: reasoning || null, tool_calls: toolCalls },
       };
     },
+  };
+}
+
+function parseCompletionJson(raw) {
+  const json = JSON.parse(raw);
+  const choice = json.choices?.[0] || {};
+  const message = choice.message || {};
+  return {
+    content: message.content || null,
+    reasoning_content: message.reasoning_content || message.reasoning || null,
+    finish_reason: choice.finish_reason || null,
+    tool_calls: Array.isArray(message.tool_calls) ? message.tool_calls : [],
+    message,
   };
 }
 
@@ -130,9 +155,15 @@ function chatStream(options = {}) {
             finish(reject, new Error(errorMessage(status, raw)));
             return;
           }
-          const result = acc.finish();
+          let result = acc.finish();
+          if (!result.content && !result.tool_calls.length && raw.trim().startsWith('{')) {
+            try {
+              result = parseCompletionJson(raw);
+            } catch {}
+          }
           if (!result.content && !result.tool_calls.length) {
-            finish(reject, new Error('Respons stream kosong'));
+            const suffix = result.finish_reason === 'length' ? ' (reasoning kehabisan token)' : '';
+            finish(reject, new Error(`Respons stream kosong${suffix}`));
             return;
           }
           finish(resolve, result);
