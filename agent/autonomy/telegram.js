@@ -6,7 +6,9 @@ const https = require('https');
 const store = require('./store');
 
 const ROOT = path.resolve(__dirname, '../..');
-const ENV_FILE = path.join(ROOT, '.env');
+const ENV_FILE = process.env.EXELYN_ENV_FILE
+  ? path.resolve(process.env.EXELYN_ENV_FILE)
+  : path.join(ROOT, '.env');
 
 function readEnvFile() {
   const values = {};

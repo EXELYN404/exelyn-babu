@@ -8,6 +8,7 @@ const path = require('path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-autonomy-'));
 process.env.EXELYN_AUTONOMY_DIR = path.join(tmp, 'state');
+process.env.EXELYN_ENV_FILE = path.join(tmp, 'missing.env');
 delete process.env.TELEGRAM_BOT_TOKEN;
 delete process.env.TELEGRAM_CHAT_ID;
 delete process.env.TELEGRAM_ALLOWED_CHAT_IDS;

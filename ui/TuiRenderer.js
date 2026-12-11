@@ -11,6 +11,8 @@ const {
 } = require('../tui/text');
 
 const ACCENT = '┃';
+const MAX_BLOCK_LINES = Math.max(200, Number(process.env.EXELYN_TUI_BLOCK_LINES) || 2000);
+const MAX_BLOCK_LINE_CHARS = Math.max(400, Number(process.env.EXELYN_TUI_BLOCK_LINE_CHARS) || 4000);
 
 // The TUI uses 256-color ANSI so it survives older Termux terminals while
 // still giving each block a distinct surface. The surfaces and accents follow
@@ -70,16 +72,27 @@ function renderBlock(options) {
   const inner = blockInnerWidth(width);
   const lines = [];
   if (label || meta) lines.push(blockLine(meta ? compose(label, meta, inner) : label, width, bg, accent));
-  for (const raw of bodyLines) {
-    for (const line of wrapStyled(raw, inner)) lines.push(blockLine(line, width, bg, accent));
+  const body = Array.isArray(bodyLines) ? bodyLines : [];
+  for (let index = 0; index < body.length; index += 1) {
+    if (lines.length >= MAX_BLOCK_LINES) {
+      lines.push(blockLine(c.faint(`… ${body.length - index} baris lagi`), width, bg, accent));
+      break;
+    }
+    const raw = String(body[index] == null ? '' : body[index]);
+    const bounded = raw.length > MAX_BLOCK_LINE_CHARS ? truncateAnsi(raw, MAX_BLOCK_LINE_CHARS, '…') : raw;
+    for (const line of wrapStyled(bounded, inner)) {
+      if (lines.length >= MAX_BLOCK_LINES) break;
+      lines.push(blockLine(line, width, bg, accent));
+    }
   }
-  if (bottomMeta) lines.push(blockLine(c.faint(bottomMeta), width, bg, accent));
+  if (bottomMeta) lines.push(blockLine(c.faint(String(bottomMeta).slice(0, MAX_BLOCK_LINE_CHARS)), width, bg, accent));
   return lines;
 }
 
 function compactArgs(raw) {
   const text = String(raw == null ? '' : raw).trim();
   if (!text) return '';
+  if (text.length > 20000) return text.slice(0, 20000).replace(/\s+/g, ' ');
   try {
     const parsed = JSON.parse(text);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -101,6 +114,7 @@ function toolArgs(message) {
   if (message && message.toolArgs && typeof message.toolArgs === 'object') return message.toolArgs;
   const raw = message && message.content;
   if (raw && typeof raw === 'object') return raw;
+  if (String(raw == null ? '' : raw).length > 20000) return {};
   try {
     const parsed = JSON.parse(String(raw == null ? '' : raw));
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -117,13 +131,16 @@ function argValue(args, ...keys) {
   return '';
 }
 
+const MAX_AS_TEXT = 20000;
+
 function asText(value) {
   if (value == null) return '';
-  if (typeof value === 'string') return value;
+  if (typeof value === 'string') return value.length > MAX_AS_TEXT ? `${value.slice(0, MAX_AS_TEXT)}…` : value;
   try {
-    return JSON.stringify(value, null, 2);
+    const text = JSON.stringify(value, null, 2);
+    return text.length > MAX_AS_TEXT ? `${text.slice(0, MAX_AS_TEXT)}…` : text;
   } catch {
-    return String(value);
+    return String(value).slice(0, MAX_AS_TEXT);
   }
 }
 
@@ -229,15 +246,16 @@ function previewBody(message, width, expanded) {
 
   if (name === 'git_diff' && result) {
     lines.push(c.faint('─── diff ───'));
-    const rows = result.split('\n').slice(0, max);
+    const { rows, truncated } = firstLines(result, max);
     for (const row of rows) {
-      const color = row.startsWith('+') && !row.startsWith('+++') ? c.success
-        : row.startsWith('-') && !row.startsWith('---') ? c.error
-          : row.startsWith('@@') ? c.brand : c.muted;
-      const wrapped = wrapText(stripAnsi(row), width, { preserveWhitespace: true });
+      const text = row.length > MAX_BLOCK_LINE_CHARS ? `${row.slice(0, MAX_BLOCK_LINE_CHARS)}…` : row;
+      const color = text.startsWith('+') && !text.startsWith('+++') ? c.success
+        : text.startsWith('-') && !text.startsWith('---') ? c.error
+          : text.startsWith('@@') ? c.brand : c.muted;
+      const wrapped = wrapText(stripAnsi(text), width, { preserveWhitespace: true });
       for (const chunk of wrapped) lines.push(color(chunk));
     }
-    if (result.split('\n').length > max) lines.push(c.faint('… diff dipotong'));
+    if (truncated) lines.push(c.faint('… diff dipotong'));
     return lines;
   }
 
@@ -306,7 +324,7 @@ function renderToolCard(message, width, state = {}) {
   }
   const result = String(message.result || '').trim();
   const bottomMeta = hasPreview && result && !['run_command', 'run_script', 'read_file', 'read_json', 'head_file', 'tail_file', 'git_diff'].includes(message.name)
-    ? c.faint(result.split('\n')[0].slice(0, 180))
+    ? c.faint(firstLines(result, 1).rows[0].slice(0, 180))
     : '';
   return renderBlock({ width, accent, bg: colors.block, label, bodyLines, bottomMeta });
 }

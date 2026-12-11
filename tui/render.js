@@ -399,19 +399,34 @@ function renderDiffCard(message) {
   const lines = [
     `${approvalBadge(status)} ${c.faint(`+${diff.added} · -${diff.removed}`)}`,
   ];
+  let shown = 0;
+  let hidden = 0;
+  let hunkCount = 0;
   for (const hunk of diff.hunks) {
+    if (hunkCount >= MAX_DIFF_HUNKS || shown >= MAX_DIFF_CARD_LINES) {
+      hidden += hunk.lines.length;
+      continue;
+    }
+    hunkCount += 1;
     const isSelected = selected.has(hunk.index);
     const active = approval.index === hunk.index;
     const marker = isSelected ? c.success(glyphs.ok) : c.faint('·');
     const label = active ? c.inverseText(` hunk ${hunk.index + 1} `) : c.brand(`hunk ${hunk.index + 1}`);
     lines.push(`${marker} ${label} ${c.faint(`-${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines}`)}`);
     for (const line of hunk.lines) {
-      if (line.type === '+') lines.push(c.success(`+${line.text}`));
-      else if (line.type === '-') lines.push(c.error(`-${line.text}`));
-      else lines.push(c.faint(` ${line.text}`));
+      if (shown >= MAX_DIFF_CARD_LINES) {
+        hidden += 1;
+        continue;
+      }
+      const text = clipRenderLine(line.text, MAX_DIFF_LINE_CHARS);
+      if (line.type === '+') lines.push(c.success(`+${text}`));
+      else if (line.type === '-') lines.push(c.error(`-${text}`));
+      else lines.push(c.faint(` ${text}`));
+      shown += 1;
     }
     lines.push('');
   }
+  if (hidden) lines.push(c.faint(`… ${hidden} baris diff disembunyikan`));
   if (status === 'pending') lines.push(c.faint('pilih hunk di popup · Enter terapkan · r tolak'));
   return lines;
 }
@@ -420,21 +435,23 @@ function renderPlanReviewCard(message) {
   const approval = message.approval || {};
   const status = approval.status || 'pending';
   const steps = Array.isArray(message.steps) ? message.steps : [];
-  return [
+  const shown = steps.slice(0, 80);
+  const lines = [
     `${approvalBadge(status, 'menunggu persetujuan', 'disetujui', 'ditolak')} ${c.faint(`${steps.length} langkah`)}`,
     '',
-    ...steps.map((step, index) => `${c.brand(String(index + 1).padStart(2, '0'))} ${c.text(step)}`),
-    '',
-    c.faint(status === 'pending' ? 'setujui di popup · a build · r tolak' : status === 'approved' ? 'disetujui · build dimulai' : 'rencana ditolak'),
+    ...shown.map((step, index) => `${c.brand(String(index + 1).padStart(2, '0'))} ${c.text(clipRenderLine(step))}`),
   ];
+  if (steps.length > shown.length) lines.push(c.faint(`… ${steps.length - shown.length} langkah lagi`));
+  lines.push('', c.faint(status === 'pending' ? 'setujui di popup · a build · r tolak' : status === 'approved' ? 'disetujui · build dimulai' : 'rencana ditolak'));
+  return lines;
 }
 
 function renderApprovalCard(message) {
   const approval = message.approval || {};
   const status = approval.status || 'approved';
   const lines = [`${approvalBadge(status, 'menunggu izin', 'diizinkan', 'ditolak')} ${c.faint(message.risk || 'write')}`];
-  if (message.content) lines.push(c.faint(String(message.content)));
-  if (message.description) lines.push(c.muted(String(message.description)));
+  if (message.content) lines.push(c.faint(clipRenderLine(message.content)));
+  if (message.description) lines.push(c.muted(clipRenderLine(message.description)));
   if (status === 'pending') lines.push(c.faint(message.risk === 'outside' ? 'pilih di popup · y izinkan · n tolak' : 'pilih di popup · y izinkan · a selalu · n tolak'));
   return lines;
 }
@@ -444,6 +461,24 @@ const MAX_STREAM_RENDER_CHARS = Math.min(
   MAX_RENDER_CHARS,
   Math.max(4000, Number(process.env.EXELYN_TUI_STREAM_CHARS) || 16000)
 );
+const MAX_CARD_LINES = Math.max(200, Number(process.env.EXELYN_TUI_CARD_LINES) || 1200);
+const MAX_CARD_LINE_CHARS = Math.max(400, Number(process.env.EXELYN_TUI_CARD_LINE_CHARS) || 4000);
+const MAX_DIFF_CARD_LINES = Math.max(40, Number(process.env.EXELYN_TUI_DIFF_LINES) || 400);
+const MAX_DIFF_HUNKS = Math.max(4, Number(process.env.EXELYN_TUI_DIFF_HUNKS) || 80);
+const MAX_DIFF_LINE_CHARS = Math.max(200, Number(process.env.EXELYN_TUI_DIFF_LINE_CHARS) || 2000);
+const MAX_OVERLAY_LINES = Math.max(200, Number(process.env.EXELYN_TUI_OVERLAY_LINES) || 2000);
+const MAX_OVERLAY_LINE_CHARS = Math.max(400, Number(process.env.EXELYN_TUI_OVERLAY_LINE_CHARS) || 4000);
+
+function clipRenderLine(value, limit = MAX_CARD_LINE_CHARS) {
+  const text = String(value == null ? '' : value);
+  return text.length > limit ? truncateAnsi(text, limit, '…') : text;
+}
+
+function boundedLines(lines, limit = MAX_CARD_LINES, label = 'baris') {
+  const list = Array.isArray(lines) ? lines : [];
+  if (list.length <= limit) return list;
+  return [...list.slice(0, limit), c.faint(`… ${list.length - limit} ${label} lagi`)];
+}
 
 function boundedRenderText(value, streaming) {
   const text = String(value == null ? '' : value);
@@ -470,7 +505,7 @@ function renderMessage(message, width, state) {
   const innerWidth = TuiRenderer.blockInnerWidth(width);
   const time = message.ts ? formatTime(message.ts) : '';
   const displayContent = ['assistant', 'user', 'system', 'error', 'blocked', 'plan', 'diff', 'plan-review'].includes(message.role)
-    ? boundedRenderText(stripSystemPromptLeak(message.content || ''), message.streaming)
+    ? stripSystemPromptLeak(boundedRenderText(message.content || '', message.streaming))
     : message.content;
   let bodyLines;
 
@@ -489,12 +524,13 @@ function renderMessage(message, width, state) {
   } else if (message.role === 'diff') {
     bodyLines = message.diff
       ? renderDiffCard(message)
-      : String(displayContent || '').split('\n').map((line) => {
-        if (line.startsWith('+++') || line.startsWith('---')) return c.brand(line);
-        if (line.startsWith('@@')) return c.faint(line);
-        if (line.startsWith('+')) return c.success(line);
-        if (line.startsWith('-')) return c.error(line);
-        return c.muted(line);
+      : boundedLines(String(displayContent || '').split('\n'), MAX_DIFF_CARD_LINES).map((line) => {
+        const text = clipRenderLine(line, MAX_DIFF_LINE_CHARS);
+        if (text.startsWith('+++') || text.startsWith('---')) return c.brand(text);
+        if (text.startsWith('@@')) return c.faint(text);
+        if (text.startsWith('+')) return c.success(text);
+        if (text.startsWith('-')) return c.error(text);
+        return c.muted(text);
       });
   } else if (message.role === 'approval') {
     bodyLines = renderApprovalCard(message);
@@ -511,6 +547,8 @@ function renderMessage(message, width, state) {
   } else {
     bodyLines = renderMarkdown(displayContent || '', innerWidth);
   }
+
+  bodyLines = boundedLines(bodyLines);
 
   if (message.streaming && state.busy) {
     const cursor = state.spinner % 2 === 0 ? '▌' : ' ';
@@ -602,7 +640,7 @@ function messageCacheKey(message, width, state) {
     message.toolStatus || '',
     message.startedAt || 0,
     message.approval ? `${message.approval.status || ''}|${message.approval.index ?? -1}|${(message.approval.selected || []).join(',')}` : '',
-    message.diff ? `${message.diff.added || 0}|${message.diff.removed || 0}|${(message.diff.hunks || []).length}` : '',
+    message.diff ? `${message.diff.added || 0}|${message.diff.removed || 0}|${(message.diff.hunks || []).length}|${String(message.diff.text || '').length}:${String(message.diff.text || '').slice(-80)}` : '',
     message.content == null ? 0 : `${String(message.content).length}:${String(message.content).slice(-80)}`,
     message.result == null ? 0 : `${String(message.result).length}:${String(message.result).slice(-80)}`,
   ].join('|');
@@ -823,27 +861,33 @@ function overlayBox(state, width, height) {
     content.push('');
     const items = overlay.items || [];
     if (items.length === 0) content.push(c.faint('  tidak ada perintah yang cocok'));
-    items.forEach((item, index) => {
+    items.slice(0, MAX_OVERLAY_LINES).forEach((item, index) => {
       const selected = index === overlay.index;
       const label = selected ? `${c.inverseText(` ${item.name} `)}` : ` ${c.brand(item.name)} `;
       const description = truncateAnsi(item.description || '', Math.max(1, innerWidth - visibleWidth(item.name) - 3));
       content.push(`${selected ? c.brand('▸') : ' '} ${label} ${c.muted(description)}`);
     });
+    if (items.length > MAX_OVERLAY_LINES) content.push(c.faint(`… ${items.length - MAX_OVERLAY_LINES} item lagi`));
   } else if (overlay.body) {
-    for (const line of overlay.body) {
+    const body = Array.isArray(overlay.body) ? overlay.body : [];
+    let index = 0;
+    for (; index < body.length && content.length < MAX_OVERLAY_LINES; index++) {
+      const line = clipRenderLine(body[index], MAX_OVERLAY_LINE_CHARS);
       if (visibleWidth(line) <= innerWidth) content.push(line);
-      else content.push(...wrapStyledLine(line, innerWidth));
+      else content.push(...wrapStyledLine(line, innerWidth).slice(0, MAX_OVERLAY_LINES - content.length));
     }
+    if (index < body.length) content.push(c.faint(`… ${body.length - index} baris lagi`));
   } else if (overlay.items) {
     const items = overlay.items;
     if (!items.length) content.push(c.faint('  tidak ada pilihan'));
-    items.forEach((item, index) => {
+    items.slice(0, MAX_OVERLAY_LINES).forEach((item, index) => {
       const selected = index === overlay.index;
       const marker = item.active ? c.success(glyphs.dot) : selected ? c.brand(glyphs.arrow) : ' ';
       const label = selected ? c.inverseText(` ${item.label} `) : c.text(item.label);
       const description = item.description ? c.muted(`  ${truncateAnsi(item.description, Math.max(1, innerWidth - visibleWidth(item.label) - 4))}`) : '';
       content.push(`${marker} ${label}${description}`);
     });
+    if (items.length > MAX_OVERLAY_LINES) content.push(c.faint(`… ${items.length - MAX_OVERLAY_LINES} item lagi`));
   }
 
   const title = overlay.title || 'Panel';

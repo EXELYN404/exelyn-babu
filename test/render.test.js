@@ -597,3 +597,36 @@ test('long streaming answers render only a bounded tail', () => {
   assert.match(plain, /line-3999/);
   assert.doesNotMatch(plain, /line-0 = 0/);
 });
+
+test('very large diff cards render a bounded preview', () => {
+  const review = require('../agent/diff').unified(
+    Array.from({ length: 10000 }, (_, index) => `line ${index} ${'x'.repeat(40)}`).join('\n'),
+    Array.from({ length: 10000 }, (_, index) => `line ${index} ${index % 100 === 0 ? 'CHANGED' : 'x'.repeat(40)}`).join('\n'),
+    { file: 'big.txt' }
+  );
+  const state = baseState({
+    messages: [{
+      role: 'diff',
+      name: 'big.txt',
+      diff: review,
+      summary: `+${review.added} · -${review.removed}`,
+      approval: { status: 'pending', selected: review.hunks.map((hunk) => hunk.index), index: 0 },
+      ts: Date.now(),
+    }],
+  });
+  const frame = renderFrame(state, { cols: 100, rows: 32 });
+  assertFrame(frame, 100, 32);
+  assert.match(stripAnsi(frame.lines.join('\n')), /baris diff disembunyikan/);
+});
+
+test('large git_diff tool output is bounded', () => {
+  const TuiRenderer = require('../ui/TuiRenderer');
+  const output = Array.from({ length: 20000 }, (_, index) => `${index % 2 ? '+' : '-'} line ${index} ${'y'.repeat(80)}`).join('\n');
+  const lines = TuiRenderer.renderToolCard(
+    { name: 'git_diff', toolStatus: 'done', result: output, content: '{}', expanded: true },
+    100,
+    { spinner: 0 }
+  );
+  assert.ok(lines.length < 300, `expected bounded lines, got ${lines.length}`);
+  assert.match(stripAnsi(lines.join('\n')), /diff dipotong/);
+});
