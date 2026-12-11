@@ -53,7 +53,7 @@ The installer selects the right package, installs into `~/.local/share/exelyn-ba
 To pin a release instead:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.2.0/install-v2.2.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.3.0/install-v2.3.0.sh | bash
 ```
 
 ### From source
@@ -115,6 +115,15 @@ exelyn-babu --help
 - **Tool-driven coding.** Read, write, edit, search, run commands, inspect Git, browse, and verify changes.
 - **Reviewable edits.** Approve writes and commands, inspect diffs, and restore a turn or checkpoint with `/undo` and `/rollback`.
 - **Project awareness.** Sessions, project maps, working memory, and durable notes keep context across tasks.
+- **Fast repeated turns.** Provider-level response caching reuses exact deterministic prompts for five minutes, and `/cache` reports hit rate, saved characters, and provider-cached tokens.
+- **First-token watchdog.** A streaming provider that sends nothing for 15 seconds is aborted and the next provider takes over, so a dead endpoint no longer costs the full 30–45 second fallback budget.
+- **Semantic repo search.** A local hashed-vector index finds code and docs by meaning, refreshes changed files incrementally, and stays inside `.exelyn/`.
+- **CI and PR autofix.** `/ci watch` reads failed GitHub Actions logs, fixes the cause, pushes, and waits for the next run. `/pr review` reviews a diff; `/pr fix` addresses findings and updates the PR.
+- **Team memory bundles.** `/memory bundle` exports and imports durable memory, user profile, and skills with secret redaction and merge previews.
+- **Security pack.** `/security` scans secrets, dependency advisories, copyleft licenses, large files, and writes a CycloneDX SBOM.
+- **Skill marketplace.** `/hub update`, `/hub rollback`, and `/hub doctor` add snapshots, restore, and safety checks around skill installs.
+- **Session recall.** `/recall` searches old sessions and builds a resume digest with goals, files, tools, and the last answer.
+- **Remote runner.** `/remote-run` submits work to an `exelyn serve` daemon, streams events, and can steer, approve, or cancel it.
 - **Reusable skills.** Save workflows as skills, load them on demand, and keep prompts compact.
 - **Multiple providers.** NVIDIA NIM, Groq, OpenRouter, Gemini, OpenAI, local Ollama, and any OpenAI-compatible local server, with automatic fallback.
 - **Durable autonomy.** Jobs, Kanban cards, delegation, cron schedules, batches, trajectories, recovery, and live steering share one local engine.
@@ -186,7 +195,7 @@ Type `/help` for the full command list and shortcuts. The most used commands:
 | Command | Purpose |
 | --- | --- |
 | `/status` | Provider, model, memory, project, and session status |
-| `/sessions` | List and switch sessions |
+| `/sessions` · `/recall` | List sessions, search history, or resume from a digest |
 | `/project` | Create, select, or inspect projects |
 | `/build` · `/fix` · `/research` | Run a focused workflow |
 | `/plan` | Plan first without executing tools |
@@ -200,8 +209,8 @@ Type `/help` for the full command list and shortcuts. The most used commands:
 | `/benchmark` | Run the fixed suite, compare runs, and check the release gate |
 | `/policy` | Inspect policy rules, run a check, or open the audit log |
 | `/context` · `/compact` | Inspect or reduce the context window |
-| `/memory` · `/profile` | Inspect memory, provenance, decay, and user preferences |
-| `/skills` · `/hub` | List, load, or install skills |
+| `/memory` · `/profile` | Inspect memory, provenance, decay, team bundles, and user preferences |
+| `/skills` · `/hub` | List skills; install, update, rollback, or audit marketplace entries |
 | `/toolsets` · `/toolsearch` | Inspect and search available tools |
 | `/mcp health` | Check MCP server health |
 | `/engine` | Start, stop, or inspect the durable autonomy engine |
@@ -215,8 +224,11 @@ Type `/help` for the full command list and shortcuts. The most used commands:
 | `/auth <id>` | OAuth device/PKCE flow or automatic GitHub CLI token |
 | `/compare <prompt>` | Compare free models by output and latency |
 | `/prompt` | Local prompt library with variables |
-| `/lsp` · `/browser` · `/index` | Diagnostics, browser automation, and repo symbol index |
-| `/ci` · `/security` | Generate CI workflow and audit the workspace |
+| `/lsp` · `/browser` · `/index` | Diagnostics, browser automation, symbol index, and semantic search |
+| `/ci` · `/security` | Generate CI, watch/autofix runs, and run the security pack |
+| `/pr review` · `/pr fix` | Review a pull request or address its findings |
+| `/cache` | Inspect or clear tool and prompt caches |
+| `/remote-run` | Submit, wait, steer, or cancel a task on a remote daemon |
 | `/quota` | Show daily provider usage |
 | `/daemon` · `/crew-daemon` | Background task and crew queues |
 | `/gateway` | Telegram or WhatsApp gateway control |
@@ -302,6 +314,14 @@ Common environment variables:
 | `EXELYN_FREE_ONLY` | Default `1`; keep provider fallback on free-tier providers |
 | `EXELYN_ALLOW_PAID` | Set `1` only when you want paid models and paid fallback |
 | `EXELYN_REQUEST_TIMEOUT_MS` | Per-provider request timeout; default `30000` |
+| `EXELYN_PROMPT_CACHE` | Set `0` to disable exact prompt-response caching; enabled by default |
+| `EXELYN_FIRST_TOKEN_TIMEOUT_MS` | Abort a stream with no first token after this long; default `15000`, `0` disables |
+| `EXELYN_PROMPT_CACHE_TTL_MS` | Prompt cache TTL; default `300000` |
+| `EXELYN_PROMPT_CACHE_ENTRIES` | Maximum prompt cache entries; default `240` |
+| `EXELYN_SEMANTIC_INDEX` | Override the semantic index file path |
+| `EXELYN_SEMANTIC_STALE_MS` | Rebuild semantic index after this age; default `900000` |
+| `EXELYN_GITHUB_TOKEN` | Optional GitHub token override for CI and PR features |
+| `EXELYN_REMOTE_URL` | Default URL for `/remote-run` |
 | `EXELYN_PROVIDER_RETRIES` | Retries per provider request; default `2` |
 | `EXELYN_FALLBACK_DEADLINE_MS` | Total fallback deadline; default `45000` |
 | `EXELYN_AUTO_TOTAL_TIMEOUT_MS` | Total timeout for the `exelyn-auto/free` model chain |
@@ -348,10 +368,10 @@ The stable installer always points at the newest release:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 ```
 
-To pin a release instead (example: v2.2.0):
+To pin a release instead (example: v2.3.0):
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.2.0/install-v2.2.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.3.0/install-v2.3.0.sh | bash
 ```
 
 For a Git checkout:

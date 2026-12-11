@@ -36,6 +36,8 @@ mcp.json
 
 # Generated code intelligence and traces
 .exelyn/repo-map*.json
+.exelyn/semantic/
+.exelyn/sbom.json
 memory/traces/
 memory/screenshots/
 

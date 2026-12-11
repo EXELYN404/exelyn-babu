@@ -1659,7 +1659,8 @@ class App {
   }
 
   runMemory(args = '') {
-    const action = String(args || '').trim().split(/\s+/).filter(Boolean)[0] || '';
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || '').toLowerCase();
     if (!action) return this.openBody('Memory', this.memoryBody());
     const provenance = require('../utils/memory_provenance');
     if (action === 'doctor' || action === 'provenance') {
@@ -1675,7 +1676,110 @@ class App {
       this.addMessage({ role: 'system', content: `Memory prune: ${result.removed} entri dihapus.` });
       return this.render();
     }
-    return this.showToast('Pakai: /memory doctor|provenance|backfill|prune [low]', 'warn');
+    if (action === 'bundle') {
+      const bundle = require('../agent/memory_bundle');
+      const op = (parts.shift() || 'export').toLowerCase();
+      const file = parts.shift() || '';
+      if (!file) return this.showToast('Pakai: /memory bundle export|import|inspect <file>', 'warn');
+      try {
+        if (op === 'export') {
+          const result = bundle.writeBundle(file, { includeSkills: !parts.includes('--no-skills') });
+          this.addMessage({ role: 'system', content: `Bundle dibuat: ${result.file} (${result.skills} skill, ${result.bytes} byte)` });
+          return this.render();
+        }
+        if (op === 'inspect') {
+          const result = bundle.inspect(file);
+          return this.openBody('Memory bundle', bundle.format({ ok: true, preview: result, file: result.file }).split('\n'), 'esc tutup');
+        }
+        if (op === 'import') {
+          const result = bundle.importBundle(file, { apply: parts.includes('--apply'), merge: !parts.includes('--replace'), skills: !parts.includes('--no-skills') });
+          return this.openBody('Memory bundle', bundle.format(result).split('\n'), 'esc tutup');
+        }
+      } catch (err) {
+        return this.showToast(`Bundle gagal: ${err.message}`, 'error');
+      }
+      return this.showToast('Pakai: /memory bundle export|import|inspect <file>', 'warn');
+    }
+    return this.showToast('Pakai: /memory doctor|provenance|backfill|prune [low]|bundle export|import|inspect <file>', 'warn');
+  }
+
+  async runRemoteRun(args = '') {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || 'submit').toLowerCase();
+    const remote = require('../agent/remote_runner');
+    const url = this.optionValue(parts, '--url');
+    if (action === 'submit' || action === 'run') {
+      const task = parts.filter((part) => part !== '--url' && part !== url).join(' ').trim();
+      if (!task) return this.showToast('Pakai: /remote-run submit <task> [--url http://host:4096]', 'warn');
+      return this.withBusy('mengirim task ke remote', async () => {
+        const started = await remote.submit(task, { url, workspace: this.currentWorkspace(), approvalMode: 'auto' });
+        if (!started.ok) return this.addMessage({ role: 'error', content: `Remote gagal: ${started.error || 'unknown'}` });
+        this.addMessage({ role: 'system', content: `Remote session: ${started.session.id} · ${started.url}` });
+        const waited = await remote.wait(started.session.id, {
+          url,
+          onEvent: (event) => {
+            if (event.type === 'tool_start') this.showToast(`Remote: ${event.tool || 'tool'}`, 'info', 2000);
+          },
+        });
+        this.addMessage({ role: waited.ok ? 'system' : 'error', content: remote.format(waited) });
+      });
+    }
+    if (action === 'status' || action === 'wait') {
+      const id = parts.shift();
+      if (!id) return this.showToast(`Pakai: /remote-run ${action} <session-id>`, 'warn');
+      if (action === 'status') {
+        return this.withBusy('mengambil status remote', async () => {
+          const result = await remote.status(id, { url });
+          this.addMessage({ role: 'system', content: remote.format(result) });
+        });
+      }
+      return this.withBusy('menunggu remote', async () => {
+        const result = await remote.wait(id, { url });
+        this.addMessage({ role: result.ok ? 'system' : 'error', content: remote.format(result) });
+      });
+    }
+    if (action === 'cancel' || action === 'steer' || action === 'approve') {
+      const id = parts.shift();
+      if (!id) return this.showToast(`Pakai: /remote-run ${action} <session-id> [pesan]`, 'warn');
+      const result = action === 'cancel'
+        ? await remote.cancel(id, { url })
+        : action === 'steer'
+          ? await remote.steer(id, parts.join(' '), { url })
+          : await remote.approve(id, parts.shift(), parts.shift() || 'approve', { url });
+      return this.showToast(result?.ok === false ? `Remote gagal: ${result.error || 'unknown'}` : `Remote ${action}: ${id}`, result?.ok === false ? 'warn' : 'success');
+    }
+    return this.showToast('Pakai: /remote-run [submit <task>|status <id>|wait <id>|cancel <id>|steer <id> <pesan>]', 'warn');
+  }
+
+  runRecall(args = '') {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts[0] || '').toLowerCase();
+    const index = require('../agent/session_index');
+    if (action === 'digest' || action === 'resume') {
+      const id = parts[1];
+      if (!id) return this.showToast(`Pakai: /recall ${action} <session-id>`, 'warn');
+      if (action === 'resume') {
+        const resumed = index.resumePrompt(id);
+        if (!resumed.ok) return this.showToast(resumed.error, 'warn');
+        this.addMessage({ role: 'system', content: index.formatDigest(resumed) });
+        this.editor.setText(resumed.prompt);
+        this.state.input = { text: resumed.prompt, cursor: resumed.prompt.length };
+        this.dirty = true;
+        this.showToast('Digest dimuat ke input; tekan Enter untuk melanjutkan', 'success', 5000);
+        return this.render();
+      }
+      return this.openBody('Session digest', index.formatDigest(index.digest(id)).split('\n'), 'esc tutup');
+    }
+    const query = parts.join(' ');
+    if (!query) return this.showToast('Pakai: /recall <query>|digest <id>|resume <id>', 'warn');
+    const result = index.search(query, { limit: 12 });
+    return this.openBody(`Recall · ${query}`, result.results.length
+      ? result.results.flatMap((item) => [
+        `${c.brand(item.title)} ${c.faint(`${item.sessionId} · ${item.role}`)}`,
+        c.muted(item.snippet),
+        '',
+      ])
+      : [c.faint('Tidak ada sesi yang cocok.')]);
   }
 
   runUndo(args = '') {
@@ -1748,18 +1852,53 @@ class App {
     this.render();
   }
 
-  runPr(args = '') {
+  async runPr(args = '') {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts[0] || '').toLowerCase();
+    const cwd = this.workspace || process.cwd();
+    if (action === 'review' || action === 'fix') {
+      const number = Number(parts[1]) || 0;
+      const post = parts.includes('--post');
+      const review = require('../agent/pr_review');
+      if (action === 'review') {
+        await this.withBusy('review pull request', async () => {
+          const result = await review.review({ cwd, number, post });
+          this.addMessage({ role: result.ok ? 'system' : 'error', content: review.format(result) });
+          if (result.ok && !post) this.showToast('Tambahkan --post untuk publikasi review', 'info', 5000);
+        });
+        return;
+      }
+      await this.withBusy('memperbaiki pull request', async () => {
+        const result = await review.fix({
+          cwd,
+          number,
+          fix: async ({ pr, review: inspected }) => {
+            const prompt = [
+              `Perbaiki pull request #${pr.number}: ${pr.title || ''}`,
+              inspected ? review.format(inspected) : '',
+              'Alamatkan temuan review, jalankan test yang relevan, dan jangan commit atau push. Proses luar akan melakukan commit dan push setelah perubahan siap.',
+            ].filter(Boolean).join('\n\n');
+            const fixed = await require('../orchestrator').run(prompt, {
+              stream: false,
+              approvalMode: 'auto',
+              autoApprove: true,
+              fullAccess: false,
+              maxSteps: 24,
+              workspace: cwd,
+            });
+            return { ok: fixed?.success !== false, output: fixed?.output || '', error: fixed?.error || null };
+          },
+        });
+        this.addMessage({ role: result.ok ? 'system' : 'error', content: result.ok ? `PR #${result.pr?.number || ''} diperbarui.\n${result.push || ''}` : result.error || 'Perbaikan PR gagal.' });
+      });
+      return;
+    }
     const git = require('../agent/git_workflow');
     const draft = /(^|\s)--draft\b/.test(args);
     const title = String(args).replace(/(^|\s)--draft\b/g, '').trim();
-    const info = git.changes({ workspace: this.workspace || process.cwd() });
+    const info = git.changes({ workspace: cwd });
     const body = info.ok && info.stat ? info.stat : 'Dibuat oleh Exelyn Babu.';
-    const result = git.createPr({
-      title,
-      body,
-      draft,
-      workspace: this.workspace || process.cwd(),
-    });
+    const result = git.createPr({ title, body, draft, workspace: cwd });
     if (!result.ok) {
       this.addMessage({ role: 'error', content: result.error });
       return this.render();
@@ -2691,6 +2830,8 @@ class App {
         return this.runEvals(args);
       case 'attach':
         return this.runAttach(args);
+      case 'remote-run':
+        return this.runRemoteRun(args);
       case 'detach':
         return this.detachSession(true);
       case 'queue':
@@ -2747,6 +2888,8 @@ class App {
         return this.openBody('Knowledge base', this.docsBody());
       case 'memory':
         return this.runMemory(args);
+      case 'recall':
+        return this.runRecall(args);
       case 'profile':
         return this.openBody('Profil user', this.profileBody());
       case 'read':
@@ -2827,7 +2970,7 @@ class App {
       case 'ci':
         return this.runCi(args);
       case 'security':
-        return this.runSecurity();
+        return this.runSecurity(args);
       case 'gateway':
         return this.runGateway(args);
       case 'autonomy':
@@ -3074,20 +3217,34 @@ class App {
   async runHub(args) {
     const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
     const action = (parts.shift() || '').toLowerCase();
-    if (action === 'install') {
+    const marketplace = require('../agent/marketplace');
+    if (action === 'install' || action === 'update') {
       const source = parts.join(' ');
-      if (!source) return this.showToast('Pakai: /hub install <id|url>', 'warn');
-      const result = await skills.install(source, { onEvent: (event) => this.handleAgentEvent(event) });
-      if (!result.ok) return this.showToast(result.error, 'error');
-      this.refreshStatus();
-      this.showToast(`Skill terpasang: ${result.skill.name}`, 'success');
-      return this.openBody('Skills Hub', this.hubBody());
+      if (!source) return this.showToast(`Pakai: /hub ${action} <id|url>`, 'warn');
+      return this.withBusy(`${action} skill`, async () => {
+        const result = action === 'install'
+          ? await marketplace.install(source, { onEvent: (event) => this.handleAgentEvent(event) })
+          : await marketplace.update(source, { onEvent: (event) => this.handleAgentEvent(event) });
+        if (!result.ok) return this.showToast(result.error, 'error');
+        this.refreshStatus();
+        this.showToast(`Skill ${action === 'install' ? 'terpasang' : 'diperbarui'}: ${result.skill?.name || source}`, 'success');
+        this.openBody('Skills Marketplace', this.hubBody());
+      });
+    }
+    if (action === 'rollback') {
+      const result = marketplace.rollback(parts[0]);
+      if (!result.ok) return this.showToast(result.error, 'warn');
+      return this.showToast(`Rollback snapshot: ${result.id}`, 'success');
+    }
+    if (action === 'doctor') {
+      const result = marketplace.doctor();
+      return this.openBody('Skills Marketplace', marketplace.format(result).split('\n'), 'esc tutup');
     }
     if (action === 'search') {
-      const items = skills.hubSearch(parts.join(' '));
-      return this.openBody('Skills Hub', items.length ? items.map((entry) => `${c.brand(entry.id)} ${c.muted(entry.description || '')}`) : [c.faint('Tidak ada hasil.')]);
+      const items = marketplace.search(parts.join(' '));
+      return this.openBody('Skills Marketplace', items.length ? items.map((entry) => `${entry.installed ? c.success('[x]') : c.faint('[ ]')} ${c.brand(entry.id)} ${c.muted(entry.description || '')}`) : [c.faint('Tidak ada hasil.')]);
     }
-    return this.openBody('Skills Hub', this.hubBody());
+    return this.openBody('Skills Marketplace', this.hubBody());
   }
 
   toolsetsBody() {
@@ -3113,15 +3270,24 @@ class App {
 
   runCache(args) {
     const action = String(args || '').trim().toLowerCase();
+    const promptCache = require('../provider/prompt_cache');
     if (action === 'clear') {
       cache.clear();
-      this.showToast('Cache dibersihkan', 'success');
+      promptCache.clear();
+      this.showToast('Cache tool dan prompt dibersihkan', 'success');
     }
+    const prompt = promptCache.info();
     return this.openBody('Cache', [
-      c.brandBold('CACHE'),
+      c.brandBold('TOOL CACHE'),
       JSON.stringify(cache.stats(), null, 2).split('\n').map((line) => c.text(line)),
       '',
-      c.faint('/cache clear untuk membersihkan'),
+      c.brandBold('PROMPT CACHE'),
+      `${c.faint('enabled')} ${prompt.enabled ? c.success('ya') : c.faint('tidak')}`,
+      `${c.faint('entries')} ${prompt.entries}/${prompt.maxEntries} ${c.faint('· hits')} ${prompt.hits} ${c.faint('· misses')} ${prompt.misses} ${c.faint('· hit rate')} ${Math.round(prompt.hitRate * 100)}%`,
+      `${c.faint('saved chars')} ${prompt.savedChars} ${c.faint('· cached tokens')} ${prompt.cachedTokens}`,
+      `${c.faint('ttl')} ${Math.round(prompt.ttlMs / 1000)}s`,
+      '',
+      c.faint('/cache clear untuk membersihkan keduanya'),
     ].flat());
   }
 
@@ -4129,6 +4295,32 @@ class App {
         ...result.dependents.map((item) => c.muted(`- ${item}`)),
       ]);
     }
+    if (action === 'semantic' || action === 'build') {
+      const semantic = require('../agent/semantic_index');
+      if (action === 'build') {
+        return this.withBusy('membangun semantic index', async () => {
+          const index = semantic.build(ctx);
+          const stats = semantic.stats(ctx);
+          this.openBody('Semantic index', [
+            `${c.faint('root')} ${index.root}`,
+            `${c.faint('files')} ${stats.files} ${c.faint('· chunks')} ${stats.chunks} ${c.faint('· terms')} ${stats.terms}`,
+            `${c.faint('built')} ${stats.builtAt}`,
+            '',
+            c.faint('Index dibuat otomatis saat /index semantic pertama dipakai.'),
+          ], 'esc tutup');
+        });
+      }
+      const query = parts.join(' ');
+      if (!query) return this.showToast('Pakai: /index semantic <query>', 'warn');
+      const result = semantic.search(query, { workspace: ctx.workspace, limit: 10 });
+      return this.openBody(`Semantic · ${query}`, result.results.length
+        ? result.results.flatMap((item) => [
+          `${c.brand(`${item.file}:${item.start}-${item.end}`)} ${c.faint(String(item.score))}`,
+          c.muted(item.snippet),
+          '',
+        ])
+        : [c.faint('Tidak ada hasil semantic.')]);
+    }
     const summary = repoMap.summary(ctx, 80);
     return this.openBody('Repo index', [
       `${c.faint('root')} ${c.text(summary.root)}`,
@@ -4137,14 +4329,48 @@ class App {
       '',
       ...summary.byFile.map((item) => c.muted(`- ${item}`)),
       '',
-      `${c.key('/index search <symbol>')} ${c.faint('·')} ${c.key('/index impact <file>')}`,
+      `${c.key('/index search <symbol>')} ${c.faint('·')} ${c.key('/index semantic <query>')} ${c.faint('·')} ${c.key('/index impact <file>')}`,
     ], 'esc tutup');
   }
 
   async runCi(args = '') {
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || 'init').toLowerCase();
+    const cwd = this.currentWorkspace();
+    const autofix = require('../agent/ci_autofix');
+    if (action === 'status') {
+      return this.withBusy('mengecek CI', async () => {
+        const result = await autofix.status(cwd, { branch: this.optionValue(parts, '--branch') });
+        this.addMessage({ role: result.ok ? 'system' : 'error', content: autofix.format(result) });
+      });
+    }
+    if (action === 'watch') {
+      const branch = this.optionValue(parts, '--branch');
+      const maxAttempts = Number(this.optionValue(parts, '--max')) || 3;
+      return this.withBusy('CI autofix', async () => {
+        const result = await autofix.watch(cwd, {
+          branch,
+          maxAttempts,
+          fix: async ({ run, logs }) => {
+            const prompt = autofix.fixPrompt(run, logs);
+            const fixed = await require('../orchestrator').run(prompt, {
+              stream: false,
+              approvalMode: 'auto',
+              autoApprove: true,
+              fullAccess: false,
+              maxSteps: 24,
+              workspace: cwd,
+            });
+            return { ok: fixed?.success !== false, output: fixed?.output || '', error: fixed?.error || null };
+          },
+        });
+        this.addMessage({ role: result.ok ? 'system' : 'error', content: autofix.format(result) });
+        this.showToast(result.ok ? `CI ${result.status}` : `CI gagal: ${result.error || result.status}`, result.ok ? 'success' : 'warn', 6000);
+      });
+    }
     const ci = require('../agent/ci');
     const force = /--force/i.test(String(args || ''));
-    const result = ci.init(this.currentWorkspace(), { force });
+    const result = ci.init(cwd, { force });
     if (!result.ok) return this.showToast(result.message || 'Gagal membuat workflow', 'error');
     this.showToast(result.created ? `Workflow dibuat: ${result.file}` : result.message, result.created ? 'success' : 'info', 6000);
     this.openBody('CI workflow', [
@@ -4152,18 +4378,30 @@ class App {
       `${c.faint('created')} ${result.created ? c.success('ya') : c.faint('sudah ada')}`,
       '',
       c.muted('Workflow menjalankan npm ci + npm test pada Node 20 dan 22.'),
+      c.faint('Gunakan /ci status atau /ci watch untuk memantau dan memperbaiki CI.'),
     ]);
   }
 
-  async runSecurity() {
-    const janitor = require('../agent/autonomy/janitor');
-    const report = await this.withBusy('audit keamanan', () => janitor.runJanitor({ cwd: this.currentWorkspace(), audit: true }));
+  optionValue(parts, name, fallback = '') {
+    const index = parts.indexOf(name);
+    return index === -1 ? fallback : String(parts[index + 1] || fallback);
+  }
+
+  async runSecurity(args = '') {
+    const security = require('../agent/security_pack');
+    const quick = /--quick\b/.test(args);
+    const report = await this.withBusy('security pack', () => security.scan(this.currentWorkspace(), {
+      audit: !quick,
+      license: true,
+      sbom: !quick,
+      writeSbom: !quick,
+    }));
     if (!report) return;
-    this.openBody('Security audit', [
-      `${c.faint('status')} ${report.status === 'success' ? c.success('bersih') : c.warn('ada temuan')}`,
+    this.openBody('Security pack', [
+      `${c.faint('status')} ${report.ok ? c.success('bersih') : c.warn('perlu tindakan')}`,
       `${c.faint('summary')} ${report.summary}`,
       '',
-      ...String(report.detail || '').split('\n'),
+      ...security.format(report).split('\n'),
     ], 'esc tutup');
   }
 

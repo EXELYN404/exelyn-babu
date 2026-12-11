@@ -6,6 +6,9 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const PROFILE_FILE = path.join(ROOT, 'memory', 'capability-profile.json');
 const TARGET = 500;
+const ENTRY_CACHE_TTL = Math.max(500, Number(process.env.EXELYN_CAPABILITY_CACHE_MS) || 2000);
+let entryCache = null;
+let entryCacheAt = 0;
 
 const PROFILES = {
   full: {
@@ -135,19 +138,23 @@ function estimateToolTokens(tool) {
   return Math.ceil((String(tool.name || '').length + String(tool.description || '').length + String(tool.args || '').length) / 4) + 12;
 }
 
+function allEntries() {
+  if (entryCache && Date.now() - entryCacheAt < ENTRY_CACHE_TTL) return entryCache;
+  entryCache = [...nativeEntries(), ...skillEntries()];
+  entryCacheAt = Date.now();
+  return entryCache;
+}
+
 function list(options = {}) {
   const includeTools = options.includeTools !== false;
   const includeSkills = options.includeSkills !== false;
   const includeMcp = options.includeMcp !== false;
-  const entries = [];
-  if (includeTools) {
-    for (const entry of nativeEntries()) {
-      if (!includeMcp && entry.kind === 'mcp') continue;
-      entries.push(entry);
-    }
-  }
-  if (includeSkills) entries.push(...skillEntries());
-  return entries;
+  return allEntries().filter((entry) => {
+    if (!includeTools && entry.kind !== 'skill') return false;
+    if (!includeSkills && entry.kind === 'skill') return false;
+    if (!includeMcp && entry.kind === 'mcp') return false;
+    return true;
+  });
 }
 
 function terms(query) {
@@ -280,6 +287,11 @@ function stats() {
   };
 }
 
+function invalidate() {
+  entryCache = null;
+  entryCacheAt = 0;
+}
+
 module.exports = {
   ROOT,
   PROFILE_FILE,
@@ -290,6 +302,7 @@ module.exports = {
   activeProfile,
   setProfile: writeProfile,
   list,
+  invalidate,
   search,
   select,
   stats,

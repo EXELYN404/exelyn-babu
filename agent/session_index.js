@@ -189,4 +189,65 @@ function stats() {
   };
 }
 
-module.exports = { DIR, SESSION_DIR, INDEX_FILE, tokenize, buildIndex, ensureIndex, search, format, appendSession, stats };
+
+function sessionFile(id) {
+  return path.join(SESSION_DIR, `${String(id || '').replace(/[^A-Za-z0-9_.-]/g, '')}.json`);
+}
+
+function digest(id) {
+  const session = readJson(sessionFile(id), null);
+  if (!session || !Array.isArray(session.messages)) return { ok: false, error: `Sesi tidak ditemukan: ${id}` };
+  const messages = session.messages;
+  const user = messages.filter((message) => message.role === 'user').map((message) => String(message.content || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const assistant = messages.filter((message) => message.role === 'assistant' && !message.streaming).map((message) => String(message.content || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const tools = messages.filter((message) => message.role === 'tool').map((message) => String(message.name || message.tool || '')).filter(Boolean);
+  const files = new Set();
+  for (const message of messages) {
+    for (const match of String(message.content || '').matchAll(/(?:^|\s)([\w./-]+\.(?:js|jsx|ts|tsx|mjs|cjs|py|go|rs|java|kt|json|md|yml|yaml|sh))/g)) {
+      files.add(match[1].replace(/^[./]+/, ''));
+    }
+  }
+  return {
+    ok: true,
+    id: String(session.id || id),
+    title: String(session.title || 'Sesi'),
+    createdAt: session.createdAt || '',
+    updatedAt: session.updatedAt || '',
+    messageCount: messages.length,
+    goals: user.slice(-6),
+    lastUser: user.at(-1) || '',
+    lastAssistant: assistant.at(-1) || '',
+    tools: Array.from(new Set(tools)).slice(-20),
+    files: Array.from(files).slice(-20),
+  };
+}
+
+function resumePrompt(id) {
+  const item = digest(id);
+  if (!item.ok) return item;
+  const lines = [
+    `Lanjutkan sesi "${item.title}" (${item.id}).`,
+    item.lastUser ? `Permintaan terakhir: ${item.lastUser}` : '',
+    item.lastAssistant ? `Jawaban terakhir: ${item.lastAssistant.slice(0, 1200)}` : '',
+    item.goals.length ? `Tujuan sebelumnya:\n${item.goals.map((goal) => `- ${goal.slice(0, 300)}`).join('\n')}` : '',
+    item.files.length ? `File terkait: ${item.files.join(', ')}` : '',
+    'Jangan mengulang pekerjaan yang sudah selesai. Periksa status terbaru sebelum melanjutkan.',
+  ].filter(Boolean);
+  return { ok: true, ...item, prompt: lines.join('\n\n') };
+}
+
+function formatDigest(item) {
+  if (!item || item.ok === false) return item?.error || 'Sesi tidak ditemukan.';
+  return [
+    `Sesi    ${item.title} (${item.id})`,
+    `Update  ${item.updatedAt || item.createdAt || '-'}`,
+    `Pesan   ${item.messageCount}`,
+    item.lastUser ? `Terakhir user: ${item.lastUser.slice(0, 300)}` : '',
+    item.lastAssistant ? `Terakhir agent: ${item.lastAssistant.slice(0, 500)}` : '',
+    item.goals.length ? `Tujuan:\n${item.goals.map((goal) => `- ${goal.slice(0, 240)}`).join('\n')}` : '',
+    item.files.length ? `File: ${item.files.join(', ')}` : '',
+    item.tools.length ? `Tool: ${item.tools.join(', ')}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+module.exports = { DIR, SESSION_DIR, INDEX_FILE, tokenize, buildIndex, ensureIndex, search, format, appendSession, stats, sessionFile, digest, resumePrompt, formatDigest };
