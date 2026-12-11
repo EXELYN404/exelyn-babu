@@ -359,7 +359,7 @@ function renderMarkdown(text, width) {
 }
 
 function renderThinking(message, width, state) {
-  const raw = String(message.content || '').replace(/\[REDACTED\]/g, '').trim();
+  const raw = boundedRenderText(String(message.content || '').replace(/\[REDACTED\]/g, ''), message.streaming).trim();
   if (!raw) return [];
   const titleMatch = raw.match(/^\*\*([^*\n]+)\*\*(?:\r?\n\r?\n|$)/);
   const title = titleMatch ? titleMatch[1].trim() : '';
@@ -439,6 +439,18 @@ function renderApprovalCard(message) {
   return lines;
 }
 
+const MAX_RENDER_CHARS = Math.max(8000, Number(process.env.EXELYN_TUI_RENDER_CHARS) || 48000);
+
+function boundedRenderText(value, streaming) {
+  const text = String(value == null ? '' : value);
+  if (text.length <= MAX_RENDER_CHARS) return text;
+  const half = Math.floor(MAX_RENDER_CHARS / 2);
+  if (streaming) {
+    return `… (${text.length - MAX_RENDER_CHARS} karakter awal disembunyikan)\n${text.slice(-MAX_RENDER_CHARS)}`;
+  }
+  return `${text.slice(0, half)}\n… (${text.length - MAX_RENDER_CHARS} karakter dipotong)\n${text.slice(-half)}`;
+}
+
 function renderMessage(message, width, state) {
   if (message.role === 'tool') return TuiRenderer.renderToolCard(message, width, state);
   if (message.guardrailBase || message.internal) return [];
@@ -448,7 +460,7 @@ function renderMessage(message, width, state) {
   const innerWidth = TuiRenderer.blockInnerWidth(width);
   const time = message.ts ? formatTime(message.ts) : '';
   const displayContent = ['assistant', 'user', 'system', 'error', 'blocked', 'plan', 'diff', 'plan-review'].includes(message.role)
-    ? stripSystemPromptLeak(message.content || '')
+    ? boundedRenderText(stripSystemPromptLeak(message.content || ''), message.streaming)
     : message.content;
   let bodyLines;
 
@@ -562,10 +574,13 @@ function renderMessage(message, width, state) {
 const messageCache = new WeakMap();
 
 function messageCacheKey(message, width, state) {
+  const animated = Boolean(message.streaming)
+    || message.role === 'thinking'
+    || message.toolStatus === 'running';
   return [
     width,
-    state.busy ? 1 : 0,
-    state.spinner % 2,
+    animated && state.busy ? 1 : 0,
+    animated ? state.spinner % 2 : 0,
     message.role,
     message.name || '',
     message.ts || 0,
@@ -578,22 +593,32 @@ function messageCacheKey(message, width, state) {
     message.startedAt || 0,
     message.approval ? `${message.approval.status || ''}|${message.approval.index ?? -1}|${(message.approval.selected || []).join(',')}` : '',
     message.diff ? `${message.diff.added || 0}|${message.diff.removed || 0}|${(message.diff.hunks || []).length}` : '',
-    message.content == null ? 0 : String(message.content).length,
-    message.result == null ? 0 : String(message.result).length,
+    message.content == null ? 0 : `${String(message.content).length}:${String(message.content).slice(-80)}`,
+    message.result == null ? 0 : `${String(message.result).length}:${String(message.result).slice(-80)}`,
   ].join('|');
 }
 
-function renderMessages(messages, width, state) {
-  const lines = [];
-  for (let i = 0; i < messages.length; i++) {
+function renderMessages(messages, width, state, options = {}) {
+  const budget = Number(options.height) > 0
+    ? Math.max(1, Number(options.height) + Number(options.scroll || 0) + 6)
+    : Infinity;
+  const blocks = [];
+  let used = 0;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (used >= budget) break;
     const message = messages[i];
     const key = messageCacheKey(message, width, state);
     const cached = messageCache.get(message);
     const rendered = cached && cached.key === key ? cached.lines : renderMessage(message, width, state);
     if (!cached || cached.key !== key) messageCache.set(message, { key, lines: rendered });
     if (!rendered.length) continue;
+    blocks.unshift(rendered);
+    used += rendered.length + 1;
+  }
+  const lines = [];
+  for (const block of blocks) {
     if (lines.length) lines.push('');
-    lines.push(...rendered);
+    lines.push(...block);
   }
   return lines;
 }
@@ -986,7 +1011,7 @@ function renderFrame(state, size) {
   if (state.messages.length === 0) {
     bodyLines = renderWelcome(state, Math.max(20, bodyWidth - 4));
   } else {
-    bodyLines = renderMessages(state.messages, bodyWidth, state);
+    bodyLines = renderMessages(state.messages, bodyWidth, state, { height: bodyHeight, scroll: state.scroll });
   }
 
   const maxScroll = Math.max(0, bodyLines.length - bodyHeight);

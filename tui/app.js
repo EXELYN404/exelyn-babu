@@ -170,6 +170,9 @@ class App {
     this.dirty = true;
     this.spinner = 0;
     this.lastCtrlC = 0;
+    this.lastRenderAt = 0;
+    this.lastRenderCostMs = 0;
+    this.renderIntervalMs = 80;
     this.timer = null;
     this.mode = 'chat';
     this.session = null;
@@ -463,16 +466,23 @@ class App {
       this.spinner += 1;
       this.dirty = true;
     }
-    if (this.dirty) this.render();
+    const wait = this.busy ? this.renderIntervalMs : 0;
+    if (this.dirty && Date.now() - this.lastRenderAt >= wait) this.render();
   }
 
   render() {
     if (this.term.suspended) return;
+    const started = Date.now();
     this.syncState();
     const { lines, cursor } = renderFrame(this.state, this.term.size());
     this.term.render(lines, cursor);
     this.term.log('render', `rows=${lines.length} dirty=0 text=${this.editor.text.length}`);
     this.dirty = false;
+    this.lastRenderAt = Date.now();
+    this.lastRenderCostMs = this.lastRenderAt - started;
+    this.renderIntervalMs = this.lastRenderCostMs > 30
+      ? Math.min(250, Math.max(100, Math.ceil((this.lastRenderCostMs * 3) / 20) * 20))
+      : 80;
   }
 
   scheduleRender() {
@@ -667,7 +677,7 @@ class App {
       this.session.title = sessions.deriveTitle(entry.content);
       this.state.status.sessionTitle = this.session.title;
     }
-    sessions.saveSession(this.session);
+    this.scheduleSessionSave();
     this.state.status.sessionMessages = this.session.messages.length;
     this.state.session = this.session;
     if (this.busy && entry.role !== 'assistant' && this.assistantMessage && this.assistantMessage !== entry) {
@@ -686,8 +696,13 @@ class App {
         list.push(this.assistantMessage);
       }
     }
-    sessions.saveSession(this.session);
+    this.scheduleSessionSave();
     this.state.session = this.session;
+  }
+
+  scheduleSessionSave() {
+    if (!this.session) return;
+    try { sessions.saveSessionSoon(this.session); } catch {}
   }
 
   saveSession() {
@@ -817,7 +832,7 @@ class App {
       };
       if (!this.session.model) {
         this.session.model = features.resolveModel('default');
-        try { sessions.saveSession(this.session); } catch {}
+        this.scheduleSessionSave();
       }
       const run = orchestrator.run(input, {
         stream: true,
@@ -952,7 +967,7 @@ class App {
           }
           workingMemory.save(this.session.workingMemory, this.currentWorkspace());
         } catch {}
-        try { this.saveSession(); } catch {}
+        this.scheduleSessionSave();
         try { this.render(); } catch (err) { this.logError(err); }
         if (process.env.EXELYN_TERMUX_NOTIFY === '1') {
           const text = assistant?.content || (this.pendingPlan ? 'Rencana siap direview.' : 'Turn selesai.');
@@ -988,7 +1003,7 @@ class App {
     this.session.messages = compacted;
     this.state.messages = compacted.slice();
     this.state.status.sessionMessages = compacted.length;
-    sessions.saveSession(this.session);
+    this.scheduleSessionSave();
     this.showToast(`Context ${info.percent}% · riwayat diringkas otomatis`, 'info', 3500);
     return true;
   }
@@ -1712,7 +1727,7 @@ class App {
       ]);
     }
     if (action === 'run') {
-      const result = await this.withBusy('menjalankan impact test', () => impact.run({ workspace: this.currentWorkspace() }));
+      const result = await this.withBusy('menjalankan impact test', () => impact.runAsync({ workspace: this.currentWorkspace() }));
       if (!result) return;
       this.addMessage({ role: 'system', content: impact.format(result) });
       this.showToast(result.pass ? `Impact test lulus · ${result.tests?.length || 0} file` : 'Impact test gagal', result.pass ? 'success' : 'warn', 5000);
@@ -2879,7 +2894,8 @@ class App {
     try { autonomyEngine.stop(); } catch {}
     try { this.autonomyOff?.(); } catch {}
     try {
-      this.saveSession();
+      sessions.flushSessions();
+      if (this.session) sessions.saveSession(this.session, { index: false });
       saveHistory(this.editor.history);
     } catch {}
     this.term.leave();
@@ -4618,10 +4634,9 @@ class App {
 
   async runBuildBinary() {
     await this.withBusy('compile single binary', async () => {
-      const { spawnSync } = require('child_process');
-      const result = spawnSync('bash', [path.join(ROOT, 'build.sh')], { cwd: ROOT, encoding: 'utf8' });
+      const result = await require('../agent/sandbox').run('bash build.sh', { cwd: ROOT, fullAccess: true, timeout: 300000 });
       const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
-      if (result.status === 0) {
+      if (result.code === 0) {
         this.addMessage({ role: 'system', content: `Build binary selesai.\n${output.slice(-1200)}` });
       } else {
         this.addMessage({ role: 'error', content: `Build binary gagal.\n${output.slice(-1200)}` });
@@ -4635,12 +4650,11 @@ class App {
       return;
     }
     await this.withBusy('membersihkan data lokal', async () => {
-      const { spawnSync } = require('child_process');
-      const result = spawnSync('bash', [path.join(ROOT, 'clean.sh')], { cwd: ROOT, encoding: 'utf8' });
+      const result = await require('../agent/sandbox').run('bash clean.sh', { cwd: ROOT, fullAccess: true, timeout: 300000 });
       const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
       this.addMessage({
-        role: result.status === 0 ? 'system' : 'error',
-        content: `${result.status === 0 ? 'Pembersihan selesai.' : 'Pembersihan gagal.'}\n${output.slice(-1200)}`,
+        role: result.code === 0 ? 'system' : 'error',
+        content: `${result.code === 0 ? 'Pembersihan selesai.' : 'Pembersihan gagal.'}\n${output.slice(-1200)}`,
       });
     });
   }
@@ -4784,7 +4798,7 @@ class App {
     this.reloadEnv();
     if (target === 'default' && this.session) {
       this.session.model = value;
-      try { sessions.saveSession(this.session); } catch {}
+      this.scheduleSessionSave();
     }
     this.refreshStatus();
     if (!options.silent) this.showToast(target === 'default' ? `Model: ${value}` : `Model ${target}: ${value}`, 'success', 5000);

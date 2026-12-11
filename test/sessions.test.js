@@ -63,3 +63,29 @@ test('legacy autonomy boot messages are removed from a loaded session', () => {
   const loaded = sessions.loadSession(session.id);
   assert.deepEqual(loaded.messages, [{ role: 'user', content: 'halo' }]);
 });
+
+test('deferred saves coalesce and persist the latest session state', () => {
+  const session = sessions.createSession('deferred');
+  session.messages = [{ role: 'user', content: 'awal' }];
+  sessions.saveSessionSoon(session);
+  session.messages.push({ role: 'assistant', content: 'terbaru' });
+  sessions.saveSessionSoon(session);
+  sessions.flushSessions();
+  const loaded = sessions.loadSession(session.id);
+  assert.deepEqual(loaded.messages.map((message) => message.content), ['awal', 'terbaru']);
+});
+
+test('session files stay bounded when tool output is very large', () => {
+  const session = sessions.createSession('large');
+  session.messages = Array.from({ length: 300 }, (_, index) => ({
+    role: index % 2 ? 'assistant' : 'user',
+    content: `pesan-${index}\n${'x'.repeat(20000)}`,
+  }));
+  sessions.saveSession(session, { index: false });
+  const file = path.join(sessions.SESSION_DIR, `${session.id}.json`);
+  const raw = fs.readFileSync(file, 'utf8');
+  assert.ok(raw.length < 4500000, `session file too large: ${raw.length}`);
+  const loaded = sessions.loadSession(session.id);
+  assert.ok(loaded.messages.length < session.messages.length);
+  assert.match(loaded.messages[0].content, /pesan lama tidak disimpan/);
+});

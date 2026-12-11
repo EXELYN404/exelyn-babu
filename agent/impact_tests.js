@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync, spawnSync } = require('child_process');
+const { execFileSync, spawn, spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const STATE_DIR = process.env.EXELYN_IMPACT_DIR ? path.resolve(process.env.EXELYN_IMPACT_DIR) : path.join(ROOT, 'memory', 'impact');
@@ -208,6 +208,73 @@ function run(ctx = {}) {
   return result;
 }
 
+function runCommandAsync(command, options = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(process.env.SHELL || '/bin/bash', ['-lc', command], {
+      cwd: options.cwd || process.cwd(),
+      env: { ...process.env, ...(options.env || {}) },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+    });
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    const append = (current, chunk) => (current.length < 16000 ? current + chunk.toString() : current);
+    const killTree = (signal) => {
+      if (!child.pid) return;
+      try {
+        if (process.platform !== 'win32') process.kill(-child.pid, signal);
+        else child.kill(signal);
+      } catch {}
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree('SIGTERM');
+      setTimeout(() => killTree('SIGKILL'), 1500).unref();
+    }, Math.max(1000, Number(options.timeout) || 300000));
+    child.stdout.on('data', (chunk) => { stdout = append(stdout, chunk); });
+    child.stderr.on('data', (chunk) => { stderr = append(stderr, chunk); });
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      resolve({ status: null, signal: null, stdout, stderr, error, timedOut });
+    });
+    child.on('close', (status, signal) => {
+      clearTimeout(timer);
+      resolve({ status, signal, stdout, stderr, timedOut });
+    });
+  });
+}
+
+async function runAsync(ctx = {}) {
+  const info = plan(ctx);
+  if (!info.ok) return info;
+  if (!info.command) {
+    const result = { ...info, ok: true, skipped: true, pass: true, output: info.reason, durationMs: 0, at: new Date().toISOString() };
+    save(result);
+    return result;
+  }
+  const started = Date.now();
+  const child = await runCommandAsync(info.command, {
+    cwd: info.root,
+    timeout: Math.max(1000, Number(ctx.timeout) || Number(process.env.EXELYN_IMPACT_TIMEOUT_MS) || 300000),
+    env: ctx.env || {},
+  });
+  const output = [child.stdout, child.stderr].filter(Boolean).join('\n').trim();
+  const result = {
+    ...info,
+    ok: child.status === 0,
+    pass: child.status === 0,
+    code: child.status,
+    signal: child.signal || null,
+    timedOut: Boolean(child.timedOut),
+    output: output.slice(-12000),
+    durationMs: Date.now() - started,
+    at: new Date().toISOString(),
+  };
+  save(result);
+  return result;
+}
+
 function save(result) {
   ensure();
   fs.writeFileSync(STATE, `${JSON.stringify(result, null, 2)}\n`, 'utf8');
@@ -230,4 +297,4 @@ function format(result) {
   return lines.join('\n');
 }
 
-module.exports = { STATE, changedFiles, allTests, related, transitive, plan, run, last, format, commandFor };
+module.exports = { STATE, changedFiles, allTests, related, transitive, plan, run, runAsync, last, format, commandFor };

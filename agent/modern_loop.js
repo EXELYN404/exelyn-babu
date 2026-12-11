@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 
 const provider = require('../provider/router');
 const memory = require('../utils/memory_engine');
@@ -257,19 +257,56 @@ function verificationCommand(ctx) {
   return String(ctx.verifyCommand || process.env.EXELYN_VERIFY_COMMAND || '').trim();
 }
 
-function runVerification(state, ctx, step) {
+function runShellCommand(command, options = {}) {
+  return new Promise((resolve) => {
+    const cwd = options.cwd || process.cwd();
+    const timeout = Math.max(1000, Number(options.timeout) || 120000);
+    const detached = process.platform !== 'win32';
+    const child = spawn(process.env.SHELL || '/bin/bash', ['-lc', command], {
+      cwd,
+      env: options.env || { ...process.env, CI: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached,
+    });
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    const append = (current, chunk) => (current.length < 20000 ? current + chunk.toString() : current);
+    const killTree = (signal) => {
+      if (!child.pid) return;
+      try {
+        if (detached) process.kill(-child.pid, signal);
+        else child.kill(signal);
+      } catch {}
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree('SIGTERM');
+      setTimeout(() => killTree('SIGKILL'), 1500).unref();
+    }, timeout);
+    child.stdout.on('data', (chunk) => { stdout = append(stdout, chunk); });
+    child.stderr.on('data', (chunk) => { stderr = append(stderr, chunk); });
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      resolve({ status: null, signal: null, stdout, stderr, error, timedOut });
+    });
+    child.on('close', (status, signal) => {
+      clearTimeout(timer);
+      resolve({ status, signal, stdout, stderr, timedOut });
+    });
+  });
+}
+
+async function runVerification(state, ctx, step) {
   const command = verificationCommand(ctx);
   if (!command) return { ok: true, skipped: true };
   const cwd = ctx.workspace || projects.primary(resolveProject(ctx)) || process.cwd();
   const started = Date.now();
   let result;
   try {
-    result = spawnSync(command, {
-      shell: true,
+    result = await runShellCommand(command, {
       cwd,
-      encoding: 'utf8',
       timeout: Math.max(5000, Number(ctx.verifyTimeoutMs || process.env.EXELYN_VERIFY_TIMEOUT_MS) || 120000),
-      env: { ...process.env, CI: '1' },
     });
   } catch (err) {
     const message = `Verifikasi gagal: ${command} (${redactSecrets(err.message)})`;
@@ -279,16 +316,21 @@ function runVerification(state, ctx, step) {
   }
   const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
   const ok = result.status === 0;
+  const reason = result.error
+    ? redactSecrets(result.error.message)
+    : result.timedOut
+      ? 'timeout'
+      : `exit ${result.status == null ? 'unknown' : result.status}`;
   const message = ok
     ? `Verifikasi lulus: ${command}`
-    : `Verifikasi gagal: ${command} (exit ${result.status == null ? 'timeout' : result.status})\n${cap(redactSecrets(output), 3000)}`;
+    : `Verifikasi gagal: ${command} (${reason})\n${cap(redactSecrets(output), 3000)}`;
   state.observations.push({ step, tool: 'verify', args: { command }, result: message });
   if (ctx.onEvent) {
     ctx.onEvent({
       type: 'verification',
       ok,
       command,
-      output: cap(redactSecrets(output), 3000),
+      output: cap(redactSecrets(output || message), 3000),
       durationMs: Date.now() - started,
       step,
     });
@@ -650,11 +692,11 @@ async function completionGate(state, ctx, step, answer = '') {
   if (errors.length && ctx.lspGate !== false) {
     return { ok: false, kind: 'lsp', message: `LSP masih menemukan error. Perbaiki sebelum final:\n${diagnosticText(errors)}` };
   }
-  const verification = runVerification(state, ctx, step);
+  const verification = await runVerification(state, ctx, step);
   if (!verification.ok) return verification;
   const failure = failureGate(state, ctx);
   if (!failure.ok) return failure;
-  const coding = codingGuard.codingGate(state, ctx, effectiveRequest(state));
+  const coding = await codingGuard.codingGateAsync(state, ctx, effectiveRequest(state));
   if (!coding.ok) return coding;
   return actionGate(state, ctx, answer);
 }
