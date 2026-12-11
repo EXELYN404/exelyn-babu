@@ -18,15 +18,23 @@ Plan, build, review, and ship from one full-screen TUI — on desktop, in Termux
 </div>
 
 <p align="center">
-  <img src="./assets/tui-preview.png" alt="EXELYN BABU TUI" width="1100">
+  <img src="./assets/tui-preview.png" alt="Exelyn Agent TUI with Axo mascot" width="1100">
 </p>
-<p align="center"><sub>Full-screen TUI · desktop and Termux layouts</sub></p>
+<p align="center"><sub>Full-screen TUI · desktop, SSH, and Termux layouts</sub></p>
 
 ## Overview
 
 Exelyn Babu is a coding agent that lives in your terminal. It reads the project, edits files, runs commands, reviews its own changes, and keeps the conversation, tool output, and approval state in a single interface.
 
 It is built for real terminal environments: narrow Termux screens, SSH sessions, tmux, containers, and desktops. Hosted providers and local Ollama models share the same workflow.
+
+## Meet Axo
+
+<p align="center">
+  <img src="./assets/axo-mascot-512.png" alt="Axo, the Exelyn terminal companion" width="180">
+</p>
+
+Axo is the Exelyn terminal companion. The axolotl's regenerative biology mirrors the runtime's checkpoint, undo/redo, and resumable-job model; the branching gills represent the tools, MCP servers, and workers that can run in parallel.
 
 ## Install
 
