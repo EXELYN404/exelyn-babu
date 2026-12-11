@@ -2515,7 +2515,7 @@ async function runInner(input, ctx = {}) {
   }
   if (!contextRefs) {
     try {
-      const auto = require('./auto_context').discover(preparedInput, {
+      const auto = await require('./auto_context').discoverAsync(preparedInput, {
         ...ctx,
         autoContextCompact: Boolean(ctx.fast || isSmallTask(preparedInput, ctx)),
       });

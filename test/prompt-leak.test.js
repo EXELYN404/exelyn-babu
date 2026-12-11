@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { containsSystemPrompt, stripSystemPromptLeak } = require('../utils/prompt_leak');
+const { containsSystemPrompt, stripSystemPromptLeak, createStreamingLeakDetector } = require('../utils/prompt_leak');
 const { buildSystemPrompt } = require('../agent/system_prompt');
 
 test('detects and hides a leaked system prompt', () => {
@@ -27,4 +27,13 @@ test('TUI hides a leaked prompt in an assistant transcript', () => {
   const plain = frame.lines.join('\n');
   assert.doesNotMatch(plain, /Tool-use enforcement/);
   assert.match(plain, /system prompt disembunyikan/);
+});
+
+test('streaming leak detector catches markers split across chunks', () => {
+  const detector = createStreamingLeakDetector();
+  assert.equal(detector.push('x'.repeat(5000)), false);
+  assert.equal(detector.push('You are Exelyn '), false);
+  assert.equal(detector.push('Agent, built by EXELYN404'), true);
+  detector.reset();
+  assert.equal(detector.push('jawaban biasa'), false);
 });

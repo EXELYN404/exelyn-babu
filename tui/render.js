@@ -440,15 +440,25 @@ function renderApprovalCard(message) {
 }
 
 const MAX_RENDER_CHARS = Math.max(8000, Number(process.env.EXELYN_TUI_RENDER_CHARS) || 48000);
+const MAX_STREAM_RENDER_CHARS = Math.min(
+  MAX_RENDER_CHARS,
+  Math.max(4000, Number(process.env.EXELYN_TUI_STREAM_CHARS) || 16000)
+);
 
 function boundedRenderText(value, streaming) {
   const text = String(value == null ? '' : value);
-  if (text.length <= MAX_RENDER_CHARS) return text;
-  const half = Math.floor(MAX_RENDER_CHARS / 2);
+  const limit = streaming ? MAX_STREAM_RENDER_CHARS : MAX_RENDER_CHARS;
+  if (text.length <= limit) return text;
+  const half = Math.floor(limit / 2);
   if (streaming) {
-    return `… (${text.length - MAX_RENDER_CHARS} karakter awal disembunyikan)\n${text.slice(-MAX_RENDER_CHARS)}`;
+    let tail = text.slice(-limit);
+    const firstNewline = tail.indexOf('\n');
+    if (firstNewline >= 0) tail = tail.slice(firstNewline + 1);
+    const fences = (tail.match(/^\s*```/gm) || []).length;
+    if (fences % 2 === 1) tail = `\`\`\`\n${tail}`;
+    return `… (${text.length - limit} karakter awal disembunyikan)\n${tail}`;
   }
-  return `${text.slice(0, half)}\n… (${text.length - MAX_RENDER_CHARS} karakter dipotong)\n${text.slice(-half)}`;
+  return `${text.slice(0, half)}\n… (${text.length - limit} karakter dipotong)\n${text.slice(-half)}`;
 }
 
 function renderMessage(message, width, state) {
