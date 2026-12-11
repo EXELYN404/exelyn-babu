@@ -67,3 +67,35 @@ test('TUI diff review applies only selected hunks inline', async () => {
   assert.match(applied, /A/);
   assert.doesNotMatch(applied, /F/);
 });
+
+test('large sparse diffs stay fast and apply cleanly', () => {
+  const { performance } = require('perf_hooks');
+  const beforeLines = Array.from({ length: 10000 }, (_, index) => `line ${index} ${'x'.repeat(40)}`);
+  const afterLines = beforeLines.map((line, index) => (index % 100 === 0 ? `line ${index} CHANGED` : line));
+  const before = beforeLines.join('\n');
+  const after = afterLines.join('\n');
+  const started = performance.now();
+  const result = diff.unified(before, after, { file: 'big.txt' });
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 2000, `diff took ${elapsed.toFixed(0)}ms`);
+  assert.ok(result.hunks.length < 200);
+  assert.equal(diff.applyHunks(before, result.hunks), after);
+});
+
+test('large full rewrites fall back without a quadratic matrix', () => {
+  const { performance } = require('perf_hooks');
+  const before = Array.from({ length: 20000 }, (_, index) => `old ${index}`).join('\n');
+  const after = Array.from({ length: 20000 }, (_, index) => `new ${index}`).join('\n');
+  const started = performance.now();
+  const result = diff.unified(before, after, { file: 'rewrite.txt' });
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 2000, `diff took ${elapsed.toFixed(0)}ms`);
+  assert.equal(diff.applyHunks(before, result.hunks), after);
+});
+
+test('very large rewrites do not overflow the call stack', () => {
+  const before = Array.from({ length: 100000 }, (_, index) => `old ${index}`).join('\n');
+  const after = Array.from({ length: 100000 }, (_, index) => `new ${index}`).join('\n');
+  const result = diff.unified(before, after, { file: 'huge.txt' });
+  assert.equal(diff.applyHunks(before, result.hunks), after);
+});

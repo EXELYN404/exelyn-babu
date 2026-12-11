@@ -33,6 +33,9 @@ const workingMemory = require('../utils/working_memory');
 const ROOT = path.resolve(__dirname, '..');
 const INTERNAL_EVENT_TYPES = new Set(['guardrail', 'recovery', 'judge', 'todo_gate', 'verification', 'diagnostics', 'skill_created', 'skill_updated', 'skill_installed', 'ci_wait', 'ci_failure']);
 const HISTORY_FILE = path.join(ROOT, 'memory', 'tui_history.json');
+const MAX_OVERLAY_BODY_LINES = Math.max(200, Number(process.env.EXELYN_TUI_OVERLAY_LINES) || 2000);
+const MAX_OVERLAY_BODY_CHARS = Math.max(20000, Number(process.env.EXELYN_TUI_OVERLAY_CHARS) || 200000);
+const MAX_TOOL_RESULT_CHARS = Math.max(20000, Number(process.env.EXELYN_TOOL_RESULT_CHARS) || 200000);
 
 const SHORTCUTS = [
   ['Ctrl+K', 'Buka command palette'],
@@ -924,18 +927,25 @@ class App {
         );
       } else if (result.blocked) {
         assistant.role = 'blocked';
-        assistant.content = redactSecrets(result.output || `Task belum selesai: ${result.error || 'blocker tidak diketahui'}`);
+        const blockedOutput = String(result.output || `Task belum selesai: ${result.error || 'blocker tidak diketahui'}`);
+        assistant.content = redactSecrets(blockedOutput.length > MAX_TOOL_RESULT_CHARS
+          ? `${blockedOutput.slice(0, MAX_TOOL_RESULT_CHARS)}\n… output dipotong`
+          : blockedOutput);
         if (Array.isArray(result.steps)) this.steps = result.steps;
         if (Array.isArray(result.todos)) this.todos = result.todos;
       } else {
-        const output = stripSystemPromptLeak((result.output || assistant.content || '').trim());
+        const rawOutput = String(result.output || assistant.content || '').trim();
+        const boundedOutput = rawOutput.length > MAX_TOOL_RESULT_CHARS
+          ? `${rawOutput.slice(0, MAX_TOOL_RESULT_CHARS)}\n… output dipotong`
+          : rawOutput;
+        const output = stripSystemPromptLeak(boundedOutput);
         assistant.content = output || 'Selesai.';
         if (Array.isArray(result.steps)) this.steps = result.steps;
         if (Array.isArray(result.todos)) this.todos = result.todos;
         if ((this.planMode || options.planOnly) && !options.planApproved) {
           const steps = this.planSteps.length
             ? this.planSteps
-            : String(result.output || '').split('\n').map((line) => line.replace(/^\s*(?:[-*]|\d+[.)])\s*/, '').trim()).filter(Boolean).slice(0, 20);
+            : boundedOutput.split('\n').map((line) => line.replace(/^\s*(?:[-*]|\d+[.)])\s*/, '').trim()).filter(Boolean).slice(0, 20);
           if (steps.length) this.pendingPlan = { task: input, steps };
         }
       }
@@ -1116,8 +1126,15 @@ class App {
   }
 
   formatToolArgs(args) {
-    if (!args || typeof args !== 'object') return String(args || '');
-    const text = JSON.stringify(args);
+    if (!args || typeof args !== 'object') return String(args || '').slice(0, 360);
+    let text;
+    try {
+      text = JSON.stringify(args, (key, value) => (
+        typeof value === 'string' && value.length > 20000 ? `${value.slice(0, 20000)}…` : value
+      ));
+    } catch {
+      text = String(args);
+    }
     return text.length > 360 ? `${text.slice(0, 359)}…` : text;
   }
 
@@ -1193,7 +1210,11 @@ class App {
         message.toolStatus = event.ok ? 'done' : 'failed';
         message.durationMs = event.durationMs || 0;
         const result = String(event.result || '');
-        if (result) message.result = result;
+        if (result) {
+          message.result = result.length > MAX_TOOL_RESULT_CHARS
+            ? `${result.slice(0, MAX_TOOL_RESULT_CHARS)}\n… output dipotong`
+            : result;
+        }
         message.toolArgs = event.args && typeof event.args === 'object' ? event.args : message.toolArgs;
         message.content = this.formatToolArgs(event.args);
       }
@@ -3026,7 +3047,20 @@ class App {
   }
 
   openBody(title, body, footer = '↑↓ scroll · esc tutup') {
-    this.openOverlay({ type: 'body', title, body: Array.isArray(body) ? body : String(body).split('\n'), footer });
+    let lines;
+    if (Array.isArray(body)) {
+      lines = body;
+    } else {
+      const text = String(body == null ? '' : body);
+      const clipped = text.length > MAX_OVERLAY_BODY_CHARS
+        ? `${text.slice(0, MAX_OVERLAY_BODY_CHARS)}\n… output dipotong`
+        : text;
+      lines = clipped.split('\n');
+    }
+    if (lines.length > MAX_OVERLAY_BODY_LINES) {
+      lines = [...lines.slice(0, MAX_OVERLAY_BODY_LINES), c.faint(`… ${lines.length - MAX_OVERLAY_BODY_LINES} baris lagi`)];
+    }
+    this.openOverlay({ type: 'body', title, body: lines, footer });
   }
 
   openItems(title, items, footer = '↑↓ pilih · ⏎ buka · esc tutup') {

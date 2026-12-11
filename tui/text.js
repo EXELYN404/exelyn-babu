@@ -88,14 +88,19 @@ function wrapPreservingIndent(line, width) {
   if (visibleWidth(line) <= width) return [line];
 
   const chunks = [];
+  const indentWidth = visibleWidth(indent);
+  const available = Math.max(1, width - indentWidth);
   let current = '';
+  let currentWidth = 0;
   for (const char of body) {
     const cw = charWidth(char);
-    if (visibleWidth(current) + cw > width - visibleWidth(indent)) {
+    if (currentWidth + cw > available) {
       chunks.push(indent + current);
       current = '';
+      currentWidth = 0;
     }
     current += char;
+    currentWidth += cw;
   }
   if (current) chunks.push(indent + current);
   return chunks.length ? chunks : [line];
