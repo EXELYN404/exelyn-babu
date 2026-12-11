@@ -14,19 +14,24 @@ function rewrite(relative, transform) {
   if (after !== before) fs.writeFileSync(file, after);
 }
 
-rewrite('README.md', (text) =>
-  text
-    .replace(
-      /releases\/download\/v\d+\.\d+\.\d+\/install-v\d+\.\d+\.\d+\.sh/g,
-      versionedInstaller
-    )
-    .replace(/\(example: v\d+\.\d+\.\d+\)/g, `(example: ${version})`)
-);
+for (const readmeFile of ['README.md', 'README.id.md']) {
+  rewrite(readmeFile, (text) =>
+    text
+      .replace(
+        /releases\/download\/v\d+\.\d+\.\d+\/install-v\d+\.\d+\.\d+\.sh/g,
+        versionedInstaller
+      )
+      .replace(/\(example: v\d+\.\d+\.\d+\)/g, `(example: ${version})`)
+  );
 
-const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-for (const required of ['## Update', 'releases/latest/download/install.sh', versionedInstaller]) {
-  if (!readme.includes(required)) {
-    throw new Error(`README.md is missing required update command: ${required}`);
+  const readme = fs.readFileSync(path.join(root, readmeFile), 'utf8');
+  if (!/^## (Install|Instalasi|Update)$/m.test(readme)) {
+    throw new Error(`${readmeFile} is missing an Install/Update section`);
+  }
+  for (const required of ['releases/latest/download/install.sh', versionedInstaller]) {
+    if (!readme.includes(required)) {
+      throw new Error(`${readmeFile} is missing required update command: ${required}`);
+    }
   }
 }
 

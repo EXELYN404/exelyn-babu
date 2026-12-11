@@ -48,7 +48,7 @@ exelyn-babu           # TUI
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.12.0/install-v2.12.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.13.0/install-v2.13.0.sh | bash
 ```
 
 From source:
@@ -63,6 +63,24 @@ npm start
 ```
 
 Requires Node.js 20+ and Git. Docker, Chromium, Ollama, and Termux:API are optional.
+
+## Update
+
+```bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
+```
+
+Pin a release when needed:
+
+```bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.13.0/install-v2.13.0.sh | bash
+```
+
+For a source checkout:
+
+```bash
+npm run update
+```
 
 ## First run
 

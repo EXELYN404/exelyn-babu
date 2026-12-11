@@ -48,7 +48,7 @@ exelyn-babu           # TUI
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.12.0/install-v2.12.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.13.0/install-v2.13.0.sh | bash
 ```
 
 Dari source:
@@ -63,6 +63,24 @@ npm start
 ```
 
 Butuh Node.js 20+ dan Git. Docker, Chromium, Ollama, dan Termux:API opsional.
+
+## Update
+
+```bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
+```
+
+Pin versi tertentu jika perlu:
+
+```bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.13.0/install-v2.13.0.sh | bash
+```
+
+Untuk checkout source:
+
+```bash
+npm run update
+```
 
 ## Pertama kali
 
