@@ -18,10 +18,17 @@ if (!TOKEN) {
 const bot         = new Telegraf(TOKEN);
 const orchestrator = require('../orchestrator');
 const { TelegramLiveStream } = require('./telegram_live');
+const publisher = require('./telegram_publisher');
 
 const LIVE_STREAM_ENABLED = !/^(0|false|off|no)$/i.test(String(process.env.TELEGRAM_LIVE_STREAM || 'true'));
 const LIVE_STREAM_INTERVAL_MS = Math.min(1500, Math.max(1200, Number(process.env.TELEGRAM_STREAM_INTERVAL_MS) || 1300));
 const LIVE_STREAM_MAX_CHARS = Number(process.env.TELEGRAM_STREAM_MAX_CHARS) || 3800;
+const COMMUNITY_RESPONSE_TOPICS = new Set(
+  String(process.env.TELEGRAM_RESPONSE_TOPICS || 'tanya_jawab')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean)
+);
 
 const c = {
   reset  : '\x1b[0m',
@@ -72,6 +79,18 @@ async function sendPhoto(ctx, photoPath, caption = '') {
   }
 }
 
+function isGroupChat(ctx) {
+  return ctx.chat?.type === 'group' || ctx.chat?.type === 'supergroup';
+}
+
+function loadCommunityTopics() {
+  try {
+    return publisher.loadTopics();
+  } catch {
+    return null;
+  }
+}
+
 function rememberPrivateChat(ctx) {
   try {
     if (!ctx.chat || ctx.chat.type !== 'private') return;
@@ -94,7 +113,37 @@ bot.use(async (ctx, next) => {
   const text = ctx.message?.text || ctx.message?.caption || '';
   rememberPrivateChat(ctx);
   if (text) log(`[${user?.username || user?.first_name}] ${text.slice(0, 60)}`);
+
+  if (isGroupChat(ctx) && ctx.message && !ctx.message.new_chat_members && !ctx.callbackQuery) {
+    const topics = loadCommunityTopics();
+    if (!topics || !publisher.isCommunityResponseAllowed(ctx, topics, COMMUNITY_RESPONSE_TOPICS)) {
+      log('skip update komunitas di topik yang tidak diizinkan');
+      return;
+    }
+  }
+
   return next();
+});
+
+// ─── Auto-welcome anggota baru ────────────────────────────────────
+bot.on('new_chat_members', async (ctx) => {
+  const members = (ctx.message?.new_chat_members || []).filter((member) => !member.is_bot);
+  if (!members.length) return;
+  const topics = loadCommunityTopics();
+  if (!topics) {
+    log('Auto-welcome dilewati: telegram_topics.json belum tersedia.');
+    return;
+  }
+  for (const member of members) {
+    try {
+      await publisher.publish('kenalan', publisher.buildWelcomeMessage(member, topics), {
+        html: true,
+        topics,
+      });
+    } catch (err) {
+      log(`Auto-welcome gagal untuk ${member.username || member.id}: ${err.message}`);
+    }
+  }
 });
 
 // ─── Command: /start ──────────────────────────────────────────────

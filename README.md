@@ -106,6 +106,20 @@ See [`.env.example`](./.env.example) for every provider and variable.
 | `/provider` · `/model` | Live catalog, free models first, local key vault |
 | `/help` | Full command reference |
 
+## Community automation
+
+Set `TELEGRAM_GROUP_ID` and run the idempotent forum bootstrapper once:
+
+```bash
+npm run telegram:bootstrap
+```
+
+Topic IDs are stored in `telegram_topics.json`. New members are welcomed in **👋 Kenalan**, and the bot only answers group messages in **❓ Tanya Jawab**. Publish a message to any topic with:
+
+```bash
+npm run telegram:publish -- tanya_jawab "Halo komunitas"
+```
+
 ## Security
 
 - Keys live in `~/.exelyn/providers.json` with mode `0600`; environment variables remain a fallback.

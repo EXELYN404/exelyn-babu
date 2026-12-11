@@ -106,6 +106,20 @@ Lihat [`.env.example`](./.env.example) untuk semua provider dan variabel.
 | `/provider` · `/model` | Katalog live, model gratis di atas, vault kunci lokal |
 | `/help` | Referensi perintah lengkap |
 
+## Otomasi komunitas
+
+Set `TELEGRAM_GROUP_ID` lalu jalankan bootstrapper forum yang idempoten sekali:
+
+```bash
+npm run telegram:bootstrap
+```
+
+ID topik disimpan di `telegram_topics.json`. Anggota baru disambut di **👋 Kenalan**, dan bot hanya menjawab pesan grup di **❓ Tanya Jawab**. Kirim pesan ke topik mana pun dengan:
+
+```bash
+npm run telegram:publish -- tanya_jawab "Halo komunitas"
+```
+
 ## Keamanan
 
 - Kunci disimpan di `~/.exelyn/providers.json` dengan mode `0600`; environment variable tetap jadi fallback.

@@ -21,6 +21,8 @@
     "check-update": "node -e \"const u = require('./core/babu_update'); const c = u.checkForUpdates(); console.log(c.updateAvailable ? 'Update available!' : 'Up to date')\"",
     "telegram": "node gateway/telegram.js",
     "gateway": "node gateway/telegram.js",
+    "telegram:bootstrap": "node scripts/telegram_bootstrap.js",
+    "telegram:publish": "node gateway/telegram_publisher.js",
     "whatsapp": "node gateway/whatsapp.js",
     "test": "node --test test/*.test.js",
     "plain": "node main.js --plain",
