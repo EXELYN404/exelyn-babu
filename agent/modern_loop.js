@@ -28,7 +28,6 @@ const FAST_TOOLS = [
   'read_file', 'write_file', 'edit_file', 'list_files', 'search_files',
   'run_command', 'run_script', 'todo_write', 'todo_read', 'web_search',
   'fetch_url', 'skill_list', 'skill_view', 'tool_search', 'capability_list', 'calculator', 'time',
-  'engine_status', 'engine_recover', 'job_create', 'job_list', 'job_steer', 'job_cancel', 'job_transcript', 'kanban_add', 'kanban_list', 'kanban_review', 'batch_run',
 ];
 
 // Fast turns still need the tools the request actually asks for. Restricting a
@@ -103,6 +102,13 @@ function mergeDiscovered(state, ctx) {
 }
 
 function routeTools(state, ctx) {
+  if (Array.isArray(ctx.tools) && ctx.tools.length) {
+    const tools = [...new Set([...ctx.tools, 'tool_search'])];
+    const routing = { profile: 'explicit', tools, skills: [], entries: [], skillEntries: [], tokens: 0, budget: null };
+    ctx.tools = tools;
+    ctx.capabilityRouting = routing;
+    return routing;
+  }
   const routing = toolRouter.route(state.input, { ...ctx, state });
   ctx.tools = routing.tools;
   ctx.capabilityRouting = routing;
