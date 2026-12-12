@@ -21,7 +21,33 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--trading", action="store_true", help="Start the local MT5 trading bridge and FastAPI server.")
     parser.add_argument("--enable-trading", action="store_true", help="Alias for --trading.")
     parser.add_argument("--no-trading", action="store_true", help="Accepted for compatibility; coding mode.")
+    parser.add_argument("--setup-trading", "--trading-setup", dest="setup_trading", action="store_true", help="Guided MetaTrader 5 setup.")
+    parser.add_argument("--setup-mode", choices=("ai", "local"), help="Trading AI or Trading Local.")
+    parser.add_argument("--yes", action="store_true", help="Use setup defaults without prompts.")
+    parser.add_argument("--data-path", default="", help="MT5 data folder containing MQL5/.")
+    parser.add_argument("--metaeditor", default="", help="Path to metaeditor64.exe.")
+    parser.add_argument("--env-file", default="", help=argparse.SUPPRESS)
+    parser.add_argument("--no-compile", action="store_true", help="Copy .mq5 without compiling.")
+    parser.add_argument("--dry-run", action="store_true", help="Show setup plan without writing.")
     args = parser.parse_args(argv)
+    if args.setup_trading:
+        wizard_args = []
+        if args.setup_mode:
+            wizard_args += ["--mode", args.setup_mode]
+        if args.yes:
+            wizard_args.append("--yes")
+        if args.data_path:
+            wizard_args += ["--data-path", args.data_path]
+        if args.metaeditor:
+            wizard_args += ["--metaeditor", args.metaeditor]
+        if args.env_file:
+            wizard_args += ["--env-file", args.env_file]
+        if args.no_compile:
+            wizard_args.append("--no-compile")
+        if args.dry_run:
+            wizard_args.append("--dry-run")
+        from extensions.trading_agent import setup_wizard
+        return setup_wizard.main(wizard_args)
     mode = (args.mode or args.agent or os.getenv("DEFAULT_AGENT_MODE", "coding")).lower()
     if args.no_trading:
         mode = "coding"

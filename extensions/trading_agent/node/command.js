@@ -1,16 +1,13 @@
 'use strict';
 
-const path = require('path');
-const { spawnSync } = require('child_process');
 const mode = require('./mode');
-const ROOT = path.resolve(__dirname, '..', '..', '..');
 
 function usage() {
   return [
     'Trading Agent:',
     '  /trading status',
     '  /trading on | /trading off',
-    '  /trading setup',
+    '  /trading setup [ai|local]',
     '  /trading mode analysis',
     '  /trading mode live confirm',
     '',
@@ -57,18 +54,9 @@ async function handle(text, ctx = {}) {
     };
   }
   if (action === 'setup') {
-    const python = process.env.MT5_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-    const result = spawnSync(python, ['-m', 'extensions.trading_agent.install_mt5'], {
-      cwd: ROOT,
-      encoding: 'utf8',
-      timeout: 300000,
-    });
-    const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
     return {
-      ok: result.status === 0,
-      message: result.status === 0
-        ? `Instalasi MT5 selesai.\n${output}`.trim()
-        : `Instalasi MT5 gagal (exit ${result.status ?? 'unknown'}).\n${output}`.trim(),
+      ok: true,
+      message: 'Setup interaktif tersedia di TUI dengan /trading setup, atau dari terminal dengan exelyn-babu --setup-trading. Pilih Trading AI atau Trading Local saat wizard berjalan.',
       status: mode.status(ctx),
     };
   }

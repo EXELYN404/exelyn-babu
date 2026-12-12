@@ -130,6 +130,19 @@ npm run telegram:publish -- tanya_jawab "Halo komunitas"
 
 Mode trading adalah sesi terisolasi: tool, skill, dan prompt MT5 tidak dimuat saat mode mati. Aktifkan dengan `--agent trading`, `/mode trading`, atau `/trading on`, lalu gunakan panel chart MQL5 dan server lokal FastAPI. Setup lengkap ada di [`docs/trading-agent.md`](./docs/trading-agent.md).
 
+Setup interaktif (disarankan):
+
+```bash
+node main.js --setup-trading
+# atau
+npm run setup:trading
+# atau di TUI: /trading setup
+```
+
+Wizard menawarkan **Trading AI** (panel + server lokal) atau **Trading Local** (EA offline di MT5), mendeteksi folder MT5, menulis konfigurasi, dan memasang EA tanpa edit `.env` manual.
+
+Setup manual:
+
 ```bash
 python -m pip install -r extensions/trading_agent/requirements-mt5.txt
 python -m extensions.trading_agent.setup_mt5_panel

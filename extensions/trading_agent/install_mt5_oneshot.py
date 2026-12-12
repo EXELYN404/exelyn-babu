@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -32,6 +33,10 @@ def find_mt5_data_paths(explicit: str = "") -> list[Path]:
     home_appdata = Path.home() / "AppData" / "Roaming" / "MetaQuotes" / "Terminal"
     if home_appdata.exists():
         candidates.extend(path for path in home_appdata.iterdir() if (path / "MQL5").is_dir())
+    wine_prefix = Path(os.getenv("WINEPREFIX", str(Path.home() / ".wine")))
+    for terminal in (wine_prefix / "drive_c" / "users").glob("*/AppData/Roaming/MetaQuotes/Terminal/*"):
+        if (terminal / "MQL5").is_dir():
+            candidates.append(terminal)
     unique: list[Path] = []
     seen = set()
     for path in candidates:
@@ -54,8 +59,13 @@ def find_metaeditor(explicit: str = "") -> Path | None:
     if found:
         return Path(found)
     roots = [os.getenv("ProgramFiles", ""), os.getenv("ProgramFiles(x86)", "")]
+    wine_prefix = Path(os.getenv("WINEPREFIX", str(Path.home() / ".wine")))
+    roots.extend([
+        str(wine_prefix / "drive_c" / "Program Files"),
+        str(wine_prefix / "drive_c" / "Program Files (x86)"),
+    ])
     for root in roots:
-        if not root:
+        if not root or not Path(root).is_dir():
             continue
         for path in Path(root).glob("**/metaeditor64.exe"):
             return path
@@ -82,6 +92,10 @@ def compile_panel(metaeditor: Path | None, source: Path, log_file: Path, dry_run
         print("  MetaEditor64 tidak ditemukan; file .mq5 sudah disalin, compile manual di MetaEditor.")
         return True
     command = [str(metaeditor), f"/compile:{source}", f"/log:{log_file}"]
+    if platform.system().lower() != "windows":
+        wine = shutil.which("wine") or shutil.which("wine64")
+        if wine:
+            command = [wine] + command
     print("  Compile:", " ".join(command))
     if dry_run:
         return True
@@ -91,23 +105,23 @@ def compile_panel(metaeditor: Path | None, source: Path, log_file: Path, dry_run
     return source.with_suffix(".ex5").exists()
 
 
-def install(data_path: Path, metaeditor: Path | None, dry_run: bool = False) -> int:
+def install(data_path: Path, metaeditor: Path | None, dry_run: bool = False, panel: Path = PANEL, template: Path = TEMPLATE) -> int:
     experts = data_path / "MQL5" / "Experts" / "Exelyn"
     files_dir = data_path / "MQL5" / "Files"
     template_target = data_path / "MQL5" / "Profiles" / "Templates" / "ExelynAI.tpl"
     if dry_run:
-        print(f"  Akan copy {PANEL} -> {experts / PANEL.name}")
+        print(f"  Akan copy {panel} -> {experts / panel.name}")
         print(f"  Akan update {template_target}")
         return 0
     experts.mkdir(parents=True, exist_ok=True)
     files_dir.mkdir(parents=True, exist_ok=True)
-    destination = experts / PANEL.name
-    shutil.copy2(PANEL, destination)
+    destination = experts / panel.name
+    shutil.copy2(panel, destination)
     print(f"  Panel disalin: {destination}")
     compiled = compile_panel(metaeditor, destination, experts / "ExelynTradingPanel.log", dry_run=False)
     if compiled and destination.with_suffix(".ex5").exists():
         print(f"  EA terkompilasi: {destination.with_suffix('.ex5')}")
-    update_template(template_target, TEMPLATE)
+    update_template(template_target, template)
     print(f"  Template diperbarui: {template_target}")
     return 0 if compiled else 1
 
