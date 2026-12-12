@@ -1,8 +1,10 @@
 import contextlib
 import io
+import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from extensions.trading_agent import setup_wizard
@@ -67,6 +69,32 @@ class TradingSetupWizardTests(unittest.TestCase):
         text = env_file.read_text(encoding="utf-8")
         self.assertIn("MT5_PASSWORD=existing-secret", text)
         self.assertIn("MT5_LOGIN=0", text)
+
+    def test_wine_prefix_is_detected_without_manual_path(self):
+        prefix = self.temp / "wine"
+        terminal = prefix / "drive_c/users/demo/AppData/Roaming/MetaQuotes/Terminal/ABC123"
+        (terminal / "MQL5").mkdir(parents=True)
+        metaeditor = prefix / "drive_c/Program Files/MetaTrader 5/metaeditor64.exe"
+        metaeditor.parent.mkdir(parents=True)
+        metaeditor.write_text("", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"WINEPREFIX": str(prefix)}, clear=False):
+            folders = setup_wizard.install_offline_agent.find_data_folders()
+            found = setup_wizard.install_offline_agent.find_metaeditor_near(terminal)
+        self.assertIn(terminal.resolve(), folders)
+        self.assertEqual(found, metaeditor)
+
+    def test_missing_mt5_offers_rescan_instead_of_raw_path(self):
+        calls = {"count": 0}
+
+        def fake_find(_explicit=""):
+            calls["count"] += 1
+            return [] if calls["count"] == 1 else [self.data]
+
+        with mock.patch.object(setup_wizard.install_offline_agent, "find_data_folders", side_effect=fake_find), \
+                mock.patch("builtins.input", return_value=""), \
+                mock.patch.object(setup_wizard.time, "sleep", return_value=None):
+            folder = setup_wizard.choose_data_folder("", False)
+        self.assertEqual(folder, self.data)
 
     def test_env_update_preserves_unrelated_values(self):
         env_file = self.temp / ".env"

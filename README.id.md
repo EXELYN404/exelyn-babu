@@ -48,7 +48,7 @@ exelyn-babu           # TUI
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.17.0/install-v2.17.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.17.1/install-v2.17.1.sh | bash
 ```
 
 Dari source:
@@ -73,7 +73,7 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/ins
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.17.0/install-v2.17.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.17.1/install-v2.17.1.sh | bash
 ```
 
 Untuk checkout source:
@@ -139,7 +139,7 @@ npm run setup:trading
 # atau di TUI: /trading setup
 ```
 
-Wizard menawarkan **Trading AI** (panel + server lokal) atau **Trading Local** (EA offline di MT5), mendeteksi folder MT5, menulis konfigurasi, dan memasang EA tanpa edit `.env` manual.
+Wizard menawarkan **Trading AI** (panel + server lokal) atau **Trading Local** (EA offline di MT5), mendeteksi folder MT5, menulis konfigurasi, dan memasang EA tanpa edit `.env` manual. Jika MT5 belum terdeteksi, buka MT5 lalu tekan Enter; wizard memindai ulang otomatis.
 
 Setup manual:
 

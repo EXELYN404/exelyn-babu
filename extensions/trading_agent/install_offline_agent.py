@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import os
 import platform
 import re
@@ -28,6 +29,30 @@ def platform_name() -> str:
     return "Linux/Chromebook Wine"
 
 
+def _wine_users_candidates() -> list[Path]:
+    home = Path.home()
+    wine_prefix = Path(os.getenv("WINEPREFIX", str(home / ".wine"))).expanduser()
+    patterns = [
+        wine_prefix / "drive_c" / "users",
+        home / ".wine" / "drive_c" / "users",
+        home / ".local" / "share" / "wineprefixes" / "*" / "drive_c" / "users",
+        home / ".local" / "share" / "PortProton" / "prefixes" / "*" / "pfx" / "drive_c" / "users",
+        home / ".local" / "share" / "PortProton" / "prefixes" / "*" / "drive_c" / "users",
+        home / ".local" / "share" / "bottles" / "bottles" / "*" / "drive_c" / "users",
+        home / ".var" / "app" / "com.usebottles.bottles" / "data" / "bottles" / "bottles" / "*" / "drive_c" / "users",
+        home / ".steam" / "steam" / "steamapps" / "compatdata" / "*" / "pfx" / "drive_c" / "users",
+        home / ".local" / "share" / "Steam" / "steamapps" / "compatdata" / "*" / "pfx" / "drive_c" / "users",
+    ]
+    candidates: list[Path] = []
+    for pattern in patterns:
+        text = str(pattern)
+        if "*" in text:
+            candidates.extend(Path(item) for item in glob.glob(text))
+        else:
+            candidates.append(pattern)
+    return candidates
+
+
 def find_data_folders(explicit: str = "") -> list[Path]:
     candidates: list[Path] = []
     if explicit:
@@ -40,8 +65,7 @@ def find_data_folders(explicit: str = "") -> list[Path]:
         candidates.append(Path(appdata) / "MetaQuotes" / "Terminal")
     candidates.append(Path.home() / "AppData" / "Roaming" / "MetaQuotes" / "Terminal")
     candidates.append(Path.home() / "Library" / "Application Support" / "MetaQuotes" / "Terminal")
-    wine_prefix = Path(os.getenv("WINEPREFIX", str(Path.home() / ".wine")))
-    candidates.append(wine_prefix / "drive_c" / "users")
+    candidates.extend(_wine_users_candidates())
     found: list[Path] = []
     for candidate in candidates:
         if not candidate.exists():
@@ -65,6 +89,17 @@ def find_data_folders(explicit: str = "") -> list[Path]:
             seen.add(resolved)
             unique.append(resolved)
     return unique
+
+
+def find_metaeditor_near(data_path: Path) -> Path | None:
+    for parent in data_path.parents:
+        if parent.name != "drive_c":
+            continue
+        for pattern in ("Program Files/**/metaeditor64.exe", "Program Files (x86)/**/metaeditor64.exe"):
+            for path in parent.glob(pattern):
+                if path.is_file():
+                    return path
+    return None
 
 
 def find_metaeditor(explicit: str = "") -> Path | None:

@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from pathlib import Path
 
 try:
@@ -122,17 +123,8 @@ def update_env_file(path: Path, updates: dict[str, object], dry_run: bool = Fals
     say(f"  Konfigurasi disimpan: {path}")
 
 
-def choose_data_folder(explicit: str, noninteractive: bool) -> Path | None:
-    folders = install_offline_agent.find_data_folders(explicit)
-    if not folders and not noninteractive:
-        entered = ask("Path folder data MT5 (folder yang berisi MQL5)", "")
-        if entered:
-            folders = install_offline_agent.find_data_folders(entered)
-    if not folders:
-        say("  Folder data MT5 tidak ditemukan.")
-        say("  Windows: %APPDATA%/MetaQuotes/Terminal/<id>")
-        say("  Linux/Wine: $WINEPREFIX/drive_c/users/<user>/AppData/Roaming/MetaQuotes/Terminal/<id>")
-        return None
+def pick_folder(folders: list[Path], noninteractive: bool) -> Path:
+    folders = sorted(folders, key=lambda item: item.stat().st_mtime, reverse=True)
     if len(folders) == 1 or noninteractive:
         return folders[0]
     say("\n  Folder MT5 ditemukan:")
@@ -143,6 +135,61 @@ def choose_data_folder(explicit: str, noninteractive: bool) -> Path | None:
         return folders[max(0, min(len(folders) - 1, int(picked) - 1))]
     except ValueError:
         return folders[0]
+
+
+def choose_data_folder(explicit: str, noninteractive: bool) -> Path | None:
+    if explicit:
+        folders = install_offline_agent.find_data_folders(explicit)
+        if folders:
+            chosen = pick_folder(folders, noninteractive)
+            say(f"  Folder MT5: {chosen}")
+            return chosen
+        say(f"  Path tidak berisi folder MQL5: {explicit}")
+        return None
+
+    folders = install_offline_agent.find_data_folders("")
+    if folders:
+        chosen = pick_folder(folders, noninteractive)
+        say(f"  Folder MT5: {chosen}")
+        return chosen
+    if noninteractive:
+        say("  Folder data MT5 tidak ditemukan.")
+        return None
+
+    say("")
+    say("  MT5 belum terdeteksi otomatis.")
+    say("  Buka MetaTrader 5, login akun demo, lalu kembali ke sini.")
+    say("  Wizard akan mencari folder MT5 sendiri; tidak perlu tahu path-nya.")
+    for attempt in range(3):
+        say("")
+        say("  [Enter] cari lagi   [m] path manual   [b] batal")
+        choice = ask("  Pilihan", "", noninteractive=False).strip().lower()
+        if choice in {"b", "batal", "q", "quit"}:
+            return None
+        if choice in {"m", "manual", "path"}:
+            entered = ask("  Path folder data MT5 (berisi MQL5)", "")
+            if entered:
+                folders = install_offline_agent.find_data_folders(entered)
+                if folders:
+                    chosen = pick_folder(folders, noninteractive)
+                    say(f"  Folder MT5: {chosen}")
+                    return chosen
+                say("  Path itu belum berisi folder MQL5.")
+            continue
+        say("  Mencari MT5...")
+        for _ in range(10):
+            time.sleep(1)
+            folders = install_offline_agent.find_data_folders("")
+            if folders:
+                chosen = pick_folder(folders, noninteractive)
+                say(f"\n  Folder MT5: {chosen}")
+                return chosen
+            print(".", end="", flush=True)
+        print("")
+        if attempt < 2:
+            say("  Belum ditemukan. Pastikan MT5 sudah terbuka dan login demo.")
+    say("  MT5 belum ditemukan. Jalankan lagi setelah terminal MT5 terbuka.")
+    return None
 
 
 def choose_mode(mode: str, noninteractive: bool) -> str:
@@ -241,9 +288,6 @@ def run_local(args: argparse.Namespace, data_path: Path, metaeditor: Path | None
     noninteractive = args.yes
     say("\n  Mode: Trading Local")
     say("  EA offline berjalan penuh di MT5; tidak perlu Python atau API key.")
-    if not ask_yes("  Pasang EA offline sekarang?", True, noninteractive):
-        say("  Dibatalkan.")
-        return 0
     if args.dry_run:
         say(f"  EA akan disalin ke: {data_path / 'MQL5' / 'Experts' / 'Exelyn'}")
         return 0
@@ -279,6 +323,8 @@ def main(argv: list[str] | None = None) -> int:
     if data_path is None:
         return 1
     metaeditor = None if args.no_compile else install_offline_agent.find_metaeditor(args.metaeditor)
+    if metaeditor is None and not args.no_compile:
+        metaeditor = install_offline_agent.find_metaeditor_near(data_path)
     say(f"  MT5 data: {data_path}")
     if metaeditor:
         say(f"  MetaEditor: {metaeditor}")
