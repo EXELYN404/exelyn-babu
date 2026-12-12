@@ -53,20 +53,21 @@ async function run(input, ctx = {}) {
     });
 
     const configuredAutoRounds = ctx.autoContinueRounds ?? process.env.EXELYN_AUTO_CONTINUE_ROUNDS;
-    const autoRounds = Number.isFinite(Number(configuredAutoRounds)) ? Math.max(0, Number(configuredAutoRounds)) : 50;
+    const autoRounds = Number.isFinite(Number(configuredAutoRounds)) ? Math.max(0, Number(configuredAutoRounds)) : Infinity;
     for (let round = 1; result?.blocked && result.retryable !== false && round <= autoRounds; round++) {
       if (ctx.autoContinue === false || (typeof ctx.isCancelled === 'function' && ctx.isCancelled())) break;
       if (ctx.onEvent) {
+        const roundLabel = Number.isFinite(autoRounds) ? autoRounds : '∞';
         ctx.onEvent({
           type: 'guardrail',
           kind: 'auto_continue',
-          message: `Task belum final; melanjutkan otomatis (ronde ${round}/${autoRounds}).`,
+          message: `Task belum final; melanjutkan otomatis (ronde ${round}/${roundLabel}).`,
         });
       }
       const previous = {
         role: 'assistant',
         content: [
-          `[RECOVERY ROUND ${round}/${autoRounds}] [STATUS TURN SEBELUMNYA — LANJUTKAN, JANGAN ULANG]`,
+          `[RECOVERY ROUND ${round}/${Number.isFinite(autoRounds) ? autoRounds : '∞'}] [STATUS TURN SEBELUMNYA — LANJUTKAN, JANGAN ULANG]`,
           `Pendekatan sebelumnya belum menyelesaikan task: ${String(result.error || 'blocker').slice(0, 1200)}`,
           'Jangan mengulang tool/argumen yang sama. Pilih pendekatan atau model lain, lalu lanjutkan sampai task benar-benar selesai.',
           String(result.output || '').slice(0, 4000),
