@@ -19,7 +19,7 @@ Wizard menanyakan mode:
 - **Trading AI** — memasang panel chart, menulis konfigurasi bridge, dan menyiapkan server lokal.
 - **Trading Local** — memasang EA offline yang berjalan penuh di MT5 tanpa Python, API key, atau internet.
 
-Folder data MT5 dideteksi otomatis (Windows, Wine, atau macOS). Wizard juga menulis `.env` dan mengisi `AgentWorkingDir`/`PythonExecutable` di panel, jadi tidak perlu edit manual. Jika MetaEditor tidak ditemukan, file `.mq5` tetap disalin untuk compile manual.
+Folder data MT5 dideteksi otomatis (Windows, Wine, Bottles, PortProton, Steam, atau macOS). Jika belum terdeteksi, buka MT5 lalu tekan Enter; wizard akan memindai ulang tanpa meminta path manual. Opsi `m` hanya untuk pengguna advanced. Wizard juga menulis `.env` dan mengisi `AgentWorkingDir`/`PythonExecutable` di panel, jadi tidak perlu edit manual. Jika MetaEditor tidak ditemukan, file `.mq5` tetap disalin untuk compile manual.
 
 Untuk mode non-interaktif:
 
