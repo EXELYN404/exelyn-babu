@@ -11,6 +11,8 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      EXELYN_SANDBOX: process
     strategy:
       fail-fast: false
       matrix:

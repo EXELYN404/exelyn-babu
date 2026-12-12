@@ -183,7 +183,6 @@ function chatStream(options = {}) {
       firstTimer = setTimeout(() => {
         req.destroy(new Error(`Stream first token timeout (${Math.round(firstTokenMs / 1000)}s)`));
       }, firstTokenMs);
-      firstTimer.unref?.();
     }
     req.write(body);
     req.end();
