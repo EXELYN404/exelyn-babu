@@ -1209,15 +1209,16 @@ async function runScript(args, ctx) {
   const file = safePath(args.path, ctx);
   if (!fs.existsSync(file)) throw new Error(`Script does not exist: ${args.path}`);
   const ext = path.extname(file).toLowerCase();
+  const docker = !ctx.fullAccess && await sandbox.backendAsync() === 'docker';
+  const shell = docker ? 'sh' : (process.env.SHELL || (fs.existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh'));
   const commands = {
     '.js': [process.execPath, [file]],
     '.mjs': [process.execPath, [file]],
-    '.sh': [process.env.SHELL || '/bin/bash', [file]],
+    '.sh': [shell, [file]],
     '.py': ['python3', [file]],
   };
   const command = commands[ext];
   if (!command) throw new Error(`Unsupported script extension: ${ext}`);
-  const docker = !ctx.fullAccess && await sandbox.backendAsync() === 'docker';
   const scriptPath = docker ? path.basename(file) : file;
   const executable = docker && command[0] === process.execPath ? 'node' : command[0];
   const scriptArgs = command[1].map((item) => (item === file ? scriptPath : item));
