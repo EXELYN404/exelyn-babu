@@ -1884,7 +1884,7 @@ function toolDescribe(args = {}) {
       input_schema: {
         type: 'object',
         properties: toolProperties(tool),
-        required: REQUIRED_ARGS[tool.name] || [],
+        required: tool.requiredArgs || REQUIRED_ARGS[tool.name] || [],
         additionalProperties: true,
       },
       annotations: {
@@ -1925,7 +1925,7 @@ async function toolCall(args = {}, ctx = {}) {
       continue;
     }
     const normalized = normalizeToolArgs(call.name, call.arguments);
-    const missing = (REQUIRED_ARGS[call.name] || []).filter((key) => normalized[key] === undefined || normalized[key] === null || normalized[key] === '');
+    const missing = (tool.requiredArgs || REQUIRED_ARGS[call.name] || []).filter((key) => normalized[key] === undefined || normalized[key] === null || normalized[key] === '');
     if (missing.length) {
       results.push({ name: call.name, ok: false, error: `Missing required arguments: ${missing.join(', ')}. Tool was not executed.` });
       continue;
@@ -2797,10 +2797,29 @@ const TOOLS = [...BASE, ...EXTRA_TOOLS];
 
 const MAP = new Map(TOOLS.map((item) => [item.name, item]));
 const dynamicTools = new Map();
+const extensionTools = new Map();
 let mcpRefresh = { at: 0, fingerprint: '', promise: null };
 
 function allTools() {
-  return [...TOOLS, ...dynamicTools.values()];
+  return [...TOOLS, ...dynamicTools.values(), ...extensionTools.values()];
+}
+
+function registerExtension(owner, definitions) {
+  const key = String(owner || 'extension');
+  for (const definition of definitions || []) {
+    if (!definition || !definition.name) continue;
+    extensionTools.set(definition.name, { ...definition, extension: key });
+  }
+  try { require('./capabilities').invalidate(); } catch {}
+  return definitions || [];
+}
+
+function unregisterExtension(owner) {
+  const key = String(owner || 'extension');
+  for (const [name, definition] of extensionTools) {
+    if (definition.extension === key) extensionTools.delete(name);
+  }
+  try { require('./capabilities').invalidate(); } catch {}
 }
 
 function mcpSlug(value) {
@@ -2874,12 +2893,20 @@ async function refreshMcp(options = {}) {
 }
 
 function get(name) {
-  return MAP.get(String(name || '')) || dynamicTools.get(String(name || '')) || null;
+  return MAP.get(String(name || '')) || dynamicTools.get(String(name || '')) || extensionTools.get(String(name || '')) || null;
 }
 
 function isAllowed(tool, ctx = {}) {
   if (!tool) return false;
   if (Array.isArray(ctx.tools) && !ctx.tools.includes(tool.name)) return false;
+  if (tool.requiresTradingMode) {
+    try {
+      const extension = require('../extensions/trading_agent');
+      if (!extension.isLoaded() || !extension.mode.isEnabled(ctx)) return false;
+    } catch {
+      return false;
+    }
+  }
   return toolsets.isEnabled(tool.toolset, ctx);
 }
 
@@ -2895,7 +2922,8 @@ function describe(allowed, ctx = {}) {
 }
 
 function requiredArgs(name) {
-  return [...(REQUIRED_ARGS[name] || [])];
+  const tool = get(name);
+  return [...((tool && tool.requiredArgs) || REQUIRED_ARGS[name] || [])];
 }
 
 const REQUIRED_ARGS = {
@@ -3021,6 +3049,15 @@ const NATIVE_PROPERTIES = {
   caption: { type: 'string', description: 'Caption foto.' },
   chat_id: { type: 'string', description: 'ID chat Telegram tujuan.' },
   action: { type: 'string', description: 'Aksi tool.' },
+  symbol: { type: 'string', description: 'Simbol MT5, misalnya XAUUSD.' },
+  timeframes: { type: 'array', items: { type: 'string' }, description: 'Timeframe MT5: H4, H1, M15.' },
+  sl_price: { type: 'number', description: 'Harga stop loss.' },
+  tp_price: { type: 'number', description: 'Harga take profit.' },
+  risk_percent: { type: 'number', description: 'Risiko per trade dalam persen; dibatasi guardrail.' },
+  rationale: { type: 'string', description: 'Alasan order untuk audit.' },
+  ticket: { type: 'number', description: 'Ticket posisi MT5.' },
+  new_sl: { type: 'number', description: 'Stop loss baru untuk MODIFY.' },
+  new_tp: { type: 'number', description: 'Take profit baru untuk MODIFY.' },
   signal: { type: 'string', description: 'Sinyal proses.' },
   pid: { type: 'number', description: 'PID proses.' },
   port: { type: 'number', description: 'Port jaringan.' },
@@ -3073,7 +3110,7 @@ function nativeSchemas(allowed, ctx = {}) {
         : {
           type: 'object',
           properties: toolProperties(tool),
-          required: REQUIRED_ARGS[tool.name] || [],
+          required: tool.requiredArgs || REQUIRED_ARGS[tool.name] || [],
           additionalProperties: true,
         },
     },
@@ -3161,7 +3198,7 @@ async function execute(name, args, ctx = {}) {
   if (!isAllowed(tool, ctx)) throw new Error(`Tool ${name} tidak diizinkan pada sesi/toolset ini.`);
   const parsed = typeof args === 'string' ? (args.trim().startsWith('{') ? JSON.parse(args) : { input: args }) : (args || {});
   const normalized = normalizeToolArgs(name, parsed);
-  const missing = (REQUIRED_ARGS[name] || []).filter((key) => {
+  const missing = (tool.requiredArgs || REQUIRED_ARGS[name] || []).filter((key) => {
     if (name === 'run_command' && key === 'command' && normalized.path && normalized.content) return false;
     return normalized[key] === undefined || normalized[key] === null || normalized[key] === '';
   });
@@ -3243,6 +3280,8 @@ async function execute(name, args, ctx = {}) {
 
 module.exports = { commandTimeoutMs, validateSchema, parseJsonOutput, schemaFor, finishTask,
   TOOLS,
+  registerExtension,
+  unregisterExtension,
   allTools,
   refreshMcp,
   get,

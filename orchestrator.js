@@ -10,6 +10,27 @@ const projects = require('./utils/projects');
 const workingMemory = require('./utils/working_memory');
 
 async function run(input, ctx = {}) {
+  const tradingRequested = ctx.tradingMode === true
+    || (ctx.tradingMode == null && /^(1|true|yes|on)$/i.test(String(process.env.ENABLE_TRADING_AGENT || '')));
+  if (tradingRequested) {
+    const extension = require('./extensions/trading_agent');
+    extension.load();
+    const trading = extension.mode;
+    ctx = {
+      ...ctx,
+      tradingMode: true,
+      profile: ctx.profile || 'trading',
+      toolsets: Array.isArray(ctx.toolsets) ? ctx.toolsets : trading.toolsetsFor({ ...ctx, tradingMode: true }),
+    };
+  } else {
+    ctx = {
+      ...ctx,
+      tradingMode: false,
+      toolsets: Array.isArray(ctx.toolsets)
+        ? ctx.toolsets.filter((name) => name !== 'trading')
+        : require('./agent/toolsets').enabled(ctx).filter((name) => name !== 'trading'),
+    };
+  }
   logger.track('requests');
   logger.info(`[request] "${String(input).slice(0, 60)}"`);
   stop.init();
@@ -53,7 +74,7 @@ async function run(input, ctx = {}) {
     });
 
     const configuredAutoRounds = ctx.autoContinueRounds ?? process.env.EXELYN_AUTO_CONTINUE_ROUNDS;
-    const autoRounds = Number.isFinite(Number(configuredAutoRounds)) ? Math.max(0, Number(configuredAutoRounds)) : Infinity;
+    const autoRounds = Number.isFinite(Number(configuredAutoRounds)) ? Math.max(0, Number(configuredAutoRounds)) : 6;
     let lastProgressKey = '';
     let stagnantRounds = 0;
     const progressKey = (value) => JSON.stringify({

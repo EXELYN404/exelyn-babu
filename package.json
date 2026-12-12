@@ -1,6 +1,6 @@
 {
   "name": "exelyn-babu",
-  "version": "2.15.0",
+  "version": "2.16.0",
   "description": "EXELYN BABU — terminal intelligence agent (TUI)",
   "main": "main.js",
   "scripts": {
@@ -28,6 +28,12 @@
     "test": "node --test test/*.test.js",
     "plain": "node main.js --plain",
     "tui": "node main.js",
+    "trading:api": "python -m extensions.trading_agent.mt5_api_server",
+    "trading:bridge": "python -m extensions.trading_agent.mt5_bridge health --json",
+    "test:mt5": "python -m unittest discover -s test -p 'test_mt5*.py' && python -m unittest discover -s tests -p 'test_mt5*.py'",
+    "install:mt5": "python -m extensions.trading_agent.install_mt5",
+    "setup:mt5": "python -m extensions.trading_agent.setup_mt5_universal",
+    "install:offline": "python -m extensions.trading_agent.install_mt5",
     "setup:cli": "node setup.js",
     "benchmark:gate": "node scripts/benchmark-gate.js",
     "benchmark:run": "node scripts/benchmark-gate.js --run --update-baseline",
@@ -65,7 +71,9 @@
       "skills/**/*",
       "mcp.catalog.json",
       "mcp.json.example",
-      "package.json"
+      "package.json",
+      "extensions/**/*",
+      "main.py"
     ],
     "scripts": [
       "provider/*.js",

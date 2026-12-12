@@ -11,6 +11,7 @@ const BUNDLE_DIR = path.join(DIR, 'bundles');
 const LEGACY_FILE = path.join(ROOT, 'memory', 'skills.json');
 const CATALOG_DIR = path.join(DIR, 'catalog');
 const ALLOWED_SUBDIRS = new Set(['references', 'templates', 'scripts', 'assets']);
+const EXTRA_DIRS = new Set();
 const MAX_SKILL_CONTENT = 100000;
 
 // Reading every SKILL.md on each prompt build is the dominant CPU cost of a
@@ -44,8 +45,25 @@ function statMtime(target) {
   }
 }
 
+function registerRoot(dir) {
+  if (!dir) return false;
+  const resolved = path.resolve(String(dir));
+  if (resolved === DIR) return false;
+  EXTRA_DIRS.add(resolved);
+  invalidateListCache();
+  return true;
+}
+
+function unregisterRoot(dir) {
+  if (!dir) return false;
+  const removed = EXTRA_DIRS.delete(path.resolve(String(dir)));
+  if (removed) invalidateListCache();
+  return removed;
+}
+
 function listFingerprint() {
   const parts = [statMtime(DIR), statMtime(HUB_FILE), statMtime(LEGACY_FILE)];
+  for (const dir of EXTRA_DIRS) parts.push(`${dir}:${statMtime(dir)}`);
   try {
     for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
       if (entry.isDirectory()) parts.push(`${entry.name}:${statMtime(path.join(DIR, entry.name))}`);
@@ -335,6 +353,7 @@ function installedFiles() {
     }
   }
   walk(DIR, 8, true);
+  for (const dir of EXTRA_DIRS) walk(dir, 4, true);
   return files.sort((a, b) => {
     const packA = a.includes(`${path.sep}packs${path.sep}`) ? 1 : 0;
     const packB = b.includes(`${path.sep}packs${path.sep}`) ? 1 : 0;
@@ -1238,6 +1257,8 @@ module.exports = {
   HUB_FILE,
   BUNDLE_DIR,
   CATALOG_DIR,
+  registerRoot,
+  unregisterRoot,
   invalidateListCache,
   slugify,
   parseFrontmatter,
