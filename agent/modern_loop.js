@@ -557,7 +557,7 @@ function canRecover(state, ctx) {
   if (hard && hard <= Number(ctx.maxSteps || 0)) return false;
   if (!isActionRequest(state)) return false;
   const recent = (state.observations || []).slice(-4).map((item) => String(item.tool || ''));
-  const repeatedGate = recent.filter((tool) => ['action_gate', 'protocol', 'guardrail'].includes(tool)).length;
+  const repeatedGate = recent.filter((tool) => ['action_gate', 'protocol', 'guardrail', 'verify', 'todo_gate', 'failure_gate', 'coding_gate', 'web_gate', 'evidence_gate', 'lsp_gate'].includes(tool)).length;
   if (repeatedGate >= 2) return false;
   if (pendingTodos(state).length) return true;
   if (state.mustAct || lastToolFailure(state)) return true;
@@ -568,7 +568,7 @@ function canRecover(state, ctx) {
 
 function extendBudget(state, ctx, maxSteps) {
   const configuredRounds = ctx.autoContinueRounds ?? process.env.EXELYN_RECOVERY_ROUNDS;
-  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : 50;
+  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : Infinity;
   if (rounds === 0 || (state.recoveryRounds || 0) >= rounds) return maxSteps;
   if (hardMaxSteps(ctx) && maxSteps >= hardMaxSteps(ctx)) return maxSteps;
   if (!canRecover(state, ctx)) return maxSteps;
@@ -579,15 +579,16 @@ function extendBudget(state, ctx, maxSteps) {
   const configuredSteps = ctx.autoContinueSteps ?? process.env.EXELYN_RECOVERY_STEPS;
   const extra = Number.isFinite(Number(configuredSteps)) ? Math.max(1, Number(configuredSteps)) : 8;
   const configuredMax = Number(ctx.recoveryMaxTotal ?? process.env.EXELYN_RECOVERY_MAX_TOTAL);
-  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 1000;
-  const hardCap = hardMaxSteps(ctx) || 1000;
-  const next = Math.min(1000, maxTotal, hardCap, maxSteps + extra);
+  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : Infinity;
+  const hardCap = hardMaxSteps(ctx) || Infinity;
+  const next = Math.min(maxTotal, hardCap, maxSteps + extra);
   if (next <= maxSteps) return maxSteps;
   if (ctx.onEvent) {
+    const roundLabel = Number.isFinite(rounds) ? rounds : '∞';
     ctx.onEvent({
       type: 'guardrail',
       kind: 'recovery',
-      message: `Task belum selesai; melanjutkan otomatis ${next - maxSteps} langkah (ronde ${state.recoveryRounds}/${rounds}).`,
+      message: `Task belum selesai; melanjutkan otomatis ${next - maxSteps} langkah (ronde ${state.recoveryRounds}/${roundLabel}).`,
       step: maxSteps,
     });
   }
@@ -688,9 +689,9 @@ function ensureRecoveryBudget(state, ctx, step, maxSteps) {
   const configuredExtra = Number(ctx.autoContinueSteps ?? process.env.EXELYN_RECOVERY_STEPS);
   const extra = Number.isFinite(configuredExtra) && configuredExtra > 0 ? configuredExtra : 8;
   const configuredMax = Number(ctx.recoveryMaxTotal ?? process.env.EXELYN_RECOVERY_MAX_TOTAL);
-  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 1000;
-  const hardCap = hardMaxSteps(ctx) || 1000;
-  const next = Math.min(1000, maxTotal, hardCap, maxSteps + extra);
+  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : Infinity;
+  const hardCap = hardMaxSteps(ctx) || Infinity;
+  const next = Math.min(maxTotal, hardCap, maxSteps + extra);
   if (next > maxSteps && ctx.onEvent) {
     ctx.onEvent({
       type: 'recovery',
