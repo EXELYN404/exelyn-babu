@@ -180,3 +180,30 @@ test('orchestrator resumes checkpoint progress instead of repeating the same too
     fs.rmSync(workspace, { recursive: true, force: true });
   }
 });
+
+
+test('orchestrator stops retrying when consecutive rounds make no progress', async () => {
+  modernLoop.run = async () => ({
+    success: true,
+    blocked: true,
+    retryable: true,
+    error: 'blocker yang sama',
+    output: 'output yang sama',
+    steps: [],
+    observations: [],
+    savedFiles: [],
+  });
+  let calls = 0;
+  const counted = modernLoop.run;
+  modernLoop.run = async (...args) => {
+    calls += 1;
+    return counted(...args);
+  };
+  try {
+    const result = await orchestrator.run('task yang macet', { autoSkills: false });
+    assert.equal(result.blocked, true);
+    assert.equal(calls, 3);
+  } finally {
+    modernLoop.run = originalRun;
+  }
+});
