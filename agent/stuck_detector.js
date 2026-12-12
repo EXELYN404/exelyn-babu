@@ -28,11 +28,16 @@ function isError(result) {
   return ERROR_RESULT.test(String(result || '').trim());
 }
 
-function isProgress(observation) {
+function isProgress(observation, previous = null) {
   if (!observation || observation.ok === false) return false;
   if (PROGRESS_TOOLS.has(observation.tool)) return !isError(observation.result);
   if (observation.tool === 'run_command' || observation.tool === 'run_script') {
-    return /^File written:/i.test(String(observation.result || '').trim());
+    const result = String(observation.result || '').trim();
+    if (!result || isError(result)) return false;
+    if (previous && previous.tool === observation.tool) {
+      return normalizedResult(previous.result) !== normalizedResult(observation.result);
+    }
+    return true;
   }
   return false;
 }
@@ -42,8 +47,12 @@ function detect(observations, options = {}) {
   const all = (Array.isArray(observations) ? observations : [])
     .filter((item) => item && item.tool && !IGNORED_TOOLS.has(item.tool));
   let lastProgress = -1;
+  const progressByObservation = new Map();
   for (let index = 0; index < all.length; index += 1) {
-    if (isProgress(all[index])) lastProgress = index;
+    const previous = all.slice(0, index).reverse().find((item) => item.tool === all[index].tool);
+    const progressed = isProgress(all[index], previous);
+    progressByObservation.set(all[index], progressed);
+    if (progressed) lastProgress = index;
   }
   const recent = all.slice(lastProgress + 1).slice(-window);
   if (recent.length < 3) return null;
@@ -56,7 +65,7 @@ function detect(observations, options = {}) {
     const group = groups.get(key) || { tool: item.tool, args: item.args, result, count: 0, errors: 0, progress: 0, observations: [] };
     group.count += 1;
     group.errors += isError(item.result) ? 1 : 0;
-    group.progress += isProgress(item) ? 1 : 0;
+    group.progress += progressByObservation.get(item) ? 1 : 0;
     group.args = item.args;
     group.observations.push(item);
     groups.set(key, group);

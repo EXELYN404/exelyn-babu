@@ -26,13 +26,14 @@ const toolRouter = require('./tool_router');
 const projects = require('../utils/projects');
 const { redactSecrets } = require('../utils/redact');
 const { stripSystemPromptLeak } = require('../utils/prompt_leak');
+const timeouts = require('../utils/timeouts');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_MAX_STEPS = 48;
 const SMALL_TASK_MAX_STEPS = 24;
 const FAST_TOOLS = [
   'read_file', 'write_file', 'edit_file', 'list_files', 'search_files',
-  'run_command', 'run_script', 'todo_write', 'todo_read', 'web_search',
+  'run_command', 'run_script', 'finish', 'command_status', 'command_output', 'command_stop', 'command_list', 'todo_write', 'todo_read', 'web_search',
   'fetch_url', 'skill_list', 'skill_view', 'invoke_skill', 'tool_search', 'tool_describe', 'capability_list', 'calculator', 'time',
 ];
 
@@ -136,14 +137,14 @@ function injectPathTriggeredSkills(state, ctx, messages) {
 
 function routeTools(state, ctx) {
   if (Array.isArray(ctx.tools) && ctx.tools.length) {
-    const tools = [...new Set([...ctx.tools, 'tool_search', ...(ctx.creationMode ? ['write_file', 'edit_file', 'run_command', 'todo_write'] : [])])];
+    const tools = [...new Set([...ctx.tools, 'tool_search', 'finish', 'command_status', 'command_output', 'command_stop', 'command_list', ...(ctx.creationMode ? ['write_file', 'edit_file', 'run_command', 'todo_write'] : [])])];
     const routing = { profile: 'explicit', tools, skills: [], entries: [], skillEntries: [], tokens: 0, budget: null };
     ctx.tools = tools;
     ctx.capabilityRouting = routing;
     return routing;
   }
   const routing = toolRouter.route(state.input, { ...ctx, state });
-  ctx.tools = routing.tools;
+  ctx.tools = [...new Set([...routing.tools, 'finish', 'command_status', 'command_output', 'command_stop', 'command_list'])];
   if (ctx.creationMode) {
     ctx.tools = [...new Set([...ctx.tools, 'write_file', 'edit_file', 'run_command', 'todo_write'])];
   }
@@ -583,10 +584,14 @@ function extendBudget(state, ctx, maxSteps) {
   return next;
 }
 
-const TERMINAL_MODEL_ERROR = /^(?:Model error:\s*)?(?:Semua provider|Tidak ada provider|Kuota harian provider|Provider .* gagal)/i;
+function isTransientModelError(message) {
+  return /timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|overloaded|rate.?limit|429|50[234]|respons stream kosong|response kosong|empty response/i.test(String(message || ''));
+}
 
 function isTerminalModelError(message) {
-  return TERMINAL_MODEL_ERROR.test(String(message || '').trim());
+  const text = String(message || '').trim();
+  if (/Semua provider|Provider .* gagal/i.test(text)) return !isTransientModelError(text);
+  return /Tidak ada provider|Kuota harian provider|API key|NATIVE_UNSUPPORTED|HTTP (?:401|403|404)|model.*(?:not found|unsupported|invalid)/i.test(text);
 }
 
 function recoveryLimit(ctx = {}) {
@@ -754,7 +759,11 @@ function recordGate(state, ctx, step, gate) {
 function preloadSkills(query) {
   const picked = skills.recommend(query, 2);
   const verify = skills.find('verification-before-completion');
+  const debugging = /\b(?:bug|error|debug|failure|gagal|traceback|exception)\b/i.test(String(query || ''))
+    ? skills.find('systematic-debugging')
+    : null;
   const ordered = [];
+  if (debugging) ordered.push(debugging);
   if (verify) ordered.push(verify);
   for (const skill of picked) if (!ordered.some((item) => item.slug === skill.slug)) ordered.push(skill);
   if (!ordered.length) return '(tidak ada skill yang cocok)';
@@ -793,6 +802,8 @@ PROTOCOL
   {"thought":"short reason","action":"tool_name","args":{...}}
 - To answer the user:
   {"thought":"short reason","action":"final","answer":"complete answer"}
+- To finish after verification (preferred for long tasks):
+  {"thought":"short reason","action":"finish","message":"result, verification, and next steps"}
 - Never invent tool results. Wait for the observation.
 - Never write "I will...", "working on it", "already sent", or "camera active" before a tool has actually been called and returned that result. For camera, photo, Telegram, SMS, notification, or device actions, call the concrete tool now: take_photo, photo_to_telegram, telegram_photo, notify, or sms_send.
 - Never call the same tool with the same arguments twice. If the result already exists, use it.
@@ -834,8 +845,8 @@ ${ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : ''}
 
 ${thinkingBlock}
 
-AVAILABLE SKILLS (progressive disclosure; call skill_view for the full body)
-${skillIndex}
+PRELOADED SKILLS (SKILL PRELOAD; MUST follow; these are not optional suggestions)
+${ctx.fast ? '(small task; no skill preload)' : preloadSkills(state.input)}
 
 RELEVANT SKILLS FOR THIS TASK (read them with skill_view first)
 ${recommendedSkills}
@@ -843,8 +854,8 @@ ${recommendedSkills}
 TRIGGERED SKILLS (automatically active from keywords/task; MUST follow)
 ${triggeredSkills || '(no automatic trigger)'}
 
-PRELOADED SKILLS (MUST follow; these are not optional suggestions)
-${ctx.fast ? '(small task; no skill preload)' : preloadSkills(state.input)}
+AVAILABLE SKILLS (progressive disclosure; call skill_view for the full body)
+${skillIndex}
 
 CONTEXT FILES
 ${contextFiles || '(none)'}
@@ -949,7 +960,15 @@ function normalizeDecision(raw) {
   }
   const action = String(parsed.action || parsed.tool || parsed.type || '').trim();
   const thought = String(parsed.thought || parsed.reasoning || '').trim();
-  const answer = parsed.answer != null ? parsed.answer : parsed.final;
+  const answer = parsed.answer != null
+    ? parsed.answer
+    : parsed.final != null
+      ? parsed.final
+      : parsed.message != null
+        ? parsed.message
+        : parsed.args && parsed.args.message != null
+          ? parsed.args.message
+          : null;
   if (['final', 'finish', 'done', 'answer'].includes(action.toLowerCase()) || (answer != null && !action)) {
     return { action: 'final', answer: String(answer == null ? '' : answer), thought };
   }
@@ -1162,7 +1181,7 @@ async function finalAnswer(state, ctx, answer, options = {}) {
 }
 
 function isHardStopReason(reason) {
-  return /^(?:Model error:|Semua provider(?: native)? gagal\.|Tidak ada provider|Kuota harian provider habis|Provider .* gagal|Budget |Hard stop:|Tool .* diblokir)/i.test(String(reason || '').trim());
+  return /^(?:Budget |Hard stop:|Tool .* diblokir)/i.test(String(reason || '').trim());
 }
 
 function isRecoverableStopReason(reason) {
@@ -1181,8 +1200,8 @@ function budgetReason(ctx) {
 
 function isRetryableModelError(error) {
   const message = String(error?.message || error || '');
-  if (/HTTP 4\d\d/.test(message)) return false;
-  return /timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|overloaded|502|503|504/i.test(message);
+  if (/HTTP (?:401|403|404|400|422)/.test(message)) return false;
+  return /timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|overloaded|rate.?limit|429|502|503|504/i.test(message);
 }
 
 function blockerReport(state, reason) {
@@ -1251,8 +1270,8 @@ async function finishBlocked(state, ctx, reason) {
 }
 
 function toolTimeoutMs(ctx = {}) {
-  const configured = Number(ctx.toolTimeoutMs || process.env.EXELYN_TOOL_TIMEOUT_MS);
-  return Number.isFinite(configured) && configured > 0 ? Math.max(1000, configured) : 120000;
+  const configured = Number(ctx.toolTimeoutMs);
+  return Number.isFinite(configured) && configured > 0 ? Math.max(1000, configured) : timeouts.toolTimeout();
 }
 
 let mcpQuickPromise = null;
@@ -1277,7 +1296,7 @@ async function refreshMcpQuickly() {
 async function executeWithTimeout(name, args, ctx) {
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`Tool ${name} timeout setelah ${toolTimeoutMs(ctx)} ms.`)), toolTimeoutMs(ctx));
+    timer = setTimeout(() => reject(new Error(`Tool ${name} timed out after ${toolTimeoutMs(ctx)} ms.`)), toolTimeoutMs(ctx));
   });
   try {
     return await Promise.race([tools.execute(name, args, ctx), timeout]);
@@ -1705,7 +1724,7 @@ function nativeSystemPrompt(ctx) {
     `AVAILABLE SKILLS (progressive disclosure; MUST call skill_view/invoke_skill when relevant):\n${skills.promptBlock(ctx.input || '', { availableTools: Array.isArray(ctx.tools) ? ctx.tools : undefined, limit: compact ? 10 : (ctx.autoContext ? 24 : 55), descriptionLimit: compact ? 110 : (ctx.autoContext ? 150 : 220) })}`,
     `RELEVANT SKILLS FOR THIS TASK (read with skill_view):\n${compact ? skills.recommendText(ctx.input || '', 3, 120) : skills.recommendText(ctx.input || '', 8)}`,
     `TRIGGERED SKILLS (automatically active; MUST follow):\n${skills.triggeredBlock(ctx.input || '', { limit: 3, maxChars: compact ? 1600 : 3500 }) || '(no automatic trigger)'}`,
-    `PRELOADED SKILLS (MUST follow):\n${compact ? '(small task; no skill preload)' : preloadSkills(ctx.input || '')}`,
+    `PRELOADED SKILLS (SKILL PRELOAD; MUST follow):\n${compact ? '(small task; no skill preload)' : preloadSkills(ctx.input || '')}`,
     !compact ? (() => { try { const map = require('./repo_map').summary(ctx, 20); return `REPO MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
     ctx.autoContext ? `AUTO CONTEXT (PRESERVE):\n${cap(ctx.autoContext, 14000)}` : '',
     relevant.length ? `RELEVANT MEMORY:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
@@ -1730,6 +1749,7 @@ function nativeSystemPrompt(ctx) {
       'If a needed tool is not visible, call tool_search with a concrete task description. The discovered tool will appear on the next step.',
       'For long tasks, create a todo list first and keep its status current.',
       'Keep working until the task is complete. Do not answer final while any todo is pending or in progress. After every tool, update todo_write.',
+      'When the acceptance criteria and verification are satisfied, call finish with the final user-facing result. If finish is rejected, repair the missing evidence and call it again.',
       'The TODO section is the only active todo list for this turn. Do not copy todos from conversation history.',
       'You MUST scan <available_skills>. If a skill is relevant, call skill_view(name) or invoke_skill(name) and follow its procedure before answering.',
       'If SKILL PRELOAD or SKILL TRIGGERED matches, follow its procedure. Do not ignore a skill and repeat the same tool.',
@@ -2125,6 +2145,32 @@ async function runNative(input, ctx = {}) {
     });
 
     const nativeCalls = messages.at(-1).tool_calls;
+    const finishCall = nativeCalls.find((call) => call.function?.name === 'finish');
+    if (finishCall) {
+      const args = parseToolArguments(finishCall.function.arguments);
+      const message = String(args.message || args.answer || args.summary || '').trim();
+      const toolId = finishCall.id || `call-finish-${step}`;
+      if (!message) {
+        messages.push({ role: 'tool', tool_call_id: toolId, name: 'finish', tool_name: 'finish', content: 'finish requires a non-empty message with the result, verification, and next steps.' });
+        continue;
+      }
+      const gate = await completionGate(state, ctx, step, message);
+      if (!gate.ok) {
+        messages.push({ role: 'tool', tool_call_id: toolId, name: 'finish', tool_name: 'finish', content: gate.message });
+        recordGate(state, ctx, step, gate);
+        continue;
+      }
+      const result = await finalAnswer(state, ctx, message, { skipToken: false });
+      if (result) return result;
+      messages.push({
+        role: 'tool',
+        tool_call_id: toolId,
+        name: 'finish',
+        tool_name: 'finish',
+        content: state.finalFeedback || 'The final answer was rejected by verification. Fix the evidence or verification, then call finish again.',
+      });
+      continue;
+    }
     const runnableCalls = [];
     for (const call of nativeCalls) {
       const checked = toolCallArgs.parseAndValidate(call.function.arguments, call.function.name, tools);
@@ -2625,5 +2671,5 @@ module.exports = {
   effectiveRequest, isActionRequest, actionGate, isFollowUpText,
   buildPrompt, trimNativeMessages, capPreserveTail, olderObservationText, normalizeDecision, estimateTokens, reasoningText,
   autoResumeState, clearTurnState,
-  freeProfileEnabled, freeContext, isHardStopReason, isRetryableModelError,
+  freeProfileEnabled, freeContext, isHardStopReason, isRetryableModelError, isTerminalModelError, isTransientModelError,
 };

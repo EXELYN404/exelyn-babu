@@ -8,6 +8,7 @@ const vault = require('./vault');
 const promptCache = require('./prompt_cache');
 const { redactSecrets, safeErrorMessage } = require('../utils/redact');
 const { debugEnabled } = require('../utils/debug');
+const timeouts = require('../utils/timeouts');
 
 const SUPPORTED = registry.ids();
 const MODULE_NAMES = { github: 'github_models' };
@@ -17,7 +18,7 @@ function providerModule(name) {
 }
 
 function requestTimeout(options = {}) {
-  return Math.max(5000, Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 20000);
+  return timeouts.requestTimeout(options);
 }
 
 const LEGACY_AUTO_MODEL = 'exelyn-auto/free';
@@ -197,6 +198,32 @@ function withDeadline(promise, timeoutMs) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isTransientProviderError(err) {
+  const message = String(err && err.message ? err.message : err || '');
+  if (/HTTP 4\d\d/.test(message) && !/HTTP (?:408|429)/.test(message)) return false;
+  return /timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|overloaded|rate.?limit|429|50[234]|respons stream kosong|response kosong/i.test(message);
+}
+
+async function retryTransient(fn, options = {}, canRetry = () => true) {
+  const retries = timeouts.providerRetries(options);
+  let lastError;
+  for (let attempt = 1; attempt <= retries; attempt += 1) {
+    try {
+      return await fn(attempt);
+    } catch (err) {
+      lastError = err;
+      if (attempt >= retries || !canRetry(err) || !isTransientProviderError(err)) throw err;
+      if (debugEnabled()) console.log(`[router] retry ${attempt}/${retries} after ${safeErrorMessage(err).slice(0, 80)}`);
+      await sleep(timeouts.retryDelay(attempt));
+    }
+  }
+  throw lastError;
+}
+
 function failureSummary(failures) {
   return failures
     .map(({ provider, error }) => `${provider}: ${safeErrorMessage(error).slice(0, 260)}`)
@@ -227,7 +254,7 @@ async function call(prompt, options = {}) {
         console.log(`[router] Attempt ${attempt}/6 via ${providerName}, model: ${redactSecrets(model)}`);
       }
       try {
-        const result = await p.call(prompt, opts);
+        const result = await retryTransient(() => p.call(prompt, opts), opts);
         promptCache.set('call', providerName, model, cachePayload, result, opts);
         return result;
       } catch (err) {
@@ -252,7 +279,7 @@ async function call(prompt, options = {}) {
 
   const failures = [];
   let attempt = 1;
-  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 30000);
+  const deadline = Date.now() + timeouts.fallbackDeadline(options);
   for (const candidate of candidates) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
@@ -300,7 +327,7 @@ async function stream(prompt, options = {}, onToken) {
   };
 
   const failures = [];
-  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 30000);
+  const deadline = Date.now() + timeouts.fallbackDeadline(options);
   for (const candidate of candidates) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
@@ -326,7 +353,7 @@ async function stream(prompt, options = {}, onToken) {
       }
       try {
         if (!p.stream) {
-          const result = await p.call(prompt, opts);
+          const result = await retryTransient(() => p.call(prompt, opts), opts);
           for (const word of result.split(' ')) {
             emit(word + ' ');
             await new Promise((resolve) => setTimeout(resolve, 20));
@@ -397,7 +424,7 @@ async function chat(messages, options = {}) {
     throw error;
   }
   const failures = [];
-  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 30000);
+  const deadline = Date.now() + timeouts.fallbackDeadline(options);
   for (const candidate of candidates) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
@@ -416,7 +443,10 @@ async function chat(messages, options = {}) {
       const cached = promptCache.get('chat', candidate, model, cachePayload, cacheOptions);
       if (cached != null) return cached;
       try {
-        const result = await withDeadline(module.chat(messages, opts), Math.min(remaining, requestTimeout(options)));
+        const result = await withDeadline(
+          retryTransient(() => module.chat(messages, opts), opts),
+          Math.min(remaining, requestTimeout(options))
+        );
         promptCache.set('chat', candidate, model, cachePayload, result, cacheOptions);
         return result;
       } catch (err) {
@@ -452,7 +482,7 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
     throw error;
   }
   const failures = [];
-  const deadline = Date.now() + Math.max(5000, Number(options.deadlineMs || process.env.EXELYN_FALLBACK_DEADLINE_MS) || 30000);
+  const deadline = Date.now() + timeouts.fallbackDeadline(options);
   for (const candidate of candidates) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
@@ -479,10 +509,19 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
           return cached;
         }
         let result;
+        let emittedThisAttempt = false;
+        const emit = (delta) => {
+          emittedThisAttempt = true;
+          if (typeof onDelta === 'function') onDelta(delta);
+        };
         if (typeof module.chatStream === 'function') {
-          result = await module.chatStream(messages, opts, onDelta, onReset);
+          result = await retryTransient(
+            () => module.chatStream(messages, opts, emit, onReset),
+            opts,
+            () => !emittedThisAttempt
+          );
         } else {
-          result = await module.chat(messages, opts);
+          result = await retryTransient(() => module.chat(messages, opts), opts);
           if (result?.content && typeof onDelta === 'function') {
             try {
               onDelta(result.content);

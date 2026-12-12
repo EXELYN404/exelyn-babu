@@ -39,7 +39,7 @@ test('built-in tool registry has 90+ uniquely named tools with metadata', () => 
   assert.equal(schemas.length, tools.TOOLS.length);
   assert.match(tools.describe(null, { toolsets: 'all' }), /read_file/);
   const runCommand = tools.nativeSchemas(['run_command'], { toolsets: 'all' })[0];
-  assert.deepEqual(Object.keys(runCommand.function.parameters.properties).sort(), ['command', 'cwd', 'timeout']);
+  assert.deepEqual(Object.keys(runCommand.function.parameters.properties).sort(), ['background', 'command', 'cwd', 'timeout']);
   assert.ok(JSON.stringify(schemas).length < 65000, 'native schemas should stay compact');
 });
 

@@ -20,6 +20,8 @@ const workspaceGuard = require('./workspace_guard');
 const toolsets = require('./toolsets');
 const cache = require('./cache');
 const { redactSecrets } = require('../utils/redact');
+const timeouts = require('../utils/timeouts');
+const commandJobs = require('./command_jobs');
 
 const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(__dirname, '..');
@@ -239,8 +241,9 @@ function commandTimeoutMs(command, requested) {
   const text = String(command || '');
   const termux = /\btermux-[a-z-]+/i.test(text);
   const heavy = /\b(npm|pnpm|yarn|bun)\s+(install|ci|run\s+(build|test)|test)|\b(pip|pip3)\s+install|\bpkg\s+install|\bapt(-get)?\s+install|\bpytest\b|\bcargo\s+(build|test|run)|\bgo\s+(build|test)|\bgradle\b|\bmvn\b|\bdocker\s+build|\bmake\b|\btsc\b|\beslint\b/i.test(text);
-  const ceiling = termux ? 8000 : heavy ? 120000 : 30000;
-  return Math.max(1000, Math.min(ceiling, Number(requested) || ceiling));
+  const ceiling = heavy ? timeouts.commandMaxTimeout() : termux ? 8000 : 30000;
+  const fallback = heavy ? timeouts.commandTimeout() : termux ? 8000 : 30000;
+  return Math.max(1000, Math.min(ceiling, Number(requested) || fallback));
 }
 
 async function runCommand(args, ctx) {
@@ -260,6 +263,10 @@ async function runCommand(args, ctx) {
     const inCwd = cwd === dir || cwd.startsWith(`${dir}${path.sep}`);
     const inCommand = mutating && (command.includes(dir) || (relative && relative !== '..' && new RegExp(`(^|[\\s'\"])${relative.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\s'\"/]|$)`).test(command)));
     if (inCwd || inCommand) throw new Error(`Skill ${path.basename(dir)} terkunci. Buka lock lewat /curator unlock.`);
+  }
+  if (args.background === true || String(args.background || '').toLowerCase() === 'true') {
+    const job = commandJobs.start(command, { cwd, ctx, fullAccess: Boolean(ctx.fullAccess) });
+    return `[background] id=${job.id} pid=${job.pid}\nlog=${job.log}\nPoll with command_status or command_output; stop with command_stop.`;
   }
   const timeout = commandTimeoutMs(command, args.timeout);
   const result = await sandbox.run(command, {
@@ -1967,6 +1974,36 @@ function capabilityProfile(args = {}) {
   ].join('\n');
 }
 
+function commandStatus(args = {}, ctx = {}) {
+  const job = commandJobs.status(args.id, ctx);
+  const lines = [
+    `id=${job.id} running=${job.running ? 'yes' : 'no'} exit=${job.exitCode == null ? 'unknown' : job.exitCode}`,
+    `command=${job.command}`,
+    job.output ? `--- output ---\n${job.output}` : '--- output ---\n(no output yet)',
+  ];
+  return lines.join('\n');
+}
+
+function commandOutput(args = {}, ctx = {}) {
+  const job = commandJobs.output(args.id, args, ctx);
+  return `id=${job.id} log=${job.log}\n${job.output || '(no output yet)'}`;
+}
+
+function commandStop(args = {}, ctx = {}) {
+  const job = commandJobs.stop(args.id, ctx);
+  return job.stopped ? `Stopped ${job.id} (pid ${job.pid}).` : `${job.id} is not running (${job.reason || 'already exited'}).`;
+}
+
+function commandList(args = {}, ctx = {}) {
+  const jobs = commandJobs.list(ctx, args.limit || 20);
+  if (!jobs.length) return 'No background commands.';
+  return jobs.map((job) => `- ${job.id} running=${job.running ? 'yes' : 'no'} pid=${job.pid} ${job.command}`).join('\n');
+}
+
+function finishTask(args = {}) {
+  return String(args.message || args.answer || args.summary || 'Task finished.').trim();
+}
+
 const BASE_TOOLS = [
   {
     name: 'read_file',
@@ -2007,12 +2044,23 @@ const BASE_TOOLS = [
   },
   {
     name: 'run_command',
-    description: 'Jalankan perintah shell di workspace. Butuh approval.',
-    args: '{"command":"npm test","cwd":".","timeout":60000}',
+    description: 'Run a shell command in the workspace. Set background=true for long builds and poll with command_status/command_output.',
+    args: '{"command":"npm test","cwd":".","timeout":600000,"background":false}',
     risk: 'exec',
     approval: true,
     run: runCommand,
   },
+  {
+    name: 'finish',
+    description: 'Signal that the task is complete or blocked. Send the final user-facing message.',
+    args: '{"message":"summary of the result, verification, and next steps"}',
+    risk: 'read',
+    run: finishTask,
+  },
+  tool('command_status', 'terminal', 'Check a background command started with run_command background=true.', '{"id":"cmd-..."}', 'read', commandStatus, { cache: false }),
+  tool('command_output', 'terminal', 'Read the latest output from a background command.', '{"id":"cmd-...","tail":8000}', 'read', commandOutput, { cache: false }),
+  tool('command_stop', 'terminal', 'Stop a background command.', '{"id":"cmd-..."}', 'exec', commandStop, { cache: false }),
+  tool('command_list', 'terminal', 'List background commands in this workspace.', '{"limit":20}', 'read', commandList, { cache: false }),
   {
     name: 'git_status',
     description: 'Status git workspace.',
@@ -2837,8 +2885,12 @@ function isAllowed(tool, ctx = {}) {
 
 function describe(allowed, ctx = {}) {
   const names = Array.isArray(allowed) ? new Set(allowed) : null;
+  const compact = Boolean(ctx.fast);
   return allTools().filter((tool) => isAllowed(tool, ctx) && (!names || names.has(tool.name)))
-    .map((tool) => `- ${tool.name} [${tool.toolset}] ${tool.args} — ${tool.description}`)
+    .map((tool) => {
+      const description = compact ? String(tool.description || '').slice(0, 35) : tool.description;
+      return `- ${tool.name} [${tool.toolset}] ${tool.args} — ${description}`;
+    })
     .join('\n');
 }
 
@@ -2854,6 +2906,10 @@ const REQUIRED_ARGS = {
   write_file: ['path'],
   edit_file: ['path', 'old'],
   run_command: ['command'],
+  finish: ['message'],
+  command_status: ['id'],
+  command_output: ['id'],
+  command_stop: ['id'],
   run_script: ['path'],
   web_search: ['query'],
   fetch_url: ['url'],
@@ -3185,7 +3241,7 @@ async function execute(name, args, ctx = {}) {
   return result;
 }
 
-module.exports = { commandTimeoutMs, validateSchema, parseJsonOutput, schemaFor,
+module.exports = { commandTimeoutMs, validateSchema, parseJsonOutput, schemaFor, finishTask,
   TOOLS,
   allTools,
   refreshMcp,

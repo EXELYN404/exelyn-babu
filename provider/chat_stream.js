@@ -2,6 +2,7 @@
 
 const http = require('http');
 const https = require('https');
+const timeouts = require('../utils/timeouts');
 
 function mergeToolCalls(target, deltas) {
   for (const delta of deltas || []) {
@@ -110,7 +111,7 @@ function chatStream(options = {}) {
   const configuredFirstToken = Number(process.env.EXELYN_FIRST_TOKEN_TIMEOUT_MS);
   const firstTokenMs = Number.isFinite(configuredFirstToken)
     ? Math.max(0, configuredFirstToken)
-    : Math.min(timeoutMs, 10000);
+    : Math.min(timeoutMs, timeouts.firstTokenTimeout());
   return new Promise((resolve, reject) => {
     const body = JSON.stringify({ ...payload, stream: true });
     let firstTimer = null;

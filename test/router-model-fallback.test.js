@@ -9,7 +9,9 @@ function withGroq(fn) {
   const previousProvider = process.env.AI_PROVIDER;
   const previousGroq = process.env.GROQ_API_KEY;
   const previousNvidia = process.env.NVIDIA_API_KEY;
+  const previousRetries = process.env.EXELYN_PROVIDER_RETRIES;
   process.env.AI_PROVIDER = 'groq';
+  process.env.EXELYN_PROVIDER_RETRIES = '1';
   process.env.GROQ_API_KEY = 'test-groq-key';
   delete process.env.NVIDIA_API_KEY;
   return Promise.resolve()
@@ -21,6 +23,8 @@ function withGroq(fn) {
       else process.env.GROQ_API_KEY = previousGroq;
       if (previousNvidia === undefined) delete process.env.NVIDIA_API_KEY;
       else process.env.NVIDIA_API_KEY = previousNvidia;
+      if (previousRetries === undefined) delete process.env.EXELYN_PROVIDER_RETRIES;
+      else process.env.EXELYN_PROVIDER_RETRIES = previousRetries;
     });
 }
 

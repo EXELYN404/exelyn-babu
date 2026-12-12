@@ -267,7 +267,7 @@ test('agent preloads relevant imported skills into the planning prompt', async (
   const result = await loop.run('Perbaiki bug tool call yang berulang dan berhenti sebelum selesai', {
     maxSteps: 1,
     callModel: async (request) => {
-      prompt = request.prompt;
+      if (!prompt) prompt = request.prompt;
       return '{"action":"final","answer":"ok"}';
     },
   });
@@ -422,8 +422,8 @@ test('small tasks use a compact prompt and a reduced tool list', async () => {
     maxSteps: 1,
     codingGate: false,
     callModel: async (request) => {
-      prompt = request.prompt;
-      systemPrompt = request.systemPrompt;
+      if (!prompt) prompt = request.prompt;
+      if (!systemPrompt) systemPrompt = request.systemPrompt;
       return '{"action":"final","answer":"ok"}';
     },
   });
