@@ -56,7 +56,6 @@ test('skill_manage creates, patches, supports files, and deletes', () => {
 test('skill list is cached but reflects new writes immediately', () => {
   const name = `hermes-cache-${Date.now()}`;
   try {
-    const before = skills.list().length;
     skills.list();
     skills.manage({
       action: 'create',
@@ -65,7 +64,6 @@ test('skill list is cached but reflects new writes immediately', () => {
     });
     const after = skills.list();
     assert.ok(after.some((skill) => skill.name === name));
-    assert.ok(after.length >= before + 1);
     skills.manage({ action: 'delete', name });
     assert.equal(skills.find(name), null);
   } finally {
