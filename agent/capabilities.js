@@ -59,6 +59,12 @@ const PROFILES = {
     toolsets: ['core', 'file', 'search', 'code', 'terminal', 'git', 'todo', 'skills', 'web', 'utility', 'mcp', 'agent'],
     skills: ['engineering', 'code-quality', 'testing', 'general'],
   },
+  trading: {
+    label: 'Trading',
+    description: 'Analisis pasar multi-timeframe dan eksekusi MetaTrader 5 dengan guardrail.',
+    toolsets: ['core', 'file', 'search', 'terminal', 'todo', 'skills', 'trading'],
+    skills: ['finance', 'data', 'general'],
+  },
 };
 
 function readProfile() {
@@ -94,6 +100,7 @@ function profiles() {
 
 const WEB_QUERY = /\b(website|web app|webapp|frontend|front-end|landing page|dashboard|antarmuka|tampilan|tailwind|react|next\.?js|vue|svelte|astro|html|css|scss|komponen|component|responsive|a11y|aksesibilitas|accessibility|anti.slop|hallmark|impeccable)\b/i;
 const WEB_TOOLS = ['web_audit', 'web_verify'];
+const TRADING_TOOL_NAMES = ['get_portfolio_state', 'analyze_market_structure', 'execute_managed_order', 'manage_open_position', 'trading_health', 'trading_mode_status'];
 
 const CORE_SKILL_SLUGS = new Set([
   'verification-before-completion', 'systematic-debugging', 'test-driven-development',
@@ -284,21 +291,21 @@ const ESSENTIAL_TOOLS = [
 ];
 
 function toolBudget(ctx = {}) {
-  const count = Number(ctx.toolBudget || process.env.EXELYN_TOOL_BUDGET) || 28;
-  const tokens = Number(ctx.toolTokenBudget || process.env.EXELYN_TOOL_TOKEN_BUDGET) || 12000;
+  const count = Number(ctx.toolBudget || process.env.EXELYN_TOOL_BUDGET) || 20;
+  const tokens = Number(ctx.toolTokenBudget || process.env.EXELYN_TOOL_TOKEN_BUDGET) || 8000;
   return { count: Math.max(8, Math.min(80, count)), tokens: Math.max(2000, Math.min(60000, tokens)) };
 }
 
 function select(query, options = {}) {
   const budget = toolBudget(options);
   const profileName = String(options.profile || activeProfile(options)).toLowerCase();
-  const toolsets = profile(profileName).toolsets;
-  const allowedToolsets = toolsets ? new Set(toolsets) : null;
+  const profileToolsets = profile(profileName).toolsets;
+  const allowedToolsets = profileToolsets ? new Set(profileToolsets) : null;
   const candidates = search(query, {
     limit: Math.max(budget.count * 3, 40),
     toolsets: allowedToolsets,
     includeSkills: false,
-  });
+  }).filter((entry) => options.tradingMode || entry.toolset !== 'trading');
   const picked = [];
   const seen = new Set();
   let tokens = 0;
@@ -318,6 +325,9 @@ function select(query, options = {}) {
   if (WEB_QUERY.test(String(query || ''))) {
     for (const name of WEB_TOOLS) push(all.find((entry) => entry.name === name));
   }
+  if (options.tradingMode) {
+    for (const name of TRADING_TOOL_NAMES) push(all.find((entry) => entry.name === name));
+  }
   for (const entry of candidates) {
     if (picked.length >= budget.count) break;
     push(entry);
@@ -325,7 +335,7 @@ function select(query, options = {}) {
   const skillStore = require('./skills');
   const skillContext = {
     availableTools: picked.map((entry) => entry.name),
-    availableToolsets: toolsets || undefined,
+    availableToolsets: require('./toolsets').enabled(options),
   };
   const skills = search(query, {
     limit: Math.max(3, Number(options.skillLimit) || 5),

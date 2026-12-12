@@ -29,12 +29,12 @@ const { stripSystemPromptLeak } = require('../utils/prompt_leak');
 const timeouts = require('../utils/timeouts');
 
 const ROOT = path.resolve(__dirname, '..');
-const DEFAULT_MAX_STEPS = 48;
-const SMALL_TASK_MAX_STEPS = 24;
+const DEFAULT_MAX_STEPS = 32;
+const SMALL_TASK_MAX_STEPS = 16;
 const FAST_TOOLS = [
   'read_file', 'write_file', 'edit_file', 'list_files', 'search_files',
-  'run_command', 'run_script', 'finish', 'command_status', 'command_output', 'command_stop', 'command_list', 'todo_write', 'todo_read', 'web_search',
-  'fetch_url', 'skill_list', 'skill_view', 'invoke_skill', 'tool_search', 'tool_describe', 'capability_list', 'calculator', 'time',
+  'run_command', 'finish', 'todo_write', 'todo_read', 'web_search',
+  'fetch_url', 'skill_list', 'skill_view', 'invoke_skill', 'tool_search', 'capability_list', 'calculator', 'time',
 ];
 
 // Fast turns still need the tools the request actually asks for. Restricting a
@@ -97,8 +97,8 @@ function freeContext(input, ctx = {}) {
   if (!freeProfileEnabled(ctx)) return ctx;
   const next = { ...ctx, freeProfile: true };
   if (needsActionTools(input)) {
-    next.toolBudget = Math.max(Number(next.toolBudget) || 28, 28);
-    next.toolTokenBudget = Math.max(Number(next.toolTokenBudget) || 12000, 12000);
+    next.toolBudget = Math.max(Number(next.toolBudget) || 20, 20);
+    next.toolTokenBudget = Math.max(Number(next.toolTokenBudget) || 8000, 8000);
   } else {
     next.toolBudget = Math.min(Number(next.toolBudget) || 14, 14);
     next.toolTokenBudget = Math.min(Number(next.toolTokenBudget) || 6000, 6000);
@@ -158,7 +158,7 @@ function routeTools(state, ctx) {
   return routing;
 }
 
-const MAX_CONTEXT_CHARS = Math.max(8000, Number(process.env.EXELYN_MAX_CONTEXT_CHARS) || 36000);
+const MAX_CONTEXT_CHARS = Math.max(8000, Number(process.env.EXELYN_MAX_CONTEXT_CHARS) || 20000);
 
 function estimateTokens(text) {
   return Math.ceil(String(text || '').length / 4);
@@ -197,7 +197,7 @@ function loadContextFiles(root = ROOT) {
       try {
         if (!fs.existsSync(file)) continue;
         const content = fs.readFileSync(file, 'utf8').trim();
-        if (content) parts.push(`--- ${name} ---\n${cap(content, 5000)}`);
+        if (content) parts.push(`--- ${name} ---\n${cap(content, 2500)}`);
       } catch {}
     }
     return parts.join('\n\n');
@@ -576,7 +576,7 @@ function canRecover(state, ctx) {
 
 function extendBudget(state, ctx, maxSteps) {
   const configuredRounds = ctx.autoContinueRounds ?? process.env.EXELYN_RECOVERY_ROUNDS;
-  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : Infinity;
+  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : 8;
   if (rounds === 0 || (state.recoveryRounds || 0) >= rounds) return maxSteps;
   if (hardMaxSteps(ctx) && maxSteps >= hardMaxSteps(ctx)) return maxSteps;
   if (!canRecover(state, ctx)) return maxSteps;
@@ -587,7 +587,7 @@ function extendBudget(state, ctx, maxSteps) {
   const configuredSteps = ctx.autoContinueSteps ?? process.env.EXELYN_RECOVERY_STEPS;
   const extra = Number.isFinite(Number(configuredSteps)) ? Math.max(1, Number(configuredSteps)) : 8;
   const configuredMax = Number(ctx.recoveryMaxTotal ?? process.env.EXELYN_RECOVERY_MAX_TOTAL);
-  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : Infinity;
+  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 120;
   const hardCap = hardMaxSteps(ctx) || Infinity;
   const next = Math.min(maxTotal, hardCap, maxSteps + extra);
   if (next <= maxSteps) return maxSteps;
@@ -697,7 +697,7 @@ function ensureRecoveryBudget(state, ctx, step, maxSteps) {
   const configuredExtra = Number(ctx.autoContinueSteps ?? process.env.EXELYN_RECOVERY_STEPS);
   const extra = Number.isFinite(configuredExtra) && configuredExtra > 0 ? configuredExtra : 8;
   const configuredMax = Number(ctx.recoveryMaxTotal ?? process.env.EXELYN_RECOVERY_MAX_TOTAL);
-  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : Infinity;
+  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 120;
   const hardCap = hardMaxSteps(ctx) || Infinity;
   const next = Math.min(maxTotal, hardCap, maxSteps + extra);
   if (next > maxSteps && ctx.onEvent) {
@@ -778,8 +778,28 @@ function recordGate(state, ctx, step, gate) {
   }
 }
 
-function preloadSkills(query) {
-  const picked = skills.recommend(query, 2);
+function skillVisibilityContext(ctx = {}) {
+  return {
+    availableTools: Array.isArray(ctx.tools) ? ctx.tools : undefined,
+    availableToolsets: (() => {
+      try { return require('./toolsets').enabled(ctx); } catch { return undefined; }
+    })(),
+  };
+}
+
+function visibleSkills(items, ctx = {}) {
+  const visibility = skillVisibilityContext(ctx);
+  return (items || []).filter((skill) => skills.visible(skill, visibility));
+}
+
+function recommendSkillsText(ctx = {}, limit = 8, descriptionLimit = 220) {
+  const items = visibleSkills(skills.recommend(ctx.input || '', limit * 2), ctx).slice(0, limit);
+  if (!items.length) return '(tidak ada skill yang cocok)';
+  return items.map((skill) => `- ${skill.slug}: ${String(skill.description || skill.name).slice(0, descriptionLimit)}`).join('\n');
+}
+
+function preloadSkills(query, ctx = {}) {
+  const picked = visibleSkills(skills.recommend(query, 4), ctx).slice(0, 2);
   const verify = skills.find('verification-before-completion');
   const debugging = /\b(?:bug|error|debug|failure|gagal|traceback|exception)\b/i.test(String(query || ''))
     ? skills.find('systematic-debugging')
@@ -788,33 +808,31 @@ function preloadSkills(query) {
   if (debugging) ordered.push(debugging);
   if (verify) ordered.push(verify);
   for (const skill of picked) if (!ordered.some((item) => item.slug === skill.slug)) ordered.push(skill);
-  if (!ordered.length) return '(tidak ada skill yang cocok)';
-  return ordered
-    .map((skill) => `### ${skill.slug}\n${cap(skill.body, 2200)}`)
+  const visible = visibleSkills(ordered, ctx);
+  if (!visible.length) return '(tidak ada skill yang cocok)';
+  return visible
+    .map((skill) => `### ${skill.slug}\n${cap(skill.body, 1200)}`)
     .join('\n\n');
 }
 
 function buildPrompt(state, ctx) {
   const relevant = Array.isArray(ctx.memoryRelevant) ? ctx.memoryRelevant : [];
-  const autoBudget = Math.max(2500, Math.min(14000, Math.floor(MAX_CONTEXT_CHARS * 0.32)));
+  const autoBudget = Math.max(2500, Math.min(6000, Math.floor(MAX_CONTEXT_CHARS * 0.3)));
   const autoContextBlock = ctx.autoContext ? capPreserveTail(ctx.autoContext, autoBudget) : '';
   const thinkingBlock = thinking.promptBlock(state);
   const project = resolveProject(ctx);
   const contextFiles = ctx.fast ? '' : loadContextFiles(project ? projects.primary(project) : ROOT);
   const allowed = Array.isArray(ctx.tools) ? ctx.tools : null;
-  const skillContext = {
-    availableTools: allowed || undefined,
-    availableToolsets: (() => { try { return require('./toolsets').enabled(ctx); } catch { return undefined; } })(),
-  };
-  const skillLimit = ctx.fast ? 8 : (ctx.autoContext ? 24 : 55);
-  const skillIndex = skills.promptBlock(state.input, { ...skillContext, limit: skillLimit, descriptionLimit: ctx.fast ? 110 : (ctx.autoContext ? 150 : 220) });
-  const recommendedSkills = ctx.fast ? skills.recommendText(state.input, 3, 120) : skills.recommendText(state.input, 8);
-  const triggeredSkills = skills.triggeredBlock(state.input, { ...skillContext, limit: 3, maxChars: ctx.fast ? 1600 : 3500 });
+  const skillContext = skillVisibilityContext({ ...ctx, tools: allowed || ctx.tools });
+  const skillLimit = ctx.fast ? 8 : (ctx.autoContext ? 6 : 12);
+  const skillIndex = skills.promptBlock(state.input, { ...skillContext, limit: skillLimit, descriptionLimit: ctx.fast ? 100 : 90 });
+  const recommendedSkills = recommendSkillsText({ ...ctx, input: state.input }, ctx.fast ? 3 : 5, ctx.fast ? 120 : 160);
+  const triggeredSkills = skills.triggeredBlock(state.input, { ...skillContext, limit: 3, maxChars: ctx.fast ? 1600 : 1800 });
   let repoMapText = '';
   if (!ctx.fast) {
     try {
-      const map = require('./repo_map').summary(ctx, 24);
-      repoMapText = [`files=${map.files} symbols=${map.symbols}`, ...map.byFile.slice(0, 24)].join('\n');
+      const map = require('./repo_map').summary(ctx, 10);
+      repoMapText = [`files=${map.files} symbols=${map.symbols}`, ...map.byFile.slice(0, 12)].join('\n');
     } catch {}
   }
   let prompt = `You are running one autonomous agent turn. Reply with exactly one valid JSON object, with no markdown and no text outside the JSON.
@@ -864,11 +882,12 @@ Complete only this task; do not switch object or topic.`}
 ${ctx.fast ? '' : require('./workspace_state').renderCurrent(ctx)}
 
 ${ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : ''}
+${ctx.tradingMode ? require('../extensions/trading_agent/prompt').TRADING_ENGINE : ''}
 
 ${thinkingBlock}
 
 PRELOADED SKILLS (SKILL PRELOAD; MUST follow; these are not optional suggestions)
-${ctx.fast ? '(small task; no skill preload)' : preloadSkills(state.input)}
+${ctx.fast ? '(small task; no skill preload)' : preloadSkills(state.input, ctx)}
 
 RELEVANT SKILLS FOR THIS TASK (read them with skill_view first)
 ${recommendedSkills}
@@ -1452,7 +1471,7 @@ async function runJson(input, ctx = {}) {
   const project = resolveProject(ctx);
   const systemPrompt = buildSystemPrompt({
     role: 'agent',
-    compact: Boolean(ctx.fast || ctx.freeProfile),
+    compact: compactBasePrompt(ctx),
     tone: ctx.tone || 'santai',
     mode: ctx.forceIntent || ctx.mode || 'chat',
     memoryRelevant: ctx.memoryRelevant || [],
@@ -1767,6 +1786,13 @@ JAWABAN FINAL:`;
   return finishBlocked(state, ctx, `batas ${maxSteps} langkah tercapai tanpa jawaban final yang valid.`);
 }
 
+function compactBasePrompt(ctx = {}) {
+  if (ctx.fullSystemPrompt === true || ctx.compactBase === false) return false;
+  if (/^(1|true|yes|on)$/i.test(String(process.env.EXELYN_FULL_SYSTEM_PROMPT || ''))) return false;
+  if (/^(0|false|no|off)$/i.test(String(process.env.EXELYN_COMPACT_BASE || ''))) return false;
+  return true;
+}
+
 function nativeSystemPrompt(ctx) {
   const compact = Boolean(ctx.fast || ctx.freeProfile);
   const relevant = Array.isArray(ctx.memoryRelevant) ? ctx.memoryRelevant : [];
@@ -1778,21 +1804,22 @@ function nativeSystemPrompt(ctx) {
     compact ? '' : `TASK CONTRACT\nGoal: ${(ctx.workingMemory && ctx.workingMemory.goal) || ctx.input || ''}\nCurrent request: ${ctx.input || ''}\nMode: ${ctx.creationMode ? 'NEW PROJECT — create files; do not scan outside the workspace' : 'EXISTING PROJECT — read only relevant files'}`,
     compact ? '' : require('./workspace_state').renderCurrent(ctx),
     ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : '',
+    ctx.tradingMode ? require('../extensions/trading_agent/prompt').TRADING_ENGINE : '',
     ctx.thinkingBlock || '',
     compact ? '' : (loadContextFiles(project ? projects.primary(project) : ROOT) || ''),
-    `AVAILABLE SKILLS (progressive disclosure; MUST call skill_view/invoke_skill when relevant):\n${skills.promptBlock(ctx.input || '', { availableTools: Array.isArray(ctx.tools) ? ctx.tools : undefined, limit: compact ? 10 : (ctx.autoContext ? 24 : 55), descriptionLimit: compact ? 110 : (ctx.autoContext ? 150 : 220) })}`,
-    `RELEVANT SKILLS FOR THIS TASK (read with skill_view):\n${compact ? skills.recommendText(ctx.input || '', 3, 120) : skills.recommendText(ctx.input || '', 8)}`,
-    `TRIGGERED SKILLS (automatically active; MUST follow):\n${skills.triggeredBlock(ctx.input || '', { limit: 3, maxChars: compact ? 1600 : 3500 }) || '(no automatic trigger)'}`,
-    `PRELOADED SKILLS (SKILL PRELOAD; MUST follow):\n${compact ? '(small task; no skill preload)' : preloadSkills(ctx.input || '')}`,
-    !compact ? (() => { try { const map = require('./repo_map').summary(ctx, 20); return `REPO MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
-    ctx.autoContext ? `AUTO CONTEXT (PRESERVE):\n${cap(ctx.autoContext, 14000)}` : '',
+    `AVAILABLE SKILLS (progressive disclosure; MUST call skill_view/invoke_skill when relevant):\n${skills.promptBlock(ctx.input || '', { ...skillVisibilityContext(ctx), limit: compact ? 8 : (ctx.autoContext ? 6 : 12), descriptionLimit: compact ? 100 : 90 })}`,
+    `RELEVANT SKILLS FOR THIS TASK (read with skill_view):\n${recommendSkillsText(ctx, compact ? 3 : 5, compact ? 120 : 160)}`,
+    `TRIGGERED SKILLS (automatically active; MUST follow):\n${skills.triggeredBlock(ctx.input || '', { ...skillVisibilityContext(ctx), limit: 3, maxChars: compact ? 1600 : 1800 }) || '(no automatic trigger)'}`,
+    `PRELOADED SKILLS (SKILL PRELOAD; MUST follow):\n${compact ? '(small task; no skill preload)' : preloadSkills(ctx.input || '', ctx)}`,
+    !compact ? (() => { try { const map = require('./repo_map').summary(ctx, 10); return `REPO MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
+    ctx.autoContext ? `AUTO CONTEXT (PRESERVE):\n${cap(ctx.autoContext, 6000)}` : '',
     relevant.length ? `RELEVANT MEMORY:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
     workingMemoryText({ workingMemory: ctx.workingMemory, input: ctx.input }, ctx),
     ctx.codingContext || '',
   ].filter(Boolean).join('\n\n');
   return capPreserveTail(buildSystemPrompt({
     role: 'agent',
-    compact,
+    compact: compactBasePrompt(ctx),
     tone: ctx.tone || 'santai',
     mode: ctx.forceIntent || ctx.mode || 'chat',
     memoryRelevant: relevant,
@@ -2660,6 +2687,7 @@ async function runSimpleChat(input, ctx = {}) {
   };
   const systemPrompt = buildSystemPrompt({
     role: 'agent',
+    compact: compactBasePrompt(ctx),
     tone: ctx.tone || 'santai',
     mode: 'chat',
     memoryRelevant: ctx.memoryRelevant || [],

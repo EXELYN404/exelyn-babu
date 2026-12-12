@@ -19,7 +19,8 @@ const COMMANDS = [
   { name: 'exit', aliases: ['quit', 'q'], group: 'Umum', usage: '/exit', description: 'Keluar dari TUI' },
 
   // Modes and pipelines
-  { name: 'mode', aliases: [], group: 'Agent', usage: '/mode', description: 'Pilih mode persetujuan: otomatis, akses penuh, atau manual' },
+  { name: 'mode', aliases: [], group: 'Agent', usage: '/mode [coding|trading|auto|full|manual]', description: 'Pindah antara Agentic Coding dan Trading Agent, atau atur persetujuan' },
+  { name: 'trading', aliases: ['mt5'], group: 'Agent', usage: '/trading [status|on|off|setup|mode analysis|mode live confirm]', description: 'Aktifkan Trading Agent MetaTrader 5 secara terisolasi' },
   { name: 'chat', aliases: [], group: 'Agent', usage: '/chat <pesan>', description: 'Paksa jalur percakapan biasa' },
   { name: 'crew', aliases: [], group: 'Agent', usage: '/crew [task]', description: 'Tim multi-agent (PM, Architect, Builder, QA, Researcher)' },
   { name: 'research', aliases: ['search', 'cari'], group: 'Agent', usage: '/research <topik>', description: 'Paksa riset web real-time' },

@@ -45,6 +45,7 @@ function route(input, ctx = {}) {
     input: String(input || '').slice(0, 600),
     profile: ctx.profile || '',
     freeProfile: Boolean(ctx.freeProfile),
+    tradingMode: Boolean(ctx.tradingMode),
     toolsets: ctx.toolsets || null,
     tools: Array.isArray(ctx.tools) ? ctx.tools : null,
     toolBudget: ctx.toolBudget || null,

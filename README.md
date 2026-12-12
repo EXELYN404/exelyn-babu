@@ -48,7 +48,7 @@ exelyn-babu           # TUI
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.15.0/install-v2.15.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.16.0/install-v2.16.0.sh | bash
 ```
 
 From source:
@@ -73,7 +73,7 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/ins
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.15.0/install-v2.15.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.16.0/install-v2.16.0.sh | bash
 ```
 
 For a source checkout:
@@ -124,6 +124,22 @@ New members are welcomed in **👋 Kenalan**, and the bot only answers group mes
 
 ```bash
 npm run telegram:publish -- tanya_jawab "Halo komunitas"
+```
+
+## Trading Agent (MetaTrader 5)
+
+Mode trading adalah sesi terisolasi: tool, skill, dan prompt MT5 tidak dimuat saat mode mati. Aktifkan dengan `--agent trading`, `/mode trading`, atau `/trading on`, lalu gunakan panel chart MQL5 dan server lokal FastAPI. Setup lengkap ada di [`docs/trading-agent.md`](./docs/trading-agent.md).
+
+```bash
+python -m pip install -r extensions/trading_agent/requirements-mt5.txt
+python -m extensions.trading_agent.setup_mt5_panel
+node main.js --agent trading
+# Windows: install + compile EA otomatis
+python -m extensions.trading_agent.install_mt5 --panel
+# Cross-device (Windows / Chromebook Linux Wine / macOS)
+python -m extensions.trading_agent.setup_mt5_universal
+# EA offline 5-pilar tanpa AI/internet
+python -m extensions.trading_agent.install_mt5
 ```
 
 ## Security

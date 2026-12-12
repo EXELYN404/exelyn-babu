@@ -1,0 +1,7 @@
+# Windows-only live bridge. The marker keeps Linux/macOS installs working.
+MetaTrader5>=5.0.45; sys_platform == "win32"
+pandas>=2.0
+numpy>=1.24
+python-dotenv>=1.0
+fastapi>=0.110
+uvicorn[standard]>=0.29

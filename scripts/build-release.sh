@@ -31,6 +31,7 @@ tar -cf - -C "$ROOT" \
   --exclude='mcp.json' \
   --exclude='bin' \
   --exclude='test' \
+  --exclude='tests' \
   --exclude='android' \
   --exclude='*.apk' \
   --exclude='*.log' \

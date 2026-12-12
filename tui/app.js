@@ -218,6 +218,7 @@ class App {
       ? 900000
       : timeoutValue;
     this.planMode = false;
+    this.tradingMode = /^(1|true|yes|on)$/i.test(String(process.env.ENABLE_TRADING_AGENT || ''));
     this.traceId = null;
     this.pendingPlan = null;
     this.lastUsage = null;
@@ -883,6 +884,15 @@ class App {
         tools: customAgent?.tools || undefined,
         project,
         workspace,
+        ...(this.tradingMode ? (() => {
+          const tradingMode = require('../extensions/trading_agent').mode;
+          return {
+            tradingMode: true,
+            profile: 'trading',
+            toolsets: tradingMode.toolsetsFor({ tradingMode: true }),
+            tools: customAgent?.tools ? [...new Set([...customAgent.tools, ...tradingMode.toolNames()])] : undefined,
+          };
+        })() : { tradingMode: false }),
         autoSkills: true,
         isCancelled: () => this.cancelRequested || this.turnId !== turnId || !budgetCheck(),
         budget: turnBudget,
@@ -2849,6 +2859,35 @@ class App {
     return this.setApprovalMode(value);
   }
 
+  runAgentMode(args) {
+    const value = String(args || '').trim().toLowerCase();
+    if (value === 'coding') {
+      process.env.ENABLE_TRADING_AGENT = 'false';
+      this.tradingMode = false;
+      try { require('../extensions/trading_agent').unload(); } catch {}
+      this.showToast('Mode CODING aktif · modul trading dilepas dari konteks', 'success', 5000);
+      return;
+    }
+    if (value === 'trading') {
+      const extension = require('../extensions/trading_agent');
+      extension.mode.enable();
+      process.env.ENABLE_TRADING_AGENT = 'true';
+      this.tradingMode = true;
+      this.showToast('Mode TRADING aktif · tools MT5 dan SKILL.md dimuat', 'success', 5000);
+      return;
+    }
+    if (!value || value === 'status') {
+      return this.openBody('Agent Mode', [
+        `Agent: ${this.tradingMode ? 'TRADING' : 'CODING'}`,
+        `Approval: ${this.approvalLabel(this.approvalMode)}`,
+        '',
+        'Pakai /mode coding atau /mode trading untuk berpindah mode.',
+        'Pakai /mode auto|full|manual untuk mode persetujuan.',
+      ], 'esc tutup');
+    }
+    return this.runApprovalMode(value);
+  }
+
   scrollBy(delta) {
     if (this.overlay) {
       this.overlay.scroll = Math.max(0, (this.overlay.scroll || 0) + delta);
@@ -3260,7 +3299,9 @@ class App {
       case 'exit':
         return this.quit();
       case 'mode':
-        return this.runApprovalMode(args);
+        return this.runAgentMode(args);
+      case 'trading':
+        return this.runTrading(args);
       case 'chat':
         if (!args) return this.showToast('Pakai: /chat <pesan>', 'warn');
         return this.runAgent(args, { forceIntent: 'chat', recordUser: true });
@@ -3844,6 +3885,14 @@ class App {
     }
     lines.push('', c.faint(`Total ${require('../agent/modern_tools').TOOLS.length} tool · ${require('../agent/capabilities').stats().total} capability · /toolset enable|disable <nama>`));
     return lines;
+  }
+
+  async runTrading(args) {
+    const result = await require('../extensions/trading_agent').command.handle(args || 'status', {});
+    this.tradingMode = Boolean(result.status?.enabled);
+    if (result.ok) this.showToast(result.message.split('\n')[0], 'success', 5000);
+    else this.showToast(result.message.split('\n')[0], 'warn', 6000);
+    return this.openBody('Trading Agent · MetaTrader 5', result.message, 'esc tutup · /trading on|off|mode analysis|mode live confirm');
   }
 
   runToolset(args) {

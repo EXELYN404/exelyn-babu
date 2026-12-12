@@ -150,8 +150,26 @@ function stopLoader() {
   process.stdout.write('\r' + ' '.repeat(48) + '\r');
 }
 
-function handleCommand(input) {
+async function handleCommand(input) {
   const cmd = input.toLowerCase().trim();
+  if (cmd === '/mode coding' || cmd === '/mode trading') {
+    const mode = cmd.endsWith('trading') ? 'trading' : 'coding';
+    if (mode === 'trading') {
+      process.env.ENABLE_TRADING_AGENT = 'true';
+      require('./extensions/trading_agent').mode.enable();
+      agentSay('Mode TRADING aktif. Tools MT5 dan SKILL.md dimuat.');
+    } else {
+      process.env.ENABLE_TRADING_AGENT = 'false';
+      try { require('./extensions/trading_agent').unload(); } catch {}
+      agentSay('Mode CODING aktif. Tool dan prompt trading dilepas.');
+    }
+    return true;
+  }
+  if (cmd === '/trading' || cmd.startsWith('/trading ')) {
+    const result = await require('./extensions/trading_agent').command.handle(input.replace(/^\/trading\s*/i, '').trim(), {});
+    agentSay(result.message);
+    return true;
+  }
   if (cmd === 'help') {
     console.log(`\n${c.bold}Commands:${c.reset}
   help      — tampilkan pesan ini
@@ -382,7 +400,7 @@ async function plainMain() {
         process.exit(0);
       }
 
-      if (handleCommand(input)) {
+      if (await handleCommand(input)) {
         prompt();
         return;
       }
@@ -435,7 +453,13 @@ async function plainMain() {
         }
 
         startLoader();
-        result = await orchestrator.run(input);
+        const tradingOn = /^(1|true|yes|on)$/i.test(String(process.env.ENABLE_TRADING_AGENT || ''));
+        let tradingCtx = { tradingMode: false };
+        if (tradingOn) {
+          const trading = require('./extensions/trading_agent').mode;
+          tradingCtx = { tradingMode: true, profile: 'trading', toolsets: trading.toolsetsFor({ tradingMode: true }) };
+        }
+        result = await orchestrator.run(input, tradingCtx);
       } catch (err) {
         stopLoader();
         agentSay(`Agent error: ${redactSecrets(err.message)}`);
@@ -505,6 +529,9 @@ Usage:
   node main.js replay <id>  Replay event trace
   node main.js capabilities [stats|search <q>|profile <name>]
   node main.js toolsearch <q>  Cari tool dari katalog kapabilitas
+  node main.js --agent trading  Jalankan Trading Agent MT5 untuk sesi ini
+  node main.js --enable-trading  Alias --agent trading
+  node main.js --mode coding   Kembali ke Agentic Coding murni
   node main.js --plain      Mode CLI sederhana (legacy)
   node main.js --setup      Buka setup di TUI (default)
   node main.js --project <id>  Pakai project multi-folder tertentu
@@ -577,6 +604,17 @@ async function attachSession(args = []) {
 
 async function bootstrap() {
   const args = process.argv.slice(2);
+  const agentArg = (() => {
+    const index = args.findIndex((arg) => arg === '--agent' || arg === '--mode');
+    return index >= 0 ? String(args[index + 1] || '').toLowerCase() : '';
+  })();
+  const tradingFlag = args.includes('--trading') || args.includes('--enable-trading') || agentArg === 'trading';
+  if (tradingFlag) {
+    process.env.ENABLE_TRADING_AGENT = 'true';
+    require('./extensions/trading_agent').mode.enable();
+  } else if (agentArg === 'coding') {
+    process.env.ENABLE_TRADING_AGENT = 'false';
+  }
   if (args[0] === 'run') {
     const code = await require('./agent/run_headless').run(args.slice(1));
     process.exit(code);

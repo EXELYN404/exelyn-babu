@@ -1,0 +1,16 @@
+<chart>
+symbol=XAUUSD
+period=60
+<window>
+height=100
+width=100
+<indicator>
+name=Main
+</indicator>
+<expert>
+name=ExelynTradingPanel
+flags=0
+window_num=0
+</expert>
+</window>
+</chart>

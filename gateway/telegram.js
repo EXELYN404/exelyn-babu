@@ -178,9 +178,45 @@ bot.help(async (ctx) => {
     `/start — Mulai\n` +
     `/help  — Bantuan\n` +
     `/status — Status agent\n` +
-    `/clear — Reset percakapan`,
+    `/clear — Reset percakapan\n` +
+    `/mode coding|trading — Ganti mode agent\n` +
+    `/trading on|off — Mode Trading MT5\n` +
+    `/trading setup — Install EA/panel MT5\n` +
+    `/trading mode analysis|live confirm — Ubah eksekusi`,
     { parse_mode: 'Markdown' }
   );
+});
+
+// ─── Command: /mode ──────────────────────────────────────────────
+bot.command('mode', async (ctx) => {
+  const action = String(ctx.payload || '').trim().toLowerCase();
+  try {
+    const extension = require('../extensions/trading_agent');
+    const chatId = String(ctx.chat.id);
+    if (action === 'trading') {
+      extension.mode.enable({ chatId });
+      await ctx.reply('Mode TRADING aktif untuk chat ini. Tools MT5 dan SKILL.md dimuat.');
+      return;
+    }
+    if (action === 'coding') {
+      extension.mode.disable({ chatId });
+      await ctx.reply('Mode CODING aktif. Tool dan prompt trading dilepas dari chat ini.');
+      return;
+    }
+    await ctx.reply('Pakai /mode coding atau /mode trading.');
+  } catch (err) {
+    await ctx.reply(`Mode error: ${err.message}`);
+  }
+});
+
+// ─── Command: /trading ────────────────────────────────────────────
+bot.command('trading', async (ctx) => {
+  try {
+    const result = await require('../extensions/trading_agent').command.handle(ctx.payload || 'status', { chatId: String(ctx.chat.id) });
+    await ctx.reply(result.message, { parse_mode: 'Markdown' });
+  } catch (err) {
+    await ctx.reply(`Trading error: ${err.message}`);
+  }
 });
 
 // ─── Command: /status ─────────────────────────────────────────────
@@ -267,8 +303,17 @@ bot.on('text', async (ctx) => {
   }
 
   try {
+    const chatId = String(ctx.chat.id);
+    const tradingExtension = require('../extensions/trading_agent');
+    const tradingActive = tradingExtension.isLoaded() && tradingExtension.mode.isEnabled({ chatId });
     const result = await orchestrator.run(input, {
       username,
+      chatId,
+      ...(tradingActive ? {
+        tradingMode: true,
+        profile: 'trading',
+        toolsets: tradingExtension.mode.toolsetsFor({ chatId, tradingMode: true }),
+      } : {}),
       stream: Boolean(live),
       ...(live ? {
         onEvent: (event) => {

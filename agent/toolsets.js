@@ -27,9 +27,10 @@ const TOOLSETS = {
   utility: { label: 'Utility', description: 'Hash, base64, JSON, regex, diff, dan token counter.' },
   mcp: { label: 'MCP', description: 'Tool dari MCP server via stdio (mcp.json).' },
   cache: { label: 'Cache', description: 'Statistik dan pembersihan cache.' },
+  trading: { label: 'Trading', description: 'MetaTrader 5: portofolio, analisis multi-timeframe, eksekusi terkelola, dan manajemen posisi.' },
 };
 
-const DEFAULT_ENABLED = Object.keys(TOOLSETS);
+const DEFAULT_ENABLED = Object.keys(TOOLSETS).filter((name) => name !== 'trading');
 
 function readSettings() {
   try {
@@ -56,7 +57,7 @@ function enabled(ctx = {}) {
   if (Array.isArray(ctx.toolsets)) {
     return ctx.toolsets.filter((name) => TOOLSETS[name]);
   }
-  if (ctx.toolsets === 'all') return DEFAULT_ENABLED.slice();
+  if (ctx.toolsets === 'all') return Object.keys(TOOLSETS);
   return readSettings().enabled;
 }
 
