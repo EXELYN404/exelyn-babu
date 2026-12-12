@@ -3888,11 +3888,52 @@ class App {
   }
 
   async runTrading(args) {
-    const result = await require('../extensions/trading_agent').command.handle(args || 'status', {});
+    const text = String(args || '').trim();
+    if (/^setup(\s|$)/i.test(text)) return this.runTradingSetup(text.replace(/^setup\s*/i, '').trim());
+    const result = await require('../extensions/trading_agent').command.handle(text || 'status', {});
     this.tradingMode = Boolean(result.status?.enabled);
     if (result.ok) this.showToast(result.message.split('\n')[0], 'success', 5000);
     else this.showToast(result.message.split('\n')[0], 'warn', 6000);
-    return this.openBody('Trading Agent · MetaTrader 5', result.message, 'esc tutup · /trading on|off|mode analysis|mode live confirm');
+    return this.openBody('Trading Agent · MetaTrader 5', result.message, 'esc tutup · /trading setup ai|local · /trading on|off|mode analysis|mode live confirm');
+  }
+
+  runTradingSetup(mode = '') {
+    if (this.busy) return this.showToast('Selesaikan task dulu sebelum setup', 'warn');
+    const { spawnSync } = require('child_process');
+    const python = process.env.MT5_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+    const args = ['-m', 'extensions.trading_agent.setup_wizard'];
+    if (['ai', 'local'].includes(mode)) args.push('--mode', mode);
+    this.term.suspend();
+    let result;
+    try {
+      result = spawnSync(python, args, { cwd: ROOT, stdio: 'inherit' });
+    } finally {
+      this.term.resume();
+      this.reloadEnv();
+      this.dirty = true;
+    }
+    if (result.error) {
+      return this.openBody('Trading Setup', [
+        c.brandBold('TRADING SETUP'),
+        '',
+        c.warn(`Python 3 tidak bisa dijalankan: ${result.error.message}`),
+        c.faint('Set MT5_PYTHON ke path python3, lalu ulangi /trading setup.'),
+      ]);
+    }
+    const ok = result.status === 0;
+    return this.openBody('Trading Setup', [
+      c.brandBold('TRADING SETUP'),
+      '',
+      ok ? c.success('Setup selesai.') : c.warn(`Setup berhenti dengan kode ${result.status ?? 'unknown'}.`),
+      '',
+      c.faint('Langkah berikutnya:'),
+      c.text('1. Buka MT5 dan attach EA dari Navigator > Expert Advisors > Exelyn.'),
+      c.text('2. Aktifkan Algo Trading dan izinkan WebRequest http://127.0.0.1:8765.'),
+      c.text('3. Untuk mode AI jalankan python3 main.py --agent trading.'),
+      c.text('4. Kembali ke sini dan pakai /trading on atau /trading status.'),
+      '',
+      c.faint('Ulangi kapan saja: /trading setup ai atau /trading setup local'),
+    ], 'esc tutup · /trading setup ai|local');
   }
 
   runToolset(args) {
@@ -4198,6 +4239,13 @@ class App {
       description: `sekarang: ${this.approvalLabel(this.approvalMode)} · pilih mode`,
       action: 'open-command',
       value: 'mode',
+    });
+    items.push({
+      label: 'trading setup',
+      description: 'Trading AI atau EA offline di MT5',
+      action: 'open-command',
+      value: 'trading',
+      args: 'setup',
     });
     items.push({
       label: 'setup wizard',

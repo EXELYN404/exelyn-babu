@@ -2,6 +2,32 @@
 
 Mode Trading Agent adalah sesi terisolasi untuk analisis dan eksekusi MetaTrader 5. Saat mode mati, tool, skill, dan system prompt MT5 tidak dimuat ke konteks model.
 
+## Setup interaktif
+
+Cara tercepat: jalankan wizard dari terminal atau TUI.
+
+```bash
+node main.js --setup-trading
+# atau
+python3 main.py --setup-trading
+# atau di TUI
+/trading setup
+```
+
+Wizard menanyakan mode:
+
+- **Trading AI** — memasang panel chart, menulis konfigurasi bridge, dan menyiapkan server lokal.
+- **Trading Local** — memasang EA offline yang berjalan penuh di MT5 tanpa Python, API key, atau internet.
+
+Folder data MT5 dideteksi otomatis (Windows, Wine, atau macOS). Wizard juga menulis `.env` dan mengisi `AgentWorkingDir`/`PythonExecutable` di panel, jadi tidak perlu edit manual. Jika MetaEditor tidak ditemukan, file `.mq5` tetap disalin untuk compile manual.
+
+Untuk mode non-interaktif:
+
+```bash
+node main.js --setup-trading --setup-mode local
+node main.js --setup-trading --setup-mode ai --data-path "$WINEPREFIX/drive_c/users/$USER/AppData/Roaming/MetaQuotes/Terminal/<id>"
+```
+
 ## Komponen
 
 - `extensions/trading_agent/mt5_bridge.py` — koneksi MT5, portofolio, indikator, position sizing, eksekusi, dan manajemen posisi.

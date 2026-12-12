@@ -10,7 +10,7 @@ import importlib
 from typing import Any
 
 _LOADED: dict[str, Any] = {}
-_MODULES = ("mt5_bridge", "trading_analyst", "visual_analyst", "mt5_api_server", "install_mt5")
+_MODULES = ("mt5_bridge", "trading_analyst", "visual_analyst", "mt5_api_server", "install_mt5", "setup_wizard")
 
 
 def load(name: str = "mt5_api_server") -> Any:

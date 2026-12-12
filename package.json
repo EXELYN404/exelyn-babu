@@ -33,6 +33,7 @@
     "test:mt5": "python -m unittest discover -s test -p 'test_mt5*.py' && python -m unittest discover -s tests -p 'test_mt5*.py'",
     "install:mt5": "python -m extensions.trading_agent.install_mt5",
     "setup:mt5": "python -m extensions.trading_agent.setup_mt5_universal",
+    "setup:trading": "node main.js --setup-trading",
     "install:offline": "python -m extensions.trading_agent.install_mt5",
     "setup:cli": "node setup.js",
     "benchmark:gate": "node scripts/benchmark-gate.js",

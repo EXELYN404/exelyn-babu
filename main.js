@@ -534,6 +534,7 @@ Usage:
   node main.js --mode coding   Kembali ke Agentic Coding murni
   node main.js --plain      Mode CLI sederhana (legacy)
   node main.js --setup      Buka setup di TUI (default)
+  node main.js --setup-trading  Setup Trading AI/Local interaktif
   node main.js --project <id>  Pakai project multi-folder tertentu
   node main.js --resume      Lanjutkan sesi TUI terakhir (default: sesi baru)
   node main.js --check      Cek semua modul bisa dimuat
@@ -726,6 +727,40 @@ async function bootstrap() {
   if (args.includes('--check')) {
     runCheck();
     return;
+  }
+  if (args.includes('--setup-trading') || args.includes('--trading-setup')) {
+    const { spawnSync } = require('child_process');
+    const python = process.env.MT5_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+    const forwarded = [];
+    const valueFlags = new Set(['--setup-mode', '--data-path', '--metaeditor', '--env-file']);
+    for (let index = 0; index < args.length; index += 1) {
+      const arg = args[index];
+      if (arg === '--setup-trading' || arg === '--trading-setup') continue;
+      if (arg === '--yes' || arg === '--no-compile' || arg === '--dry-run') {
+        forwarded.push(arg);
+        continue;
+      }
+      if (valueFlags.has(arg) && args[index + 1] != null) {
+        forwarded.push(arg, args[index + 1]);
+        index += 1;
+        continue;
+      }
+      if (arg === '--mode' && ['ai', 'local'].includes(String(args[index + 1] || '').toLowerCase())) {
+        forwarded.push('--setup-mode', String(args[index + 1]).toLowerCase());
+        index += 1;
+        continue;
+      }
+      if ([...valueFlags].some((flag) => arg.startsWith(`${flag}=`))) forwarded.push(arg);
+    }
+    const result = spawnSync(python, [require('path').join(__dirname, 'main.py'), '--setup-trading', ...forwarded], {
+      stdio: 'inherit',
+      cwd: __dirname,
+    });
+    if (result.error) {
+      console.error(`${c.red}Trading setup membutuhkan Python 3: ${result.error.message}${c.reset}`);
+      process.exit(1);
+    }
+    process.exit(result.status == null ? 1 : result.status);
   }
 
   const resume = args.includes('--resume') || args.includes('-r');

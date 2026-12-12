@@ -20,7 +20,7 @@ const COMMANDS = [
 
   // Modes and pipelines
   { name: 'mode', aliases: [], group: 'Agent', usage: '/mode [coding|trading|auto|full|manual]', description: 'Pindah antara Agentic Coding dan Trading Agent, atau atur persetujuan' },
-  { name: 'trading', aliases: ['mt5'], group: 'Agent', usage: '/trading [status|on|off|setup|mode analysis|mode live confirm]', description: 'Aktifkan Trading Agent MetaTrader 5 secara terisolasi' },
+  { name: 'trading', aliases: ['mt5'], group: 'Agent', usage: '/trading [status|on|off|setup [ai|local]|mode analysis|mode live confirm]', description: 'Trading Agent MT5: setup AI/local, aktifkan, dan guardrail' },
   { name: 'chat', aliases: [], group: 'Agent', usage: '/chat <pesan>', description: 'Paksa jalur percakapan biasa' },
   { name: 'crew', aliases: [], group: 'Agent', usage: '/crew [task]', description: 'Tim multi-agent (PM, Architect, Builder, QA, Researcher)' },
   { name: 'research', aliases: ['search', 'cari'], group: 'Agent', usage: '/research <topik>', description: 'Paksa riset web real-time' },
