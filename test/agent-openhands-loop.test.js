@@ -110,6 +110,125 @@ test('native loop recovers from a command timeout and finishes', async () => {
   }
 });
 
+test('json loop extends its own step budget until the task finishes', async () => {
+  const workspace = tempWorkspace();
+  let calls = 0;
+  try {
+    const result = await loop.runJson('selesaikan task bertahap', {
+      workspace,
+      maxSteps: 1,
+      autoApprove: true,
+      judge: false,
+      critic: false,
+      codingGate: false,
+      actionGate: false,
+      failureGate: false,
+      todoGate: false,
+      lspGate: false,
+      verifyCommand: false,
+      callModel: async () => {
+        calls += 1;
+        if (calls < 4) {
+          return JSON.stringify({
+            action: 'run_command',
+            args: { command: `node -e "process.exit(0)"${' '.repeat(calls)}` },
+          });
+        }
+        return JSON.stringify({ action: 'final', answer: 'selesai bertahap' });
+      },
+    });
+    assert.equal(result.success, true);
+    assert.equal(result.blocked, undefined);
+    assert.equal(result.output, 'selesai bertahap');
+    assert.ok(calls >= 4);
+    assert.equal(result.steps.length, 3);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('native loop extends its own step budget until the task finishes', async () => {
+  const originalChat = provider.chat;
+  const originalSupports = provider.supportsNativeTools;
+  provider.supportsNativeTools = () => true;
+  let calls = 0;
+  provider.chat = async () => {
+    calls += 1;
+    if (calls < 3) {
+      return {
+        content: null,
+        tool_calls: [{
+          id: `call-${calls}`,
+          type: 'function',
+          function: { name: 'run_command', arguments: JSON.stringify({ command: `node -e "process.exit(0)"${' '.repeat(calls)}` }) },
+        }],
+        message: {},
+      };
+    }
+    return {
+      content: null,
+      tool_calls: [{
+        id: 'call-finish-cont',
+        type: 'function',
+        function: { name: 'finish', arguments: JSON.stringify({ message: 'Native selesai bertahap.' }) },
+      }],
+      message: {},
+    };
+  };
+  try {
+    const result = await loop.runNative('selesaikan task native bertahap', {
+      maxSteps: 1,
+      autoApprove: true,
+      judge: false,
+      critic: false,
+      codingGate: false,
+      actionGate: false,
+      evidenceGate: false,
+      todoGate: false,
+      lspGate: false,
+      verifyCommand: false,
+    });
+    assert.equal(result.success, true);
+    assert.equal(result.output, 'Native selesai bertahap.');
+    assert.ok(calls >= 3);
+  } finally {
+    provider.chat = originalChat;
+    provider.supportsNativeTools = originalSupports;
+  }
+});
+
+test('blocked turns keep their checkpoint for automatic continuation', async () => {
+  const workspace = tempWorkspace();
+  try {
+    const result = await loop.run('selesaikan task panjang', {
+      workspace,
+      maxSteps: 1,
+      autoContinue: false,
+      autoApprove: true,
+      judge: false,
+      critic: false,
+      codingGate: false,
+      actionGate: false,
+      failureGate: false,
+      todoGate: false,
+      lspGate: false,
+      verifyCommand: false,
+      callModel: async () => JSON.stringify({
+        action: 'run_command',
+        args: { command: 'node -e "process.exit(0)"' },
+      }),
+    });
+    assert.equal(result.blocked, true);
+    const checkpointPath = path.join(workspace, '.exelyn', 'turn-state.json');
+    assert.equal(fs.existsSync(checkpointPath), true);
+    const checkpoint = JSON.parse(fs.readFileSync(checkpointPath, 'utf8'));
+    assert.equal(checkpoint.steps.length, 1);
+    assert.equal(checkpoint.observations.length, 1);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
 test('transient provider timeout is recoverable', () => {
   assert.equal(loop.isTransientModelError('Semua provider native gagal. nvidia: Stream timeout (20s)'), true);
   assert.equal(loop.isTerminalModelError('Semua provider native gagal. nvidia: Stream timeout (20s)'), false);

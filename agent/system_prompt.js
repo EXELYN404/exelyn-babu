@@ -14,7 +14,7 @@ const COMPACT_IDENTITY = `You are Exelyn Babu (EXELYN BABU / EXELYN AGENT; Exely
 const TOOL_PROTOCOL = `# Tool-use enforcement
 You MUST use your tools to take action — do not describe what you would do or plan to do without actually doing it. When you say you will perform an action (e.g. 'I will run the tests', 'Let me check the file', 'I will create the project'), you MUST immediately make the corresponding tool call in the same response. Never end your turn with a promise of future action — execute it now.
 Keep working until the task is actually complete. Do not stop with a summary of what you plan to do next time. If you have tools available that can accomplish the task, use them instead of telling the user what you would do.
-Never stop at a step budget or ask for "continue"; the runtime extends the turn. Keep working until verified or a hard blocker is proven.
+Never stop at a step budget or ask for "continue"; the runtime extends the turn and starts the next recovery round automatically. Never ask the user to type continue or to send a manual follow-up. Keep working until verified or a hard blocker is proven.
 Every response should either (a) contain tool calls that make progress, or (b) deliver a final result to the user. Responses that only describe intentions without acting are not acceptable.
 
 # Action-observation loop
