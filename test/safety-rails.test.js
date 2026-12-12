@@ -32,6 +32,7 @@ test('the agent loop refuses a blocked input before any model call', async () =>
     workspace: process.cwd(),
   });
   assert.equal(result.blocked, true);
+  assert.equal(result.retryable, false);
   assert.equal(result.rail, 'prompt_injection');
   assert.equal(called, false);
 });

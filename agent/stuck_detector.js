@@ -4,6 +4,10 @@ const IGNORED_TOOLS = new Set([
   'todo_write', 'todo_read', 'todo_update', 'todo_clear', 'plan', 'judge',
   'protocol', 'steering', 'thinking', 'clarify', 'tool_search', 'time', 'calculator',
 ]);
+const MONOLOGUE_TOOLS = new Set([
+  'plan', 'protocol', 'reflection', 'judge', 'critic', 'todo_gate', 'action_gate',
+  'evidence_gate', 'web_gate', 'coding_gate', 'failure_gate', 'lsp_gate', 'verify',
+]);
 const PROGRESS_TOOLS = new Set([
   'write_file', 'write_json', 'edit_file', 'append_file', 'prepend_file',
   'replace_in_files', 'delete_file', 'move_file', 'copy_file', 'git_commit', 'git_push',
@@ -44,8 +48,25 @@ function isProgress(observation, previous = null) {
 
 function detect(observations, options = {}) {
   const window = Math.max(4, Math.min(20, Number(options.window) || 8));
-  const all = (Array.isArray(observations) ? observations : [])
-    .filter((item) => item && item.tool && !IGNORED_TOOLS.has(item.tool));
+  const raw = (Array.isArray(observations) ? observations : [])
+    .filter((item) => item && item.tool);
+  const monologue = raw.slice(-3);
+  if (monologue.length >= 3 && monologue.every((item) => MONOLOGUE_TOOLS.has(item.tool))) {
+    const lastResult = normalizedResult(monologue.at(-1).result);
+    return {
+      stuck: true,
+      kind: 'monologue',
+      tool: monologue.at(-1).tool,
+      args: monologue.at(-1).args,
+      count: monologue.length,
+      result: lastResult,
+      reason: /(?:failed|error|invalid|tidak valid|tidak ada|diblokir)/i.test(lastResult)
+        ? lastResult
+        : `Agent produced ${monologue.length} consecutive non-action observations without progress.`,
+      hint: 'Stop planning or explaining. Run one concrete tool that changes the state, then use its result to decide the next step.',
+    };
+  }
+  const all = raw.filter((item) => !IGNORED_TOOLS.has(item.tool));
   let lastProgress = -1;
   const progressByObservation = new Map();
   for (let index = 0; index < all.length; index += 1) {
@@ -55,6 +76,28 @@ function detect(observations, options = {}) {
     if (progressed) lastProgress = index;
   }
   const recent = all.slice(lastProgress + 1).slice(-window);
+
+  const tail = all.slice(-12);
+  if (tail.length === 12) {
+    const pairKey = (item) => `${item.tool}\u0000${normalizedResult(item.result)}`;
+    const first = pairKey(tail[0]);
+    const second = pairKey(tail[1]);
+    const alternating = first !== second
+      && tail.every((item, index) => pairKey(item) === (index % 2 === 0 ? first : second));
+    if (alternating) {
+      return {
+        stuck: true,
+        kind: 'alternating',
+        tool: tail.at(-1).tool,
+        args: tail.at(-1).args,
+        count: tail.length,
+        result: normalizedResult(tail.at(-1).result),
+        reason: 'Two actions are alternating with the same observations and no progress.',
+        hint: 'Break the ping-pong: read the root cause, change the file or arguments, and verify with a different check.',
+      };
+    }
+  }
+
   if (recent.length < 3) return null;
 
   const groups = new Map();
@@ -110,4 +153,4 @@ function detect(observations, options = {}) {
   return null;
 }
 
-module.exports = { detect, normalizedResult, isError, isProgress, IGNORED_TOOLS, PROGRESS_TOOLS };
+module.exports = { detect, normalizedResult, isError, isProgress, IGNORED_TOOLS, MONOLOGUE_TOOLS, PROGRESS_TOOLS };

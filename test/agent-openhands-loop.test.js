@@ -261,3 +261,123 @@ test('background command survives one step and reports output and exit code', as
   assert.match(status.output, /done/);
   fs.rmSync(workspace, { recursive: true, force: true });
 });
+
+test('native loop recovers from an empty model response instead of stopping', async () => {
+  const originalChat = provider.chat;
+  const originalSupports = provider.supportsNativeTools;
+  provider.supportsNativeTools = () => true;
+  let calls = 0;
+  provider.chat = async () => {
+    calls += 1;
+    if (calls === 1) return { content: '', tool_calls: [], message: {} };
+    if (calls === 2) {
+      return {
+        content: null,
+        tool_calls: [{
+          id: 'call-after-empty',
+          type: 'function',
+          function: { name: 'run_command', arguments: JSON.stringify({ command: 'node -e "process.exit(0)"' }) },
+        }],
+        message: {},
+      };
+    }
+    return {
+      content: null,
+      tool_calls: [{
+        id: 'call-finish-after-empty',
+        type: 'function',
+        function: { name: 'finish', arguments: JSON.stringify({ message: 'Selesai setelah respons kosong.' }) },
+      }],
+      message: {},
+    };
+  };
+  try {
+    const result = await loop.runNative('selesaikan task native', {
+      maxSteps: 3,
+      autoApprove: true,
+      autoSkills: false,
+      judge: false,
+      critic: false,
+      codingGate: false,
+      actionGate: false,
+      failureGate: false,
+      todoGate: false,
+      lspGate: false,
+      verifyCommand: false,
+    });
+    assert.equal(result.success, true);
+    assert.equal(result.output, 'Selesai setelah respons kosong.');
+    assert.equal(calls, 3);
+  } finally {
+    provider.chat = originalChat;
+    provider.supportsNativeTools = originalSupports;
+  }
+});
+
+test('json loop bounds a monologue instead of looping forever', async () => {
+  const workspace = tempWorkspace();
+  let calls = 0;
+  try {
+    const result = await loop.runJson('perbaiki file target.txt', {
+      workspace,
+      maxSteps: 10,
+      autoContinue: false,
+      autoApprove: true,
+      autoSkills: false,
+      judge: false,
+      critic: false,
+      codingGate: false,
+      failureGate: false,
+      todoGate: false,
+      lspGate: false,
+      verifyCommand: false,
+      callModel: async () => {
+        calls += 1;
+        return JSON.stringify({ action: 'final', answer: 'saya akan mengerjakan' });
+      },
+    });
+    assert.equal(result.blocked, true);
+    assert.equal(result.retryable, false);
+    assert.ok(calls <= 12, `expected bounded calls, got ${calls}`);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('json loop repairs a failed verification instead of accepting the first final', async () => {
+  const workspace = tempWorkspace();
+  const events = [];
+  let calls = 0;
+  try {
+    const result = await loop.runJson('buat file selesai.txt lalu verifikasi', {
+      workspace,
+      maxSteps: 2,
+      autoApprove: true,
+      autoSkills: false,
+      judge: false,
+      critic: false,
+      codingGate: false,
+      actionGate: false,
+      failureGate: false,
+      todoGate: false,
+      lspGate: false,
+      verifyCommand: 'test -f selesai.txt',
+      tools: ['read_file', 'write_file', 'run_command'],
+      onEvent: (event) => events.push(event),
+      callModel: async () => {
+        calls += 1;
+        if (calls === 1) return JSON.stringify({ action: 'final', answer: 'selesai' });
+        if (calls === 2) return JSON.stringify({ action: 'write_file', args: { path: 'selesai.txt', content: 'ok' } });
+        return JSON.stringify({ action: 'final', answer: 'selesai dan verifikasi lulus' });
+      },
+    });
+    assert.equal(result.success, true);
+    assert.equal(result.blocked, undefined);
+    assert.equal(result.output, 'selesai dan verifikasi lulus');
+    assert.ok(events.some((event) => event.type === 'verification' && event.ok === false));
+    assert.ok(events.some((event) => event.type === 'verification' && event.ok === true));
+    assert.equal(calls, 3);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});

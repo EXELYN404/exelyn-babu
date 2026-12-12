@@ -54,8 +54,32 @@ async function run(input, ctx = {}) {
 
     const configuredAutoRounds = ctx.autoContinueRounds ?? process.env.EXELYN_AUTO_CONTINUE_ROUNDS;
     const autoRounds = Number.isFinite(Number(configuredAutoRounds)) ? Math.max(0, Number(configuredAutoRounds)) : Infinity;
+    let lastProgressKey = '';
+    let stagnantRounds = 0;
+    const progressKey = (value) => JSON.stringify({
+      steps: Array.isArray(value?.steps) ? value.steps.filter((item) => item?.status === 'done').length : 0,
+      observations: Array.isArray(value?.observations) ? value.observations.slice(-3).map((item) => [item?.tool, String(item?.result || '').slice(0, 240)]) : [],
+      files: Array.isArray(value?.savedFiles) ? value.savedFiles : [],
+      output: String(value?.output || '').slice(0, 300),
+    });
     for (let round = 1; result?.blocked && result.retryable !== false && round <= autoRounds; round++) {
       if (ctx.autoContinue === false || (typeof ctx.isCancelled === 'function' && ctx.isCancelled())) break;
+      const key = progressKey(result);
+      if (key === lastProgressKey) stagnantRounds += 1;
+      else {
+        stagnantRounds = 0;
+        lastProgressKey = key;
+      }
+      if (stagnantRounds >= 2) {
+        if (ctx.onEvent) {
+          ctx.onEvent({
+            type: 'guardrail',
+            kind: 'stagnation',
+            message: 'Tidak ada progres baru selama beberapa ronde; berhenti agar tidak mengulang blocker yang sama.',
+          });
+        }
+        break;
+      }
       if (ctx.onEvent) {
         const roundLabel = Number.isFinite(autoRounds) ? autoRounds : '∞';
         ctx.onEvent({
