@@ -217,8 +217,10 @@ async function retryTransient(fn, options = {}, canRetry = () => true) {
     } catch (err) {
       lastError = err;
       if (attempt >= retries || !canRetry(err) || !isTransientProviderError(err)) throw err;
+      const delay = timeouts.retryDelay(attempt);
+      if (Number(options.deadlineAt) > 0 && Date.now() + delay >= Number(options.deadlineAt)) throw err;
       if (debugEnabled()) console.log(`[router] retry ${attempt}/${retries} after ${safeErrorMessage(err).slice(0, 80)}`);
-      await sleep(timeouts.retryDelay(attempt));
+      await sleep(delay);
     }
   }
   throw lastError;
@@ -344,7 +346,7 @@ async function stream(prompt, options = {}, onToken) {
     quota.record(candidate);
     for (const model of models) {
       if (emitted) break;
-      const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)) };
+      const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)), deadlineAt: deadline };
       const cachePayload = { prompt, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature };
       const cached = promptCache.get('stream', candidate, model, cachePayload, opts);
       if (cached != null) {
@@ -498,7 +500,7 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
     quota.record(candidate);
     for (const model of models) {
       try {
-        const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)) };
+        const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)), deadlineAt: deadline };
         const cachePayload = { messages, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature, toolChoice: options.toolChoice, tools: options.tools || null };
         const cacheOptions = { ...opts, cacheTools: true };
         const cached = promptCache.get('chatStream', candidate, model, cachePayload, cacheOptions);
