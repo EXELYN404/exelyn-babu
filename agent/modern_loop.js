@@ -60,10 +60,16 @@ function isSmallTask(input, ctx = {}) {
   return files.length <= 1;
 }
 
+function hardMaxSteps(ctx = {}) {
+  const value = Number(ctx.hardMaxSteps ?? process.env.EXELYN_HARD_MAX_STEPS);
+  return Number.isFinite(value) && value > 0 ? Math.min(5000, value) : 0;
+}
+
 function maxStepsFor(input, ctx = {}) {
+  const hard = hardMaxSteps(ctx);
   const configured = Number(ctx.maxSteps) || Number(process.env.EXELYN_MAX_STEPS);
-  if (configured) return Math.max(1, Math.min(80, configured));
-  return isSmallTask(input, ctx) ? SMALL_TASK_MAX_STEPS : DEFAULT_MAX_STEPS;
+  const base = configured ? Math.max(1, Math.min(80, configured)) : (isSmallTask(input, ctx) ? SMALL_TASK_MAX_STEPS : DEFAULT_MAX_STEPS);
+  return hard ? Math.min(base, hard) : base;
 }
 
 function fastContext(input, ctx = {}) {
@@ -546,7 +552,9 @@ function canParallelWrites(calls, ctx = {}) {
 }
 
 function canRecover(state, ctx) {
-  if (ctx.planOnly || ctx.autoContinue === false || ctx.maxSteps) return false;
+  if (ctx.planOnly || ctx.autoContinue === false) return false;
+  const hard = hardMaxSteps(ctx);
+  if (hard && hard <= Number(ctx.maxSteps || 0)) return false;
   if (!isActionRequest(state)) return false;
   const recent = (state.observations || []).slice(-4).map((item) => String(item.tool || ''));
   const repeatedGate = recent.filter((tool) => ['action_gate', 'protocol', 'guardrail'].includes(tool)).length;
@@ -560,8 +568,9 @@ function canRecover(state, ctx) {
 
 function extendBudget(state, ctx, maxSteps) {
   const configuredRounds = ctx.autoContinueRounds ?? process.env.EXELYN_RECOVERY_ROUNDS;
-  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : 2;
-  if ((state.recoveryRounds || 0) >= rounds) return maxSteps;
+  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : 50;
+  if (rounds === 0 || (state.recoveryRounds || 0) >= rounds) return maxSteps;
+  if (hardMaxSteps(ctx) && maxSteps >= hardMaxSteps(ctx)) return maxSteps;
   if (!canRecover(state, ctx)) return maxSteps;
   const observations = (state.observations || []).length;
   if ((state.recoveryRounds || 0) > 0 && state.lastRecoveryObservationCount === observations) return maxSteps;
@@ -570,8 +579,9 @@ function extendBudget(state, ctx, maxSteps) {
   const configuredSteps = ctx.autoContinueSteps ?? process.env.EXELYN_RECOVERY_STEPS;
   const extra = Number.isFinite(Number(configuredSteps)) ? Math.max(1, Number(configuredSteps)) : 8;
   const configuredMax = Number(ctx.recoveryMaxTotal ?? process.env.EXELYN_RECOVERY_MAX_TOTAL);
-  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 64;
-  const next = Math.min(200, maxTotal, maxSteps + extra);
+  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 1000;
+  const hardCap = hardMaxSteps(ctx) || 1000;
+  const next = Math.min(1000, maxTotal, hardCap, maxSteps + extra);
   if (next <= maxSteps) return maxSteps;
   if (ctx.onEvent) {
     ctx.onEvent({
@@ -670,15 +680,17 @@ function recoverIfStuck(state, ctx, step, messages) {
 }
 
 function ensureRecoveryBudget(state, ctx, step, maxSteps) {
-  if (ctx.maxSteps) return maxSteps;
+  if (ctx.autoContinue === false) return maxSteps;
+  if (hardMaxSteps(ctx) && maxSteps >= hardMaxSteps(ctx)) return maxSteps;
   const configuredMin = Number(ctx.recoveryMinSteps ?? process.env.EXELYN_RECOVERY_MIN_STEPS);
   const minRemaining = Number.isFinite(configuredMin) && configuredMin > 0 ? configuredMin : 6;
   if (maxSteps - step >= minRemaining) return maxSteps;
   const configuredExtra = Number(ctx.autoContinueSteps ?? process.env.EXELYN_RECOVERY_STEPS);
   const extra = Number.isFinite(configuredExtra) && configuredExtra > 0 ? configuredExtra : 8;
   const configuredMax = Number(ctx.recoveryMaxTotal ?? process.env.EXELYN_RECOVERY_MAX_TOTAL);
-  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 64;
-  const next = Math.min(200, maxTotal, maxSteps + extra);
+  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 1000;
+  const hardCap = hardMaxSteps(ctx) || 1000;
+  const next = Math.min(1000, maxTotal, hardCap, maxSteps + extra);
   if (next > maxSteps && ctx.onEvent) {
     ctx.onEvent({
       type: 'recovery',
@@ -1214,12 +1226,12 @@ function blockerReport(state, reason) {
     last ? `Langkah terakhir: ${last.role} ${last.ok === false ? 'gagal' : 'selesai'}${last.summary ? ` — ${cap(last.summary, 180)}` : ''}` : '',
     files.length ? `File yang sudah disentuh: ${files.join(', ')}` : '',
     /^Budget /i.test(String(reason || ''))
-      ? 'Budget turn tercapai. Status task dan checkpoint sudah disimpan; naikkan limit dengan /budget atau lanjutkan di turn berikutnya.'
+      ? 'Budget turn tercapai. Status task dan checkpoint sudah disimpan; agent melanjutkan otomatis bila budget masih diizinkan. Naikkan /budget hanya jika budget keras memang habis.'
       : isRecoverableStopReason(reason)
-        ? `Agent sudah mencoba ${state.recoveryAttempts || 0} pendekatan lain tetapi belum menemukan langkah yang berhasil. Status task, file aktif, dan langkah terakhir sudah disimpan; turn berikutnya melanjutkan dari titik ini.`
+        ? `Agent sudah mencoba ${state.recoveryAttempts || 0} pendekatan berbeda dan belum menemukan langkah yang berhasil. Status task, file aktif, dan langkah terakhir sudah disimpan; ini blocker nyata yang butuh intervensi.`
         : isHardStopReason(reason)
-          ? 'Task dihentikan karena provider/model gagal. Status task, file aktif, dan langkah terakhir sudah disimpan; perbaiki provider lalu lanjutkan.'
-          : 'Batas otonomi tercapai. Status task, file aktif, dan langkah terakhir sudah disimpan; turn berikutnya melanjutkan dari titik ini tanpa mengulang pekerjaan yang selesai.',
+          ? 'Task dihentikan karena provider/model gagal. Status task, file aktif, dan langkah terakhir sudah disimpan; agent melanjutkan otomatis setelah provider pulih.'
+          : 'Batas langkah awal tercapai. Status task, file aktif, dan langkah terakhir sudah disimpan; agent melanjutkan otomatis pada ronde berikutnya tanpa mengulang pekerjaan yang selesai.',
   ].filter(Boolean).join('\n');
 }
 
@@ -1241,7 +1253,7 @@ async function finishBlocked(state, ctx, reason) {
   return {
     success: true,
     blocked: true,
-    retryable: !isNonRetryableStopReason(reason) && (!isHardStopReason(reason) || isRecoverableStopReason(reason)),
+    retryable: !state.recoveryExhausted && !isTerminalModelError(reason) && !isNonRetryableStopReason(reason) && (!isHardStopReason(reason) || isRecoverableStopReason(reason)),
     error: reason,
     output,
     steps: state.steps,
@@ -1446,8 +1458,12 @@ async function runJson(input, ctx = {}) {
 
   const startStep = resume ? Math.max(1, Number(resume.step) + 1) : 1;
   if (resume) maxSteps = Math.max(maxSteps, startStep + Math.max(4, maxSteps - startStep + 1));
-  for (let step = startStep; step <= maxSteps; step++) {
-    if (step === maxSteps) maxSteps = extendBudget(state, ctx, maxSteps);
+  for (let step = startStep; ; step++) {
+    if (step > maxSteps) {
+      const next = extendBudget(state, ctx, maxSteps);
+      if (next <= maxSteps) break;
+      maxSteps = next;
+    }
     for (const message of takeSteeringMessages(ctx)) {
       state.observations.push({ step: step - 1, tool: 'steering', args: {}, result: message.content });
     }
@@ -1653,6 +1669,7 @@ async function runJson(input, ctx = {}) {
       ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok, result, args, durationMs, step });
       if (failure.hardStop) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: failure.message, tool: spec.name, step });
     }
+    persistCheckpoint(state, ctx, step, [{ role: 'user', content: state.input }]);
     if (failure.hardStop) {
       if (recover(state, ctx, step, { reason: failure.message, kind: 'failure', tool: spec.name, args })) {
         maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
@@ -1968,8 +1985,12 @@ async function runNative(input, ctx = {}) {
 
   const startStep = resume ? Math.max(1, Number(resume.step) + 1) : 1;
   if (resume) maxSteps = Math.max(maxSteps, startStep + Math.max(4, maxSteps - startStep + 1));
-  agentLoop: for (let step = startStep; step <= maxSteps; step++) {
-    if (step === maxSteps) maxSteps = extendBudget(state, ctx, maxSteps);
+  agentLoop: for (let step = startStep; ; step++) {
+    if (step > maxSteps) {
+      const next = extendBudget(state, ctx, maxSteps);
+      if (next <= maxSteps) break;
+      maxSteps = next;
+    }
     for (const message of takeSteeringMessages(ctx)) messages.push(message);
     try {
       const condenser = require('./condenser');
@@ -2158,6 +2179,7 @@ async function runNative(input, ctx = {}) {
       if (!gate.ok) {
         messages.push({ role: 'tool', tool_call_id: toolId, name: 'finish', tool_name: 'finish', content: gate.message });
         recordGate(state, ctx, step, gate);
+        persistCheckpoint(state, ctx, step, messages);
         continue;
       }
       const result = await finalAnswer(state, ctx, message, { skipToken: false });
@@ -2293,6 +2315,7 @@ async function runNative(input, ctx = {}) {
       }
       injectPathTriggeredSkills(state, ctx, messages);
       mergeDiscovered(state, ctx);
+      persistCheckpoint(state, ctx, step, messages);
       if (hardStop) {
         if (recover(state, ctx, step, { ...hardStop, kind: 'failure', messages })) {
           maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
@@ -2399,6 +2422,7 @@ async function runNative(input, ctx = {}) {
         state.mustAct = true;
       }
       if (ctx.onEvent) ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok, result, args, durationMs, step });
+      persistCheckpoint(state, ctx, step, messages);
       if (failure.hardStop) {
         if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: failure.message, tool: spec.name, step });
         if (recover(state, ctx, step, { reason: failure.message, kind: 'failure', tool: spec.name, args, messages })) {
@@ -2574,7 +2598,7 @@ async function run(input, ctx = {}) {
   const pre = await hooks.preTurn(input, ctx);
   if (pre.block) return { success: false, error: pre.reason || 'Turn diblokir hook.', output: null, steps: [], observations: [] };
   const result = await runInner(input, ctx);
-  if (result && result.success) clearTurnState(ctx);
+  if (result && result.success && !result.blocked) clearTurnState(ctx);
   hooks.postTurn(input, result, ctx);
   return result;
 }

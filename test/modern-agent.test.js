@@ -169,6 +169,7 @@ test('modern loop reports different tool failures instead of returning an empty 
   const result = await loop.run('Baca tiga file yang tidak ada.', {
     workspace,
     maxSteps: 3,
+    autoContinue: false,
     callModel: fakeModel([
       '{"action":"read_file","args":{"path":"tidak-ada-a.txt"}}',
       '{"action":"read_file","args":{"path":"tidak-ada-b.txt"}}',
@@ -726,12 +727,13 @@ test('modern loop reports a blocker only after recovery attempts are exhausted',
     lsp: false,
     autoSkills: false,
     autoApprove: true,
+    autoContinue: false,
     recoveryAttempts: 2,
     onEvent: (event) => events.push(event),
     callModel: fakeModel(Array.from({ length: 20 }, () => repeated)),
   });
   assert.equal(result.blocked, true);
-  assert.equal(result.retryable, true);
+  assert.equal(result.retryable, false);
   assert.ok(events.filter((event) => event.type === 'recovery' && event.kind === 'repeat').length >= 2);
   assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'hard_stop'));
 });

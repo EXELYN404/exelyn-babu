@@ -89,3 +89,94 @@ test('orchestrator keeps recovering through several rounds before reporting a bl
   assert.equal(result.blocked, false);
   assert.match(result.output, /beberapa ronde recovery/);
 });
+
+
+test('orchestrator keeps going beyond the legacy two-round limit by default', async () => {
+  const previous = process.env.EXELYN_AUTO_CONTINUE_ROUNDS;
+  delete process.env.EXELYN_AUTO_CONTINUE_ROUNDS;
+  let calls = 0;
+  modernLoop.run = async () => {
+    calls += 1;
+    if (calls < 4) {
+      return {
+        success: true,
+        blocked: true,
+        retryable: true,
+        output: `Ronde ${calls} belum selesai.`,
+        error: 'batas 8 langkah',
+        steps: [{ role: 'run_command', status: 'done' }],
+        workingMemory: { goal: 'selesaikan task', artifacts: [] },
+      };
+    }
+    return {
+      success: true,
+      blocked: false,
+      output: 'Task selesai.',
+      steps: [{ role: 'run_command', status: 'done' }],
+      workingMemory: { goal: 'selesaikan task', artifacts: [] },
+    };
+  };
+  try {
+    const result = await orchestrator.run('selesaikan task', {
+      history: [{ role: 'user', content: 'selesaikan task' }],
+      workspace: process.cwd(),
+      autoSkills: false,
+    });
+    assert.equal(calls, 4);
+    assert.equal(result.blocked, false);
+    assert.match(result.output, /Task selesai/);
+  } finally {
+    if (previous === undefined) delete process.env.EXELYN_AUTO_CONTINUE_ROUNDS;
+    else process.env.EXELYN_AUTO_CONTINUE_ROUNDS = previous;
+    modernLoop.run = originalRun;
+  }
+});
+
+test('orchestrator resumes checkpoint progress instead of repeating the same tool', async () => {
+  const previousRounds = process.env.EXELYN_RECOVERY_ROUNDS;
+  const previousAuto = process.env.EXELYN_AUTO_CONTINUE_ROUNDS;
+  process.env.EXELYN_RECOVERY_ROUNDS = '0';
+  process.env.EXELYN_AUTO_CONTINUE_ROUNDS = '5';
+  modernLoop.run = originalRun;
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-resume-'));
+  let calls = 0;
+  try {
+    const result = await orchestrator.run('perbaiki file target.txt', {
+      workspace,
+      maxSteps: 1,
+      autoApprove: true,
+      autoSkills: false,
+      judge: false,
+      critic: false,
+      codingGate: false,
+      actionGate: false,
+      failureGate: false,
+      todoGate: false,
+      lspGate: false,
+      verifyCommand: false,
+      callModel: async () => {
+        calls += 1;
+        if (calls <= 2) {
+          return JSON.stringify({
+            action: 'run_command',
+            args: { command: `node -e "process.exit(0)"${' '.repeat(calls)}` },
+          });
+        }
+        return JSON.stringify({ action: 'final', answer: 'orchestrator selesai' });
+      },
+    });
+    assert.equal(result.success, true);
+    assert.equal(result.blocked, undefined);
+    assert.equal(result.output, 'orchestrator selesai');
+    assert.equal(result.steps.length, 1);
+    assert.equal(result.observations.length, 1);
+    assert.equal(calls, 3);
+  } finally {
+    if (previousRounds === undefined) delete process.env.EXELYN_RECOVERY_ROUNDS;
+    else process.env.EXELYN_RECOVERY_ROUNDS = previousRounds;
+    if (previousAuto === undefined) delete process.env.EXELYN_AUTO_CONTINUE_ROUNDS;
+    else process.env.EXELYN_AUTO_CONTINUE_ROUNDS = previousAuto;
+    modernLoop.run = originalRun;
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
