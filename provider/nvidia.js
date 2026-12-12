@@ -5,6 +5,7 @@ const http = require('http');
 const endpoint = require('./nvidia_endpoint');
 const { redactSecrets, safeErrorMessage } = require('../utils/redact');
 const { debugEnabled } = require('../utils/debug');
+const timeouts = require('../utils/timeouts');
 
 const MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 const DEFAULT_MODEL = () => process.env.NIM_MODEL || process.env.NVIDIA_MODEL || MODEL;
@@ -27,9 +28,9 @@ function shouldFallbackModel(err) {
 }
 const MAX_RETRY = 2;
 const RETRY_DELAY = 500;
-const TIMEOUT_MS = Math.max(5000, Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 20000);
+const TIMEOUT_MS = timeouts.requestTimeout();
 
-function timeoutMs(options = {}) { return Math.max(5000, Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || TIMEOUT_MS); }
+function timeoutMs(options = {}) { return Math.max(5000, Number(options.timeoutMs) || TIMEOUT_MS); }
 function retryCount(options = {}) { return Math.max(1, Number(options.retries ?? process.env.EXELYN_PROVIDER_RETRIES) || MAX_RETRY); }
 
 function sleep(ms) {
@@ -333,8 +334,8 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
         payload,
         onDelta,
         timeoutMs: Math.min(
-          Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 20000,
-          120000
+          Number(options.totalTimeoutMs) || Number(options.timeoutMs) || timeouts.requestTimeout(options),
+          timeouts.commandMaxTimeout()
         ),
       });
       return { ...result, model: payload.model };
