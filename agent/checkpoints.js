@@ -77,12 +77,17 @@ function undoPath(filePath, options = {}) {
   const items = readIndex().filter((item) => item.path === absolute && !item.undoneAt && !String(item.label || '').startsWith('redo '));
   if (!items.length) return { ok: false, error: `Tidak ada checkpoint untuk ${absolute}.` };
   const target = items[items.length - 1];
+  const redo = create(absolute, `redo undo ${path.basename(absolute)}`, { turnId: options.turnId });
+  const result = restore(target.id);
+  if (!result.ok) {
+    writeIndex(readIndex().filter((item) => item.id !== redo.id));
+    try { if (redo.backup) fs.unlinkSync(redo.backup); } catch {}
+    return result;
+  }
   const all = readIndex();
   const marked = all.find((item) => item.id === target.id);
   if (marked) marked.undoneAt = Date.now();
   writeIndex(all);
-  const redo = create(absolute, `redo undo ${path.basename(absolute)}`, { turnId: options.turnId });
-  const result = restore(target.id);
   return { ...result, checkpoint: target, redoId: redo.id };
 }
 
