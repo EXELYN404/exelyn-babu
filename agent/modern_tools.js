@@ -3270,8 +3270,13 @@ function tool(name, toolset, description, args, risk, run, options = {}) {
   };
 }
 
+function selfModelTool(args = {}, ctx = {}) {
+  return require('./self_model').tool({ ...args, workspace: args.workspace || ctx.workspace });
+}
+
 const EXTRA_TOOLS = [
   tool('ask_oracle', 'agent', 'Second opinion.', '{"question":"...","context":""}', 'read', askOracle),
+  tool('self_model', 'agent', 'Inspect this agent from its live source, config, registry, toolsets, and runtime. Use for questions about identity, capabilities, architecture, version, or tools; never guess.', '{"action":"snapshot|identity|capabilities|architecture|tools|skills|toolsets|profile|sources|runtime|docs|refresh","query":""}', 'read', selfModelTool, { cache: false }),
   tool('agent_metrics', 'agent', 'Token, cost, latency, and model error metrics.', '{"reset":false,"limit":10}', 'read', agentMetrics, { cache: false }),
   tool('plugin_manage', 'agent', 'Kelola plugin bundle: list, info, enable, disable, load, unload, reload.', '{"action":"list","name":"..."}', 'exec', pluginManage, { cache: false, approval: true }),
   tool('acp_agent', 'agent', 'Run an external ACP agent over stdio.', '{"prompt":"...","command":"...","acp_args":[],"cwd":".","timeout":120000}', 'exec', acpAgent, { cache: false, approval: true }),
