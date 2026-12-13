@@ -893,6 +893,40 @@ async function delegateWithSchema(task, base, schema) {
   return { result, output, parsed, errors, schema };
 }
 
+async function askOracle(args, ctx = {}) {
+  const question = String(args.question || args.prompt || '').trim();
+  if (!question) throw new Error('question is required.');
+  const context = String(args.context || '').trim();
+  const model = String(process.env.EXELYN_ORACLE_MODEL || process.env.MODEL_ORACLE || '').trim();
+  const providerName = String(process.env.EXELYN_ORACLE_PROVIDER || '').trim();
+  const configured = Boolean(model || providerName);
+  const prompt = [
+    'You are the Oracle: a second opinion for another agent. You cannot use tools and you do not see the conversation.',
+    'Answer the question directly, name the main risk or trade-off, and give one concrete recommendation.',
+    '',
+    `QUESTION:\n${question.slice(0, 12000)}`,
+    context ? `\nCONTEXT:\n${context.slice(0, 12000)}` : '',
+  ].filter(Boolean).join('\n');
+  let raw;
+  try {
+    raw = await require('../provider/router').call(prompt, {
+      systemPrompt: 'You are a precise, skeptical second-opinion engineer. No tools. Be concise and decisive.',
+      role: 'oracle',
+      model: model || undefined,
+      provider: providerName || undefined,
+      maxTokens: 800,
+      temperature: 0.2,
+    });
+  } catch (err) {
+    throw new Error(`Oracle unavailable: ${require('../utils/redact').redactSecrets(err.message)}`, { cause: err });
+  }
+  const text = String(raw || '').trim();
+  if (!text) throw new Error('Oracle returned an empty answer.');
+  if (ctx.audit) ctx.audit({ type: 'oracle', tool: 'ask_oracle', question: question.slice(0, 500), chars: text.length, configured });
+  if (ctx.onEvent) ctx.onEvent({ type: 'oracle', question: question.slice(0, 200), chars: text.length, configured });
+  return `[ORACLE${configured ? '' : ' · same model'}] ${text}`;
+}
+
 async function delegateTask(args, ctx) {
   if (Array.isArray(args.tasks) && args.tasks.length > 1) {
     return delegateParallel(args, ctx);
@@ -3081,6 +3115,7 @@ function tool(name, toolset, description, args, risk, run, options = {}) {
 }
 
 const EXTRA_TOOLS = [
+  tool('ask_oracle', 'agent', 'Second opinion.', '{"question":"...","context":""}', 'read', askOracle),
   tool('append_file', 'file', 'Tambahkan teks ke akhir file. Butuh approval.', '{"path":"...","content":"..."}', 'write', appendFile),
   tool('insert_file', 'file', 'Sisipkan teks di baris.', '{"path":"...","line":1,"content":"..."}', 'write', insertFile),
   tool('multi_edit', 'file', 'Edit banyak file atomik.', '{"edits":[]}', 'write', multiEdit),
@@ -3165,7 +3200,7 @@ const EXTRA_TOOLS = [
   tool('tool_list', 'utility', 'Daftar tool yang aktif di sesi ini.', '{}', 'read', toolList, { cache: false }),
   tool('tool_search', 'utility', 'Cari tool yang tepat dari katalog kapabilitas (BM25). Gunakan ini jika tool yang dibutuhkan tidak terlihat.', '{"query":"...","limit":10}', 'read', toolSearch, { cache: false }),
   tool('tool_describe', 'utility', 'Lihat schema, contoh argumen, dan anotasi satu atau beberapa tool sebelum memanggilnya.', '{"name":"tool_name","names":["tool_a"],"query":"..."}', 'read', toolDescribe, { cache: false }),
-  tool('tool_call', 'utility', 'Panggil satu atau beberapa tool hasil tool_search/tool_describe dalam batch. Argumen divalidasi sebelum eksekusi.', '{"calls":[{"name":"read_file","arguments":{"path":"..."}}]}', 'read', toolCall, { cache: false }),
+  tool('tool_call', 'utility', 'Panggil beberapa tool dalam batch.', '{"calls":[{"name":"read_file","arguments":{"path":"..."}}]}', 'read', toolCall, { cache: false }),
   tool('capability_list', 'utility', 'Daftar dan hitung seluruh tool, skill, dan MCP capability.', '{"kind":"tool","domain":"media","limit":30}', 'read', capabilityList, { cache: false }),
   tool('capability_profile', 'utility', 'Lihat atau ganti profile kapabilitas: full, coder, reviewer, researcher, data, ops, creator.', '{"name":"coder"}', 'write', capabilityProfile, { cache: false }),
 
@@ -3388,6 +3423,7 @@ const NATIVE_PROPERTIES = {
   id: { type: 'string', description: 'ID resource.' },
   task: { type: 'string', description: 'Subtask untuk subagent.' },
   question: { type: 'string', description: 'Pertanyaan klarifikasi.' },
+  context: { type: 'string', description: 'Konteks tambahan.' },
   expression: { type: 'string', description: 'Ekspresi matematika.' },
   type: { type: 'string', description: 'Jenis memory/SMS.' },
   target: { type: 'string', description: 'Target memory: memory atau user.' },
