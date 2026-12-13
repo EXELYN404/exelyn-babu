@@ -89,6 +89,23 @@ test('assistant_reset preserves streamed partial content as a draft', () => {
   assert.equal(draft.streaming, false);
 });
 
+test('plan events render dynamic labels and details from the task', () => {
+  const app = makeApp();
+  app.handleAgentEvent({
+    type: 'plan',
+    plan: {
+      phases: [
+        { label: 'Audit auth routes', detail: 'read src/auth.js' },
+        { label: 'Add OAuth callback', detail: 'write src/oauth.js' },
+      ],
+    },
+  });
+  const plan = app.session.messages.find((message) => message.role === 'plan');
+  assert.ok(plan);
+  assert.match(plan.content, /Audit auth routes — read src\/auth\.js/);
+  assert.match(plan.content, /Add OAuth callback — write src\/oauth\.js/);
+});
+
 test('tool_output events update a running tool card before it finishes', () => {
   const app = makeApp();
   app.handleAgentEvent({ type: 'tool_start', id: 't1', tool: 'run_command', args: { command: 'npm test' } });

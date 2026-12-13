@@ -8,6 +8,16 @@ const IGNORED = new Set([
   'coverage', '.next', '.nuxt', '.venv', 'venv', '__pycache__', '.pytest_cache',
 ]);
 
+const QUESTION_START = /^(?:apa|apakah|bagaimana|gimana|kenapa|mengapa|siapa|mana|kapan|berapa|jelaskan|ceritakan|what|how|why|who|when|where|which|explain|tell me)\b/i;
+const QUESTION_ANY = /\b(?:apa|apakah|siapa|mana|kapan|kenapa|mengapa|bagaimana|gimana|berapa)\b[^.?!]*\?\s*$/i;
+const IMPERATIVE = /^(?:buat|buatkan|bikin|bikinin|bangun|membangun|scaffold|inisialisasi|init|generate|create|develop|build|start|tulis|tuliskan|perbaiki|fix|ubah|tambahkan|hapus|jalankan|run|write|add|remove|refactor|migrate)\b/i;
+
+function isQuestionRequest(input) {
+  const text = String(input || '').trim();
+  if (!text || IMPERATIVE.test(text)) return false;
+  return QUESTION_START.test(text) || QUESTION_ANY.test(text);
+}
+
 const PROJECT_MARKERS = [
   'package.json', 'pyproject.toml', 'requirements.txt', 'Cargo.toml', 'go.mod',
   'pom.xml', 'build.gradle', 'build.gradle.kts', 'composer.json', 'Gemfile',
@@ -65,13 +75,13 @@ function inspect(ctx = {}) {
 
 function isCreationRequest(input) {
   const text = String(input || '').trim();
-  if (!text || INSPECT_WORDS.test(text)) return false;
+  if (!text || INSPECT_WORDS.test(text) || isQuestionRequest(text)) return false;
   return CREATE_WORDS.test(text);
 }
 
 function isNewProjectRequest(input) {
   const text = String(input || '').trim();
-  if (!text || INSPECT_WORDS.test(text)) return false;
+  if (!text || INSPECT_WORDS.test(text) || isQuestionRequest(text)) return false;
   if (/\b(?:project|proyek|aplikasi|app|website|web app|game|sistem|platform|tool|bot|api|library|package)\s+(?:ini|itu|tersebut)\b/i.test(text)) return false;
   return NEW_PROJECT_WORDS.test(text);
 }
@@ -201,6 +211,7 @@ module.exports = {
   renderCurrent,
   isCreationRequest,
   isNewProjectRequest,
+  isQuestionRequest,
   creationMode,
   creationTarget,
   explicitProjectPath,

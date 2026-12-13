@@ -870,6 +870,7 @@ class App {
       }
       const run = orchestrator.run(input, {
         stream: true,
+        dynamicPlan: true,
         mode: this.mode,
         judgeChat: this.mode === 'chat',
         forceIntent: options.forceIntent,
@@ -1202,11 +1203,21 @@ class App {
         if (event.done) this.finishThinking();
       }
     } else if (event.type === 'plan') {
-      this.planSteps = Array.isArray(event.steps) ? event.steps : [];
-      this.plan = Array.isArray(event.steps) ? event.steps : [];
+      const phases = Array.isArray(event.plan?.phases) ? event.plan.phases : [];
+      this.planSteps = phases.length
+        ? phases.map((phase) => String(phase.label || phase.id || '').trim()).filter(Boolean)
+        : (Array.isArray(event.steps) ? event.steps : []);
+      this.plan = this.planSteps;
+      const lines = phases.length
+        ? phases.map((phase, index) => {
+          const label = String(phase.label || phase.id || '').trim();
+          const detail = String(phase.detail || '').trim();
+          return `${index + 1}. ${label}${detail ? ` — ${detail}` : ''}`;
+        })
+        : this.plan.map((step, index) => `${index + 1}. ${step}`);
       this.addMessage({
         role: 'plan',
-        content: stripSystemPromptLeak(this.plan.map((step, index) => `${index + 1}. ${step}`).join('\n')),
+        content: stripSystemPromptLeak(lines.join('\n')),
       });
     } else if (event.type === 'tool_start') {
       this.finishThinking();
