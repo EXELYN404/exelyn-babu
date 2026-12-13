@@ -282,6 +282,24 @@ function commandTimeoutMs(command, requested) {
   return Math.max(1000, Math.min(ceiling, Number(requested) || fallback));
 }
 
+async function shellSession(args, ctx) {
+  const reset = args.reset === true || String(args.reset || '').toLowerCase() === 'true';
+  if (reset) require('./shell_session').reset(ctx);
+  const command = String(firstText(args.command, args.cmd, args.script, args.shell, args.input) || '').trim();
+  if (!command) return reset ? 'Shell session reset.' : 'command is required for shell_session.';
+  workspaceGuard.assertCommand(command, ctx);
+  const timeout = commandTimeoutMs(command, args.timeout);
+  const result = await require('./shell_session').run(command, ctx, { timeout });
+  const body = String(result.stdout || '').trim();
+  const summary = `exit=${result.code == null ? 'signal' : result.code}${result.timeout ? ' (timeout)' : ''} [shell-session]\n${cap(body || '(no output)', 10000)}`;
+  if (result.killed || result.code !== 0) {
+    const error = new Error(summary);
+    error.exitCode = result.code;
+    throw error;
+  }
+  return summary;
+}
+
 async function runCommand(args, ctx) {
   const command = String(firstText(args.command, args.cmd, args.script, args.shell, args.input) || '').trim();
   if (!command) {
@@ -2777,6 +2795,7 @@ const EXTRA_TOOLS = [
   tool('replace_in_files', 'file', 'Ganti teks di banyak file. Butuh approval.', '{"query":"...","replacement":"...","path":"."}', 'write', replaceInFiles),
 
   tool('run_script', 'terminal', 'Jalankan script .js/.sh/.py. Butuh approval.', '{"path":"script.js","timeout":60000,"stdin":"","env":{}}', 'exec', runScript),
+  tool('shell_session', 'terminal', 'Jalankan perintah di shell persisten (cd/env bertahan). Butuh approval.', '{"command":"...","reset":false,"timeout":120000}', 'exec', shellSession),
   tool('which', 'terminal', 'Cek lokasi executable.', '{"name":"node"}', 'read', which),
   tool('env_get', 'terminal', 'Baca environment variable (secret diredaksi).', '{"name":"HOME"}', 'read', envGet),
   tool('system_info', 'terminal', 'Info OS, CPU, memory, Node, dan cwd.', '{}', 'read', systemInfo),
@@ -3046,6 +3065,7 @@ const NATIVE_PROPERTIES = {
   include_tests: { type: 'boolean', description: 'Ikut audit file test.' },
   max_files: { type: 'number', description: 'Batas file audit.' },
   old: { type: 'string', description: 'Teks lama yang diganti.' },
+  reset: { type: 'boolean', description: 'Reset sesi shell persisten.' },
   new: { type: 'string', description: 'Teks pengganti.' },
   name: { type: 'string', description: 'Nama tool/skill/project.' },
   schema: { type: 'object', description: 'Skema JSON output subagent (subset JSON Schema).' },

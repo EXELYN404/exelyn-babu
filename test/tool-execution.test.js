@@ -115,3 +115,32 @@ test('undo_edit walks back file checkpoints and can remove a newly created file'
     /Tidak ada checkpoint/
   );
 });
+
+test('shell_session keeps cwd and environment across commands', async () => {
+  const dir = workspace();
+  fs.mkdirSync(path.join(dir, 'src'));
+  const ctx = { workspace: dir, autoApprove: true, sessionId: 'shell-test' };
+  try {
+    await tools.execute('shell_session', { command: 'cd src && export EXELYN_SHELL_KEPT=yes' }, ctx);
+    const result = await tools.execute('shell_session', { command: 'pwd; printf "|%s" "$EXELYN_SHELL_KEPT"' }, ctx);
+    assert.match(result, /src/);
+    assert.match(result, /\|yes/);
+  } finally {
+    await tools.execute('shell_session', { reset: true }, ctx);
+    require('../agent/shell_session').closeAll();
+  }
+});
+
+test('shell_session reports non-zero exits and resets cleanly', async () => {
+  const ctx = { workspace: workspace(), autoApprove: true, sessionId: 'shell-fail' };
+  try {
+    await assert.rejects(
+      tools.execute('shell_session', { command: 'printf boom; false' }, ctx),
+      /exit=1/
+    );
+    const reset = await tools.execute('shell_session', { reset: true }, ctx);
+    assert.match(reset, /reset/i);
+  } finally {
+    require('../agent/shell_session').closeAll();
+  }
+});
