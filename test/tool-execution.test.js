@@ -183,3 +183,32 @@ test('insert_file inserts content at the requested line', async () => {
   await tools.execute('insert_file', { path: 'a.txt', line: 0, content: 'first' }, { workspace: dir, autoApprove: true });
   assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'first\none\nmiddle\ntwo\n');
 });
+
+test('multi_edit applies edits to multiple files atomically', async () => {
+  const dir = workspace();
+  fs.writeFileSync(path.join(dir, 'a.js'), 'const a = 1;\n');
+  fs.writeFileSync(path.join(dir, 'b.js'), 'const b = 1;\n');
+  const result = await tools.execute('multi_edit', {
+    edits: [
+      { path: 'a.js', old: '1', new: '2' },
+      { path: 'b.js', old: '1', new: '3' },
+    ],
+  }, { workspace: dir, autoApprove: true });
+  assert.match(result, /Applied 2 edit/);
+  assert.equal(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), 'const a = 2;\n');
+  assert.equal(fs.readFileSync(path.join(dir, 'b.js'), 'utf8'), 'const b = 3;\n');
+});
+
+test('multi_edit leaves every file unchanged when one edit fails', async () => {
+  const dir = workspace();
+  fs.writeFileSync(path.join(dir, 'a.js'), 'const a = 1;\n');
+  fs.writeFileSync(path.join(dir, 'b.js'), 'const b = 1;\n');
+  await assert.rejects(tools.execute('multi_edit', {
+    edits: [
+      { path: 'a.js', old: '1', new: '2' },
+      { path: 'b.js', old: 'missing', new: '3' },
+    ],
+  }, { workspace: dir, autoApprove: true }), /not found/);
+  assert.equal(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), 'const a = 1;\n');
+  assert.equal(fs.readFileSync(path.join(dir, 'b.js'), 'utf8'), 'const b = 1;\n');
+});
