@@ -1,0 +1,94 @@
+name: X Auto Showcase
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - scripts/x_auto_showcase/state/**
+      - scripts/x_auto_showcase/output/**
+  release:
+    types: [published]
+  schedule:
+    - cron: "0 12 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build the proof and copy without posting
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: x-auto-showcase
+  cancel-in-progress: false
+
+jobs:
+  showcase:
+    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message || '', '[skip x-showcase]') }}
+    runs-on: ubuntu-latest
+    env:
+      X_API_KEY: ${{ secrets.X_API_KEY }}
+      X_API_SECRET: ${{ secrets.X_API_SECRET }}
+      X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+      X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
+      X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
+      X_SHOWCASE_REPO_URL: https://github.com/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: scripts/x_auto_showcase/requirements.txt
+
+      - name: Install showcase dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r scripts/x_auto_showcase/requirements.txt
+
+      - name: Install Chromium for proof capture
+        run: python -m playwright install --with-deps chromium
+
+      - name: Refresh feature backlog
+        run: python scripts/x_auto_showcase/backlog_scanner.py
+
+      - name: Publish showcase post
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            python scripts/x_auto_showcase/publisher.py --dry-run
+          else
+            python scripts/x_auto_showcase/publisher.py --mode auto
+          fi
+
+      - name: Upload proof and draft
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: x-showcase-proof
+          path: |
+            scripts/x_auto_showcase/output/latest_proof.png
+            scripts/x_auto_showcase/output/latest_draft.json
+            scripts/x_auto_showcase/output/latest_capture.json
+          if-no-files-found: ignore
+
+      - name: Commit showcase state
+        if: always() && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add scripts/x_auto_showcase/state
+          if git diff --cached --quiet; then
+            echo "No showcase state changes."
+            exit 0
+          fi
+          git commit -m "chore: update x showcase state [skip x-showcase]"
+          for attempt in 1 2 3; do
+            git pull --rebase && git push && break
+            sleep 5
+          done

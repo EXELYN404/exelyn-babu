@@ -27,6 +27,8 @@ jobs:
       - run: npm test
       - run: node main.js --check
       - run: npx eslint .
+      - name: Showcase tests
+        run: python3 -m unittest discover -s scripts/x_auto_showcase/tests -p 'test_*.py'
 
   build:
     runs-on: ubuntu-latest

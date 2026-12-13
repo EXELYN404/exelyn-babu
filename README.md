@@ -126,6 +126,10 @@ New members are welcomed in **👋 Kenalan**, and the bot only answers group mes
 npm run telegram:publish -- tanya_jawab "Halo komunitas"
 ```
 
+## Release showcase
+
+The X showcase pipeline turns real feature demos into daily proof posts. It scans the feature backlog, runs the live command, captures a screenshot, and posts one item per day with a repository reply. See `scripts/x_auto_showcase/README.md`.
+
 ## Security
 
 - Keys live in `~/.exelyn/providers.json` with mode `0600`; environment variables remain a fallback.

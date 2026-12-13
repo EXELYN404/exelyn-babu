@@ -94,3 +94,8 @@ __pycache__/
 .agents/tools/
 .agents/data/*.db
 .agents/skills_index.json
+
+# X showcase generated artifacts
+scripts/x_auto_showcase/output/*.png
+scripts/x_auto_showcase/output/*.json
+scripts/x_auto_showcase/output/proofs/

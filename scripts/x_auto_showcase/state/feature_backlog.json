@@ -1,0 +1,382 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-13T06:40:09Z",
+  "repository": "EXELYN404/exelyn-babu",
+  "features": [
+    {
+      "id": "feat-durable-autonomy",
+      "title": "Durable autonomy",
+      "category": "Architecture & orchestration",
+      "summary": "Jobs, Kanban cards, cron runs, batches, and subagents live in local memory, so queued work survives a restart and can still be steered or cancelled.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-durable-autonomy",
+      "priority": 100,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/command_jobs.js",
+        "agent/batch.js",
+        "agent/cron.js",
+        "agent/agents.js",
+        "agent/goals.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-multi-agent-crew",
+      "title": "Multi-agent crew",
+      "category": "Architecture & orchestration",
+      "summary": "A planner, architect, researcher, builder, and QA reviewer share one project brief and return structured handoffs instead of one long chat.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-multi-agent-crew",
+      "priority": 98,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/crew/index.js",
+        "agent/crew/ProjectManagerAgent.js",
+        "agent/roles/planner.js",
+        "agent/roles/verifier.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-background-learning-loop",
+      "title": "Background learning loop",
+      "category": "Memory & skills",
+      "summary": "After a turn finishes, a background reviewer turns durable lessons into memory entries and class-level skill updates without interrupting the conversation.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-background-learning-loop",
+      "priority": 96,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/background_review.js",
+        "agent/curator.js",
+        "agent/skill_store.js",
+        "agent/skills.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-evidence-gate",
+      "title": "Evidence gate",
+      "category": "Reliability",
+      "summary": "Mutations, verification, and sources are recorded in one ledger, and the final answer is rejected when it claims success after a failed check.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-evidence-gate",
+      "priority": 94,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/evidence.js",
+        "agent/modern_loop.js",
+        "agent/judge.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-predictive-provider-failover",
+      "title": "Predictive provider failover",
+      "category": "Zero-friction engine",
+      "summary": "The router watches rate limits, first-token latency, and provider health, then swaps to a healthy free model before a coding session breaks.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-predictive-provider-failover",
+      "priority": 92,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "provider/router.js",
+        "agent/offline.js",
+        "utils/timeouts.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-skill-intelligence",
+      "title": "Skill intelligence",
+      "category": "Memory & skills",
+      "summary": "Hundreds of curated skills are ranked with BM25, task triggers, path triggers, and tool filters; the full procedure loads only when it is needed.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-skill-intelligence",
+      "priority": 90,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/skills.js",
+        "agent/skill_store.js",
+        "agent/tool_router.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-hybrid-repo-context",
+      "title": "Hybrid repo context",
+      "category": "Performance & efficiency",
+      "summary": "Path matches, symbol matches, file content, and a semantic index are merged, then only the best six files are kept in the working context.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-hybrid-repo-context",
+      "priority": 88,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/auto_context.js",
+        "agent/repo_map.js",
+        "agent/semantic_index.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-replay-and-fork",
+      "title": "Replay and fork",
+      "category": "Execution & integrations",
+      "summary": "Traces, job events, and trajectories merge into one timeline; jump to a step, inspect state, or fork a new job from that checkpoint.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-replay-fork",
+      "priority": 86,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/replay.js",
+        "agent/trace.js",
+        "agent/checkpoints.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-verified-web-work",
+      "title": "Verified web work",
+      "category": "Execution & integrations",
+      "summary": "Web tasks use a task frame, source audit, and Chromium render checks at mobile, tablet, and desktop widths before the answer can finish.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-verified-web-work",
+      "priority": 84,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/browser.js",
+        "agent/web_quality.js",
+        "agent/audit.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-mcp-integration",
+      "title": "MCP integration",
+      "category": "Architecture & orchestration",
+      "summary": "Local and remote MCP servers plug into the same tool router, with health checks, tool discovery, and a curated catalog.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-mcp-integration",
+      "priority": 82,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/mcp.js",
+        "mcp.catalog.json",
+        "mcp.json.example"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-live-telegram-telemetry",
+      "title": "Live Telegram telemetry",
+      "category": "Execution & integrations",
+      "summary": "Telegram replies stream thinking, tool activity, terminal output, and the final answer with throttled HTML edits and automatic pagination.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-live-telegram-telemetry",
+      "priority": 80,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "gateway/telegram_live.js",
+        "gateway/telegram.js",
+        "telegram_topics.json"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-benchmark-gate",
+      "title": "Benchmark gate",
+      "category": "Performance & efficiency",
+      "summary": "A release gate compares pass rate, latency, and token use against a baseline so a faster-looking change cannot quietly make the agent worse.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-benchmark-gate",
+      "priority": 78,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "scripts/benchmark-gate.js",
+        "benchmarks/README.md",
+        "agent/eval_suite.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-terminal-ui",
+      "title": "Terminal UI",
+      "category": "Interface & experience",
+      "summary": "A terminal-native workspace with a command palette, live activity, todo state, tool output, and a compact layout that works over SSH.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-terminal-ui",
+      "priority": 76,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "tui/app.js",
+        "ui/TuiRenderer.js",
+        "ui/syntax.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-security-policy-and-sandbox",
+      "title": "Security policy and sandbox",
+      "category": "Security",
+      "summary": "Tool calls pass through path, command, and risk policies; Docker or process sandboxing is optional, and secrets are redacted from logs.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-security-policy-sandbox",
+      "priority": 74,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/policy_engine.js",
+        "agent/sandbox.js",
+        "agent/security_analyzer.js",
+        "agent/access_policy.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-skill-curator",
+      "title": "Skill curator",
+      "category": "Memory & skills",
+      "summary": "Agent-created skills are reviewed on an idle cadence, marked stale, archived when unused, and consolidated into class-level umbrellas.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-skill-curator",
+      "priority": 72,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/curator.js",
+        "agent/skill_store.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-worktree-isolation",
+      "title": "Worktree isolation",
+      "category": "Execution & integrations",
+      "summary": "Each risky change can run in its own git worktree, keeping experiments away from the main checkout until they are ready.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-worktree-isolation",
+      "priority": 70,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/worktree.js",
+        "test/worktree.test.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-background-command-jobs",
+      "title": "Background command jobs",
+      "category": "Architecture & orchestration",
+      "summary": "Long builds and test suites run as background jobs with live output, status, and a stop control instead of blocking the current turn.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-command-jobs",
+      "priority": 68,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/command_jobs.js",
+        "agent/modern_tools.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-semantic-repo-map",
+      "title": "Semantic repo map",
+      "category": "Performance & efficiency",
+      "summary": "A local symbol and reference index gives the agent codebase-aware search without sending the whole repository to a model.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-semantic-repo-map",
+      "priority": 66,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/repo_map.js",
+        "agent/repo_map_worker.js",
+        "agent/semantic_index.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-goal-mode",
+      "title": "Goal mode",
+      "category": "Architecture & orchestration",
+      "summary": "A goal can carry gates, pause and resume, and keep working across turns until the completion criteria are met or a blocker is recorded.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-goal-mode",
+      "priority": 64,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/goals.js",
+        "orchestrator.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-session-search-and-resume",
+      "title": "Session search and resume",
+      "category": "Memory & skills",
+      "summary": "Past sessions are indexed for search and resume, so a new turn can recover the files, decisions, and context from earlier work.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-session-search-resume",
+      "priority": 62,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/session_index.js",
+        "agent/AgentMemory.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-bounded-speed-and-recovery",
+      "title": "Bounded speed and recovery",
+      "category": "Performance & efficiency",
+      "summary": "Prompt caching, first-token watchdogs, output pruning, and a bounded recovery loop keep normal turns fast without hiding a real blocker.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-bounded-speed-recovery",
+      "priority": 60,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "agent/modern_loop.js",
+        "agent/stuck_detector.js",
+        "agent/cache.js",
+        "utils/timeouts.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-provider-agnostic-local-first",
+      "title": "Provider-agnostic, local-first",
+      "category": "Zero-friction engine",
+      "summary": "Hosted providers, local Ollama, and any OpenAI-compatible server share one workflow, with keys kept in a local vault.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-provider-agnostic-local-first",
+      "priority": 58,
+      "status": "pending",
+      "source": "catalog",
+      "evidence": [
+        "provider/router.js",
+        "agent/offline.js",
+        "tui/features.js"
+      ],
+      "created_at": "2026-12-13T06:34:30Z",
+      "published_at": null
+    }
+  ]
+}
