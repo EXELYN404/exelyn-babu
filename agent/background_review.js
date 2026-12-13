@@ -109,16 +109,16 @@ function buildDigest({ input, result = {}, ctx = {} }) {
   return {
     text: [
       `# Turn status\n${result.success === false ? 'FAILED' : 'SUCCESS'}${result.error ? `: ${cap(redactSecrets(result.error), 1400)}` : ''}`,
-      `# Turn input\n${cap(input, 3000)}`,
+      `# turn input\n${cap(input, 3000)}`,
       history ? `# Conversation\n${cap(history, 6000)}` : '',
       `# Final answer\n${cap(result.output, 5000)}`,
-      `# Tool observations\n${observationLines(result.observations) || '(none)'}`,
-      `# Step summary\n${steps || '(none)'}`,
+      `# tool observations\n${observationLines(result.observations) || '(none)'}`,
+      `# step summary\n${steps || '(none)'}`,
       `# Skills loaded this turn\n${loaded.join(', ') || '(none)'}`,
       `# Skills recommended for this task\n${recommended.join(', ') || '(none)'}`,
-      `# Skill index\n${cap(index, 4000)}`,
+      `# skill index\n${cap(index, 4000)}`,
       `# Loaded/recommended skill bodies\n${skillBodies || '(none)'}`,
-      `# MEMORY.md\n${memory || '(empty)'}`,
+      `# memory.md\n${memory || '(empty)'}`,
       `# USER.md\n${user || '(empty)'}`,
     ].filter(Boolean).join('\n\n'),
     readSlugs,
@@ -145,7 +145,7 @@ One fact goes to ONE store, never both. Writing it to both bloats both files unt
 
 Save only facts grounded in this conversation — a user message or tool result you can point to. Never infer the user's traits, skill level, role, mood or preferences from topic, tone or tools used, and never turn a one-off request into a standing preference unless the user marked it general ("always", "from now on", "remember") or stated a standing like/dislike ("I hate X", "stop doing Y"). If unsure, leave it out.`;
 
-const MEMORY_REVIEW_PROMPT = `Review the turn above and consider saving to memory if appropriate.
+const MEMORY_REVIEW_PROMPT = `review the turn above and consider saving to memory if appropriate.
 
 ${MEMORY_ROUTING}
 
@@ -159,7 +159,7 @@ const LESSON_LAYER = `What a skill IS: the instructions for doing a class of tas
 - The same lesson learned twice is ONE rule. Before adding, search the skill and its references for the rule already stated; strengthen or clarify it rather than appending a second copy.
 - Do not duplicate what the environment already teaches: repo AGENTS.md files, tool schema descriptions, and other always-loaded context.
 - Always-on rules live in SKILL.md itself, whole. references/ is for depth needed only sometimes: a decision table, a recipe, a domain note. Name files by topic and extend an existing file before creating a new one.
-- Fix the skill in place when it is wrong: edit the sentence that misled, do not append "UPDATE: actually..." underneath it.`;
+- Fix the skill in place when it is wrong: edit the sentence that misled, do not append "update: actually..." underneath it.`;
 
 const DO_NOT_CAPTURE = `Do NOT capture as skills:
 - Environment-dependent failures: missing binaries, fresh-install errors, post-migration path mismatches, "command not found", unconfigured credentials, uninstalled packages. The user can fix these — they are not durable rules.
@@ -170,7 +170,7 @@ const DO_NOT_CAPTURE = `Do NOT capture as skills:
 
 If a tool failed because of setup state, capture the FIX (install command, config step, env var to set) under an existing setup or troubleshooting skill — never "this tool does not work" as a standalone constraint.`;
 
-const SKILL_REVIEW_PROMPT = `Review the turn above and update the skill library. Be ACTIVE — most sessions produce at least one skill update, even if small. A pass that does nothing is a missed learning opportunity, not a neutral outcome.
+const SKILL_REVIEW_PROMPT = `review the turn above and update the skill library. Be active — most sessions produce at least one skill update, even if small. A pass that does nothing is a missed learning opportunity, not a neutral outcome.
 
 Target shape of the library: CLASS-LEVEL skills, each with a SKILL.md of always-on rules and a small references/ set of topical depth. Not a flat list of narrow one-session skills, and not an umbrella hoarding a references/ file per session.
 
@@ -188,7 +188,7 @@ Preference order — prefer the earliest action that fits, but do pick one when 
 3. ADD A SUPPORT FILE under an existing umbrella. Use references/<topic>.md for topical depth, templates/<name>.<ext> for starter files meant to be copied, scripts/<name>.<ext> for statically re-runnable actions. Extend an existing topical file before creating one; never create a per-session or per-incident file. Add a one-line pointer in SKILL.md.
 4. CREATE A NEW CLASS-LEVEL UMBRELLA when no existing skill covers the class. Name it at the class level — NOT a PR number, error string, codename, library-alone name, or "fix-X / debug-Y" session artifact. If the name only fits today's task, fall back to (1), (2), or (3).
 
-Read-before-write (enforced): before patching or editing an existing skill's SKILL.md, call skill_view(name) during this review. Before overwriting or removing an EXISTING support file, call skill_view(name, file_path=...) for that exact file. New skills and NEW support files need no prior read. If a write is refused with a read-before-write error, view the named target once and retry the write once; do not loop.
+Read-before-write (enforced): before patching or editing an existing skill's skill.md, call skill_view(name) during this review. Before overwriting or removing an EXISTING support file, call skill_view(name, file_path=...) for that exact file. new skills and new support files need no prior read. If a write is refused with a read-before-write error, view the named target once and retry the write once; do not loop.
 
 User-preference embedding: when the user expressed a style, format, or workflow preference, the update belongs in the SKILL.md body, not just in memory. Memory captures who the user is and what the current situation is; skills capture how to do this class of task for this user. A user-preference lesson lives in exactly ONE place: the skill that governs the task when one exists, USER.md only for cross-cutting preferences no skill owns — never both.
 
@@ -198,7 +198,7 @@ ${DO_NOT_CAPTURE}
 
 "Nothing to save." is a real option but should NOT be the default. If the session ran smoothly with no corrections and produced no new technique, say "Nothing to save." and stop. Otherwise, act.`;
 
-const COMBINED_REVIEW_PROMPT = `Review the turn above and update two things.
+const COMBINED_REVIEW_PROMPT = `review the turn above and update two things.
 
 **Memory**: ${MEMORY_ROUTING}
 
@@ -217,7 +217,7 @@ Preference order for skills — pick the earliest that fits:
 3. ADD A SUPPORT FILE under an existing umbrella. Use references/, templates/, or scripts/ by kind, and add a one-line pointer in SKILL.md.
 4. CREATE A NEW CLASS-LEVEL UMBRELLA when nothing exists. Name at the class level, never a session artifact.
 
-Read-before-write (enforced): before patching or editing an existing skill's SKILL.md, call skill_view(name) during this review; before overwriting or removing an EXISTING support file, call skill_view(name, file_path=...) for that exact file. New skills and NEW support files need no prior read. On a refusal, view the named target once, retry once, do not loop.
+Read-before-write (enforced): before patching or editing an existing skill's skill.md, call skill_view(name) during this review; before overwriting or removing an EXISTING support file, call skill_view(name, file_path=...) for that exact file. new skills and new support files need no prior read. On a refusal, view the named target once, retry once, do not loop.
 
 User-preference embedding: when the user complains about how you handled a task, update the skill that governs that task rather than memory. A user-preference lesson lives in exactly ONE place: the skill when one exists, USER.md only for cross-cutting preferences no skill owns — never both.
 
@@ -387,7 +387,7 @@ function stageToolCall(name, args, toolCtx) {
       readSlugs: Array.from(toolCtx.state?.loadedSkills || []),
       readFiles: Array.from(toolCtx.state?.readFiles || []),
     });
-    return `Skill change is waiting for approval (${staged.id}).`;
+    return `skill change is waiting for approval (${staged.id}).`;
   }
   if (name === 'memory_save') {
     const mode = String(args.mode || 'append').toLowerCase();
@@ -397,7 +397,7 @@ function stageToolCall(name, args, toolCtx) {
       content: args.content,
       old_text: args.old_text,
     });
-    return `Memory change is waiting for approval (${staged.id}).`;
+    return `memory change is waiting for approval (${staged.id}).`;
   }
   return null;
 }
@@ -467,7 +467,7 @@ async function runNativeReview({ prompt, scope, digest, cfg, ctx }) {
       let result;
       let staged = false;
       try {
-        if (!allowed.includes(name)) throw new Error(`Tool ${name} is not allowed in this review.`);
+        if (!allowed.includes(name)) throw new Error(`tool ${name} is not allowed in this review.`);
         const normalized = tools.normalizeToolArgs(name, args);
         const stagedMessage = cfg.writeApproval ? stageToolCall(name, normalized, toolCtx) : null;
         if (stagedMessage) {
@@ -478,7 +478,7 @@ async function runNativeReview({ prompt, scope, digest, cfg, ctx }) {
         }
         actions.push({ tool: name, args: normalized, result: String(result), staged });
       } catch (err) {
-        result = `ERROR: ${redactSecrets(err.message)}`;
+        result = `error: ${redactSecrets(err.message)}`;
         actions.push({ tool: name, args, result, ok: false, staged });
       }
       messages.push({

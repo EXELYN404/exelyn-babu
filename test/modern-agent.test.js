@@ -178,7 +178,7 @@ test('modern loop reports different tool failures instead of returning an empty 
   });
   assert.equal(result.success, true);
   assert.equal(result.blocked, true);
-  assert.match(result.output, /batas 3 langkah/);
+  assert.match(result.output, /3-step limit/);
   assert.equal(result.steps.filter((step) => step.ok === false).length, 3);
 });
 
@@ -218,7 +218,7 @@ test('modern loop turns a model error into a blocker report instead of an empty 
   assert.equal(result.success, true);
   assert.equal(result.blocked, true);
   assert.match(result.output, /Model error: model down/);
-  assert.match(result.output, /menghentikan loop/);
+  assert.match(result.output, /stopped the loop/);
 });
 
 test('modern loop refuses a final answer while todos are still pending', async () => {
@@ -289,7 +289,7 @@ test('simple greetings bypass tools, todos, and the agent loop', async () => {
   assert.equal(result.success, true);
   assert.equal(result.output, 'Halo! Ada yang bisa saya bantu?');
   assert.equal(result.steps.length, 0);
-  assert.match(prompt, /tanpa tool/);
+  assert.match(prompt, /without tools/);
   assert.doesNotMatch(prompt, /TODO BELUM SELESAI/);
   assert.equal(loop.isSimpleChat('halo exel'), true);
   assert.equal(loop.isSimpleChat('perbaiki bug di agent loop'), false);

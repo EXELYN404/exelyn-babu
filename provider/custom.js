@@ -2,7 +2,7 @@
 const { createAdapter, fromUrl } = require('./compat_adapter');
 module.exports = createAdapter(() => {
   const base = String(process.env.EXELYN_CUSTOM_BASE_URL || '').replace(/\/$/, '');
-  if (!base) throw new Error('EXELYN_CUSTOM_BASE_URL belum di-set.');
+  if (!base) throw new Error('EXELYN_CUSTOM_BASE_URL not yet in-set.');
   const parsed = fromUrl(base);
   return {
     keyEnv: 'EXELYN_CUSTOM_API_KEY',

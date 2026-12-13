@@ -68,31 +68,31 @@ function mineSkills(options = {}) {
 Use when the autonomy feature \`${incident.feature}\` fails with the same signature.
 
 ## When to Use
-- Ada kegagalan berulang pada ${incident.feature}
-- Error cocok dengan signature \`${incident.signature}\`
+- There are repeated failures in ${incident.feature}
+- The error matches the signature \`${incident.signature}\`
 
 ## Procedure
-1. Baca error terakhir dan cocokkan dengan signature.
-2. Cek konfigurasi, dependency, permission, dan jaringan.
-3. Jalankan fitur lagi setelah memperbaiki penyebab.
-4. Verifikasi hasil lewat report TUI/Telegram.
+1. Read the latest error and match it against the signature.
+2. Check configuration, dependencies, permissions, and network.
+3. Run the feature again after fixing the cause.
+4. Verify the result through the TUI/Telegram report.
 
 ## Verification
-- Pastikan report berikutnya berstatus sukses.
-- Jangan menandai selesai tanpa bukti command/test.
+- Make sure the next report has a success status.
+- Do not mark the task complete without command/test evidence.
 
 ## Pitfalls
-- ${incident.error || incident.summary || 'Kegagalan tidak memiliki detail.'}
-- Terjadi ${incident.count} kali sejak ${incident.firstSeen}.
+- ${incident.error || incident.summary || 'The failure has no details.'}
+- Occurred ${incident.count} times since ${incident.firstSeen}.
 
 ## Notes
-Dibuat otomatis oleh Exelyn Babu dari incident miner.
+Created automatically by Exelyn Babu from the incident miner.
 `;
     if (skills.find(slug)) continue;
     const result = skills.save({
       name,
       slug,
-      description: `Recovery playbook untuk kegagalan ${incident.feature}.`,
+      description: `Recovery playbook for ${incident.feature} failures.`,
       tags: ['autonomy', 'incident', incident.feature],
       author: 'Exelyn Babu',
       auto: true,

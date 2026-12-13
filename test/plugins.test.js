@@ -66,7 +66,7 @@ test('plugin discovery reports manifest and components', () => {
   const found = plugins.find('demo-plugin');
   assert.ok(found);
   assert.equal(found.version, '1.2.3');
-  assert.deepEqual(found.components, { skills: true, hooks: true, mcp: true, agents: true, commands: true });
+  assert.deepEqual(found.components, { skills: true, hooks: true, mcp: true, agents: true, commands: true, tools: false });
   assert.deepEqual(found.commands, ['hello']);
 });
 

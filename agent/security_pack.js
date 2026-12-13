@@ -55,7 +55,7 @@ async function auditDependencies(cwd) {
       raw: result.ok ? null : (result.stderr || '').slice(0, 500),
     };
   } catch {
-    return { ok: false, total: 0, counts: {}, error: result.stderr || 'npm audit tidak mengembalikan JSON' };
+    return { ok: false, total: 0, counts: {}, error: result.stderr || 'npm audit did not return JSON' };
   }
 }
 
@@ -120,8 +120,8 @@ async function scan(cwd = process.cwd(), options = {}) {
   const issues = [];
   if (secrets.length) issues.push(`${secrets.length} indikasi secret`);
   if (vulnerabilities?.total) issues.push(`${vulnerabilities.total} vulnerability`);
-  if (licenses.length) issues.push(`${licenses.length} lisensi copyleft`);
-  if (large.length) issues.push(`${large.length} file besar`);
+  if (licenses.length) issues.push(`${licenses.length} license copyleft`);
+  if (large.length) issues.push(`${large.length} file large`);
   return {
     ok: issues.length === 0,
     root,
@@ -137,18 +137,18 @@ async function scan(cwd = process.cwd(), options = {}) {
 }
 
 function format(report) {
-  if (!report) return 'Security scan tidak tersedia.';
+  if (!report) return 'security scan not available.';
   const lines = [
-    `Status  ${report.ok ? 'BERSIH' : 'PERLU TINDAKAN'}`,
+    `status  ${report.ok ? 'BERSIH' : 'PERLU TINDAKAN'}`,
     `File    ${report.scannedFiles}`,
     `Ringkas ${report.summary}`,
   ];
   for (const item of report.secrets || []) lines.push(`[${item.severity}] secret ${item.file} (${item.kind})`);
   if (report.vulnerabilities) {
-    lines.push(`Audit   ${report.vulnerabilities.ok ? JSON.stringify(report.vulnerabilities.counts) : report.vulnerabilities.error}`);
+    lines.push(`audit   ${report.vulnerabilities.ok ? JSON.stringify(report.vulnerabilities.counts) : report.vulnerabilities.error}`);
   }
-  for (const item of report.licenses || []) lines.push(`[${item.severity}] lisensi ${item.package}: ${item.license}`);
-  for (const item of report.large || []) lines.push(`[info] file besar ${item.file} (${(item.size / 1024 / 1024).toFixed(1)} MB)`);
+  for (const item of report.licenses || []) lines.push(`[${item.severity}] license ${item.package}: ${item.license}`);
+  for (const item of report.large || []) lines.push(`[info] file large ${item.file} (${(item.size / 1024 / 1024).toFixed(1)} MB)`);
   if (report.sbom?.file) lines.push(`SBOM    ${report.sbom.file} (${report.sbom.components} komponen)`);
   return lines.join('\n');
 }

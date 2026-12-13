@@ -13,7 +13,7 @@ function retryCount(options = {}) { return Math.max(1, Number(options.retries ??
 
 async function callOnce(prompt, options = {}) {
   const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) throw new Error('OPENROUTER_API_KEY belum di-set di .env');
+  if (!apiKey) throw new Error('OPENROUTER_API_KEY not yet in-set in .env');
 
   const messages = options.systemPrompt
     ? [{ role: 'system', content: options.systemPrompt }, { role: 'user', content: prompt }]
@@ -35,7 +35,7 @@ async function callOnce(prompt, options = {}) {
         'Content-Type'        : 'application/json',
         'Authorization'       : `Bearer ${apiKey}`,
         'HTTP-Referer'        : 'https://github.com/exelyn-babu',
-        'X-Title'             : 'Exelyn Agent',
+        'X-Title'             : 'Exelyn agent',
         'Content-Length'      : Buffer.byteLength(body),
       },
     }, (res) => {
@@ -46,7 +46,7 @@ async function callOnce(prompt, options = {}) {
           const json = JSON.parse(data);
           if (json.error) return reject(new Error(`OpenRouter error: ${json.error.message}`));
           const text = json.choices?.[0]?.message?.content;
-          if (!text) return reject(new Error('OpenRouter: response kosong'));
+          if (!text) return reject(new Error('OpenRouter: empty response'));
           resolve(text.trim());
         } catch {
           reject(new Error(`Parse error: ${data.slice(0, 200)}`));
@@ -70,7 +70,7 @@ async function call(prompt, options = {}) {
       lastErr = err;
       const isRetryable = /rate.limit|429|503|ECONNRESET/i.test(err.message);
       if (!isRetryable || i === maxRetry) break;
-      console.log(`[openrouter] Attempt ${i}/${maxRetry} gagal: ${err.message}, retry...`);
+      console.log(`[openrouter] Attempt ${i}/${maxRetry} failed: ${err.message}, retry...`);
       await sleep(RETRY_DELAY * i);
     }
   }
@@ -79,7 +79,7 @@ async function call(prompt, options = {}) {
 
 async function stream(prompt, options = {}, onToken) {
   const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) throw new Error('OPENROUTER_API_KEY belum di-set di .env');
+  if (!apiKey) throw new Error('OPENROUTER_API_KEY not yet in-set in .env');
 
   const messages = options.systemPrompt
     ? [{ role: 'system', content: options.systemPrompt }, { role: 'user', content: prompt }]
@@ -103,7 +103,7 @@ async function stream(prompt, options = {}, onToken) {
         'Content-Type'  : 'application/json',
         'Authorization' : `Bearer ${apiKey}`,
         'HTTP-Referer'  : 'https://github.com/exelyn-babu',
-        'X-Title'       : 'Exelyn Agent',
+        'X-Title'       : 'Exelyn agent',
         'Content-Length': Buffer.byteLength(body),
       },
     }, (res) => {
@@ -138,7 +138,7 @@ async function chat(messages, options = {}) {
     hostname: 'openrouter.ai',
     path: '/api/v1/chat/completions',
     model: options.model || MODEL,
-    headers: { 'HTTP-Referer': 'https://github.com/exelyn-babu', 'X-Title': 'Exelyn Agent' },
+    headers: { 'HTTP-Referer': 'https://github.com/exelyn-babu', 'X-Title': 'Exelyn agent' },
   });
 }
 
@@ -148,7 +148,7 @@ async function chatStream(messages, options = {}, onDelta) {
     hostname: 'openrouter.ai',
     path: '/api/v1/chat/completions',
     model: options.model || MODEL,
-    headers: { 'HTTP-Referer': 'https://github.com/exelyn-babu', 'X-Title': 'Exelyn Agent' },
+    headers: { 'HTTP-Referer': 'https://github.com/exelyn-babu', 'X-Title': 'Exelyn agent' },
   }, onDelta);
 }
 

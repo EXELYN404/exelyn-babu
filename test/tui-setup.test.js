@@ -28,7 +28,7 @@ test('setup model list shows free models before paid models', () => {
   });
   const plain = stripAnsi(app.setupBody().join('\n'));
   assert.ok(plain.indexOf('free/model:free') < plain.indexOf('paid/model'));
-  assert.match(plain, /GRATIS/);
+  assert.match(plain, /FREE/);
   assert.match(plain, /PAID/);
 });
 
@@ -64,8 +64,8 @@ test('setup shows connected status for a saved provider', () => {
     error: '',
   });
   const plain = stripAnsi(app.setupBody().join('\n'));
-  assert.match(plain, /status.*terhubung/);
-  assert.match(plain, /key tersimpan/);
+  assert.match(plain, /status.*connected/);
+  assert.match(plain, /key saved/);
 });
 
 test('setup checks an existing key without asking the user to press Enter', () => {
@@ -100,9 +100,9 @@ test('provider picker shows connected, saved, and missing states', () => {
   const app = Object.create(App.prototype);
   try {
     const items = app.providerSetupItems();
-    assert.match(items.find((item) => item.label === 'groq').description, /terhubung/);
-    assert.match(items.find((item) => item.label === 'nvidia').description, /tersimpan/);
-    assert.match(items.find((item) => item.label === 'openai').description, /belum/);
+    assert.match(items.find((item) => item.label === 'groq').description, /connected/);
+    assert.match(items.find((item) => item.label === 'nvidia').description, /saved/);
+    assert.match(items.find((item) => item.label === 'openai').description, /not yet/);
   } finally {
     features.providerConnection = originalConnection;
   }
@@ -114,7 +114,7 @@ test('settings exposes provider, model, and approval choices', () => {
   app.state = { status: { model: 'nvidia/nemotron-3.5-bolt-e4b' } };
   app.providerSetupItems = () => [{
     label: 'nvidia',
-    description: 'NVIDIA_API_KEY ✓ terhubung',
+    description: 'NVIDIA_API_KEY ✓ connected',
     active: true,
     action: 'setup-provider',
     value: 'nvidia',
@@ -181,7 +181,7 @@ test('model picker shows every model, free first, and selects with arrows', asyn
   app.saveSession = () => {};
   try {
     await app.runModel('');
-    assert.equal(app.overlay.title, 'Pilih model · nvidia');
+    assert.equal(app.overlay.title, 'Select model · nvidia');
     assert.deepEqual(app.overlay.items.map((item) => item.label), [
       'free/model:free',
       'nvidia/nv-embedqa-mistral-7b-v2',

@@ -11,11 +11,11 @@ function buildTools() {
       type: 'function',
       function: {
         name: 'search_web',
-        description: 'Cari informasi di internet',
+        description: 'Search information in internet',
         parameters: {
           type: 'object',
           properties: {
-            query: { type: 'string', description: 'Query pencarian' },
+            query: { type: 'string', description: 'query pencarian' },
           },
           required: ['query'],
         },
@@ -25,11 +25,11 @@ function buildTools() {
       type: 'function',
       function: {
         name: 'fetch_url',
-        description: 'Ambil konten dari URL tertentu',
+        description: 'Fetch konten from URL specific',
         parameters: {
           type: 'object',
           properties: {
-            url: { type: 'string', description: 'URL yang ingin diambil' },
+            url: { type: 'string', description: 'URL to fetch' },
           },
           required: ['url'],
         },
@@ -39,7 +39,7 @@ function buildTools() {
       type: 'function',
       function: {
         name: 'finish',
-        description: 'Selesai — kirim jawaban final ke user',
+        description: 'completed — send jawaban final to user',
         parameters: {
           type: 'object',
           properties: {
@@ -51,7 +51,7 @@ function buildTools() {
     },
   ];
 
-  // Tambah plugin sebagai tools
+  // Add plugins as tools
   try {
     const plugins = loadPlugins();
     for (const [name, plugin] of Object.entries(plugins)) {
@@ -63,7 +63,7 @@ function buildTools() {
           parameters: {
             type: 'object',
             properties: {
-              input: { type: 'string', description: 'Input untuk plugin' },
+              input: { type: 'string', description: 'input for plugin' },
             },
             required: ['input'],
           },
@@ -84,7 +84,7 @@ async function think(ctx) {
     day: 'numeric',
   });
 
-  // Bangun messages dari observations
+  // Build messages from observations
   const messages = [
     {
       role: 'system',
@@ -101,7 +101,7 @@ RULES:
     { role: 'user', content: `Task: ${input}` },
   ];
 
-  // Inject observasi sebagai conversation history
+  // Inject observations as conversation history
   for (const obs of observations) {
     messages.push({
       role: 'assistant',
@@ -159,7 +159,7 @@ RULES:
       }
       return {
         ok: false,
-        error: 'Tidak ada tool call atau content',
+        error: 'No tool call or content',
       };
     }
 

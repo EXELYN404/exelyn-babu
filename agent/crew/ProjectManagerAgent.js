@@ -10,7 +10,7 @@ class ProjectManagerAgent extends AgentBase {
       role: 'PM',
       model: 'meta/llama-3.3-70b-instruct',
       personality:
-        'Kamu adalah Project Manager senior. Breakdown task dengan detail. Standar: production-ready. Gunakan bahasa Indonesia tegas.',
+        'You are a senior Project Manager. Break down the task in detail. Standard: production-ready. Use a firm, direct tone.',
     });
     this.architect = architect;
     this.researcher = researcher;
@@ -19,39 +19,39 @@ class ProjectManagerAgent extends AgentBase {
   }
 
   async planTask(taskDesc) {
-    this.say(`Task masuk: "${taskDesc}"`);
-    // Deteksi task simpel — langsung 1 subtask tanpa tanya LLM
+    this.say(`Task incoming: "${taskDesc}"`);
+    // Detect a simple task and use one subtask without asking the LLM
     const isSimple = taskDesc.length < 80 || /\b(hello world|halo dunia|kalkulator|palindrome|bilangan prima|fibonacci|monitoring|backup|rename|scraper|validator|generator|checker|counter|timer|clock|weather|calculator)\b/i.test(taskDesc);
     if (isSimple) {
-      this.say('Task simpel, langsung eksekusi 1 subtask');
+      this.say('Simple task, executing 1 subtask directly');
       return {
         needsResearch : false,
         needsArchitect: false,
         subtasks      : [{ id: 1, desc: taskDesc }],
-        successCriteria: 'Script jalan dan output sesuai',
+        successCriteria: 'Script runs and output matches',
       };
     }
 
     let plan;
     try {
       const raw = await this.think(
-        `Breakdown task jadi subtasks.\n\nTASK: ${taskDesc}\n\nJawab HANYA JSON murni:\n{"needsResearch":true,"needsArchitect":true,"subtasks":[{"id":1,"desc":"deskripsi spesifik"}],"successCriteria":"kriteria"}`,
+        `Break the task into subtasks.\n\nTASK: ${taskDesc}\n\nReply with pure JSON only:\n{"needsResearch":true,"needsArchitect":true,"subtasks":[{"id":1,"desc":"specific description"}],"successCriteria":"criteria"}`,
         { maxTokens: 500, temperature: 0.1 }
       );
       const match = raw.match(/\{[\s\S]*\}/);
       if (!match) throw new Error('No JSON');
       plan = JSON.parse(match[0]);
       if (!Array.isArray(plan.subtasks) || !plan.subtasks.length)
-        throw new Error('subtasks kosong');
+        throw new Error('empty subtasks');
     } catch (err) {
-      this.say(`Fallback plan: ${err.message}`);
+      this.say(`fallback plan: ${err.message}`);
       plan = {
         needsResearch: true,
         needsArchitect: false,
         subtasks: [{ id: 1, desc: taskDesc }],
       };
     }
-    this.say(`Plan siap: ${plan.subtasks.length} subtask(s)`);
+    this.say(`plan ready: ${plan.subtasks.length} subtask(s)`);
     return plan;
   }
 
@@ -107,7 +107,7 @@ class ProjectManagerAgent extends AgentBase {
         }
 
         if (!buildResult.ok) {
-          this.say(`Builder gagal: ${buildResult.error}`);
+          this.say(`Builder failed: ${buildResult.error}`);
           attempts++;
           await new Promise((r) => setTimeout(r, 2000));
           continue;
@@ -128,34 +128,34 @@ class ProjectManagerAgent extends AgentBase {
 
         if (qaResult.approved) {
           this.say(
-            `✅ Subtask ${subtask.id} APPROVED! (Score: ${qaResult.score}/10)`
+            `✅ Subtask ${subtask.id} approved! (Score: ${qaResult.score}/10)`
           );
           approved = true;
           anyApproved = true;
         } else {
-          lastFeedback = qaResult.issues || 'QA tidak puas';
+          lastFeedback = qaResult.issues || 'QA is not satisfied';
           this.say(`📢 QA REJECT: ${lastFeedback.slice(0, 100)}...`);
           this.builder.receive(
             'QA',
-            `REJECTED: ${lastFeedback}\nTolong perbaiki.`
+            `rejected: ${lastFeedback}\nTolong perbaiki.`
           );
           this.architect.receive(
             'QA',
-            `REJECTED: ${lastFeedback}\nRevisi arsitektur.`
+            `rejected: ${lastFeedback}\nRevisi architecture.`
           );
           attempts++;
           if (attempts >= MAX_ATTEMPTS) {
             if (buildResult.savedFiles?.length) {
-              this.say('⚠️ Max attempts, pakai hasil terakhir.');
+              this.say('⚠️ Max attempts, pakai result terakhir.');
               anyApproved = true;
             } else {
-              this.say('❌ Max attempts, subtask GAGAL.');
+              this.say('❌ Max attempts, subtask failed.');
             }
           } else {
             this.say(`🔄 Revisi attempt ${attempts + 1}...`);
 
             // Gelar RAPAT DEBAT!
-            this.say('📢 GELAR RAPAT DEBAT: Semua agent diskusi!');
+            this.say('📢 GELAR RAPAT DEBAT: all agent diskusi!');
             const allAgents = [
               this,
               this.architect,
@@ -163,7 +163,7 @@ class ProjectManagerAgent extends AgentBase {
               this.qa,
               this.researcher,
             ].filter((a) => a && a.id);
-            const topic = `QA REJECT hasil build. Issues: ${lastFeedback}. Gimana cara fix-nya?`;
+            const topic = `QA REJECT result build. Issues: ${lastFeedback}. Gimana cara fix-nya?`;
             await this.debateRound(allAgents, topic, 3);
 
             // Minta Architect revisi
@@ -185,13 +185,13 @@ class ProjectManagerAgent extends AgentBase {
 
     const uniqueFiles = [...new Set(allFiles)];
     this.say(
-      `🎉 Selesai! ${uniqueFiles.length} file: ${uniqueFiles.join(', ')}`
+      `🎉 completed! ${uniqueFiles.length} file: ${uniqueFiles.join(', ')}`
     );
     return {
       ok: true,
       approved: anyApproved,
       savedFiles: uniqueFiles,
-      output: `Selesai dengan ${uniqueFiles.length} file`,
+      output: `completed with ${uniqueFiles.length} file`,
     };
   }
 }

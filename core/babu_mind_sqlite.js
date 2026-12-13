@@ -40,16 +40,16 @@ function query (sql) {
 
 // Init tables
 run(
-  'CREATE TABLE IF NOT EXISTS beliefs (id TEXT PRIMARY KEY, dimension TEXT, value TEXT, confidence REAL DEFAULT 0.5, evidence INT DEFAULT 1, source TEXT DEFAULT \'chat\', contradicted INT DEFAULT 0, activations INT DEFAULT 0, created_at INT, updated_at INT)'
+  'CREATE TABLE IF NOT EXISTS beliefs (id TEXT PRIMARY KEY, dimension TEXT, value TEXT, confidence REAL default 0.5, evidence INT default 1, source TEXT default \'chat\', contradicted INT default 0, activations INT default 0, created_at INT, updated_at INT)'
 );
 run(
-  'CREATE TABLE IF NOT EXISTS memories (id TEXT PRIMARY KEY, text TEXT, emotion REAL DEFAULT 0.3, importance REAL DEFAULT 0.5, strength REAL DEFAULT 0.5, tags TEXT DEFAULT \'\', theme TEXT, activations INT DEFAULT 0, created_at INT, last_touched INT)'
+  'CREATE TABLE IF NOT EXISTS memories (id TEXT PRIMARY KEY, text TEXT, emotion REAL default 0.3, importance REAL default 0.5, strength REAL default 0.5, tags TEXT default \'\', theme TEXT, activations INT default 0, created_at INT, last_touched INT)'
 );
 run(
-  'CREATE TABLE IF NOT EXISTS diary (id TEXT PRIMARY KEY, text TEXT, importance REAL DEFAULT 0.5, access_count INT DEFAULT 0, timestamp INT)'
+  'CREATE TABLE IF NOT EXISTS diary (id TEXT PRIMARY KEY, text TEXT, importance REAL default 0.5, access_count INT default 0, timestamp INT)'
 );
 run(
-  'CREATE TABLE IF NOT EXISTS emotion (id INT PRIMARY KEY DEFAULT 1, tension REAL DEFAULT 0, connection REAL DEFAULT 0.5, energy REAL DEFAULT 0.8, focus REAL DEFAULT 0.5, updated_at INT)'
+  'CREATE TABLE IF NOT EXISTS emotion (id INT PRIMARY KEY default 1, tension REAL default 0, connection REAL default 0.5, energy REAL default 0.8, focus REAL default 0.5, updated_at INT)'
 );
 run('INSERT OR IGNORE INTO emotion (id) VALUES (1)');
 
@@ -73,7 +73,7 @@ function addBelief(dimension, value, confidence, source) {
       ((b.confidence || 0.5) * n + confidence) / (n + 1)
     );
     run(
-      'UPDATE beliefs SET confidence=' +
+      'update beliefs SET confidence=' +
         newConf +
         ', evidence=' +
         (n + 1) +
@@ -167,7 +167,7 @@ function recallMemory(query, limit) {
       ')';
   }
   sql +=
-    ' ORDER BY (strength*0.4 + importance*0.3 + emotion*0.3) DESC LIMIT ' +
+    ' ORDER BY (strength*0.4 + importance*0.3 + emotion*0.3) DESC limit ' +
     limit;
   return query(sql);
 }
@@ -190,7 +190,7 @@ function addDiaryEntry(text, importance) {
   var count = query('SELECT COUNT(*) as cnt FROM diary');
   if (count[0] && count[0].cnt > 150) {
     run(
-      'DELETE FROM diary WHERE id IN (SELECT id FROM diary ORDER BY (importance*0.6+access_count*0.4) ASC LIMIT 50)'
+      'DELETE FROM diary WHERE id IN (SELECT id FROM diary ORDER BY (importance*0.6+access_count*0.4) ASC limit 50)'
     );
   }
 }
@@ -213,11 +213,11 @@ function searchDiary(query, limit) {
         })
         .join(' AND ');
   }
-  sql += ' ORDER BY (importance*0.6+access_count*0.2) DESC LIMIT ' + limit;
+  sql += ' ORDER BY (importance*0.6+access_count*0.2) DESC limit ' + limit;
   var results = query(sql);
   results.forEach(function (r) {
     run(
-      'UPDATE diary SET access_count=access_count+1 WHERE text=\'' + r.text + '\''
+      'update diary SET access_count=access_count+1 WHERE text=\'' + r.text + '\''
     );
   });
   return results;
@@ -273,7 +273,7 @@ function updateEmotion(message) {
     Math.min(1, e[0].energy * inertia + (e[0].energy + ed) * (1 - inertia))
   );
   run(
-    'UPDATE emotion SET tension=' +
+    'update emotion SET tension=' +
       nt * 0.95 +
       ', connection=' +
       nc +
@@ -292,11 +292,11 @@ function describeEmotion() {
   var e = query('SELECT * FROM emotion WHERE id=1');
   if (!e.length) return 'normal';
   var parts = [];
-  if (e[0].tension > 0.7) parts.push('frustrasi tinggi');
+  if (e[0].tension > 0.7) parts.push('frustrasi high');
   else if (e[0].tension > 0.4) parts.push('ada ketegangan');
   else parts.push('santai');
   if (e[0].connection > 0.7) parts.push('akrab banget');
-  else if (e[0].connection > 0.4) parts.push('cukup akrab');
+  else if (e[0].connection > 0.4) parts.push('enough akrab');
   return parts.join(', ');
 }
 
@@ -305,8 +305,8 @@ function predictNextAction() {
   var e = query('SELECT * FROM emotion WHERE id=1');
   var predictions = [];
   if (hour >= 23 || hour <= 4)
-    predictions.push('user mungkin butuh temen ngobrol malem');
-  if (e.length && e[0].tension > 0.5) predictions.push('butuh solusi cepet');
+    predictions.push('user may requires temen ngobrol malem');
+  if (e.length && e[0].tension > 0.5) predictions.push('requires solusi cepet');
   if (e.length && e[0].energy < 0.3) predictions.push('user lelah');
   return predictions;
 }

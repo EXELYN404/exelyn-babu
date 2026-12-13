@@ -1,6 +1,6 @@
 'use strict';
 
-// crew_ctl.js — control crew daemon dari CLI
+// crew_ctl.js — control the crew daemon from the CLI
 // Usage: node crew_ctl.js start|stop|status|add "task desc"
 
 require('dotenv').config();
@@ -86,7 +86,7 @@ case 'start': {
 case 'stop': {
   const pid = isRunning();
   if (!pid) {
-    console.log(`${c.yellow}Daemon tidak berjalan${c.reset}`);
+    console.log(`${c.yellow}Daemon is not running${c.reset}`);
   } else {
     process.kill(pid, 'SIGTERM');
     console.log(`${c.green}✅ Daemon stopped (PID: ${pid})${c.reset}`);
@@ -148,7 +148,7 @@ case 'add': {
   const pid = isRunning();
   if (!pid) {
     console.log(
-      `${c.yellow}⚠️  Daemon belum jalan. Jalankan: node crew_ctl.js start${c.reset}`
+      `${c.yellow}⚠️  Daemon is not running. Run: node crew_ctl.js start${c.reset}`
     );
   }
   break;

@@ -8,13 +8,13 @@ function moduleFor(provider) {
 
 async function call(provider, prompt, options = {}) {
   const adapter = moduleFor(provider);
-  if (typeof adapter.call !== 'function') throw new Error(`Provider ${provider} tidak punya adapter call().`);
+  if (typeof adapter.call !== 'function') throw new Error(`provider ${provider} has no call() adapter.`);
   return adapter.call(prompt, options);
 }
 
 async function chat(provider, messages, options = {}) {
   const adapter = moduleFor(provider);
-  if (typeof adapter.chat !== 'function') throw new Error(`Provider ${provider} tidak punya adapter chat().`);
+  if (typeof adapter.chat !== 'function') throw new Error(`provider ${provider} has no chat() adapter.`);
   return adapter.chat(messages, options);
 }
 

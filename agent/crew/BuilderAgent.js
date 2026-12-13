@@ -15,7 +15,7 @@ class BuilderAgent extends AgentBase {
       role       : 'Builder',
       model      : 'meta/llama-3.3-70b-instruct',
       color      : '\x1b[32m',
-      personality: 'Kamu adalah Senior Software Engineer. Tulis kode LENGKAP dan LANGSUNG BISA DIJALANKAN. Tidak ada placeholder, tidak ada TODO. Error handling wajib ada. Format output: === FILE: nama === ... === END FILE ===',
+      personality: 'You are a Senior Software Engineer. Write COMPLETE code that runs directly. No placeholders, no todos. Error handling is required. Output format: === FILE: name === ... === END FILE ===',
     });
   }
 
@@ -24,7 +24,7 @@ class BuilderAgent extends AgentBase {
   async work(task) {
     const attempt = (task.attempts || 0) + 1;
     this.memory.setCurrentTask(task);
-    if (attempt === 1) this.say('Siap, mulai build: "' + task.desc + '"');
+    if (attempt === 1) this.say('Siap, start build: "' + task.desc + '"');
     else { this.say('Revisi attempt ' + attempt + '...'); this.memory.incrementAttempt(task.feedback || ''); }
 
     const wantsPython  = /\b(python|\.py|pip|flask|django|fastapi)\b/i.test(task.desc);
@@ -49,30 +49,30 @@ class BuilderAgent extends AgentBase {
     ].join('\n');
 
     const parts = [
-      'Buat ' + lang + ' project LENGKAP untuk task berikut.',
+      'Create ' + lang + ' project LENGKAP for task berikut.',
       '',
       'TASK: ' + task.desc,
-      archHint     ? 'ARSITEKTUR:\n' + archHint         : '',
+      archHint     ? 'architecture:\n' + archHint         : '',
       researchHint ? 'BEST PRACTICES:\n' + researchHint : '',
       feedbackHint ? 'FEEDBACK WAJIB DIPERBAIKI:\n' + feedbackHint : '',
       '',
       'WAJIB:',
-      '- Kode lengkap, tidak ada placeholder',
-      '- Error handling di semua async operations',
+      '- code lengkap, none placeholder',
+      '- error handling in all async operations',
       '- Config sensitif pakai process.env + dotenv',
       '',
-      'FORMAT OUTPUT - IKUTI PERSIS CONTOH INI:',
+      'format output - IKUTI PERSIS example this:',
       formatExample,
       '',
       'ATURAN KERAS:',
-      '- SETIAP file WAJIB diawali === FILE: nama === dan diakhiri === END FILE ===',
-      '- DILARANG pakai backtick atau markdown fence',
-      '- DILARANG ada teks di luar blok FILE',
+      '- every file WAJIB diawali === FILE: name === and diakhiri === END FILE ===',
+      '- DILARANG pakai backtick or markdown fence',
+      '- DILARANG ada text outside blok FILE',
       '- Minimal 3 file: file utama, .env.example, README.md',
     ];
     const prompt = parts.filter(Boolean).join('\n');
 
-    this.say('Nulis kode...');
+    this.say('Nulis code...');
     let output = null, lastErr = null;
 
     for (let t = 1; t <= 3; t++) {
@@ -85,14 +85,14 @@ class BuilderAgent extends AgentBase {
         await new Promise(r => setTimeout(r, 3000 * t));
       } catch (err) {
         lastErr = err;
-        this.say('Error try ' + t + '/3: ' + err.message);
+        this.say('error try ' + t + '/3: ' + err.message);
         if (t < 3) await new Promise(r => setTimeout(r, 3000 * t));
       }
     }
 
     if (!output || output.trim().length < 100) {
-      const msg = lastErr?.message || 'Response kosong setelah 3x retry';
-      this.say('Gagal: ' + msg);
+      const msg = lastErr?.message || 'empty response after 3 retries';
+      this.say('failed: ' + msg);
       return { ok: false, role: 'builder', error: msg };
     }
 
@@ -117,11 +117,11 @@ class BuilderAgent extends AgentBase {
         savedPaths.add(absPath);
         await fileTool.write(absPath, content);
         savedFiles.push(rawPath);
-        this.say('✅ Tersimpan: ' + rawPath);
-      } catch (err) { this.say('⚠️ Gagal simpan ' + rawPath + ': ' + err.message); }
+        this.say('✅ saved: ' + rawPath);
+      } catch (err) { this.say('⚠️ failed save ' + rawPath + ': ' + err.message); }
     }
 
-    if (savedFiles.length === 0) return { ok: false, role: 'builder', error: 'Tidak ada file tersimpan', output };
+    if (savedFiles.length === 0) return { ok: false, role: 'builder', error: 'No file saved', output };
     this.say('Done! ' + savedFiles.length + ' file: ' + savedFiles.join(', '));
     return { ok: true, role: 'builder', output, savedFiles };
   }

@@ -110,11 +110,11 @@ test('symlinks cannot escape the workspace for file tools', async () => {
     fs.symlinkSync(outside, path.join(dir, 'link'), 'dir');
     await assert.rejects(
       tools.execute('read_file', { path: 'link/data.txt' }, { workspace: dir }),
-      /keluar dari workspace lewat symlink/
+      /escapes the workspace through a symlink/
     );
     await assert.rejects(
       tools.execute('write_file', { path: 'link/new.txt', content: 'x' }, { workspace: dir, autoApprove: true }),
-      /keluar dari workspace lewat symlink/
+      /escapes the workspace through a symlink/
     );
     assert.throws(() => workspaceGuard.assertCommand('cat link/data.txt', { workspace: dir }), /outside the workspace/);
     await assert.rejects(

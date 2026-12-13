@@ -80,7 +80,7 @@ function create(input = {}) {
       createdAt: now(),
       updatedAt: now(),
     };
-    if (!card.prompt) return { ok: false, error: 'Prompt card wajib diisi.' };
+    if (!card.prompt) return { ok: false, error: 'prompt card wajib diisi.' };
     board.cards.push(card);
     write(board);
     return { ok: true, card };
@@ -102,7 +102,7 @@ function update(cardId, patch, event = '') {
   return withLock(() => {
     const board = read();
     const index = board.cards.findIndex((card) => card.id === cardId);
-    if (index === -1) return { ok: false, error: 'Card tidak ditemukan.' };
+    if (index === -1) return { ok: false, error: 'card not found.' };
     const card = { ...board.cards[index], ...patch, updatedAt: now() };
     if (event) card.history = [...(card.history || []), { at: now(), event, column: card.column }];
     board.cards[index] = card;
@@ -122,11 +122,11 @@ function claim(cardId, owner = `kanban-${process.pid}`) {
   return withLock(() => {
     const board = read();
     const index = board.cards.findIndex((card) => card.id === cardId);
-    if (index === -1) return { ok: false, error: 'Card tidak ditemukan.' };
+    if (index === -1) return { ok: false, error: 'card not found.' };
     const card = board.cards[index];
-    if (card.column !== 'ready') return { ok: false, error: `Card tidak siap: ${card.column}` };
-    if (!dependenciesDone(card)) return { ok: false, error: 'Dependency belum selesai.' };
-    if (card.lease && card.lease.expiresAt > Date.now()) return { ok: false, error: 'Card dipegang worker lain.' };
+    if (card.column !== 'ready') return { ok: false, error: `card is not ready: ${card.column}` };
+    if (!dependenciesDone(card)) return { ok: false, error: 'dependency not complete.' };
+    if (card.lease && card.lease.expiresAt > Date.now()) return { ok: false, error: 'card dipegang worker lain.' };
     const next = {
       ...card,
       column: 'running',
@@ -147,14 +147,14 @@ function release(cardId, column = 'ready', patch = {}) {
 
 function addArtifact(cardId, artifact) {
   const card = get(cardId);
-  if (!card) return { ok: false, error: 'Card tidak ditemukan.' };
+  if (!card) return { ok: false, error: 'card not found.' };
   return update(cardId, { artifacts: [...(card.artifacts || []), String(artifact)] }, 'artifact');
 }
 
 function review(cardId, decision, note = '') {
   const card = get(cardId);
-  if (!card) return { ok: false, error: 'Card tidak ditemukan.' };
-  if (card.column !== 'review') return { ok: false, error: `Card belum di review: ${card.column}` };
+  if (!card) return { ok: false, error: 'card not found.' };
+  if (card.column !== 'review') return { ok: false, error: `card not yet in review: ${card.column}` };
   const approved = /^(approve|ok|done|lulus)$/i.test(String(decision || ''));
   return update(cardId, {
     column: approved ? 'done' : 'ready',
@@ -165,8 +165,8 @@ function review(cardId, decision, note = '') {
 
 function merge(cardId, options = {}) {
   const card = get(cardId);
-  if (!card) return { ok: false, error: 'Card tidak ditemukan.' };
-  if (!card.workspace) return { ok: false, error: 'Card tidak punya worktree.' };
+  if (!card) return { ok: false, error: 'card not found.' };
+  if (!card.workspace) return { ok: false, error: 'card has no worktree.' };
   let branch;
   try {
     branch = execFileSync('git', ['-C', card.workspace, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim();
@@ -220,7 +220,7 @@ async function runCard(cardId, ctx = {}) {
     const current = get(cardId);
     const retry = (current?.attempts || 1) < 3;
     release(cardId, retry ? 'ready' : 'blocked', {
-      reviewNotes: String(result.error || result.result?.error || 'Worker gagal.'),
+      reviewNotes: String(result.error || result.result?.error || 'Worker failed.'),
     });
   }
   return { ...result, card: get(cardId) };

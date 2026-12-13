@@ -22,7 +22,7 @@ async function executeAction(action, input) {
 
       return String(result);
     } catch (err) {
-      return `Plugin error: ${err.message}`;
+      return `plugin error: ${err.message}`;
     }
   }
 
@@ -37,7 +37,7 @@ async function executeAction(action, input) {
 
       return (
         page.content?.slice(0, 2000) ||
-        'Konten kosong'
+        'Empty content'
       );
     }
 
@@ -85,7 +85,7 @@ async function executeAction(action, input) {
 
       await fileTool.write(abs, content);
 
-      return `File ${filename} berhasil disimpan`;
+      return `File ${filename} succeeded saved`;
     }
 
     case 'run_code': {
@@ -99,11 +99,11 @@ async function executeAction(action, input) {
         }
       );
 
-      return result || '(tidak ada output)';
+      return result || '(none output)';
     }
 
     default:
-      return 'Action tidak dikenali';
+      return 'action unknowni';
   }
 }
 

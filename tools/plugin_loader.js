@@ -19,7 +19,7 @@ function loadPlugins() {
         if (debugEnabled()) console.log(`[plugin] Loaded: ${plugin.name}`);
       }
     } catch (err) {
-      console.error(`[plugin] Gagal load ${file}: ${err.message}`);
+      console.error(`[plugin] failed load ${file}: ${err.message}`);
     }
   }
   return plugins;

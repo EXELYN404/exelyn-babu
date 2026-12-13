@@ -52,7 +52,7 @@ function detect(overrides = {}) {
     context: Number(cfg.context) || 512,
     threads: Number(cfg.threads) || 2,
     maxTokens: Number(cfg.maxTokens) || 192,
-    reason: available ? '' : 'set EXELYN_LOCAL_MODEL atau EXELYN_LLAMA_URL',
+    reason: available ? '' : 'set EXELYN_LOCAL_MODEL or EXELYN_LLAMA_URL',
   };
 }
 
@@ -95,7 +95,7 @@ function postJson(endpoint, payload, timeoutMs = 60000) {
 
 function runCli(cfg, prompt) {
   const info = detect(cfg);
-  if (!info.available || info.mode !== 'cli') return Promise.resolve({ ok: false, error: info.reason || 'model tidak tersedia' });
+  if (!info.available || info.mode !== 'cli') return Promise.resolve({ ok: false, error: info.reason || 'model not available' });
   const args = [
     '-m', info.model,
     '-p', prompt,
@@ -159,7 +159,7 @@ function fallbackSummary(report) {
     `${report.feature}: ${report.status}`,
     report.summary,
   ];
-  if (report.error) lines.push(`Error: ${report.error}`);
+  if (report.error) lines.push(`error: ${report.error}`);
   if (report.actions?.length) lines.push(`Aksi: ${report.actions.slice(0, 3).join('; ')}`);
   return lines.filter(Boolean).join('\n');
 }
@@ -168,13 +168,13 @@ async function summarizeReport(report, overrides = {}) {
   const info = detect(overrides);
   if (!info.available) return { ok: false, text: fallbackSummary(report), model: '', reason: info.reason };
   const prompt = [
-    'Ringkas laporan agent berikut dalam Bahasa Indonesia, maksimal 4 baris, tanpa markdown, tanpa mengarang.',
-    'Fokus pada status, penyebab, tindakan, dan langkah berikutnya.',
+    'Ringkas laporan agent berikut inside language Indonesia, maksimal 4 row, without markdown, without mengarang.',
+    'Focus on status, cause, actions, and next steps.',
     '',
     `Fitur: ${report.feature}`,
-    `Status: ${report.status}`,
-    `Ringkasan: ${report.summary}`,
-    report.error ? `Error: ${report.error}` : '',
+    `status: ${report.status}`,
+    `summary: ${report.summary}`,
+    report.error ? `error: ${report.error}` : '',
     report.actions?.length ? `Aksi: ${report.actions.join('; ')}` : '',
   ].filter(Boolean).join('\n');
   const result = await generate(prompt, overrides);
@@ -184,10 +184,10 @@ async function summarizeReport(report, overrides = {}) {
 
 async function chooseAction(context, options = [], overrides = {}) {
   const info = detect(overrides);
-  if (!info.available || !options.length) return { ok: false, choice: null, reason: info.reason || 'tidak ada opsi' };
+  if (!info.available || !options.length) return { ok: false, choice: null, reason: info.reason || 'none opsi' };
   const prompt = [
-    'Pilih satu aksi dari daftar. Jawab hanya JSON {"choice":"id"} tanpa teks lain.',
-    `Konteks: ${String(context || '').slice(0, 2000)}`,
+    'Select one action from the list. Reply with JSON only {"choice":"id"} and no other text.',
+    `Context: ${String(context || '').slice(0, 2000)}`,
     `Opsi: ${JSON.stringify(options.map((item) => ({ id: item.id, label: item.label })))}`,
   ].join('\n');
   const result = await generate(prompt, overrides);
@@ -195,7 +195,7 @@ async function chooseAction(context, options = [], overrides = {}) {
   try {
     const parsed = JSON.parse(result.text.match(/\{[\s\S]*\}/)?.[0] || '{}');
     const choice = options.find((item) => item.id === parsed.choice);
-    return choice ? { ok: true, choice, model: result.model } : { ok: false, choice: null, reason: 'pilihan tidak valid' };
+    return choice ? { ok: true, choice, model: result.model } : { ok: false, choice: null, reason: 'pilihan invalid' };
   } catch {
     return { ok: false, choice: null, reason: 'output model bukan JSON' };
   }

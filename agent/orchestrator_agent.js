@@ -7,50 +7,50 @@ const { buildSystemPrompt } = require('./system_prompt');
 const SUB_AGENTS = {
   coder: {
     model: 'qwen/qwen2.5-coder-32b-instruct',
-    description: 'Spesialis coding, debugging, dan code review',
+    description: 'Spesialis coding, debugging, and code review',
     systemPrompt:
-      'Kamu adalah senior software engineer. Tulis kode yang bersih, efisien, dan langsung bisa dijalankan.',
+      'You are a senior software engineer. Write clean, efficient code that runs directly.',
   },
   researcher: {
     model: 'meta/llama-3.3-70b-instruct',
-    description: 'Spesialis riset, analisis, dan pengumpulan informasi',
+    description: 'Spesialis research, analyze, and pengumpulan information',
     systemPrompt:
-      'Kamu adalah research analyst. Analisis informasi dengan akurat dan ringkas.',
+      'You are a research analyst. Analyze information accurately and concisely.',
   },
   creative: {
     model: 'meta/llama-3.3-70b-instruct',
-    description: 'Spesialis penulisan kreatif, brainstorming, dan ide',
+    description: 'Spesialis penulisan kreatif, brainstorming, and ide',
     systemPrompt:
-      'Kamu adalah creative director. Berikan ide-ide segar dan konten yang menarik.',
+      'You are a creative director. Provide fresh ideas and engaging content.',
   },
   analyst: {
     model: 'meta/llama-3.3-70b-instruct',
-    description: 'Spesialis analisis data, angka, dan laporan',
+    description: 'Spesialis analyze data, number, and laporan',
     systemPrompt:
-      'Kamu adalah data analyst. Analisis data dengan teliti dan berikan insight yang actionable.',
+      'You are a data analyst. Analyze data carefully and provide actionable insight.',
   },
 };
 
-// Orchestrator memutuskan sub-agent mana yang dipanggil
+// The orchestrator decides which sub-agent to call
 async function orchestrate(input) {
   const systemPrompt = `${buildSystemPrompt({ role: 'orchestrator' })}
 
-Kamu adalah orchestrator AI yang mengelola tim sub-agent.
-Tim yang tersedia:
+You are an AI orchestrator managing a team of sub-agents.
+Available team:
 ${Object.entries(SUB_AGENTS)
     .map(([k, v]) => `- ${k}: ${v.description}`)
     .join('\n')}
 
-Analisis task dan tentukan:
-1. Apakah butuh 1 atau lebih sub-agent?
-2. Urutan eksekusi yang optimal
-3. Cara menggabungkan hasilnya
+Analyze the task and determine:
+1. Does it need one or more sub-agents?
+2. The optimal execution order
+3. How to combine the results
 
-Jawab HANYA JSON:
+Reply with JSON ONLY:
 {
-  "plan": "penjelasan singkat strategi",
-  "agents": ["nama_agent1", "nama_agent2"],
-  "prompts": {"nama_agent": "prompt spesifik untuk agent ini"}
+  "plan": "short strategy explanation",
+  "agents": ["agent_name1", "agent_name2"],
+  "prompts": {"agent_name": "specific prompt for this agent"}
 }`;
 
   let plan;
@@ -65,18 +65,18 @@ Jawab HANYA JSON:
     if (!match) throw new Error('No JSON');
     plan = JSON.parse(match[0]);
   } catch {
-    // Fallback: pakai researcher untuk semua
+    // Fallback: use the researcher for everything
     plan = {
-      plan: 'Fallback ke single agent',
+      plan: 'fallback to single agent',
       agents: ['researcher'],
       prompts: { researcher: input },
     };
   }
 
-  console.log(`[multi-agent] Plan: ${plan.plan}`);
+  console.log(`[multi-agent] plan: ${plan.plan}`);
   console.log(`[multi-agent] Agents: ${plan.agents.join(' → ')}`);
 
-  // Jalankan sub-agents secara berurutan
+  // Run sub-agents sequentially
   const results = {};
   let prevResult = '';
 
@@ -86,10 +86,10 @@ Jawab HANYA JSON:
 
     const agentPrompt = plan.prompts[agentName] || input;
     const fullPrompt = prevResult
-      ? `Context dari agent sebelumnya:\n${prevResult}\n\nTask: ${agentPrompt}`
+      ? `context from the previous agent:\n${prevResult}\n\nTask: ${agentPrompt}`
       : agentPrompt;
 
-    console.log(`[multi-agent] Running ${agentName}...`);
+    console.log(`[multi-agent] running ${agentName}...`);
     try {
       const result = await provider.call(fullPrompt, {
         model: agent.model,
@@ -101,25 +101,25 @@ ${agent.systemPrompt}`,
       results[agentName] = result;
       prevResult = result.slice(0, 500);
     } catch (err) {
-      results[agentName] = `Error: ${err.message}`;
+      results[agentName] = `error: ${err.message}`;
     }
   }
 
-  // Kalau cuma 1 agent, return langsung
+  // If there is only one agent, return directly
   if (plan.agents.length === 1) {
     return results[plan.agents[0]];
   }
 
-  // Kalau multi-agent, minta orchestrator gabungin hasilnya
-  const combinePrompt = `Gabungkan hasil kerja tim agent berikut menjadi jawaban final yang kohesif:
+  // For multiple agents, ask the orchestrator to combine the results
+  const combinePrompt = `Combine the following agent team results into one cohesive final answer:
 
 ${Object.entries(results)
     .map(([k, v]) => `=== ${k.toUpperCase()} ===\n${v}`)
     .join('\n\n')}
 
-Task asli: ${input}
+Original task: ${input}
 
-Buat ringkasan final yang komprehensif:`;
+Write a comprehensive final summary:`;
 
   try {
     return await provider.call(combinePrompt, {

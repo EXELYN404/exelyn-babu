@@ -1,6 +1,6 @@
 'use strict';
 
-// Summarizer sekarang cuma passing-through, karena researcher udah kasih jawaban final
+// The summarizer only passes through because the researcher already gave the final answer
 async function run(ctx) {
   const prevOutput = ctx.prev?.output || '';
 
@@ -12,7 +12,7 @@ async function run(ctx) {
     };
   }
 
-  // Langsung balikin output researcher (udah diformat)
+  // Return the researcher output directly (already formatted)
   return { ok: true, output: prevOutput, role: 'summarizer' };
 }
 

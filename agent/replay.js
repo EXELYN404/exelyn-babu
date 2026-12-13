@@ -81,7 +81,7 @@ function inspect(id) {
     ...trajectoryRaw,
     ...auditRaw,
   ].map(normalize).sort((a, b) => a.at - b.at || a.index - b.index));
-  if (!job && !events.length) return { ok: false, error: `Replay ${key} tidak ditemukan.` };
+  if (!job && !events.length) return { ok: false, error: `Replay ${key} not found.` };
   const steps = [...new Set(events.map((event) => event.step).filter((step) => step != null))].sort((a, b) => a - b);
   const checkpoint = job?.checkpoint || null;
   const turn = checkpoints.listTurn(key);
@@ -135,12 +135,12 @@ function at(id, step, options = {}) {
 
 function fork(id, options = {}) {
   const job = jobs.get(id);
-  if (!job) return { ok: false, error: `Job ${id} tidak ditemukan.` };
+  if (!job) return { ok: false, error: `job ${id} not found.` };
   const step = asStep(options.step);
   const checkpointStep = Number(job.checkpoint?.step) || 0;
   const checkpoint = job.checkpoint && (step == null || checkpointStep <= step) ? { ...job.checkpoint } : null;
   const warning = job.checkpoint && !checkpoint
-    ? `Checkpoint ${job.id} berada di step ${checkpointStep}; fork step ${step} lebih awal, jadi job baru mulai dari prompt tanpa checkpoint.`
+    ? `checkpoint ${job.id} berada in step ${checkpointStep}; fork step ${step} more start, jadi job new start from prompt without checkpoint.`
     : '';
   const next = jobs.create({
     type: options.type || job.type || 'delegate',
@@ -164,7 +164,7 @@ function undo(id) {
   const key = String(id || '').trim();
   if (!key || key === 'last') {
     const turnId = checkpoints.lastTurn();
-    if (!turnId) return { ok: false, error: 'Tidak ada turn untuk di-undo.' };
+    if (!turnId) return { ok: false, error: 'No turn for in-undo.' };
     return { ...checkpoints.undoTurn(turnId), turnId };
   }
   const turn = checkpoints.listTurn(key);
@@ -173,7 +173,7 @@ function undo(id) {
   if (job?.meta?.turnId) {
     return { ...checkpoints.undoTurn(job.meta.turnId), turnId: job.meta.turnId, jobId: key };
   }
-  return { ok: false, error: `Checkpoint turn ${key} tidak ditemukan.` };
+  return { ok: false, error: `checkpoint turn ${key} not found.` };
 }
 
 function redo(id) {
@@ -181,7 +181,7 @@ function redo(id) {
 }
 
 function format(data) {
-  if (!data || !data.ok) return data?.error || 'Replay tidak ditemukan.';
+  if (!data || !data.ok) return data?.error || 'Replay not found.';
   const lines = [
     `Replay ${data.id} · ${data.kind} · ${data.total} event${data.job ? ` · ${data.job.state}` : ''}`,
   ];

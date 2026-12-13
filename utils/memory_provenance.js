@@ -17,7 +17,7 @@ function ensure() { fs.mkdirSync(path.dirname(FILE), { recursive: true }); }
 
 function target(name = 'memory') {
   const key = String(name || 'memory').toLowerCase();
-  if (!TARGETS[key]) throw new Error('target harus "memory" atau "user".');
+  if (!TARGETS[key]) throw new Error('target must "memory" or "user".');
   return { key, file: TARGETS[key] };
 }
 
@@ -222,9 +222,9 @@ function activeLines(targetName) {
 }
 
 function format(report) {
-  if (!report) return 'Belum ada data provenance.';
+  if (!report) return 'No data provenance.';
   const lines = [
-    `Memory provenance: ${report.total} entri · ${report.issues.length} issue`,
+    `memory provenance: ${report.total} entri · ${report.issues.length} issue`,
     `file: ${report.file}`,
     `expired=${report.summary.expired} stale=${report.summary.stale} low-confidence=${report.summary.lowConfidence} duplicate=${report.summary.duplicate}`,
   ];

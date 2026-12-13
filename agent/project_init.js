@@ -62,7 +62,7 @@ function render(cwd = process.cwd()) {
     '',
     '## Setup',
     '',
-    `Use ${info.packageManager}. Install dependencies from the lockfile before running checks.`,
+    `Use ${info.packageManager}. install dependencies from the lockfile before running checks.`,
     '',
     '```bash',
     info.packageManager === 'npm'
@@ -74,7 +74,7 @@ function render(cwd = process.cwd()) {
     '',
   ];
   if (info.commands.length) {
-    lines.push('| Command | What it does |', '| --- | --- |');
+    lines.push('| command | What it does |', '| --- | --- |');
     for (const command of info.commands.slice(0, 20)) {
       lines.push(`| \`${command.name}\` | \`${command.command}\` |`);
     }

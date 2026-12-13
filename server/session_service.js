@@ -116,7 +116,7 @@ async function execute(state) {
     }
   }
   state.status = state.cancelled ? 'cancelled' : 'done';
-  for (const pending of state.pending.values()) pending.resolve({ approved: false, reason: 'Session selesai.' });
+  for (const pending of state.pending.values()) pending.resolve({ approved: false, reason: 'Session finished.' });
   state.pending.clear();
   emit(state, { type: 'session_end', status: state.status });
 }
@@ -178,9 +178,9 @@ function list() {
 
 function approve(id, approvalId, decision, options = {}) {
   const state = sessions.get(id);
-  if (!state) return { ok: false, error: 'Session tidak ditemukan.' };
+  if (!state) return { ok: false, error: 'Session not found.' };
   const pending = state.pending.get(approvalId);
-  if (!pending) return { ok: false, error: 'Approval tidak ditemukan.' };
+  if (!pending) return { ok: false, error: 'Approval not found.' };
   const approved = decision === true || /^(approve|approved|yes|allow|always)$/i.test(String(decision));
   pending.resolve({ approved, always: Boolean(options.always), by: options.by || 'daemon' });
   emit(state, { type: 'approval_resolved', approvalId, approved });
@@ -189,19 +189,19 @@ function approve(id, approvalId, decision, options = {}) {
 
 function cancel(id) {
   const state = sessions.get(id);
-  if (!state) return { ok: false, error: 'Session tidak ditemukan.' };
+  if (!state) return { ok: false, error: 'Session not found.' };
   state.cancelled = true;
-  for (const pending of state.pending.values()) pending.resolve({ approved: false, reason: 'Session dibatalkan.' });
+  for (const pending of state.pending.values()) pending.resolve({ approved: false, reason: 'Session cancelled.' });
   state.pending.clear();
-  emit(state, { type: 'cancel', message: 'Session dibatalkan.' });
+  emit(state, { type: 'cancel', message: 'Session cancelled.' });
   return { ok: true };
 }
 
 function steer(id, input) {
   const state = sessions.get(id);
-  if (!state) return { ok: false, error: 'Session tidak ditemukan.' };
+  if (!state) return { ok: false, error: 'Session not found.' };
   const text = String(input || '').trim();
-  if (!text) return { ok: false, error: 'Input kosong.' };
+  if (!text) return { ok: false, error: 'Empty input.' };
   state.queue.push(text);
   state.cancelled = true;
   for (const pending of state.pending.values()) pending.resolve({ approved: false, reason: 'Redirect.' });

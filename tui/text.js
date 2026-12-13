@@ -194,9 +194,9 @@ function formatTime(date = new Date()) {
 function formatRelative(timestamp) {
   if (!timestamp) return '';
   const diff = Date.now() - new Date(timestamp).getTime();
-  if (!Number.isFinite(diff) || diff < 0) return 'baru saja';
+  if (!Number.isFinite(diff) || diff < 0) return 'new saja';
   const seconds = Math.floor(diff / 1000);
-  if (seconds < 2) return 'baru saja';
+  if (seconds < 2) return 'new saja';
   if (seconds < 60) return `${seconds}s lalu`;
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m lalu`;

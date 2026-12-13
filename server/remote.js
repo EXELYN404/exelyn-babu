@@ -107,11 +107,11 @@ function createServer(options = {}) {
         const action = daemonMatch[2] || '';
         if (!action && req.method === 'GET') {
           const state = sessionService.get(id);
-          return state ? json(res, 200, state) : json(res, 404, { error: 'Session tidak ditemukan.' });
+          return state ? json(res, 200, state) : json(res, 404, { error: 'Session not found.' });
         }
         if (action === 'events' && req.method === 'GET') {
           const state = sessionService.get(id);
-          if (!state) return json(res, 404, { error: 'Session tidak ditemukan.' });
+          if (!state) return json(res, 404, { error: 'Session not found.' });
           const after = Number(url.searchParams.get('after') || 0);
           return json(res, 200, {
             id,
@@ -140,7 +140,7 @@ function createServer(options = {}) {
         const channel = url.pathname.split('/').pop();
         const payload = req.exelynPayload || JSON.parse((await readBody(req)) || '{}');
         const incoming = require('../agent/channels').parseIncoming(channel, payload);
-        if (!incoming.text) return json(res, 400, { error: 'text kosong' });
+        if (!incoming.text) return json(res, 400, { error: 'empty text' });
         const sessionId = trace.newSessionId(channel);
         const result = await require('../orchestrator').run(incoming.text, {
           stream: false,
@@ -191,7 +191,7 @@ async function start(options = {}) {
   console.log(`EXELYN remote listening on http://${host}:${port}`);
   console.log(`Token: ${token() ? 'enabled' : 'disabled (set EXELYN_SERVER_TOKEN)'}`);
   if (!token() && !['127.0.0.1', 'localhost', '::1'].includes(host)) {
-    console.warn('PERINGATAN: server terbuka tanpa token. Set EXELYN_SERVER_TOKEN sebelum bind ke host publik.');
+    console.warn('WARNING: server is exposed without a token. Set EXELYN_SERVER_TOKEN before binding to a public host.');
   }
   return { server, host, port };
 }

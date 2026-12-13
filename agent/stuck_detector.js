@@ -63,7 +63,7 @@ function detect(observations, options = {}) {
       result: lastResult,
       reason: /(?:failed|error|invalid|tidak valid|tidak ada|diblokir)/i.test(lastResult)
         ? lastResult
-        : `Agent produced ${monologue.length} consecutive non-action observations without progress.`,
+        : `agent produced ${monologue.length} consecutive non-action observations without progress.`,
       hint: 'Stop planning or explaining. Run one concrete tool that changes the state, then use its result to decide the next step.',
     };
   }

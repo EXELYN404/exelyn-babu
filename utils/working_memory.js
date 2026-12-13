@@ -250,7 +250,7 @@ function applyTaskFrame(state, frame) {
 function render(state) {
   if (!state || (!state.goal && !state.artifacts?.length && !state.commands?.length && !state.constraints?.length)) return '';
   const lines = ['## WORKING MEMORY — ACTIVE TASK'];
-  if (state.goal) lines.push(`Goal: ${state.goal}`);
+  if (state.goal) lines.push(`goal: ${state.goal}`);
   if (state.latest && state.latest !== state.goal) lines.push(`Latest request: ${state.latest}`);
   if (state.newProject) lines.push('Status: NEW PROJECT — previous artifacts are not evidence for this task.');
   else if (state.continuation) lines.push('Status: CONTINUATION of the previous task or artifact.');

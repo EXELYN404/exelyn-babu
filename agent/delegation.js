@@ -13,7 +13,7 @@ function owner() {
 
 function enqueue(prompt, options = {}) {
   const text = String(prompt || '').trim();
-  if (!text) return { ok: false, error: 'Prompt delegasi wajib diisi.' };
+  if (!text) return { ok: false, error: 'prompt delegasi wajib diisi.' };
   const job = jobs.create({
     type: options.type || 'delegate',
     title: options.title || text.slice(0, 120),
@@ -40,9 +40,9 @@ function steer(jobId, message) {
   return jobs.steer(jobId, message);
 }
 
-function cancel(jobId, reason = 'Dibatalkan user.') {
+function cancel(jobId, reason = 'cancelled user.') {
   const job = jobs.get(jobId);
-  if (!job) return { ok: false, error: 'Job tidak ditemukan.' };
+  if (!job) return { ok: false, error: 'job not found.' };
   if (running.has(jobId)) {
     try { running.get(jobId).cancelled = true; } catch {}
   }
@@ -50,7 +50,7 @@ function cancel(jobId, reason = 'Dibatalkan user.') {
 }
 
 async function runJob(jobId, ctx = {}) {
-  if (running.has(jobId)) return { ok: false, error: 'Job sedang berjalan.' };
+  if (running.has(jobId)) return { ok: false, error: 'job running.' };
   const claimed = jobs.claim(jobId, owner(), Math.max(10000, Number(ctx.leaseMs) || 60000));
   if (!claimed.ok) return claimed;
   const job = claimed.job;
@@ -70,7 +70,7 @@ async function runJob(jobId, ctx = {}) {
     onEvent({ type: 'start', jobId, prompt: job.prompt.slice(0, 500) });
     const parentContext = String(job.context || job.meta?.context || '').trim();
     const history = parentContext
-      ? [{ role: 'assistant', content: `[KONTEKS DARI PARENT — jangan ulang pekerjaan ini]\n${parentContext.slice(0, 6000)}` }]
+      ? [{ role: 'assistant', content: `[KONTEKS from PARENT — jangan repeat pekerjaan this]\n${parentContext.slice(0, 6000)}` }]
       : [];
     const result = await loop.run(job.prompt, {
       ...ctx,
@@ -95,7 +95,7 @@ async function runJob(jobId, ctx = {}) {
       const retry = (current?.attempts || 1) < (current?.maxAttempts || 1);
       jobs.transition(jobId, retry ? 'queued' : 'failed', {
         lease: null,
-        error: redactSecrets(result?.error || 'Delegasi gagal.'),
+        error: redactSecrets(result?.error || 'Delegasi failed.'),
         result: result?.output || null,
       });
       return { ok: false, job: jobs.get(jobId), result };
@@ -139,9 +139,9 @@ async function runMany(jobIds, ctx = {}, concurrency = 4) {
 
 function resume(jobId) {
   const job = jobs.get(jobId);
-  if (!job) return { ok: false, error: 'Job tidak ditemukan.' };
+  if (!job) return { ok: false, error: 'job not found.' };
   if (!['failed', 'blocked', 'cancelled'].includes(job.state)) {
-    return { ok: false, error: `Job tidak bisa dilanjutkan dari state ${job.state}.` };
+    return { ok: false, error: `job cannot dilanjutkan from state ${job.state}.` };
   }
   return jobs.transition(jobId, 'queued', { lease: null, error: null });
 }

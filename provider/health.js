@@ -72,18 +72,18 @@ async function check(provider, key = keyFor(provider), options = {}) {
   const name = keyName(provider);
   const optionalKey = Boolean(registry.get(provider)?.auth.includes('none'));
   if (name && !key && !optionalKey) {
-    const error = `${name} belum diisi.`;
+    const error = `${name} not yet diisi.`;
     save(provider, key, false, error);
     return { ok: false, connected: false, models: [], error };
   }
   try {
     const models = await catalog.fetchModels(provider, key, { ...options, refresh: true });
     const connected = models.length > 0;
-    const error = connected ? null : 'Provider tidak mengembalikan daftar model.';
+    const error = connected ? null : 'the provider did not return a model list.';
     save(provider, key, connected, error);
     return { ok: connected, connected, models, error };
   } catch (err) {
-    const error = safeErrorMessage(err) || 'Koneksi provider gagal.';
+    const error = safeErrorMessage(err) || 'connection provider failed.';
     save(provider, key, false, error);
     return { ok: false, connected: false, models: [], error };
   }

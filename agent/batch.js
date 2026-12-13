@@ -35,7 +35,7 @@ function readInputs(file) {
 
 async function run(inputs, options = {}) {
   const list = (Array.isArray(inputs) ? inputs : [inputs]).map(normalize).filter((item) => item && item.prompt);
-  if (!list.length) return { ok: false, error: 'Batch kosong.' };
+  if (!list.length) return { ok: false, error: 'Batch is empty.' };
   const runId = `batch-${Date.now().toString(36)}`;
   const created = list.map((item, index) => jobs.create({
     type: 'batch',
@@ -112,7 +112,7 @@ function listResults(limit = 20) {
 
 function evaluateRun(runId, criteria = {}) {
   const result = loadResult(runId);
-  if (!result) return { ok: false, error: `Batch ${runId} tidak ditemukan.` };
+  if (!result) return { ok: false, error: `Batch ${runId} not found.` };
   return { ...evaluate(result.results, criteria), runId };
 }
 

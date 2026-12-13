@@ -66,6 +66,9 @@ function record(event = {}, ctx = {}) {
     pending.push(`${JSON.stringify(entry)}\n`);
     scheduleFlush();
     try {
+      require('./attest').record(entry, ctx);
+    } catch {}
+    try {
       require('./telemetry').record(`exelyn.${entry.type || 'event'}`, {
         sessionId: entry.sessionId,
         turnId: entry.turnId,
@@ -138,7 +141,7 @@ function format(entries = []) {
   return entries.slice(-200).map((entry) => {
     const step = entry.step == null ? '' : `#${entry.step} `;
     return `${step}${entry.type}${entry.tool ? ` ${entry.tool}` : ''}${entry.ok === false ? ' FAIL' : ''}${entry.error ? ` · ${entry.error}` : ''}`;
-  }).join('\n') || 'Audit kosong.';
+  }).join('\n') || 'audit is empty.';
 }
 
 process.once('exit', () => {

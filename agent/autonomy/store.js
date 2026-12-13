@@ -151,7 +151,7 @@ function updateJob(id, patch = {}) {
 }
 
 function isNoiseReport(report) {
-  return Boolean(report && report.feature === 'autonomy' && report.status === 'success' && /^Autonomy aktif:/i.test(String(report.summary || '')));
+  return Boolean(report && report.feature === 'autonomy' && report.status === 'success' && /^Autonomy (aktif|active):/i.test(String(report.summary || '')));
 }
 
 function listReports(limit = 30) {
@@ -201,7 +201,7 @@ function acquireLock(owner = 'autonomy', ttlMs = 30 * 60 * 1000) {
   if (current && current.pid && current.ts && Date.now() - current.ts < ttlMs) {
     try {
       process.kill(current.pid, 0);
-      return { ok: false, reason: `Job ${current.owner || 'lain'} masih berjalan (PID ${current.pid}).` };
+      return { ok: false, reason: `job ${current.owner || 'lain'} still running (PID ${current.pid}).` };
     } catch {}
   }
   writeJson('lock', { pid: process.pid, owner, ts: Date.now() });

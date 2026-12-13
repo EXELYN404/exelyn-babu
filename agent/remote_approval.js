@@ -13,7 +13,7 @@ function ensure() {
 }
 
 function fileFor(id) {
-  if (!/^[A-Za-z0-9_.-]+$/.test(String(id || ''))) throw new Error('Approval id tidak valid.');
+  if (!/^[A-Za-z0-9_.-]+$/.test(String(id || ''))) throw new Error('Approval id invalid.');
   return path.join(DIR, `${id}.json`);
 }
 
@@ -39,7 +39,7 @@ function register(request = {}, options = {}) {
     tool: request.tool || 'tool',
     args: request.args || {},
     risk: request.risk || 'write',
-    description: request.description || 'Tool ini butuh persetujuan.',
+    description: request.description || 'tool this requires persetujuan.',
     status: 'pending',
     createdAt: new Date().toISOString(),
     channel: options.channel || 'telegram',
@@ -75,8 +75,8 @@ function register(request = {}, options = {}) {
 
 function resolve(id, decision, options = {}) {
   const record = read(id);
-  if (!record) return { ok: false, error: 'Approval tidak ditemukan.' };
-  if (record.status !== 'pending') return { ok: false, error: `Approval sudah ${record.status}.` };
+  if (!record) return { ok: false, error: 'Approval not found.' };
+  if (record.status !== 'pending') return { ok: false, error: `Approval already ${record.status}.` };
   const approved = decision === true || /^(approve|approved|yes|allow|always)$/i.test(String(decision));
   const updated = write({
     ...record,

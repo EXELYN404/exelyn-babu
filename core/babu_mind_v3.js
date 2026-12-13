@@ -32,7 +32,7 @@ class BabuDiary {
     fs.writeFileSync(DIARY_FILE, data);
   }
 
-  // Nudge Engine: Otomatis pilih mana yang penting
+  // Nudge Engine: automatically select what matters
   addEntry(text, metadata = {}) {
     const entry = {
       id: crypto.randomBytes(8).toString('hex'),
@@ -46,7 +46,7 @@ class BabuDiary {
     // Kalau udah > 150 baris, lakukan "kurasi" ala Exelyn
     if (this.entries.length > 150) {
       console.log('[BABU_MIND] Nudge Engine: Kurasi memori...');
-      // Prioritaskan yang sering diakses & penting
+      // Prioritize frequently accessed and important entries
       this.entries.sort((a, b) => {
         const scoreA = (a.accessCount || 0) * 0.6 + (a.importance || 0) * 0.4;
         const scoreB = (b.accessCount || 0) * 0.6 + (b.importance || 0) * 0.4;
@@ -84,7 +84,7 @@ class BabuDiary {
       .sort((a, b) => b.score - a.score)
       .slice(0, limit);
 
-    // Update access count untuk yang ditemukan
+    // Update the access count for entries that were found
     results.forEach((e) => {
       const orig = this.entries.find((o) => o.id === e.id);
       if (orig) orig.accessCount = (orig.accessCount || 0) + 1;
@@ -109,7 +109,7 @@ function searchDiary(query, limit = 5) {
 
 // ─── Ekspor ───────────────────────────────────────────────────────
 module.exports = {
-  // API lama (dari babu_mind.js advanced)
+  // Legacy API (from advanced babu_mind.js)
   addBelief: require('./babu_mind').addBelief,
   getBeliefs: require('./babu_mind').getBeliefs,
   storeMemory: require('./babu_mind').storeMemory,

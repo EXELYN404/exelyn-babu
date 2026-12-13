@@ -135,7 +135,7 @@ function injectPathTriggeredSkills(state, ctx, messages) {
       if (body) {
         messages.push({
           role: 'system',
-          content: `[SKILL PATH TRIGGER] File yang disentuh mengaktifkan skill ${skill.slug}. Ikuti prosedurnya.\n\n### ${skill.slug}\nPath trigger: ${(skill.paths || []).join(', ')}\n${body}`,
+          content: `[skill path TRIGGER] Touched files activate skill ${skill.slug}. Follow its procedure.\n\n### ${skill.slug}\nPath trigger: ${(skill.paths || []).join(', ')}\n${body}`,
         });
       }
       if (ctx.onEvent) ctx.onEvent({ type: 'skill_path_trigger', skill: skill.slug, paths: skill.paths });
@@ -174,7 +174,7 @@ function cap(text, max) {
 function capPreserveTail(text, max) {
   const value = String(text == null ? '' : text);
   if (value.length <= max) return value;
-  const marker = `\n… (${value.length - max} karakter di tengah dipotong; awal dan akhir dipertahankan) …\n`;
+  const marker = `\n… (${value.length - max} characters truncated in the middle; start and end preserved) …\n`;
   const room = Math.max(0, max - marker.length);
   const head = Math.floor(room * 0.35);
   return `${value.slice(0, head)}${marker}${value.slice(-(room - head))}`;
@@ -207,7 +207,7 @@ function loadContextFiles(root = ROOT) {
 }
 
 function historyText(history) {
-  if (!Array.isArray(history) || !history.length) return '(kosong)';
+  if (!Array.isArray(history) || !history.length) return '(empty)';
   return history
     .filter((message) => message && ['user', 'assistant', 'system'].includes(message.role))
     .slice(-10)
@@ -230,7 +230,7 @@ function workingMemoryText(state, ctx = {}) {
   const parts = [workingMemory.render(current)];
   try {
     const durable = durableMemory.promptBlock();
-    if (durable) parts.push(`## MEMORY PERSISTEN\n${durable}`);
+    if (durable) parts.push(`## memory PERSISTEN\n${durable}`);
   } catch {}
   return parts.filter(Boolean).join('\n\n');
 }
@@ -264,7 +264,7 @@ function pendingTodos(state) {
 
 function todoGateMessage(pending) {
   return [
-    'TODO IS NOT COMPLETE. Do not answer final until every item is done or marked blocked.',
+    'todo IS NOT COMPLETE. Do not answer final until every item is done or marked blocked.',
     ...pending.map((todo) => `- [${todo.status}] ${todo.id}. ${todo.content}`),
     '',
     'Continue with one concrete step: pick one todo, run the required tool, then call todo_write to update its status. If a real blocker exists, mark that todo blocked and explain the evidence.',
@@ -427,10 +427,10 @@ function missingRequiredActions(state) {
   ].join('\n');
   const missing = [];
   if (/\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie)\b/i.test(text) && !/\b(take_photo|photo_to_telegram)\b|termux-camera-photo/i.test(evidence)) {
-    missing.push('ambil foto kamera (take_photo/photo_to_telegram)');
+    missing.push('fetch foto camera (take_photo/photo_to_telegram)');
   }
   if (/\btelegram\b/i.test(text) && !/\b(telegram_photo|photo_to_telegram|telegram_send|channel_send)\b|api\.telegram\.org|sendPhoto/i.test(evidence)) {
-    missing.push('kirim ke Telegram (telegram_photo/photo_to_telegram)');
+    missing.push('send to Telegram (telegram_photo/photo_to_telegram)');
   }
   return missing;
 }
@@ -442,7 +442,7 @@ function actionGateMessage(state, missing, pending = false) {
   if (missing.length) {
     return [
       'A required action has not been executed. Do not answer final or claim completion.',
-      `Missing evidence: ${missing.join('; ')}.`,
+      `missing evidence: ${missing.join('; ')}.`,
       'Call the correct tool now. Only after the tool returns may you report the real result from its output.',
     ].join('\n');
   }
@@ -499,13 +499,13 @@ function failureGate(state, ctx) {
   if (!isActionRequest(state) || !expectsRepair(state)) return { ok: true };
   const failure = lastToolFailure(state);
   if (!failure) return { ok: true };
-  const raw = failure.observation?.result || failure.step.summary || 'tanpa output';
+  const raw = failure.observation?.result || failure.step.summary || 'no output';
   const detail = cap(raw, 900);
   return {
     ok: false,
     kind: 'failure',
     message: [
-      `LAST TOOL FAILED: ${failure.step.role}. The task is not complete.`,
+      `LAST tool failed: ${failure.step.role}. The task is not complete.`,
       'Do not answer final, do not paste the raw error into chat, and do not repeat the same command.',
       codingGuard.repairText(raw),
       'Read the error below, fix the file, arguments, or strategy, then rerun until it succeeds or verification passes.',
@@ -518,7 +518,7 @@ function failureRecoveryHint(tool, result) {
   const text = String(result || '');
   const runtime = /(Traceback \(most recent call last\)|EOFError|SyntaxError|ModuleNotFoundError|ImportError|TypeError|ValueError|IndentationError|command not found|No such file or directory)/i.test(text);
   return [
-    `[AGENT RECOVERY] ${tool} failed. The task is not complete.`,
+    `[agent RECOVERY] ${tool} failed. The task is not complete.`,
     codingGuard.repairText(text),
     runtime
       ? 'This is a runtime error. Fix the relevant code or file, then rerun. For interactive programs, do not leave stdin waiting without a default: detect non-TTY stdin, provide arguments or a default, or change the input loop so it can be tested.'
@@ -572,7 +572,7 @@ function canRecover(state, ctx) {
   if (repeatedGate >= 2) return false;
   if (state.mustAct || lastToolFailure(state)) return true;
   // A task that has already produced tool work is not finished just because the
-  // first budget ran out. Continue it instead of asking the user to type "lanjut".
+  // first budget ran out. Continue it instead of asking the user to type "continue".
   return attemptedToolSteps(state).length > 0;
 }
 
@@ -598,7 +598,7 @@ function extendBudget(state, ctx, maxSteps) {
     ctx.onEvent({
       type: 'guardrail',
       kind: 'recovery',
-      message: `Task belum selesai; melanjutkan otomatis ${next - maxSteps} langkah (ronde ${state.recoveryRounds}/${roundLabel}).`,
+      message: `Task is not complete; continuing automatically for ${next - maxSteps} steps (round ${state.recoveryRounds}/${roundLabel}).`,
       step: maxSteps,
     });
   }
@@ -611,8 +611,8 @@ function isTransientModelError(message) {
 
 function isTerminalModelError(message) {
   const text = String(message || '').trim();
-  if (/Semua provider|Provider .* gagal/i.test(text)) return !isTransientModelError(text);
-  return /Tidak ada provider|Kuota harian provider|API key|NATIVE_UNSUPPORTED|HTTP (?:401|403|404)|model.*(?:not found|unsupported|invalid)/i.test(text);
+  if (/Semua provider|Provider .* gagal|All (?:native )?providers failed/i.test(text)) return !isTransientModelError(text);
+  return /Tidak ada provider|No provider|Kuota harian provider|daily quota|API key|NATIVE_UNSUPPORTED|HTTP (?:401|403|404)|model.*(?:not found|unsupported|invalid)/i.test(text);
 }
 
 function recoveryLimit(ctx = {}) {
@@ -623,13 +623,13 @@ function recoveryLimit(ctx = {}) {
 
 function recoveryDirectiveText(details, attempt, max) {
   return [
-    `[RECOVERY OTOMATIS ${attempt}/${max}]`,
-    `Pendekatan sebelumnya tidak bisa dilanjutkan: ${details.reason}`,
-    details.tool ? `Tool ${details.tool} dengan argumen yang sama diblokir untuk sisa turn.` : '',
+    `[RECOVERY automatically ${attempt}/${max}]`,
+    `The previous approach cannot continue: ${details.reason}`,
+    details.tool ? `tool ${details.tool} with the same arguments is blocked for the rest of the turn.` : '',
     details.hint || '',
-    'Jangan mengulang tool, perintah, atau argumen yang sama. Jangan berhenti dan jangan menjawab final selama task belum selesai.',
-    'Pilih langkah berbeda: tool lain, argumen berbeda, baca error, perbaiki file, atau tulis rencana baru lalu jalankan.',
-    'Task tetap aktif. Lanjutkan sampai todo selesai dan verifikasi lulus; kalau ada blocker nyata, jelaskan bukti teknisnya.',
+    'Do not repeat the same tool, command, or arguments. Do not stop and do not give a final answer while the task is incomplete.',
+    'Choose a different step: another tool, different arguments, read the error, repair the file, or write a new plan and execute it.',
+    'The task remains active. Continue until todos are complete and verification passes; if there is a real blocker, explain the technical evidence.',
   ].filter(Boolean).join('\n');
 }
 
@@ -643,7 +643,7 @@ function switchRecoveryModel(state, ctx, step) {
     step,
     tool: 'recovery',
     args: { model: next },
-    result: `Model dialihkan ke ${next} untuk memecah loop.`,
+    result: `model switched to ${next} to break the loop.`,
   });
   return next;
 }
@@ -669,7 +669,7 @@ function recover(state, ctx, step, details = {}) {
       max: limit,
       tool: details.tool || null,
       model: switched || null,
-      message: `Mencoba pendekatan lain (${attempt}/${limit})${switched ? ` dengan ${switched}` : ''}.`,
+      message: `Trying another approach (${attempt}/${limit})${switched ? ` with ${switched}` : ''}.`,
       step,
     });
   }
@@ -706,7 +706,7 @@ function ensureRecoveryBudget(state, ctx, step, maxSteps) {
     ctx.onEvent({
       type: 'recovery',
       kind: 'budget',
-      message: `Menambah ${next - maxSteps} langkah agar task bisa selesai.`,
+      message: `Adding ${next - maxSteps} steps so the task can finish.`,
       step,
     });
   }
@@ -748,7 +748,7 @@ async function completionGate(state, ctx, step, answer = '') {
   }
   const errors = (state.diagnostics || []).filter((item) => item.severity === 'error');
   if (errors.length && ctx.lspGate !== false) {
-    return { ok: false, kind: 'lsp', message: `LSP masih menemukan error. Perbaiki sebelum final:\n${diagnosticText(errors)}` };
+    return { ok: false, kind: 'lsp', message: `LSP still reports errors. Fix them before the final answer:\n${diagnosticText(errors)}` };
   }
   const verification = await runVerification(state, ctx, step);
   if (!verification.ok) return verification;
@@ -766,6 +766,14 @@ async function completionGate(state, ctx, step, answer = '') {
   try {
     const evidenceGate = thinking.gate(state, ctx, answer);
     if (!evidenceGate.ok) return evidenceGate;
+  } catch {}
+  try {
+    const behaviorGate = await require('./behavior_diff').gate(state, ctx);
+    if (!behaviorGate.ok) return behaviorGate;
+  } catch {}
+  try {
+    const redteamGate = await require('./redteam').gate(state, ctx);
+    if (!redteamGate.ok) return redteamGate;
   } catch {}
   return actionGate(state, ctx, answer);
 }
@@ -804,6 +812,14 @@ function recordGate(state, ctx, step, gate) {
     state.observations.push({ step, tool: 'stop_gate', args: {}, result: gate.message });
     state.mustAct = true;
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'stop', message: gate.message, step });
+  } else if (gate.kind === 'behavior') {
+    state.observations.push({ step, tool: 'behavior_gate', args: {}, result: gate.message });
+    state.mustAct = true;
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'behavior', message: gate.message, step });
+  } else if (gate.kind === 'redteam') {
+    state.observations.push({ step, tool: 'redteam_gate', args: {}, result: gate.message });
+    state.mustAct = true;
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'redteam', message: gate.message, step });
   }
   if (gate.kind === 'action' || gate.kind === 'todo' || gate.kind === 'lsp' || gate.kind === 'verify' || gate.kind === 'coding' || gate.kind === 'web' || gate.kind === 'evidence' || gate.kind === 'contract' || gate.kind === 'stop') {
     state.mustAct = true;
@@ -826,7 +842,7 @@ function visibleSkills(items, ctx = {}) {
 
 function recommendSkillsText(ctx = {}, limit = 8, descriptionLimit = 220) {
   const items = visibleSkills(skills.recommend(ctx.input || '', limit * 2), ctx).slice(0, limit);
-  if (!items.length) return '(tidak ada skill yang cocok)';
+  if (!items.length) return '(no matching skills)';
   return items.map((skill) => `- ${skill.slug}: ${String(skill.description || skill.name).slice(0, descriptionLimit)}`).join('\n');
 }
 
@@ -841,7 +857,7 @@ function preloadSkills(query, ctx = {}) {
   if (verify) ordered.push(verify);
   for (const skill of picked) if (!ordered.some((item) => item.slug === skill.slug)) ordered.push(skill);
   const visible = visibleSkills(ordered, ctx);
-  if (!visible.length) return '(tidak ada skill yang cocok)';
+  if (!visible.length) return '(no matching skills)';
   return visible
     .map((skill) => `### ${skill.slug}\n${cap(skill.body, 1200)}`)
     .join('\n\n');
@@ -867,7 +883,7 @@ function buildPrompt(state, ctx) {
       repoMapText = [`files=${map.files} symbols=${map.symbols}`, ...map.byFile.slice(0, 12)].join('\n');
     } catch {}
   }
-  let prompt = `You are running one autonomous agent turn. Reply with exactly one valid JSON object, with no markdown and no text outside the JSON.
+  let prompt = `You are running one autonomous agent turn. reply with exactly one valid JSON object, with no markdown and no text outside the JSON.
 
 PROTOCOL
 - To use a tool:
@@ -957,7 +973,7 @@ ${state.recoveryDirective ? `\n${state.recoveryDirective}` : ''}
 ${state.lastFailure ? `Last failure: ${state.lastFailure.tool} — ${cap(state.lastFailure.result, 700)}` : ''}
 ${state.finalFeedback ? `Latest verification feedback:\n${cap(state.finalFeedback, 1200)}` : (state.judgeFeedback ? `Judge rejected the previous final answer:\n${cap(state.judgeFeedback, 1200)}` : '')}
 
-${ctx.plan && ctx.plan.length ? `USER-APPROVED PLAN:
+${ctx.plan && ctx.plan.length ? `USER-approved plan:
 ${ctx.plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}
 Follow this plan; if a blocker appears, explain it and adapt.` : ''}
 
@@ -977,7 +993,7 @@ ${effectiveRequest(state)}
 ${state.input}
 
 ${ctx.planOnly ? 'PLAN-ONLY MODE: do not call tools. Reply final with a concrete, ordered, verifiable plan.' : ''}
-${ctx.agentPrompt ? `SPECIAL AGENT INSTRUCTIONS:\n${ctx.agentPrompt}` : ''}
+${ctx.agentPrompt ? `SPECIAL agent INSTRUCTIONS:\n${ctx.agentPrompt}` : ''}
 
 Now reply with JSON for the next step.`;
 
@@ -1029,9 +1045,9 @@ function normalizeDecision(raw) {
   const parsed = extractJson(raw);
   if (!parsed) {
     const text = String(raw || '').trim();
-    if (!text) return { action: 'invalid', error: 'Model tidak mengembalikan apa pun.' };
+    if (!text) return { action: 'invalid', error: 'The model returned nothing.' };
     if (!text.includes('{')) return { action: 'final', answer: text, thought: '' };
-    return { action: 'invalid', error: 'JSON tidak valid.' };
+    return { action: 'invalid', error: 'Invalid JSON.' };
   }
   const action = String(parsed.action || parsed.tool || parsed.type || '').trim();
   const thought = String(parsed.thought || parsed.reasoning || '').trim();
@@ -1081,7 +1097,7 @@ async function approve(spec, args, ctx) {
     if (typeof ctx.approve !== 'function') {
       return {
         approved: false,
-        reason: `Aksi berisiko tinggi diblokir tanpa approval: ${security.summary}`,
+        reason: `high-risk action blocked without approval: ${security.summary}`,
       };
     }
     try {
@@ -1092,7 +1108,7 @@ async function approve(spec, args, ctx) {
         security,
         description: security.summary,
       });
-      return result || { approved: false, reason: 'Approval tidak diberikan.' };
+      return result || { approved: false, reason: 'Approval was not granted.' };
     } catch (err) {
       return { approved: false, reason: `Approval error: ${err.message}` };
     }
@@ -1102,12 +1118,12 @@ async function approve(spec, args, ctx) {
   if (typeof ctx.approve !== 'function') {
     return {
       approved: false,
-      reason: 'Tool ini butuh approval, tetapi sesi ini tidak punya UI approval. Set EXELYN_AUTO_APPROVE=1 atau jalankan dari TUI.',
+      reason: 'This tool requires approval, but this session has no approval UI. Set EXELYN_AUTO_APPROVE=1 or run it from the TUI.',
     };
   }
   try {
     const result = await ctx.approve({ tool: spec.name, args, risk: spec.risk, security, description: spec.description });
-    return result || { approved: false, reason: 'Approval tidak diberikan.' };
+    return result || { approved: false, reason: 'Approval was not granted.' };
   } catch (err) {
     return { approved: false, reason: `Approval error: ${err.message}` };
   }
@@ -1282,21 +1298,21 @@ function isRetryableModelError(error) {
 function blockerReport(state, reason) {
   const last = (state.steps || []).filter((step) => step && step.role && !NON_PROGRESS_TOOLS.has(step.role)).at(-1);
   const files = Array.from(new Set(state.savedFiles || [])).slice(-5);
-  const headline = (String(reason || 'blocker tidak diketahui').split('\n').map((line) => line.trim()).filter(Boolean)[0] || 'blocker tidak diketahui').replace(/[.。]+$/, '');
+  const headline = (String(reason || 'unknown blocker').split('\n').map((line) => line.trim()).filter(Boolean)[0] || 'unknown blocker').replace(/[.。]+$/, '');
   const budget = (String(reason || '').match(/batas \d+ langkah/) || [])[0];
   return [
-    `Saya menghentikan loop karena ${headline}${budget && !headline.includes(budget) ? ` (${budget})` : ''}.`,
-    last ? `Langkah terakhir: ${last.role} ${last.ok === false ? 'gagal' : 'selesai'}${last.summary ? ` — ${cap(last.summary, 180)}` : ''}` : '',
-    files.length ? `File yang sudah disentuh: ${files.join(', ')}` : '',
+    `I stopped the loop because ${headline}${budget && !headline.includes(budget) ? ` (${budget})` : ''}.`,
+    last ? `Last step: ${last.role} ${last.ok === false ? 'failed' : 'completed'}${last.summary ? ` — ${cap(last.summary, 180)}` : ''}` : '',
+    files.length ? `Files already touched: ${files.join(', ')}` : '',
     /^Budget /i.test(String(reason || ''))
-      ? 'Budget turn tercapai. Status task dan checkpoint sudah disimpan; agent melanjutkan otomatis bila budget masih diizinkan. Naikkan /budget hanya jika budget keras memang habis.'
+      ? 'Turn budget reached. Task status and checkpoint were saved; the agent continues automatically if the budget still allows it. Raise /budget only if the hard budget is truly exhausted.'
       : isRecoverableStopReason(reason)
-        ? `Agent sudah mencoba ${state.recoveryAttempts || 0} pendekatan berbeda dan belum menemukan langkah yang berhasil. Status task, file aktif, dan langkah terakhir sudah disimpan; ini blocker nyata yang butuh intervensi.`
+        ? `The agent tried ${state.recoveryAttempts || 0} different approaches without finding a successful step. Task status, active files, and the last step were saved; this is a real blocker that needs intervention.`
         : isHardStopReason(reason)
-          ? 'Task dihentikan karena provider/model gagal. Status task, file aktif, dan langkah terakhir sudah disimpan; agent melanjutkan otomatis setelah provider pulih.'
+          ? 'The task stopped because the provider or model failed. Task status, active files, and the last step were saved; the agent continues automatically after the provider recovers.'
           : state.recoveryExhausted || /EVIDENCE GATE|Agent produced|Tool .* diblokir|Model error|Context condensation failed/i.test(String(reason || ''))
-            ? `Agent sudah mencoba ${state.recoveryAttempts || 0} pendekatan berbeda dan belum menemukan langkah yang berhasil. Status task, file aktif, dan langkah terakhir sudah disimpan; ini blocker nyata yang butuh intervensi.`
-            : 'Batas langkah awal tercapai. Status task, file aktif, dan langkah terakhir sudah disimpan; agent melanjutkan otomatis pada ronde berikutnya tanpa mengulang pekerjaan yang selesai.',
+            ? `The agent tried ${state.recoveryAttempts || 0} different approaches without finding a successful step. Task status, active files, and the last step were saved; this is a real blocker that needs intervention.`
+            : 'The initial step limit was reached. Task status, active files, and the last step were saved; the agent continues automatically in the next round without repeating completed work.',
   ].filter(Boolean).join('\n');
 }
 
@@ -1499,7 +1515,7 @@ async function runJson(input, ctx = {}) {
     turnId: ctx.turnId || ('turn-' + Date.now().toString(36)),
     startedAt,
   };
-  if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
+  if (!state.input) return { success: false, error: 'Empty input.', steps: [], output: null };
   thinking.start(state, ctx);
   ctx = { ...ctx, thinkingBlock: thinking.promptBlock(state) };
   if (ctx.onEvent) ctx.onEvent({ type: 'plan', plan: state.plan, steps: state.plan.phases.map((phase) => phase.label) });
@@ -1533,11 +1549,11 @@ async function runJson(input, ctx = {}) {
     memoryRelevant: ctx.memoryRelevant || [],
     extra: [
       providerPrompts.nvidiaToolProtocol(ctx),
-      'Kamu sedang berada di loop agent. Gunakan tool hanya kalau perlu, dan jangan menampilkan protokol JSON ke user.',
-      'Patuhi guardrail: jangan mengulang tool dengan argumen yang sama. Kalau tool gagal, baca error dan coba pendekatan atau argumen lain; jangan menyerah setelah satu kegagalan.',
-      ctx.forceIntent && ctx.forceIntent !== 'chat' ? `User memilih intent "${ctx.forceIntent}". Prioritaskan alur itu, tetapi tetap verifikasi dengan tool.` : '',
-      ctx.isSubagent ? 'Kamu adalah subagent: fokus pada subtask, ringkas hasil, dan jangan mengubah tujuan utama.' : '',
-      ctx.agentPrompt ? `INSTRUKSI AGENT KHUSUS:\n${ctx.agentPrompt}` : '',
+      'You are in the agent loop. Use tools only when needed, and never show the JSON protocol to the user.',
+      'Follow the guardrails: do not repeat a tool with the same arguments. If a tool fails, read the error and try another approach or arguments; do not give up after one failure.',
+      ctx.forceIntent && ctx.forceIntent !== 'chat' ? `The user selected intent "${ctx.forceIntent}". Prioritize that flow, but still verify with tools.` : '',
+      ctx.isSubagent ? 'You are a subagent: focus on the subtask, summarize the result, and do not change the main objective.' : '',
+      ctx.agentPrompt ? `INSTRUKSI agent custom:\n${ctx.agentPrompt}` : '',
     ].filter(Boolean).join('\n'),
   });
   cache.warm({ ctx, systemPrompt, toolsDescription: tools.describe(ctx.tools, ctx), contextFiles: loadContextFiles(project ? projects.primary(project) : ROOT) });
@@ -1578,8 +1594,8 @@ async function runJson(input, ctx = {}) {
     const thinkingText = step === 1
       ? 'Menganalisis permintaan...'
       : lastObservation?.tool
-        ? `Memeriksa hasil ${lastObservation.tool} dan memilih langkah berikutnya...`
-        : 'Meninjau konteks dan memilih langkah berikutnya...';
+        ? `Checking the ${lastObservation.tool} result and choosing the next step...`
+        : 'Reviewing context and choosing the next step...';
     if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: thinkingText, step, done: false });
     let raw;
     const promptForModel = buildPrompt(state, ctx);
@@ -1613,7 +1629,7 @@ async function runJson(input, ctx = {}) {
       }
       const result = await finalAnswer(state, ctx, decision.answer);
       if (result) return result;
-      state.observations.push({ step, tool: 'protocol', args: {}, result: state.finalFeedback || (state.judgeFeedback ? `Judge menolak jawaban final. Perbaiki ini sebelum final:\n${state.judgeFeedback}` : 'Jawaban final kosong. Tulis jawaban final yang berisi hasil untuk user.') });
+      state.observations.push({ step, tool: 'protocol', args: {}, result: state.finalFeedback || (state.judgeFeedback ? `The judge rejected the final answer. Fix this before the final answer:\n${state.judgeFeedback}` : 'The final answer is empty. Write a final answer that contains the result for the user.') });
       const stuckAfterFinal = recoverIfStuck(state, ctx, step);
       if (stuckAfterFinal.stuck) {
         if (!stuckAfterFinal.recovered) return finishBlocked(state, ctx, stuckAfterFinal.stuck.reason);
@@ -1641,7 +1657,7 @@ async function runJson(input, ctx = {}) {
         step,
         tool: 'protocol',
         args: {},
-        result: `${decision.error || 'Respons tidak valid.'} Balas HANYA JSON dengan action tool atau final.`,
+        result: `${decision.error || 'Invalid response.'} Reply with JSON ONLY containing a tool action or final.`,
         ok: false,
       });
       const stuckAfterInvalid = recoverIfStuck(state, ctx, step);
@@ -1663,7 +1679,7 @@ async function runJson(input, ctx = {}) {
 
     const spec = tools.get(decision.action);
     if (!spec) {
-      const message = `Tool "${decision.action}" tidak ada. Pilih dari daftar tool atau jawab final.`;
+      const message = `tool "${decision.action}" does not exist. Choose from the tool list or give a final answer.`;
       state.observations.push({ step, tool: 'protocol', args: {}, result: message, ok: false });
       state.steps.push({ role: 'protocol', status: 'failed', ok: false, summary: cap(message, 160) });
       state.lastFailure = { tool: 'protocol', args: {}, result: message, step };
@@ -1676,7 +1692,7 @@ async function runJson(input, ctx = {}) {
       continue;
     }
     if (!tools.isAllowed(spec, ctx)) {
-      const message = `Tool ${spec.name} tidak diizinkan pada sesi/toolset ini.`;
+      const message = `tool ${spec.name} is not allowed in this session/toolset.`;
       state.observations.push({ step, tool: spec.name, args: decision.args, result: message, ok: false });
       state.steps.push({ role: spec.name, status: 'failed', ok: false, summary: cap(message, 160) });
       state.lastFailure = { tool: spec.name, args: decision.args || {}, result: message, step };
@@ -1699,15 +1715,15 @@ async function runJson(input, ctx = {}) {
         tool: spec.name,
         args,
         result: previousSucceeded
-          ? `${repeat.message}\nHASIL SEBELUMNYA (SUKSES, tidak dijalankan ulang):\n${cap(previous, 2500)}`
-          : `${repeat.message}\n${cap(previous || '(hasil sebelumnya tidak tersedia)', 2500)}`,
+          ? `${repeat.message}\nPREVIOUS RESULT (success, not re-run):\n${cap(previous, 2500)}`
+          : `${repeat.message}\n${cap(previous || '(previous result unavailable)', 2500)}`,
       });
       if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
       state.steps.push({
         role: spec.name,
         status: previousSucceeded ? 'done' : 'blocked',
         ok: previousSucceeded,
-        summary: cap(previousSucceeded ? 'Menggunakan hasil sebelumnya yang sudah sukses.' : repeat.message, 160),
+        summary: cap(previousSucceeded ? 'Using the previous successful result.' : repeat.message, 160),
       });
       if (previousSucceeded) state.lastFailure = null;
       if (repeat.hardStop) {
@@ -1728,7 +1744,7 @@ async function runJson(input, ctx = {}) {
     if (!permission.approved) {
       const reason = permission.reason || 'Ditolak user.';
       state.steps.push({ role: spec.name, status: 'failed', ok: false, summary: reason });
-      state.observations.push({ step, tool: spec.name, args, result: `DITOLAK: ${reason}` });
+      state.observations.push({ step, tool: spec.name, args, result: `rejected: ${reason}` });
       if (ctx.onEvent) ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok: false, result: reason, args, step });
       continue;
     }
@@ -1740,7 +1756,7 @@ async function runJson(input, ctx = {}) {
       result = await executeWithTimeout(spec.name, args, toolContext(ctx, state, toolId, spec.name, step));
     } catch (err) {
       ok = false;
-      result = `ERROR: ${redactSecrets(err.message)}`;
+      result = `error: ${redactSecrets(err.message)}`;
     }
     const durationMs = Date.now() - toolStarted;
     if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(result);
@@ -1814,23 +1830,23 @@ async function runJson(input, ctx = {}) {
   const budgetGate = await completionGate(state, ctx, maxSteps);
   if (!budgetGate.ok) {
     recordGate(state, ctx, maxSteps, budgetGate);
-    return finishBlocked(state, ctx, `${budgetGate.message} (batas ${maxSteps} langkah)`);
+    return finishBlocked(state, ctx, `${budgetGate.message} (limit ${maxSteps} steps)`);
   }
 
-  const finalPrompt = `Task user: ${state.input}
+  const finalPrompt = `User task: ${state.input}
 
-Kamu sudah mencapai batas langkah. Buat jawaban final untuk user berdasarkan observasi berikut. Jangan memanggil tool lagi. Jangan mengarang hasil yang tidak ada. Pertahankan markdown dan detail teknis.
+You have reached the step limit. Produce a final answer for the user based on the observations below. Do not call any more tools. Do not invent results. Preserve markdown and technical detail.
 
-RINGKASAN OBSERVASI SEBELUMNYA:
-${olderObservationText(state.observations) || '(belum ada)'}
+PREVIOUS OBSERVATION SUMMARY:
+${olderObservationText(state.observations) || '(none yet)'}
 
-OBSERVASI:
+OBSERVATIONS:
 ${observationText(state.observations)}
 
 TODO:
 ${todoText(state.todos)}
 
-JAWABAN FINAL:`;
+FINAL ANSWER:`;
 
   try {
     const answer = await callModel(finalPrompt, systemPrompt, ctx, 1800);
@@ -1840,10 +1856,10 @@ JAWABAN FINAL:`;
       if (result) return result;
     }
   } catch (err) {
-    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: `Model final error: ${redactSecrets(err.message)}`, step: maxSteps });
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: `model final error: ${redactSecrets(err.message)}`, step: maxSteps });
   }
 
-  return finishBlocked(state, ctx, `batas ${maxSteps} langkah tercapai tanpa jawaban final yang valid.`);
+  return finishBlocked(state, ctx, `the ${maxSteps}-step limit was reached without a valid final answer.`);
 }
 
 function compactBasePrompt(ctx = {}) {
@@ -1868,13 +1884,13 @@ function nativeSystemPrompt(ctx) {
     ctx.tradingMode ? require('../extensions/trading_agent/prompt').TRADING_ENGINE : '',
     ctx.thinkingBlock || '',
     compact ? '' : (loadContextFiles(project ? projects.primary(project) : ROOT) || ''),
-    `AVAILABLE SKILLS (progressive disclosure; MUST call skill_view/invoke_skill when relevant):\n${skills.promptBlock(ctx.input || '', { ...skillVisibilityContext(ctx), limit: compact ? 8 : (ctx.autoContext ? 6 : 12), descriptionLimit: compact ? 100 : 90 })}`,
+    `available SKILLS (progressive disclosure; MUST call skill_view/invoke_skill when relevant):\n${skills.promptBlock(ctx.input || '', { ...skillVisibilityContext(ctx), limit: compact ? 8 : (ctx.autoContext ? 6 : 12), descriptionLimit: compact ? 100 : 90 })}`,
     `RELEVANT SKILLS FOR THIS TASK (read with skill_view):\n${recommendSkillsText(ctx, compact ? 3 : 5, compact ? 120 : 160)}`,
     `TRIGGERED SKILLS (automatically active; MUST follow):\n${skills.triggeredBlock(ctx.input || '', { ...skillVisibilityContext(ctx), limit: 3, maxChars: compact ? 1600 : 1800 }) || '(no automatic trigger)'}`,
-    `PRELOADED SKILLS (SKILL PRELOAD; MUST follow):\n${compact ? '(small task; no skill preload)' : preloadSkills(ctx.input || '', ctx)}`,
-    !compact ? (() => { try { const map = require('./repo_map').summary(ctx, 10); return `REPO MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
-    ctx.autoContext ? `AUTO CONTEXT (PRESERVE):\n${cap(ctx.autoContext, 6000)}` : '',
-    relevant.length ? `RELEVANT MEMORY:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
+    `PRELOADED SKILLS (skill PRELOAD; MUST follow):\n${compact ? '(small task; no skill preload)' : preloadSkills(ctx.input || '', ctx)}`,
+    !compact ? (() => { try { const map = require('./repo_map').summary(ctx, 10); return `repo MAP:\n${map.byFile.join('\n')}`; } catch { return ''; } })() : '',
+    ctx.autoContext ? `AUTO context (PRESERVE):\n${cap(ctx.autoContext, 6000)}` : '',
+    relevant.length ? `RELEVANT memory:\n${relevant.map((item) => `- ${cap(item.content, 400)}`).join('\n')}` : '',
     workingMemoryText({ workingMemory: ctx.workingMemory, input: ctx.input }, ctx),
     ctx.codingContext || '',
   ].filter(Boolean).join('\n\n');
@@ -1901,8 +1917,8 @@ function nativeSystemPrompt(ctx) {
       'You MUST scan AVAILABLE SKILLS. If a skill is relevant, call skill_view(name) or invoke_skill(name) and follow its procedure before answering.',
       'If SKILL PRELOAD or SKILL TRIGGERED matches, follow its procedure. Do not ignore a skill and repeat the same tool.',
       ctx.planOnly ? 'PLAN-ONLY MODE: do not call tools. Answer with a concrete, ordered plan.' : '',
-      ctx.plan && ctx.plan.length ? `USER-APPROVED PLAN:\n${ctx.plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}` : '',
-      ctx.agentPrompt ? `SPECIAL AGENT INSTRUCTIONS:\n${ctx.agentPrompt}` : '',
+      ctx.plan && ctx.plan.length ? `USER-approved plan:\n${ctx.plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}` : '',
+      ctx.agentPrompt ? `SPECIAL agent INSTRUCTIONS:\n${ctx.agentPrompt}` : '',
       context,
     ].filter(Boolean).join('\n\n'),
   }), MAX_CONTEXT_CHARS);
@@ -1954,7 +1970,7 @@ function droppedContextSummary(dropped) {
     .filter((line) => line.split(':').slice(1).join(':').trim());
   if (!lines.length) return '';
   return [
-    '[RINGKASAN KONTEKS SEBELUMNYA — pekerjaan yang sudah selesai tidak perlu diulang]',
+    '[PREVIOUS CONTEXT SUMMARY — completed work does not need to be repeated]',
     ...lines,
   ].join('\n');
 }
@@ -2077,7 +2093,7 @@ async function runNative(input, ctx = {}) {
     turnId: ctx.turnId || ('turn-' + Date.now().toString(36)),
     startedAt,
   };
-  if (!state.input) return { success: false, error: 'Input kosong.', steps: [], output: null };
+  if (!state.input) return { success: false, error: 'Empty input.', steps: [], output: null };
   thinking.start(state, ctx);
   ctx = { ...ctx, thinkingBlock: thinking.promptBlock(state) };
   if (ctx.onEvent) ctx.onEvent({ type: 'plan', plan: state.plan, steps: state.plan.phases.map((phase) => phase.label) });
@@ -2157,7 +2173,7 @@ async function runNative(input, ctx = {}) {
         }
       }
       if ((state.condensationFailures || 0) >= 2) {
-        const reason = `Context condensation failed ${state.condensationFailures}x; context is still too large.`;
+        const reason = `context condensation failed ${state.condensationFailures}x; context is still too large.`;
         if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'context', message: reason, step });
         if (recover(state, ctx, step, { reason, kind: 'context', messages })) {
           maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
@@ -2169,7 +2185,7 @@ async function runNative(input, ctx = {}) {
       state.condensationFailures = (state.condensationFailures || 0) + 1;
       if (ctx.onEvent) ctx.onEvent({ type: 'condensation', ok: false, error: redactSecrets(err.message) });
       if (state.condensationFailures >= 2) {
-        const reason = `Context condensation failed ${state.condensationFailures}x: ${redactSecrets(err.message)}`;
+        const reason = `context condensation failed ${state.condensationFailures}x: ${redactSecrets(err.message)}`;
         if (recover(state, ctx, step, { reason, kind: 'context', messages })) {
           maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
           continue agentLoop;
@@ -2224,8 +2240,8 @@ async function runNative(input, ctx = {}) {
     const thinkingText = step === 1
       ? 'Menganalisis permintaan...'
       : lastObservation?.tool
-        ? `Memeriksa hasil ${lastObservation.tool} dan memilih langkah berikutnya...`
-        : 'Meninjau konteks dan memilih langkah berikutnya...';
+        ? `Checking the ${lastObservation.tool} result and choosing the next step...`
+        : 'Reviewing context and choosing the next step...';
     if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: thinkingText, step, done: false });
     const nativeTools = tools.nativeSchemas(ctx.tools, ctx);
     const canStream = Boolean(
@@ -2273,7 +2289,7 @@ async function runNative(input, ctx = {}) {
       modelError = err;
     }
     if (!response) {
-      const reason = `Model error: ${redactSecrets(modelError?.message || 'tidak ada respons')}`;
+      const reason = `Model error: ${redactSecrets(modelError?.message || 'no response')}`;
       if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: reason, step });
       if (!isTerminalModelError(reason) && recover(state, ctx, step, { reason, kind: 'model', messages })) {
         maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
@@ -2301,7 +2317,7 @@ async function runNative(input, ctx = {}) {
       ctx.onEvent({ type: 'thinking', text: cap(content, 4000), step, done: false });
     }
     if (!calls.length && !content) {
-      const reason = 'Model tidak menghasilkan jawaban atau tool call.';
+      const reason = 'The model produced no answer or tool call.';
       if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: reason, step });
       if (recover(state, ctx, step, { reason, kind: 'model', messages })) {
         maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
@@ -2326,7 +2342,7 @@ async function runNative(input, ctx = {}) {
       const result = await finalAnswer(state, ctx, content, { skipToken: streamedThisStep });
       if (result) return result;
       resetStream();
-      messages.push({ role: 'user', content: state.finalFeedback || `Judge menolak jawaban final. Perbaiki ini sebelum final:\n${state.judgeFeedback || 'Bukti belum cukup.'}` });
+      messages.push({ role: 'user', content: state.finalFeedback || `Judge rejected the final answer. Fix this before finalizing:\n${state.judgeFeedback || 'Insufficient evidence.'}` });
       const stuckAfterFinal = recoverIfStuck(state, ctx, step, messages);
       if (stuckAfterFinal.stuck) {
         if (!stuckAfterFinal.recovered) return finishBlocked(state, ctx, stuckAfterFinal.stuck.reason);
@@ -2443,7 +2459,7 @@ async function runNative(input, ctx = {}) {
         const spec = tools.get(call.function.name);
         const args = parseToolArguments(call.function.arguments);
         if (blockedHardStop) {
-          messages.push({ role: 'tool', tool_call_id: call.id, name: spec.name, tool_name: spec.name, content: 'Tidak dijalankan karena agent beralih ke pendekatan lain.' });
+          messages.push({ role: 'tool', tool_call_id: call.id, name: spec.name, tool_name: spec.name, content: 'Not executed because the agent switched to another approach.' });
           continue;
         }
         const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
@@ -2451,11 +2467,11 @@ async function runNative(input, ctx = {}) {
           const previous = guardrails.previous(state.guard, spec.name, args);
           const previousSucceeded = previous != null && !/^(ERROR|DITOLAK):/i.test(String(previous));
           const body = previousSucceeded
-            ? `${repeat.message}\nHASIL SEBELUMNYA (SUKSES, tidak dijalankan ulang):\n${cap(previous, 2500)}`
-            : `${repeat.message}\n${cap(previous || '(tidak tersedia)', 2500)}`;
+            ? `${repeat.message}\nPREVIOUS RESULT (success, not re-run):\n${cap(previous, 2500)}`
+            : `${repeat.message}\n${cap(previous || '(unavailable)', 2500)}`;
           messages.push({ role: 'tool', tool_call_id: call.id, name: spec.name, tool_name: spec.name, content: body });
           if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
-          state.steps.push({ role: spec.name, status: previousSucceeded ? 'done' : 'blocked', ok: previousSucceeded, summary: cap(previousSucceeded ? 'Menggunakan hasil sebelumnya yang sudah sukses.' : repeat.message, 160) });
+          state.steps.push({ role: spec.name, status: previousSucceeded ? 'done' : 'blocked', ok: previousSucceeded, summary: cap(previousSucceeded ? 'Using the previous successful result.' : repeat.message, 160) });
           if (previousSucceeded) state.lastFailure = null;
           if (repeat.hardStop) {
             blockedHardStop = { reason: repeat.message, tool: spec.name, args };
@@ -2467,7 +2483,7 @@ async function runNative(input, ctx = {}) {
       }
       if (blockedHardStop) {
         for (const item of prepared) {
-          messages.push({ role: 'tool', tool_call_id: item.call.id, name: item.spec.name, tool_name: item.spec.name, content: 'Tidak dijalankan karena agent beralih ke pendekatan lain.' });
+          messages.push({ role: 'tool', tool_call_id: item.call.id, name: item.spec.name, tool_name: item.spec.name, content: 'Not executed because the agent switched to another approach.' });
         }
         if (recover(state, ctx, step, { ...blockedHardStop, kind: 'repeat', messages })) {
           maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
@@ -2481,9 +2497,9 @@ async function runNative(input, ctx = {}) {
           const permission = await approve(item.spec, item.args, ctx);
           if (!permission.approved) {
             const reason = permission.reason || 'Ditolak user.';
-            messages.push({ role: 'tool', tool_call_id: item.call.id, name: item.spec.name, tool_name: item.spec.name, content: `DITOLAK: ${reason}` });
+            messages.push({ role: 'tool', tool_call_id: item.call.id, name: item.spec.name, tool_name: item.spec.name, content: `rejected: ${reason}` });
             state.steps.push({ role: item.spec.name, status: 'failed', ok: false, summary: reason });
-            state.observations.push({ step, tool: item.spec.name, args: item.args, result: `DITOLAK: ${reason}` });
+            state.observations.push({ step, tool: item.spec.name, args: item.args, result: `rejected: ${reason}` });
             continue;
           }
         }
@@ -2498,7 +2514,7 @@ async function runNative(input, ctx = {}) {
           const result = await executeWithTimeout(item.spec.name, item.args, toolContext(ctx, state, item.call.id, item.spec.name, step));
           return { ...item, ok: true, result, durationMs: Date.now() - item.startedAt };
         } catch (err) {
-          return { ...item, ok: false, result: `ERROR: ${redactSecrets(err.message)}`, durationMs: Date.now() - item.startedAt };
+          return { ...item, ok: false, result: `error: ${redactSecrets(err.message)}`, durationMs: Date.now() - item.startedAt };
         }
       }));
       let hardStop = null;
@@ -2563,7 +2579,7 @@ async function runNative(input, ctx = {}) {
       const signature = `${call.function.name}:${JSON.stringify(args)}`;
 
       if (!spec) {
-        const message = `Tool "${call.function.name}" tidak ada.`;
+        const message = `tool "${call.function.name}" does not exist.`;
         messages.push({ role: 'tool', tool_call_id: toolId, name: call.function.name, tool_name: call.function.name, content: message });
         state.observations.push({ step, tool: call.function.name, args, result: message, ok: false });
         state.steps.push({ role: call.function.name, status: 'failed', ok: false, summary: message });
@@ -2578,7 +2594,7 @@ async function runNative(input, ctx = {}) {
         continue;
       }
       if (!tools.isAllowed(spec, ctx)) {
-        const message = `Tool ${spec.name} tidak diizinkan pada sesi/toolset ini.`;
+        const message = `tool ${spec.name} is not allowed in this session/toolset.`;
         messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: message });
         state.observations.push({ step, tool: spec.name, args, result: message, ok: false });
         state.steps.push({ role: spec.name, status: 'failed', ok: false, summary: message });
@@ -2597,11 +2613,11 @@ async function runNative(input, ctx = {}) {
         const previous = guardrails.previous(state.guard, spec.name, args);
         const previousSucceeded = previous != null && !/^(ERROR|DITOLAK):/i.test(String(previous));
         const body = previousSucceeded
-          ? `${repeat.message}\nHASIL SEBELUMNYA (SUKSES, tidak dijalankan ulang):\n${cap(previous, 2500)}`
-          : `${repeat.message}\n${cap(previous || '(tidak tersedia)', 2500)}`;
+          ? `${repeat.message}\nPREVIOUS RESULT (success, not re-run):\n${cap(previous, 2500)}`
+          : `${repeat.message}\n${cap(previous || '(unavailable)', 2500)}`;
         messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: body });
         if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: repeat.hardStop ? 'hard_stop' : 'repeat', message: repeat.message, tool: spec.name, step });
-        state.steps.push({ role: spec.name, status: previousSucceeded ? 'done' : 'blocked', ok: previousSucceeded, summary: cap(previousSucceeded ? 'Menggunakan hasil sebelumnya yang sudah sukses.' : repeat.message, 160) });
+        state.steps.push({ role: spec.name, status: previousSucceeded ? 'done' : 'blocked', ok: previousSucceeded, summary: cap(previousSucceeded ? 'Using the previous successful result.' : repeat.message, 160) });
         if (previousSucceeded) state.lastFailure = null;
         if (repeat.hardStop) {
           if (recover(state, ctx, step, { reason: repeat.message, kind: 'repeat', tool: spec.name, args, messages })) {
@@ -2619,8 +2635,8 @@ async function runNative(input, ctx = {}) {
       if (!permission.approved) {
         const reason = permission.reason || 'Ditolak user.';
         state.steps.push({ role: spec.name, status: 'failed', ok: false, summary: reason });
-        state.observations.push({ step, tool: spec.name, args, result: `DITOLAK: ${reason}` });
-        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: `DITOLAK: ${reason}` });
+        state.observations.push({ step, tool: spec.name, args, result: `rejected: ${reason}` });
+        messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: `rejected: ${reason}` });
         if (ctx.onEvent) ctx.onEvent({ type: 'tool_result', id: toolId, tool: spec.name, ok: false, result: reason, args, step });
         continue;
       }
@@ -2632,7 +2648,7 @@ async function runNative(input, ctx = {}) {
         result = await executeWithTimeout(spec.name, args, toolContext(ctx, state, toolId, spec.name, step));
       } catch (err) {
         ok = false;
-        result = `ERROR: ${redactSecrets(err.message)}`;
+        result = `error: ${redactSecrets(err.message)}`;
       }
       const durationMs = Date.now() - toolStarted;
       if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(result);
@@ -2697,13 +2713,13 @@ async function runNative(input, ctx = {}) {
   const budgetGate = await completionGate(state, ctx, maxSteps);
   if (!budgetGate.ok) {
     recordGate(state, ctx, maxSteps, budgetGate);
-    return finishBlocked(state, ctx, `${budgetGate.message} (batas ${maxSteps} langkah)`);
+    return finishBlocked(state, ctx, `${budgetGate.message} (limit ${maxSteps} steps)`);
   }
 
   try {
     const finalMessages = [
       ...messages,
-      { role: 'user', content: 'Buat jawaban final untuk user berdasarkan hasil di atas. Jangan memanggil tool lagi.' },
+      { role: 'user', content: 'Write a final answer for the user based on the results above. Do not call tools again.' },
     ];
     const finalOptions = { maxTokens: 1800, temperature: 0.2, model: ctx.model, fast: Boolean(ctx.fast) };
     let streamedFinal = false;
@@ -2727,13 +2743,13 @@ async function runNative(input, ctx = {}) {
       const result = await finalAnswer(state, ctx, answer, { skipToken: streamedFinal, allowRefine: false });
       if (result) return result;
       resetFinal();
-      return finishBlocked(state, ctx, `verifikasi menolak jawaban akhir: ${state.finalFeedback || state.judgeFeedback || 'bukti belum cukup'}`);
+      return finishBlocked(state, ctx, `verification rejected the final answer: ${state.finalFeedback || state.judgeFeedback || 'insufficient evidence'}`);
     }
   } catch (err) {
-    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: `Model final error: ${redactSecrets(err.message)}`, step: maxSteps });
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: `model final error: ${redactSecrets(err.message)}`, step: maxSteps });
   }
 
-  return finishBlocked(state, ctx, `batas ${maxSteps} langkah tercapai tanpa jawaban final yang valid.`);
+  return finishBlocked(state, ctx, `the ${maxSteps}-step limit was reached without a valid final answer.`);
 }
 
 const TASK_WORDS = /\b(buat|buatkan|tulis|tuliskan|perbaiki|fix|debug|error|bug|test|tes|repo|project|proyek|file|folder|kode|script|install|pasang|jalankan|audit|analisa|analisis|cari|cari tahu|research|riset|deploy|commit|push|review|refactor|optimize|desain|ui|todo|verifikasi|verify|npm|git|python|node|api|database|supabase|telegram|selesaikan|kerjakan|lakukan|lanjut|lanjutkan|teruskan|langkah|baca|lihat|cek|periksa|buka|simpan|hapus|ubah|ganti|eksekusi|download|upload|kirim|ambil)\b/i;
@@ -2782,14 +2798,14 @@ async function runSimpleChat(input, ctx = {}) {
     memoryRelevant: ctx.memoryRelevant || [],
     extra: [
       'Ini percakapan biasa, bukan task agent.',
-      'Jawab langsung ke user dengan hangat dan ringkas.',
-      'JANGAN memanggil tool, JANGAN membuat todo, JANGAN mengaudit project, dan JANGAN menyebut protokol JSON.',
-      'Kalau user hanya menyapa, balas sapaan dan tawarkan bantuan. Jangan mengerjakan task yang tidak diminta.',
+      'Answer the user directly, warmly and concisely.',
+      'Do NOT call tools, do NOT create todos, do NOT audit the project, and do NOT mention the JSON protocol.',
+      'If the user is only greeting you, return the greeting and offer help. Do not do work that was not requested.',
       workingMemoryText(state, ctx),
     ].filter(Boolean).join('\n'),
   });
   if (ctx.onEvent) ctx.onEvent({ type: 'start', input: state.input, maxSteps: 1, direct: true });
-  const prompt = `Percakapan biasa. Balas langsung tanpa tool, tanpa todo, dan tanpa audit project.\n\nRIWAYAT:\n${historyText(state.history)}\n\nUSER:\n${state.input}\n\nJAWABAN:`;
+  const prompt = `Normal conversation. answer directly without tools, todos, or a project audit.\n\nHISTORY:\n${historyText(state.history)}\n\nUSER:\n${state.input}\n\nANSWER:`;
   let raw;
   let streamed = false;
   const resetStream = () => {
@@ -2828,10 +2844,10 @@ async function runSimpleChat(input, ctx = {}) {
   const decision = normalizeDecision(raw);
   const answer = decision.action === 'final'
     ? decision.answer
-    : (String(raw || '').includes('{') ? 'Halo! Ada yang bisa saya bantu?' : String(raw || '').trim());
+    : (String(raw || '').includes('{') ? 'Hello! How can I help?' : String(raw || '').trim());
   if (!answer) {
     resetStream();
-    return { success: false, error: 'Model tidak menghasilkan jawaban.', steps: [], output: null };
+    return { success: false, error: 'The model produced no answer.', steps: [], output: null };
   }
   if (decision.action !== 'final') resetStream();
   return finalAnswer(state, ctx, answer, { skipToken: streamed, allowRefine: false });
@@ -2845,11 +2861,26 @@ async function run(input, ctx = {}) {
     return { success: false, error: rail.reason, output: null, steps: [], observations: [], blocked: true, retryable: false, rail: rail.rail };
   }
   try { require('./plugins').loadEnabled(); } catch {}
+  const firewall = require('./intent_firewall');
+  const intentContract = firewall.compile(input, ctx);
+  firewall.begin(ctx.sessionId, intentContract);
+  ctx = { ...ctx, intentContract };
+  if (ctx.onEvent) ctx.onEvent({ type: 'intent_contract', id: intentContract.id, summary: firewall.summary(intentContract) });
+  try {
+    const baseline = await require('./behavior_diff').autoBaseline(ctx);
+    if (baseline) ctx = { ...ctx, behaviorBaseline: baseline };
+  } catch {}
   const hooks = require('./hooks');
   const pre = await hooks.preTurn(input, ctx);
-  if (pre.block) return { success: false, error: pre.reason || 'Turn diblokir hook.', output: null, steps: [], observations: [] };
+  if (pre.block) {
+    firewall.end(ctx.sessionId);
+    return { success: false, error: pre.reason || 'Turn blocked by hook.', output: null, steps: [], observations: [] };
+  }
   const result = await runInner(input, ctx);
   if (result && result.success && !result.blocked) clearTurnState(ctx);
+  try { require('./causal_memory').observeTurn(input, result, ctx); } catch {}
+  try { require('./attest').finalize(ctx, result || {}); } catch {}
+  firewall.end(ctx.sessionId);
   hooks.postTurn(input, result, ctx);
   return result;
 }

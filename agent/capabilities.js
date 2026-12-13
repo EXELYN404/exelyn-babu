@@ -13,55 +13,55 @@ let entryCacheAt = 0;
 const PROFILES = {
   full: {
     label: 'Full',
-    description: 'Semua toolset dan semua skill.',
+    description: 'all toolset and all skill.',
     toolsets: null,
     skills: null,
   },
   coder: {
     label: 'Coder',
-    description: 'Coding, file, terminal, git, code intelligence, test, dan browser.',
+    description: 'Coding, file, terminal, git, code intelligence, test, and browser.',
     toolsets: ['core', 'file', 'search', 'code', 'terminal', 'git', 'todo', 'skills', 'web', 'browser', 'vision', 'utility', 'mcp', 'cache', 'agent'],
     skills: ['engineering', 'engineering-team', 'code-quality', 'testing', 'design', 'general', 'superpowers'],
   },
   reviewer: {
     label: 'Reviewer',
-    description: 'Review diff, PR, keamanan, test, dan kualitas.',
+    description: 'review diff, PR, security, test, and kualitas.',
     toolsets: ['core', 'file', 'search', 'code', 'terminal', 'git', 'todo', 'skills', 'web', 'utility', 'mcp', 'agent'],
     skills: ['code-quality', 'testing', 'security', 'engineering', 'general'],
   },
   researcher: {
     label: 'Researcher',
-    description: 'Web research, browser, vision, memory, dan dokumen.',
+    description: 'Web research, browser, vision, memory, and document.',
     toolsets: ['core', 'file', 'search', 'web', 'browser', 'vision', 'memory', 'skills', 'todo', 'utility', 'mcp', 'agent'],
     skills: ['research', 'research-ops', 'writing', 'marketing-skill', 'general'],
   },
   data: {
     label: 'Data',
-    description: 'Database, SQL, file data, analisis, dan visualisasi.',
+    description: 'Database, SQL, file data, analyze, and visualisasi.',
     toolsets: ['core', 'file', 'search', 'terminal', 'code', 'web', 'skills', 'todo', 'utility', 'mcp', 'agent'],
     skills: ['data', 'analytics', 'finance', 'research', 'engineering', 'general'],
   },
   ops: {
     label: 'Ops',
-    description: 'DevOps, cloud, container, monitoring, dan automation.',
+    description: 'DevOps, cloud, container, monitoring, and automation.',
     toolsets: ['core', 'file', 'search', 'terminal', 'git', 'web', 'skills', 'todo', 'utility', 'mcp', 'cache', 'agent'],
     skills: ['devops', 'security', 'compliance', 'engineering', 'business-operations', 'general'],
   },
   creator: {
     label: 'Creator',
-    description: 'Dokumen, desain, media, marketing, dan publishing.',
+    description: 'document, design, media, marketing, and publishing.',
     toolsets: ['core', 'file', 'search', 'web', 'vision', 'media', 'channel', 'skills', 'todo', 'utility', 'mcp', 'agent'],
     skills: ['design', 'marketing-skill', 'marketing', 'video', 'writing', 'product-team', 'general'],
   },
   free: {
     label: 'Free',
-    description: 'Toolset ringkas untuk model gratis: file, terminal, kode, git, todo, dan skill inti.',
+    description: 'Toolset ringkas for model gratis: file, terminal, code, git, todo, and skill inti.',
     toolsets: ['core', 'file', 'search', 'code', 'terminal', 'git', 'todo', 'skills', 'web', 'utility', 'mcp', 'agent'],
     skills: ['engineering', 'code-quality', 'testing', 'general'],
   },
   trading: {
     label: 'Trading',
-    description: 'Analisis pasar multi-timeframe dan eksekusi MetaTrader 5 dengan guardrail.',
+    description: 'analyze pasar multi-timeframe and execute MetaTrader 5 with guardrail.',
     toolsets: ['core', 'file', 'search', 'terminal', 'todo', 'skills', 'trading'],
     skills: ['finance', 'data', 'general'],
   },
@@ -78,7 +78,7 @@ function readProfile() {
 
 function writeProfile(name) {
   const key = String(name || '').trim().toLowerCase();
-  if (!PROFILES[key]) return { ok: false, error: `Profile tidak dikenal: ${key}` };
+  if (!PROFILES[key]) return { ok: false, error: `Profile unknown: ${key}` };
   fs.mkdirSync(path.dirname(PROFILE_FILE), { recursive: true });
   fs.writeFileSync(PROFILE_FILE, JSON.stringify({ profile: key }, null, 2));
   return { ok: true, profile: key };

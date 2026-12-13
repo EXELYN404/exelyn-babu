@@ -90,7 +90,7 @@ test('context condenser preserves the system prompt, first user request, and rec
     assert.ok(result.dropped > 0);
     assert.ok(result.afterChars < result.beforeChars);
     assert.equal(result.messages[0].content, 'SYSTEM');
-    assert.match(result.messages[1].content, /KONDENSASI/);
+    assert.match(result.messages[1].content, /CONDENSATION/);
     assert.ok(result.messages.some((message) => message.content === 'original request'));
     assert.match(result.messages.at(-1).content, /latest tool result/);
   } finally {

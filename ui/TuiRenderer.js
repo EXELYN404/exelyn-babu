@@ -75,7 +75,7 @@ function renderPlainBlock(options) {
   const body = Array.isArray(bodyLines) ? bodyLines : [];
   for (let index = 0; index < body.length; index += 1) {
     if (lines.length >= MAX_BLOCK_LINES) {
-      lines.push(`${prefix}${c.faint(`… ${body.length - index} baris lagi`)}`);
+      lines.push(`${prefix}${c.faint(`… ${body.length - index} more lines`)}`);
       break;
     }
     const raw = String(body[index] == null ? '' : body[index]);
@@ -108,7 +108,7 @@ function renderBlock(options) {
   const body = Array.isArray(bodyLines) ? bodyLines : [];
   for (let index = 0; index < body.length; index += 1) {
     if (lines.length >= MAX_BLOCK_LINES) {
-      lines.push(blockLine(c.faint(`… ${body.length - index} baris lagi`), width, bg, accent));
+      lines.push(blockLine(c.faint(`… ${body.length - index} more lines`), width, bg, accent));
       break;
     }
     const raw = String(body[index] == null ? '' : body[index]);
@@ -208,7 +208,7 @@ function pushTextLines(lines, text, width, maxLines, color, numbered = false, la
       lines.push(`${prefix}${lang ? highlightCodeLine(chunk, lang) : color(chunk)}`);
     }
   }
-  if (truncated) lines.push(c.faint('… output dipotong'));
+  if (truncated) lines.push(c.faint('… output truncated'));
 }
 
 function pushDiffLines(lines, text, marker, width, maxLines, color, lang = '') {
@@ -265,7 +265,7 @@ function previewBody(message, width, expanded) {
       lines.push(c.faint('─── output ───'));
       pushTextLines(lines, result, width, max, status === 'failed' ? c.error : c.muted);
     } else if (status === 'running') {
-      lines.push(c.faint('menunggu output…'));
+      lines.push(c.faint('waiting for output…'));
     }
     return lines;
   }
@@ -288,7 +288,7 @@ function previewBody(message, width, expanded) {
       const wrapped = wrapText(stripAnsi(text), width, { preserveWhitespace: true });
       for (const chunk of wrapped) lines.push(color(chunk));
     }
-    if (truncated) lines.push(c.faint('… diff dipotong'));
+    if (truncated) lines.push(c.faint('… diff truncated'));
     return lines;
   }
 
@@ -327,10 +327,10 @@ function renderToolCard(message, width, state = {}) {
   const preview = previewBody(message, inner, expanded);
   const hasPreview = preview.length > 0;
   const hint = expanded
-    ? (width >= 46 ? '[Ctrl+O tutup]' : '[^O tutup]')
+    ? (width >= 46 ? '[Ctrl+O close]' : '[^O close]')
     : hasPreview
       ? (width >= 52 ? '[Ctrl+O full]' : '[^O full]')
-      : (width >= 52 ? '[Ctrl+O untuk lihat output]' : '[^O detail]');
+      : (width >= 52 ? '[Ctrl+O to view output]' : '[^O detail]');
   const prefix = `${toolMark(status, state.spinner || 0)} ${c.strong(message.name || 'tool')}`;
   const args = compactArgs(message.content);
   const suffix = `${c.faint(duration)} ${c.faint(hint)}`;
@@ -341,18 +341,18 @@ function renderToolCard(message, width, state = {}) {
   if (hasPreview) {
     bodyLines.push(...preview);
   } else if (status === 'running') {
-    bodyLines.push(c.faint('berjalan… menunggu output'));
+    bodyLines.push(c.faint('running… waiting for output'));
   } else if (expanded) {
     const result = String(message.result || '').trim();
     if (result) {
-      const clipped = result.length > 8000 ? `${result.slice(0, 8000)}\n… output dipotong` : result;
+      const clipped = result.length > 8000 ? `${result.slice(0, 8000)}\n… output truncated` : result;
       const rows = clipped.split('\n').slice(0, 80);
       for (const row of rows) {
         const wrapped = wrapText(stripAnsi(row), inner);
         for (const chunk of wrapped) bodyLines.push(status === 'failed' ? c.error(chunk) : c.muted(chunk));
       }
     } else {
-      bodyLines.push(c.faint(status === 'running' ? 'menunggu hasil…' : '(tidak ada output)'));
+      bodyLines.push(c.faint(status === 'running' ? 'waiting for result…' : '(no output)'));
     }
   }
   const result = String(message.result || '').trim();

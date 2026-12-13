@@ -8,8 +8,8 @@ const MAX_TOOL_OUTPUTS = 2;
 
 const TOOL_PATTERNS = [
   { pattern: /^(read_file|read_files|read_text|cat_file|view_file|list_dir|list_files|glob|grep|search_files|code_search)$/i, icon: '🔍', label: 'Membaca file...', lang: '' },
-  { pattern: /^(run_command|run_script|bash|shell|exec|execute|terminal|run_tests|npm_test)$/i, icon: '⚙️', label: 'Menjalankan perintah...', lang: 'bash' },
-  { pattern: /^(write_file|edit_file|append_file|prepend_file|replace_in_files|write_json|apply_patch)$/i, icon: '✍️', label: 'Menulis kode...', lang: '' },
+  { pattern: /^(run_command|run_script|bash|shell|exec|execute|terminal|run_tests|npm_test)$/i, icon: '⚙️', label: 'Menjalankan command...', lang: 'bash' },
+  { pattern: /^(write_file|edit_file|append_file|prepend_file|replace_in_files|write_json|apply_patch)$/i, icon: '✍️', label: 'Menulis code...', lang: '' },
   { pattern: /^(web_search|fetch_url|browse|browser|http_get|http_request)$/i, icon: '🌐', label: 'Mengakses web...', lang: '' },
   { pattern: /^(delegate|kanban|job|cron|batch)/i, icon: '🧩', label: 'Menjalankan subagent...', lang: '' },
   { pattern: /^(memory|skill|todo)/i, icon: '🧠', label: 'Memperbarui konteks...', lang: '' },
@@ -233,7 +233,7 @@ class TelegramLiveStream {
     const type = event.type;
     if (type === 'start') {
       this._status = event.direct ? '✍️ Menjawab...' : '🧠 Merencanakan...';
-      this._phase = event.direct ? 'Menjawab langsung' : `Menyusun rencana · maks ${event.maxSteps || '?'} langkah`;
+      this._phase = event.direct ? 'Menjawab directly' : `Menyusun rencana · maks ${event.maxSteps || '?'} langkah`;
       return;
     }
     if (type === 'plan') {
@@ -274,7 +274,7 @@ class TelegramLiveStream {
     }
     if (type === 'tool_result') {
       const info = toolInfo(event.tool);
-      this._activity.push(`${event.ok === false ? '❌' : '✅'} ${event.tool || 'tool'} selesai`);
+      this._activity.push(`${event.ok === false ? '❌' : '✅'} ${event.tool || 'tool'} completed`);
       this._trimActivity();
       if (!this._toolOutputs.some((item) => item.id === event.id) && event.result) {
         this._appendToolOutput(event.id, event.tool, String(event.result));
@@ -292,13 +292,13 @@ class TelegramLiveStream {
       const text = String(event.text || '').trim();
       if (text) this._answer = text;
       this._final = true;
-      this._status = '✅ Selesai';
+      this._status = '✅ completed';
       this._phase = 'Jawaban final siap';
       return;
     }
     if (type === 'blocked') {
-      this._status = '⚠️ Berhenti';
-      this._phase = String(event.reason || event.message || 'Agent melaporkan blocker').slice(0, 300);
+      this._status = '⚠️ stop';
+      this._phase = String(event.reason || event.message || 'agent melaporkan blocker').slice(0, 300);
       this._activity.push(`⚠️ ${this._phase}`);
       this._trimActivity();
       return;
@@ -313,7 +313,7 @@ class TelegramLiveStream {
       return;
     }
     if (type === 'verification') {
-      this._activity.push(`${event.ok === false ? '❌' : '✅'} Verifikasi ${event.ok === false ? 'gagal' : 'lulus'}`);
+      this._activity.push(`${event.ok === false ? '❌' : '✅'} Verification ${event.ok === false ? 'failed' : 'passed'}`);
       this._trimActivity();
       return;
     }
@@ -357,8 +357,8 @@ class TelegramLiveStream {
       this._answer = options.text.trim();
       this._final = true;
     }
-    this._status = options.success === false ? '⚠️ Gagal' : '✅ Selesai';
-    this._phase = options.success === false ? 'Terjadi kesalahan' : 'Jawaban final';
+    this._status = options.success === false ? '⚠️ failed' : '✅ completed';
+    this._phase = options.success === false ? 'Terjadi error' : 'Jawaban final';
     if (this._flushInFlight) await this._flushInFlight.catch(() => {});
     await this._flushNow(true);
   }

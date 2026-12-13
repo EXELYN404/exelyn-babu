@@ -22,7 +22,7 @@ function tokenBudget(model, requested) {
 }
 
 function shouldFallbackModel(err) {
-  return /respons stream kosong|reasoning kehabisan token|finish_reason=length|HTTP (?:400|404|422)|model.*(?:not found|unsupported|invalid)|(?:stream|request|first token|provider) timeout|timed out|timeout setelah|deadline/i.test(
+  return /empty response stream|Respons stream kosong|reasoning kehabisan token|finish_reason=length|HTTP (?:400|404|422)|model.*(?:not found|unsupported|invalid)|(?:stream|request|first token|provider) timeout|timed out|timeout setelah|deadline/i.test(
     String(err && err.message ? err.message : err)
   );
 }
@@ -112,7 +112,7 @@ async function callOnce(prompt, options = {}) {
             const text = message.content || message.reasoning_content || message.reasoning;
             if (!text) {
               const finish = json.choices?.[0]?.finish_reason || 'unknown';
-              return reject(new Error(`NVIDIA: respons kosong (finish_reason=${finish})`));
+              return reject(new Error(`NVIDIA: empty response (finish_reason=${finish})`));
             }
             resolve(text.trim());
           } catch {
@@ -143,22 +143,22 @@ async function call(prompt, options = {}) {
     } catch (err) {
       lastErr = err;
       const isRetryable =
-        /ECONNRESET|ECONNREFUSED|socket hang up|response kosong|rate.limit|429|503/i.test(
+        /ECONNRESET|ECONNREFUSED|socket hang up|empty response|Respons stream kosong|rate.limit|429|503/i.test(
           err.message
         );
       if (!isRetryable || i === maxRetry) break;
       if (debugEnabled()) {
         console.log(
-          `[nvidia] Attempt ${i}/${maxRetry} gagal: ${err.message}, retry dalam ${(RETRY_DELAY * i) / 1000}s...`
+          `[nvidia] Attempt ${i}/${maxRetry} failed: ${err.message}, retry inside ${(RETRY_DELAY * i) / 1000}s...`
         );
       }
       await sleep(RETRY_DELAY * i);
     }
   }
   if (debugEnabled()) {
-    console.error('[nvidia] Gagal setelah ' + MAX_RETRY + 'x retry:', lastErr.message);
+    console.error('[nvidia] Failed after ' + MAX_RETRY + ' retries:', lastErr.message);
   }
-  throw new Error(`NVIDIA gagal: ${safeErrorMessage(lastErr) || 'tidak ada respons'}`);
+  throw new Error(`NVIDIA failed: ${safeErrorMessage(lastErr) || 'no response'}`);
 }
 
 async function chat(messages, options = {}) {
@@ -201,14 +201,14 @@ async function chat(messages, options = {}) {
             }
             const message = json.choices?.[0]?.message;
             if (!message) {
-              reject(new Error('NVIDIA: respons kosong (tidak ada message)'));
+              reject(new Error('NVIDIA: empty response (none message)'));
               return;
             }
             const toolCalls = message.tool_calls || [];
             const content = message.content || message.reasoning_content || message.reasoning || null;
             if (!content && !toolCalls.length) {
               const finish = json.choices?.[0]?.finish_reason || 'unknown';
-              reject(new Error(`NVIDIA: respons kosong (finish_reason=${finish})`));
+              reject(new Error(`NVIDIA: empty response (finish_reason=${finish})`));
               return;
             }
             resolve({
@@ -223,7 +223,7 @@ async function chat(messages, options = {}) {
         });
       }
     );
-    req.on('error', (err) => reject(new Error(`NVIDIA: koneksi gagal (${safeErrorMessage(err)})`)));
+    req.on('error', (err) => reject(new Error(`NVIDIA: connection failed (${safeErrorMessage(err)})`)));
     req.setTimeout(timeoutMs(options), () => req.destroy(new Error(`NVIDIA: timeout (${timeoutMs(options) / 1000}s)`)));
     req.write(body);
     req.end();
@@ -292,7 +292,7 @@ async function stream(prompt, options = {}, onToken) {
             return;
           }
           if (!fullText.trim()) {
-            reject(new Error('NVIDIA: respons stream kosong'));
+            reject(new Error('NVIDIA: empty response stream'));
             return;
           }
           resolve(fullText.trim());

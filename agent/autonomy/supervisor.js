@@ -98,8 +98,8 @@ async function runSupervisor(options = {}) {
     return reports.make({
       feature: 'supervisor',
       status: 'skipped',
-      summary: 'Belum ada service yang dikonfigurasi untuk diawasi.',
-      detail: 'Tambahkan services di memory/autonomy/config.json.',
+      summary: 'No service that configured for diawasi.',
+      detail: 'Tambahkan services in memory/autonomy/config.json.',
       durationMs: Date.now() - started,
     });
   }
@@ -109,7 +109,7 @@ async function runSupervisor(options = {}) {
   for (const service of services) {
     if (!service || !service.name || !service.command) continue;
     if (!service.pidFile && !service.port && !service.healthUrl) {
-      results.push({ name: service.name, ok: false, error: 'butuh pidFile, port, atau healthUrl' });
+      results.push({ name: service.name, ok: false, error: 'requires pidFile, port, or healthUrl' });
       continue;
     }
     const before = await check(service);
@@ -136,10 +136,10 @@ async function runSupervisor(options = {}) {
   return reports.make({
     feature: 'supervisor',
     status: failed.length ? 'failed' : 'success',
-    summary: failed.length ? `${failed.length} service masih bermasalah.` : `${results.length} service sehat.`,
+    summary: failed.length ? `${failed.length} service still bermasalah.` : `${results.length} service sehat.`,
     detail: results.map((item) => `${item.ok ? 'OK' : 'FAIL'} ${item.name}${item.port != null ? ` port=${item.port}` : ''}${item.healthy != null ? ` health=${item.healthy}` : ''}`).join('\n'),
     actions,
-    error: failed.map((item) => `${item.name}: ${item.error || 'tidak sehat'}`).join('\n').slice(0, 2000),
+    error: failed.map((item) => `${item.name}: ${item.error || 'unhealthy'}`).join('\n').slice(0, 2000),
     durationMs: Date.now() - started,
     risk: 'medium',
     notify: failed.length > 0 || actions.length > 0,

@@ -60,7 +60,7 @@ function copySupport(sourceDir, targetDir) {
 
 function importPack(source) {
   const root = path.resolve(source.root);
-  if (!fs.existsSync(root)) throw new Error(`Sumber tidak ditemukan: ${root}`);
+  if (!fs.existsSync(root)) throw new Error(`Source not found: ${root}`);
   const packDir = path.join(TARGET, source.pack);
   fs.mkdirSync(packDir, { recursive: true });
   const seen = new Set();

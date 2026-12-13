@@ -36,7 +36,7 @@ test('report renderer redacts secrets and keeps status readable', () => {
     error: 'Bearer abcdefghijklmnopqrstuvwxyz',
   });
   const text = reports.render(report);
-  assert.match(text, /GAGAL/);
+  assert.match(text, /FAILED/);
   assert.match(text, /\[REDACTED\]/);
   assert.doesNotMatch(text, /sk-abcdefghijklmnopqrstuvwxyz/);
 });
@@ -84,7 +84,7 @@ test('policy blocks low battery, metered network, and quiet hours', () => {
     now: new Date('2026-12-09T02:00:00'),
   });
   assert.equal(blocked.ok, false);
-  assert.ok(blocked.reasons.some((reason) => reason.includes('baterai')));
+  assert.ok(blocked.reasons.some((reason) => reason.includes('battery')));
   assert.ok(blocked.reasons.some((reason) => reason.includes('metered')));
 });
 
@@ -241,5 +241,5 @@ test('scheduler can start and stop without running a job immediately', () => {
 test('telegram photo sender rejects a missing file before any network call', async () => {
   const result = await telegram.sendPhoto(path.join(tmp, 'missing.jpg'));
   assert.equal(result.ok, false);
-  assert.match(result.error, /tidak ditemukan|kosong/);
+  assert.match(result.error, /not found|empty/);
 });

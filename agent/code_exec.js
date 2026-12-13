@@ -78,8 +78,8 @@ function rpcLocal(code, options = {}) {
       if (!message || typeof message !== 'object') return;
       if (message.type === 'done') return finish({ ok: Boolean(message.ok), exit_code: message.ok ? 0 : 1, stdout: message.stdout, stderr: message.stderr });
       if (message.type !== 'tool') return;
-      if (calls >= maxCalls) return child.send({ type: 'tool_result', id: message.id, ok: false, error: `batas ${maxCalls} tool call terlampaui` });
-      if (allowed && !allowed.has(String(message.name))) return child.send({ type: 'tool_result', id: message.id, ok: false, error: `tool tidak diizinkan: ${message.name}` });
+      if (calls >= maxCalls) return child.send({ type: 'tool_result', id: message.id, ok: false, error: `limit ${maxCalls} tool call terlampaui` });
+      if (allowed && !allowed.has(String(message.name))) return child.send({ type: 'tool_result', id: message.id, ok: false, error: `tool not allowed: ${message.name}` });
       calls += 1;
       try {
         const result = await require('./modern_tools').execute(message.name, message.args || {}, ctx);
@@ -90,7 +90,7 @@ function rpcLocal(code, options = {}) {
     });
     child.on('error', (err) => finish({ ok: false, exit_code: null, stderr: redactSecrets(err.message) }));
     child.on('exit', (codeValue) => {
-      if (!settled) finish({ ok: false, exit_code: codeValue, stderr: stderr || 'worker berhenti sebelum selesai' });
+      if (!settled) finish({ ok: false, exit_code: codeValue, stderr: stderr || 'worker stop senot complete' });
     });
     child.send({ type: 'run', code: String(code || ''), timeout: Math.max(1000, Number(options.timeout) || DEFAULT_TIMEOUT) });
   });
@@ -100,9 +100,9 @@ async function run(code, options = {}) {
   if (!enabled()) throw new Error('code_exec dinonaktifkan (EXELYN_CODE_EXEC=0).');
   const source = String(code || '');
   if (!source.trim()) throw new Error('code wajib diisi.');
-  if (source.length > MAX_CODE) throw new Error(`code terlalu panjang (maks ${MAX_CODE} karakter).`);
+  if (source.length > MAX_CODE) throw new Error(`code terlalu long (maks ${MAX_CODE} karakter).`);
   const language = String(options.language || 'javascript').toLowerCase();
-  if (!['javascript', 'js', 'node', 'python', 'py'].includes(language)) throw new Error('language harus javascript atau python.');
+  if (!['javascript', 'js', 'node', 'python', 'py'].includes(language)) throw new Error('language must javascript or python.');
   const normalized = language === 'python' || language === 'py' ? 'python' : 'javascript';
   if (options.rpc && normalized === 'javascript') return rpcLocal(source, options);
   const endpoint = remote();

@@ -14,7 +14,7 @@ function retryCount(options = {}) { return Math.max(1, Number(options.retries ??
 
 async function callOnce(prompt, options = {}) {
   const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) throw new Error('GROQ_API_KEY belum di-set di .env');
+  if (!apiKey) throw new Error('GROQ_API_KEY not yet in-set in .env');
 
   const messages = options.systemPrompt
     ? [{ role: 'system', content: options.systemPrompt }, { role: 'user', content: prompt }]
@@ -52,7 +52,7 @@ async function callOnce(prompt, options = {}) {
           const text = message.content || message.reasoning_content || message.reasoning;
           if (!text) {
             const finish = json.choices?.[0]?.finish_reason || 'unknown';
-            return reject(new Error(`Groq: respons kosong (finish_reason=${finish})`));
+            return reject(new Error(`Groq: empty response (finish_reason=${finish})`));
           }
           resolve(text.trim());
         } catch {
@@ -77,7 +77,7 @@ async function call(prompt, options = {}) {
       lastErr = err;
       const isRetryable = /rate.limit|429|503|ECONNRESET/i.test(err.message);
       if (!isRetryable || i === maxRetry) break;
-      console.log(`[groq] Attempt ${i}/${maxRetry} gagal: ${err.message}, retry...`);
+      console.log(`[groq] Attempt ${i}/${maxRetry} failed: ${err.message}, retry...`);
       await sleep(RETRY_DELAY * i);
     }
   }
@@ -86,7 +86,7 @@ async function call(prompt, options = {}) {
 
 async function stream(prompt, options = {}, onToken) {
   const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) throw new Error('GROQ_API_KEY belum di-set di .env');
+  if (!apiKey) throw new Error('GROQ_API_KEY not yet in-set in .env');
 
   const messages = options.systemPrompt
     ? [{ role: 'system', content: options.systemPrompt }, { role: 'user', content: prompt }]

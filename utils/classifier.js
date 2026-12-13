@@ -62,7 +62,7 @@ function wordCount(s) {
 }
 
 function classify(input) {
-  // Termux:API commands — harus chat bukan research
+  // Termux:API commands — must be chat, not research
   const TERMUX_CMDS = [
     /\b(cek|ambil|lihat|baca)\s*(lokasi|gps|sms|baterai|clipboard|foto|kamera)\b/i,
     /\b(bacain|ucapkan|tts|speak)\b/i,

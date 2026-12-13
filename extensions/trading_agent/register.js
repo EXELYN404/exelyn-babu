@@ -6,7 +6,7 @@ const DEFINITIONS = [
   {
     name: 'get_portfolio_state',
     toolset: 'trading',
-    description: 'Baca saldo, posisi, dan status eksekusi MT5.',
+    description: 'Read MT5 balance, positions, and execution status.',
     args: '{}',
     risk: 'read',
     requiresTradingMode: true,
@@ -16,7 +16,7 @@ const DEFINITIONS = [
   {
     name: 'analyze_market_structure',
     toolset: 'trading',
-    description: 'Analisis MT5 multi-timeframe: tren, indikator, swing, dan rezim.',
+    description: 'Multi-timeframe MT5 analysis: trend, indicators, swing, and regime.',
     args: '{"symbol":"XAUUSD","timeframes":["H4","H1","M15"]}',
     risk: 'read',
     requiresTradingMode: true,
@@ -27,7 +27,7 @@ const DEFINITIONS = [
   {
     name: 'execute_managed_order',
     toolset: 'trading',
-    description: 'Eksekusi MT5 dengan guardrail SL/TP, spread, dan sizing.',
+    description: 'Execute MT5 with SL/TP, spread, and sizing guardrails.',
     args: '{"symbol":"XAUUSD","action":"BUY","sl_price":0,"tp_price":0,"risk_percent":1,"rationale":"..."}',
     risk: 'exec',
     approval: true,
@@ -39,7 +39,7 @@ const DEFINITIONS = [
   {
     name: 'manage_open_position',
     toolset: 'trading',
-    description: 'Tutup atau ubah SL/TP posisi MT5.',
+    description: 'Close or change the SL/TP of an MT5 position.',
     args: '{"ticket":123,"action":"MODIFY","new_sl":0,"new_tp":0}',
     risk: 'exec',
     approval: true,
@@ -51,7 +51,7 @@ const DEFINITIONS = [
   {
     name: 'trading_health',
     toolset: 'trading',
-    description: 'Cek koneksi MT5, terminal, dan akun.',
+    description: 'Check MT5 connectivity, terminal, and account.',
     args: '{}',
     risk: 'read',
     requiresTradingMode: true,
@@ -61,7 +61,7 @@ const DEFINITIONS = [
   {
     name: 'trading_mode_status',
     toolset: 'trading',
-    description: 'Status Mode Trading, API, dan guardrail.',
+    description: 'Trading Mode, API, and guardrail status.',
     args: '{}',
     risk: 'read',
     requiresTradingMode: true,

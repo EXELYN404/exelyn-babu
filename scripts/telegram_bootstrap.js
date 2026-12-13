@@ -29,17 +29,17 @@ function buildGuide() {
   return [
     '👋 <b>Selamat datang di EXELYN AGENT COMMUNITY!</b>',
     '',
-    'Perkenalkan diri di topik ini agar anggota lain mengenalmu:',
-    '1. Nama atau panggilan',
-    '2. Minat: coding, riset, otomasi, atau infrastruktur',
-    '3. Pengalaman atau hal yang ingin dipelajari',
+    'Introduce yourself in this topic so other members can get to know you:',
+    '1. Name or nickname',
+    '2. Interests: coding, research, automation, or infrastructure',
+    '3. Experience or what you want to learn',
     '',
     '<b>Topik komunitas:</b>',
     topics,
     '',
-    'Topik <b>📢 Rilis &amp; Update</b>, <b>📰 Artikel &amp; Tutorial</b>, dan <b>🛡️ Log Admin</b> hanya untuk posting admin.',
-    'Pertanyaan teknis silakan gunakan topik <b>❓ Tanya Jawab</b>.',
-    'Gunakan kode dengan hati-hati.',
+    'The <b>📢 Releases &amp; Updates</b>, <b>📰 Articles &amp; Tutorials</b>, and <b>🛡️ Admin Log</b> topics are for admin posts only.',
+    'Use the <b>❓ Q&amp;A</b> topic for technical questions.',
+    'Use code carefully.',
   ].join('\n');
 }
 
@@ -61,7 +61,7 @@ function isMissingMessageError(err) {
 
 async function ensurePinnedGuide(data, chatId, api, topicsFile) {
   const kenalan = data.kenalan;
-  if (!kenalan || kenalan.message_thread_id == null) throw new Error('Topik kenalan belum tersedia.');
+  if (!kenalan || kenalan.message_thread_id == null) throw new Error('The introduction topic is not available.');
   if (!kenalan.welcome_message_id) {
     const message = await api('sendMessage', {
       chat_id: chatId,
@@ -96,7 +96,7 @@ async function bootstrap(options = {}) {
   const chatId = options.chatId || DEFAULT_CHAT;
   const topicsFile = options.topicsFile || DEFAULT_TOPICS_FILE;
 
-  if (!chatId) throw new Error('TELEGRAM_GROUP_ID belum di-set.');
+  if (!chatId) throw new Error('TELEGRAM_GROUP_ID is not set.');
 
   const me = await api('getMe', {});
   const chat = await api('getChat', { chat_id: chatId });
@@ -105,7 +105,7 @@ async function bootstrap(options = {}) {
   }
   const member = await api('getChatMember', { chat_id: chat.id, user_id: me.id });
   const isAdmin = member?.status === 'administrator' || member?.status === 'creator';
-  if (!isAdmin) throw new Error('Bot harus menjadi administrator grup.');
+  if (!isAdmin) throw new Error('The bot must be a group administrator.');
   if (member?.status !== 'creator' && member?.can_manage_topics !== true) {
     throw new Error('Bot membutuhkan izin Manage Topics.');
   }
@@ -116,7 +116,7 @@ async function bootstrap(options = {}) {
   let data = {};
   if (fs.existsSync(topicsFile)) {
     try { data = loadTopics(topicsFile); } catch (err) {
-      throw new Error(`telegram_topics.json tidak valid: ${err.message}`, { cause: err });
+      throw new Error(`telegram_topics.json is invalid: ${err.message}`, { cause: err });
     }
   }
   data.chat_id = String(chat.id);

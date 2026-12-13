@@ -5,7 +5,7 @@ const path = require('path');
 
 const PROJECT_ROOT = path.join(__dirname, '..');
 
-// Baca file apa aja yang ada di folder
+// Read every file in the folder
 function listFiles(dir) {
   try {
     return fs
@@ -27,7 +27,7 @@ function explore() {
     size: '0KB',
   };
 
-  // Baca versi
+  // Read the version
   try {
     info.version = fs
       .readFileSync(path.join(PROJECT_ROOT, '.version'), 'utf8')
@@ -73,12 +73,12 @@ function explore() {
   return info;
 }
 
-// Generate self-report tanpa LLM
+// Generate a self-report without the LLM
 function quickReport() {
   const info = explore();
   return [
-    `Versi: ${info.version}`,
-    `Memory: ${info.memory}`,
+    `version: ${info.version}`,
+    `memory: ${info.memory}`,
     `Module: ${info.modules.length} (${info.modules.slice(0, 5).join(', ')})`,
     `Crew: ${info.crews.join(', ')}`,
     info.size ? `Size: ${info.size}` : '',

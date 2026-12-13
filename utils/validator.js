@@ -5,9 +5,8 @@ const HALLUCINATION_SIGNALS = [
   'as a language model',
   'i cannot',
   'i am not able',
-  'saya tidak bisa',
-  'saya adalah ai',
-  'maaf, saya tidak',
+  'i am unable',
+  'i do not have access',
   'sorry, i cannot',
 ];
 
@@ -20,7 +19,7 @@ const MIN_LENGTH = {
   researcher: 50,
   verifier: 30,
   summarizer: 30,
-  chatter: 1, // chat boleh pendek
+  chatter: 1, // chat may be short
   default: 20,
 };
 
@@ -28,7 +27,7 @@ function validate(result, roleName) {
   if (!result) {
     return {
       ok: false,
-      reason: 'Role tidak mengembalikan hasil',
+      reason: 'Role returned no result',
       summary: 'null result',
     };
   }
@@ -36,7 +35,7 @@ function validate(result, roleName) {
   if (result.ok === false) {
     return {
       ok: false,
-      reason: result.error || 'Role return ok:false',
+      reason: result.error || 'Role returned ok:false',
       clarification: result.clarification || null,
       summary: result.error || 'failed',
     };
@@ -45,12 +44,12 @@ function validate(result, roleName) {
   if (!result.output || typeof result.output !== 'string') {
     return {
       ok: false,
-      reason: 'Output tidak ada atau bukan string',
+      reason: 'output none or bukan string',
       summary: 'no output',
     };
   }
 
-  // Bypass validasi ketat untuk chatter
+  // Bypass strict validation for chatter
   if (roleName === 'chatter') {
     return { ok: true, summary: 'chat response' };
   }
@@ -61,7 +60,7 @@ function validate(result, roleName) {
   if (text.length < minLen) {
     return {
       ok: false,
-      reason: `Output terlalu pendek (${text.length} < ${minLen} karakter)`,
+      reason: `output terlalu short (${text.length} < ${minLen} karakter)`,
       summary: 'too short',
     };
   }
@@ -79,11 +78,11 @@ function validate(result, roleName) {
 
   if (
     roleName === 'planner' &&
-    (!text.includes('GOAL:') || !text.includes('STEPS:'))
+    (!text.includes('goal:') || !text.includes('STEPS:'))
   ) {
     return {
       ok: false,
-      reason: 'Planner missing GOAL/STEPS',
+      reason: 'Planner missing goal/STEPS',
       summary: 'invalid format',
     };
   }
@@ -95,7 +94,7 @@ function validate(result, roleName) {
   ) {
     return {
       ok: false,
-      reason: 'Builder output tidak ada kode',
+      reason: 'Builder output none code',
       summary: 'no code',
     };
   }

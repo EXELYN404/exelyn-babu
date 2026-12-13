@@ -263,8 +263,8 @@ function repairHint(result) {
 function repairText(result) {
   const info = repairHint(result);
   return [
-    info.file ? `Target: ${info.file}${info.line ? `:${info.line}` : ''}` : '',
-    info.type ? `Error: ${info.type}` : '',
+    info.file ? `target: ${info.file}${info.line ? `:${info.line}` : ''}` : '',
+    info.type ? `error: ${info.type}` : '',
     `Fix: ${info.hint}`,
   ].filter(Boolean).join('\n');
 }
@@ -320,7 +320,7 @@ function syntaxFailure(syntax) {
     kind: 'coding',
     message: [
       `CODE STILL HAS AN ERROR: ${syntax.file}`,
-      `Command: ${syntax.command}`,
+      `command: ${syntax.command}`,
       repairText(syntax.output),
       syntax.output,
       'Fix it now, then rerun verification. Do not answer final while this file still has an error.',
@@ -352,7 +352,7 @@ function buildPromptBlock(state, ctx, request) {
     ? facts.verifyCommands.join('; ')
     : 'not detected — use python3 <file>, node <file>, or the relevant project test';
   return [
-    '## CODING CONTEXT',
+    '## CODING context',
     `Workspace: ${facts.workspace}`,
     `Changed code: ${files.length ? files.join(', ') : '(none yet — write code first; do not keep auditing)'}`,
     `Verify commands: ${verify}`,

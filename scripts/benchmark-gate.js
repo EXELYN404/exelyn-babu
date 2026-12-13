@@ -21,7 +21,7 @@ async function main() {
       try {
         suite = JSON.parse(require('fs').readFileSync(suiteFile, 'utf8'));
       } catch (err) {
-        console.error(`Suite tidak bisa dibaca: ${err.message}`);
+        console.error(`Suite could not be read: ${err.message}`);
         process.exitCode = 1;
         return;
       }
@@ -32,7 +32,7 @@ async function main() {
       cases: suite,
     });
     if (!result.ok) {
-      console.error(result.error || 'Benchmark gagal.');
+      console.error(result.error || 'Benchmark failed.');
       process.exitCode = 1;
       return;
     }

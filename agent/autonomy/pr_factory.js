@@ -15,17 +15,17 @@ function preview(options = {}) {
     suggestedTitle: changes.total
       ? `chore: ${changes.files.slice(0, 2).map((file) => file.path).join(', ')}${changes.total > 2 ? ' +' + (changes.total - 2) : ''}`
       : '',
-    suggestedBody: changes.stat || 'Tidak ada perubahan.',
+    suggestedBody: changes.stat || 'No perubahan.',
   };
 }
 
 async function run(options = {}) {
   if (!options.yes) {
-    return { ok: false, error: 'PR factory butuh konfirmasi. Jalankan /pr-factory --yes.', preview: preview(options) };
+    return { ok: false, error: 'PR factory requires konfirmasi. Run /pr-factory --yes.', preview: preview(options) };
   }
   const info = git.changes(options);
   if (!info.ok) return info;
-  if (!info.total) return { ok: false, error: 'Tidak ada perubahan untuk dijadikan PR.' };
+  if (!info.total) return { ok: false, error: 'No perubahan for dijadikan PR.' };
   let branch = info.branch;
   const base = options.base || 'main';
   if (branch === base || branch === 'master') {

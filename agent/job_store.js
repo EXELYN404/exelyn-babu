@@ -155,10 +155,10 @@ function update(jobId, patch = {}) {
 
 function transition(jobId, state, patch = {}) {
   const current = get(jobId);
-  if (!current) return { ok: false, error: 'Job tidak ditemukan.' };
-  if (!STATES.has(state)) return { ok: false, error: `State tidak dikenal: ${state}` };
+  if (!current) return { ok: false, error: 'job not found.' };
+  if (!STATES.has(state)) return { ok: false, error: `state unknown: ${state}` };
   if (current.state !== state && !(TRANSITIONS[current.state] || []).includes(state)) {
-    return { ok: false, error: `Transisi ${current.state} -> ${state} tidak diizinkan.` };
+    return { ok: false, error: `Transisi ${current.state} -> ${state} not allowed.` };
   }
   const job = update(jobId, { ...patch, state });
   logEvent(jobId, { type: 'state', state, previous: current.state });
@@ -168,14 +168,14 @@ function transition(jobId, state, patch = {}) {
 function claim(jobId, owner = `${process.pid}`, ttlMs = 60000) {
   return withLock(() => {
     const job = get(jobId);
-    if (!job) return { ok: false, error: 'Job tidak ditemukan.' };
-    if (job.state !== 'queued' && job.state !== 'failed') return { ok: false, error: `Job tidak bisa diambil dari state ${job.state}.` };
-    if (job.lease && job.lease.expiresAt > Date.now()) return { ok: false, error: 'Job masih dipegang worker lain.' };
+    if (!job) return { ok: false, error: 'job not found.' };
+    if (job.state !== 'queued' && job.state !== 'failed') return { ok: false, error: `job cannot diambil from state ${job.state}.` };
+    if (job.lease && job.lease.expiresAt > Date.now()) return { ok: false, error: 'job still dipegang worker lain.' };
     const ready = (job.deps || []).every((dep) => {
       const item = get(dep);
       return item && item.state === 'done';
     });
-    if (!ready) return { ok: false, error: 'Dependency belum selesai.' };
+    if (!ready) return { ok: false, error: 'dependency not complete.' };
     const next = {
       ...job,
       state: 'running',
@@ -192,13 +192,13 @@ function claim(jobId, owner = `${process.pid}`, ttlMs = 60000) {
 
 function heartbeat(jobId, owner, ttlMs = 60000) {
   const job = get(jobId);
-  if (!job || !job.lease || job.lease.owner !== owner) return { ok: false, error: 'Lease bukan milik worker ini.' };
+  if (!job || !job.lease || job.lease.owner !== owner) return { ok: false, error: 'the lease does not belong to this worker.' };
   return { ok: true, job: update(jobId, { lease: { ...job.lease, heartbeatAt: Date.now(), expiresAt: Date.now() + ttlMs } }) };
 }
 
 function release(jobId, owner, state = 'queued', patch = {}) {
   const job = get(jobId);
-  if (!job || !job.lease || job.lease.owner !== owner) return { ok: false, error: 'Lease bukan milik worker ini.' };
+  if (!job || !job.lease || job.lease.owner !== owner) return { ok: false, error: 'the lease does not belong to this worker.' };
   const result = transition(jobId, state, { ...patch, lease: null });
   logEvent(jobId, { type: 'released', owner, state });
   return result;
@@ -210,9 +210,9 @@ function cancel(jobId, reason = 'cancelled') {
 
 function steer(jobId, message) {
   const text = String(message || '').trim();
-  if (!text) return { ok: false, error: 'Steering kosong.' };
+  if (!text) return { ok: false, error: 'Steering is empty.' };
   const job = get(jobId);
-  if (!job) return { ok: false, error: 'Job tidak ditemukan.' };
+  if (!job) return { ok: false, error: 'job not found.' };
   const steering = [...(job.steering || []), { id: id('steer'), text, at: now(), consumed: false }];
   update(jobId, { steering });
   logEvent(jobId, { type: 'steer', text: text.slice(0, 500) });
@@ -265,7 +265,7 @@ function recover(options = {}) {
     const next = job.attempts >= job.maxAttempts ? 'failed' : 'queued';
     const result = transition(job.id, next, {
       lease: null,
-      error: job.attempts >= job.maxAttempts ? 'Lease kedaluwarsa; batas attempt tercapai.' : 'Lease kedaluwarsa; dikembalikan ke antrean.',
+      error: job.attempts >= job.maxAttempts ? 'lease expired; limit attempt tercapai.' : 'lease expired; dikembalikan to queue.',
     });
     if (result.ok) recovered.push(result.job);
   }

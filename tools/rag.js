@@ -7,7 +7,7 @@ const { similarity } = require('../utils/memory_engine');
 const RAG_FILE = path.resolve(__dirname, '../memory/knowledge.json');
 const CHUNK_SIZE = 500; // karakter per chunk
 
-// ─── Baca file ────────────────────────────────────────────────────────
+// ─── Read file ────────────────────────────────────────────────────────
 async function readDocument(filePath) {
   const ext = path.extname(filePath).toLowerCase();
   const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -17,7 +17,7 @@ async function readDocument(filePath) {
     abs = path.resolve(process.env.HOME || '.', filePath);
 
   if (!fs.existsSync(abs))
-    return { ok: false, error: `File tidak ditemukan: ${filePath}` };
+    return { ok: false, error: `File not found: ${filePath}` };
 
   try {
     if (ext === '.pdf') {
@@ -51,7 +51,7 @@ function chunkText(text, size = CHUNK_SIZE) {
   return chunks;
 }
 
-// ─── Simpan dokumen ke knowledge base ────────────────────────────────
+// ─── Save a document to the knowledge base ────────────────────────────
 async function ingestDocument(filePath, label = '') {
   const result = await readDocument(filePath);
   if (!result.ok) return result;
@@ -60,7 +60,7 @@ async function ingestDocument(filePath, label = '') {
   const existing = loadKnowledge();
   const docLabel = label || path.basename(filePath);
 
-  // Hapus chunk lama dari dokumen yang sama
+  // Remove old chunks from the same document
   const filtered = existing.filter((c) => c.source !== docLabel);
 
   const newChunks = chunks.map((text, i) => ({
@@ -86,7 +86,7 @@ function loadKnowledge() {
   }
 }
 
-// ─── Cari chunk yang relevan ──────────────────────────────────────────
+// ─── Find relevant chunks ─────────────────────────────────────────────
 function retrieve(query, maxChunks = 3) {
   const knowledge = loadKnowledge();
   if (knowledge.length === 0) return [];
@@ -98,7 +98,7 @@ function retrieve(query, maxChunks = 3) {
     .slice(0, maxChunks);
 }
 
-// ─── Format untuk prompt ──────────────────────────────────────────────
+// ─── Format for the prompt ────────────────────────────────────────────
 function formatContext(chunks) {
   if (chunks.length === 0) return '';
   return chunks.map((c) => `[${c.source}]\n${c.text}`).join('\n\n---\n\n');

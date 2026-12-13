@@ -40,9 +40,9 @@ function getGreeting() {
     online = require('./provider/router').hasAnyProvider();
   } catch {}
   if (!online) {
-    return 'Belum ada provider key. Ketik setup untuk wizard, lalu jalankan exelyn-babu lagi.';
+    return 'No provider key is set. Run setup for the wizard, then start exelyn-babu again.';
   }
-  return 'Exelyn Babu siap. Ketik task, atau /help untuk perintah.';
+  return 'Exelyn Babu is ready. Type a task, or /help for commands.';
 }
 
 function printBanner() {
@@ -64,15 +64,15 @@ function printBanner() {
   for (const line of banner) console.log(line);
   console.log(`
 ${c.bold}  Status   :${c.reset} ${online ? `${c.green}ONLINE${c.reset}` : `${c.yellow}OFFLINE${c.reset}`}
-${c.bold}  Mode     :${c.reset} Plain CLI (TUI tersedia di terminal interaktif)
+${c.bold}  Mode     :${c.reset} Plain CLI (TUI available in an interactive terminal)
 ${c.bold}  Provider :${c.reset} ${provider}
-${c.bold}  Setup    :${c.reset} ${online ? `${c.green}READY${c.reset}` : `${c.yellow}exelyn-babu --plain${c.reset} lalu ketik ${c.cyan}setup${c.reset}`}
+${c.bold}  Setup    :${c.reset} ${online ? `${c.green}READY${c.reset}` : `${c.yellow}exelyn-babu --plain${c.reset} then type ${c.cyan}setup${c.reset}`}
 ${c.bold}  Memory   :${c.reset} ${c.green}ACTIVE${c.reset}
 ${c.dim}----------------------------------------
   Tips:
-  • Ketik apa saja untuk mulai
-  • Ketik "help" untuk lihat commands
-  • Ketik "exit" untuk keluar
+  • Type anything to start
+  • Type "help" to see commands
+  • Type "exit" to quit
 ----------------------------------------${c.reset}
 `);
 }
@@ -138,7 +138,7 @@ function startLoader() {
   process.stdout.write('\n');
   loaderInterval = setInterval(() => {
     process.stdout.write(
-      `\r${c.dim}${frames[loaderIdx++ % frames.length]} ${AGENT_NAME} lagi mikir...${c.reset}`
+      `\r${c.dim}${frames[loaderIdx++ % frames.length]} ${AGENT_NAME} is thinking...${c.reset}`
     );
   }, 100);
 }
@@ -155,27 +155,27 @@ async function handleCommand(input) {
   if (cmd === '/mode coding') {
     process.env.ENABLE_TRADING_AGENT = 'false';
     try { require('./extensions/trading_agent').unload(); } catch {}
-    agentSay('Mode CODING aktif.');
+    agentSay('Mode CODING active.');
     return true;
   }
   if (cmd === '/mode trading' || cmd === '/trading' || cmd.startsWith('/trading ')) {
-    agentSay('Fitur trading sudah dihapus dari Exelyn.');
+    agentSay('The trading feature has been removed from Exelyn.');
     return true;
   }
   if (cmd === 'help') {
     console.log(`\n${c.bold}Commands:${c.reset}
-  help      — tampilkan pesan ini
-  setup     — buka wizard provider/API key
-  status    — status task & memory
-  clear     — bersihkan layar
-  exit/quit — keluar
-  update    — cek & pasang update
-  pelajari <file> — masukkan dokumen ke RAG
-  task      — lihat task queue
-  daemon start|stop|status — kontrol daemon
-  stats     — statistik agent
+  help      — show this message
+  setup     — open the provider/API key wizard
+  status    — task & memory status
+  clear     — clear the screen
+  exit/quit — quit
+  update    — check for and install updates
+  learn <file> — add a document to RAG
+  task      — view the task queue
+  daemon start|stop|status — control the daemon
+  stats     — agent statistics
 
-${c.dim}Tip: jalankan tanpa --plain di terminal interaktif untuk membuka TUI penuh.${c.reset}
+${c.dim}Tip: run without --plain in an interactive terminal to open the full TUI.${c.reset}
 `);
     return true;
   }
@@ -185,7 +185,7 @@ ${c.dim}Tip: jalankan tanpa --plain di terminal interaktif untuk membuka TUI pen
       stdio: 'inherit',
       cwd: __dirname,
     });
-    console.log(`${c.green}Setup selesai. Jalankan exelyn-babu lagi.${c.reset}`);
+    console.log(`${c.green}Setup complete. Start exelyn-babu again.${c.reset}`);
     process.exit(result.status == null ? 0 : result.status);
   }
 
@@ -204,10 +204,10 @@ ${c.dim}Tip: jalankan tanpa --plain di terminal interaktif untuk membuka TUI pen
       .then((result) => {
         if (result.ok) {
           agentSay(
-            `oke, gue udah baca "${result.source}" — ${result.chunks} bagian tersimpan. Sekarang lo bisa tanya soal isi file itu!`
+            `ok, I read "${result.source}" — ${result.chunks} sections stored. You can now ask about that file!`
           );
         } else {
-          agentSay(`gagal baca file: ${result.error}`);
+          agentSay(`failed to read file: ${result.error}`);
         }
       })
       .catch((e) => agentSay(`error: ${e.message}`));
@@ -217,7 +217,7 @@ ${c.dim}Tip: jalankan tanpa --plain di terminal interaktif untuk membuka TUI pen
     const queue = require('./utils/task_queue');
     const tasks = queue.load();
     if (tasks.length === 0) {
-      agentSay('Tidak ada task di queue.');
+      agentSay('No task in queue.');
     } else {
       const list = tasks
         .map(
@@ -235,10 +235,10 @@ ${c.dim}Tip: jalankan tanpa --plain di terminal interaktif untuk membuka TUI pen
     exec(
       `nohup node ${require('path').resolve(__dirname, 'daemon.js')} > daemon.log 2>&1 &`,
       (err) => {
-        if (err) agentSay('Gagal start daemon: ' + err.message);
+        if (err) agentSay('failed start daemon: ' + err.message);
         else
           agentSay(
-            'Daemon started! Exelyn Babu sekarang jalan di background.\nCek progress dengan ketik "task"'
+            'Daemon started! Exelyn Babu is now running in the background.\nCheck progress by typing "task"'
           );
       }
     );
@@ -256,10 +256,10 @@ ${c.dim}Tip: jalankan tanpa --plain di terminal interaktif untuk membuka TUI pen
         fs.unlinkSync(pidFile);
         agentSay('Daemon stopped.');
       } catch {
-        agentSay('Daemon tidak berjalan.');
+        agentSay('Daemon is not running.');
       }
     } else {
-      agentSay('Daemon tidak berjalan.');
+      agentSay('Daemon is not running.');
     }
     return true;
   }
@@ -272,12 +272,12 @@ ${c.dim}Tip: jalankan tanpa --plain di terminal interaktif untuk membuka TUI pen
       const pid = fs.readFileSync(pidFile, 'utf8').trim();
       try {
         process.kill(parseInt(pid), 0);
-        agentSay(`Daemon aktif (PID: ${pid})`);
+        agentSay(`Daemon active (PID: ${pid})`);
       } catch {
-        agentSay('Daemon tidak berjalan.');
+        agentSay('Daemon is not running.');
       }
     } else {
-      agentSay('Daemon tidak berjalan.');
+      agentSay('Daemon is not running.');
     }
     return true;
   }
@@ -286,7 +286,7 @@ ${c.dim}Tip: jalankan tanpa --plain di terminal interaktif untuk membuka TUI pen
     const logger = require('./utils/logger');
     const s = logger.getStats();
     agentSay(
-      `Stats:\n  Uptime     : ${s.uptime}\n  Requests   : ${s.requests}\n  Chat       : ${s.chatCount || 0}\n  Build      : ${s.buildCount || 0}\n  Research   : ${s.reactCount || 0}\n  Errors     : ${s.errors}\n  Log file   : ${logger.LOG_FILE}`
+      `Stats:\n  uptime     : ${s.uptime}\n  Requests   : ${s.requests}\n  Chat       : ${s.chatCount || 0}\n  Build      : ${s.buildCount || 0}\n  Research   : ${s.reactCount || 0}\n  Errors     : ${s.errors}\n  log file   : ${logger.LOG_FILE}`
     );
     return true;
   }
@@ -295,12 +295,12 @@ ${c.dim}Tip: jalankan tanpa --plain di terminal interaktif untuk membuka TUI pen
     try {
       const state = require('./utils/state').getCurrent();
       const mem = require('./utils/memory_engine').loadMemory();
-      console.log(`\n${c.bold}── Status ───────────────${c.reset}
+      console.log(`\n${c.bold}── status ───────────────${c.reset}
 Task   : ${state?.status || 'none'} | ${state?.type || 'none'}
 Memory : short:${mem.short.length} long:${mem.long.length} skills:${mem.skills.length}
 Tone   : ${mem.profile?.tone || 'santai'}\n`);
     } catch {
-      agentSay('status belum tersedia.');
+      agentSay('status is not available yet.');
     }
     return true;
   }
@@ -313,11 +313,11 @@ async function checkUpdateOnStartup() {
     const result = updater.checkForUpdates();
     if (result.updateAvailable) {
       console.log(`${c.yellow}╔══════════════════════════════════════════════╗${c.reset}`);
-      console.log(`${c.yellow}║  UPDATE TERSEDIA                             ║${c.reset}`);
-      console.log(`${c.yellow}║  Local : ${result.local.padEnd(36)}║${c.reset}`);
-      console.log(`${c.yellow}║  Remote: ${result.remote.padEnd(36)}║${c.reset}`);
+      console.log(`${c.yellow}║  update available                             ║${c.reset}`);
+      console.log(`${c.yellow}║  local : ${result.local.padEnd(36)}║${c.reset}`);
+      console.log(`${c.yellow}║  remote: ${result.remote.padEnd(36)}║${c.reset}`);
       console.log(`${c.yellow}╚══════════════════════════════════════════════╝${c.reset}`);
-      console.log(`${c.dim}  Ketik "update" untuk update otomatis${c.reset}\n`);
+      console.log(`${c.dim}  Type "update" for automatic updates${c.reset}\n`);
     }
   } catch {}
 }
@@ -336,31 +336,31 @@ async function plainMain() {
   };
   const requiredKey = keyMap[provider];
   if (requiredKey && !process.env[requiredKey]) {
-    console.warn(`${c.yellow}${requiredKey} belum di-set di .env${c.reset}\n`);
+    console.warn(`${c.yellow}${requiredKey} is not set in .env${c.reset}\n`);
   }
 
   if (process.env.TELEGRAM_GATEWAY === 'true' && process.env.TELEGRAM_BOT_TOKEN) {
     try {
       require('./gateway/telegram');
     } catch (err) {
-      console.warn('[gateway] Telegram gagal start: ' + redactSecrets(err.message));
+      console.warn('[gateway] Telegram failed to start: ' + redactSecrets(err.message));
     }
   }
   if (process.env.WA_GATEWAY === 'true') {
     try {
       require('./gateway/whatsapp');
     } catch (err) {
-      console.warn('[gateway] WhatsApp gagal start: ' + redactSecrets(err.message));
+      console.warn('[gateway] WhatsApp failed to start: ' + redactSecrets(err.message));
     }
   }
 
   try {
     const auto = require('./agent/autonomy').start();
     if (auto.ok && auto.features?.length) {
-      console.log(`${c.green}[autonomy] aktif: ${auto.features.join(', ')}${c.reset}`);
+      console.log(`${c.green}[autonomy] active: ${auto.features.join(', ')}${c.reset}`);
     }
   } catch (err) {
-    console.warn('[autonomy] gagal start: ' + redactSecrets(err.message));
+    console.warn('[autonomy] failed to start: ' + redactSecrets(err.message));
   }
 
   let orchestrator;
@@ -416,7 +416,7 @@ async function plainMain() {
           }
           const isi = await fileTool.read(abs);
           if (isi) agentSay('=== ' + fname + ' ===\n' + isi);
-          else agentSay('File tidak ditemukan: ' + fname);
+          else agentSay('File not found: ' + fname);
         }
         prompt();
         return;
@@ -425,19 +425,19 @@ async function plainMain() {
       let result;
       try {
         if (input.trim().toLowerCase() === 'update') {
-          console.log(`${c.yellow}[UPDATE] Mengecek update...${c.reset}`);
+          console.log(`${c.yellow}[update] Mengecek update...${c.reset}`);
           const updater = require('./core/babu_update');
           const check = updater.checkForUpdates();
           if (!check.updateAvailable) {
-            console.log(`${c.green}Exelyn Babu sudah versi terbaru!${c.reset}\n`);
+            console.log(`${c.green}Exelyn Babu is already up to date!${c.reset}\n`);
           } else {
-            console.log(`${c.yellow}[UPDATE] Update ditemukan, mengunduh...${c.reset}`);
+            console.log(`${c.yellow}[update] update found, mengunduh...${c.reset}`);
             const updateResult = updater.applyUpdate();
             if (updateResult.success) {
-              console.log(`${c.green}Update berhasil ke ${updateResult.version}!${c.reset}`);
-              console.log(`${c.dim}Restart Exelyn Babu untuk pakai versi terbaru.${c.reset}\n`);
+              console.log(`${c.green}update succeeded to ${updateResult.version}!${c.reset}`);
+              console.log(`${c.dim}Restart Exelyn Babu to use the new version.${c.reset}\n`);
             } else {
-              console.log(`${c.red}Update gagal: ${updateResult.error}${c.reset}\n`);
+              console.log(`${c.red}update failed: ${updateResult.error}${c.reset}\n`);
             }
           }
           prompt();
@@ -448,7 +448,7 @@ async function plainMain() {
         result = await orchestrator.run(input, { tradingMode: false });
       } catch (err) {
         stopLoader();
-        agentSay(`Agent error: ${redactSecrets(err.message)}`);
+        agentSay(`agent error: ${redactSecrets(err.message)}`);
         console.error('[main] EXCEPTION:', redactSecrets(err.stack));
         prompt();
         return;
@@ -465,7 +465,7 @@ async function plainMain() {
           })
         );
       if (!result.success) {
-        agentSay(`Agent error: ${redactSecrets(result.error || 'Task gagal dijalankan.')}`);
+        agentSay(`Agent error: ${redactSecrets(result.error || 'Task failed to run.')}`);
         if (result.clarification) agentSay(result.clarification);
         if (debugEnabled()) console.log(`${c.dim}(${result.error})${c.reset}`);
       } else {
@@ -481,12 +481,12 @@ async function plainMain() {
         }
         const cleaned = String(result.output || '').trim();
         if (!cleaned) {
-          agentSay('Agent tidak menghasilkan jawaban.');
+          agentSay('agent produced no answer.');
         } else {
           printOutput(cleaned);
         }
         if (Array.isArray(result.savedFiles) && result.savedFiles.length) {
-          agentSay(`File tersimpan:\n${result.savedFiles.map((file) => `  ${file}`).join('\n')}`);
+          agentSay(`File saved:\n${result.savedFiles.map((file) => `  ${file}`).join('\n')}`);
         }
       }
 
@@ -502,32 +502,32 @@ function printHelp() {
 EXELYN BABU — terminal intelligence
 
 Usage:
-  node main.js              Buka TUI (default di terminal interaktif)
-  node main.js run "task"    Mode headless (CI/automation), NDJSON dengan --json
-  node main.js acp           Jalankan agent sebagai ACP server (stdio)
-  node main.js serve         Jalankan server remote (HTTP + NDJSON stream)
-  node main.js share <id>    Cetak URL share trace sesi
-  node main.js trace [list|show <id>]  Lihat trace agent
-  node main.js eval <id>    Ringkas kualitas trace
-  node main.js eval --from-trace <id>   Buat regression case dari trace
-  node main.js eval --run <id>          Jalankan regression case
-  node main.js attach <id> [--url URL]  Attach ke session daemon
-  node main.js approval <id> approve|reject  Selesaikan approval remote
-  node main.js replay <id>  Replay event trace
+  node main.js              Open the TUI (default in an interactive terminal)
+  node main.js run "task"    Headless mode (CI/automation), NDJSON with --json
+  node main.js acp           Run the agent as an ACP server (stdio)
+  node main.js serve         Run the remote server (HTTP + NDJSON stream)
+  node main.js share <id>    Print the session trace share URL
+  node main.js trace [list|show <id>]  View agent traces
+  node main.js eval <id>    Summarize trace quality
+  node main.js eval --from-trace <id>   Create a regression case from a trace
+  node main.js eval --run <id>          Run the regression case
+  node main.js attach <id> [--url URL]  Attach to a daemon session
+  node main.js approval <id> approve|reject  Resolve a remote approval
+  node main.js replay <id>  Replay trace events
   node main.js capabilities [stats|search <q>|profile <name>]
-  node main.js toolsearch <q>  Cari tool dari katalog kapabilitas
-  node main.js --mode coding   Kembali ke Agentic Coding murni
-  node main.js --plain      Mode CLI sederhana (legacy)
-  node main.js --setup      Buka setup di TUI (default)
-  node main.js --project <id>  Pakai project multi-folder tertentu
-  node main.js --resume      Lanjutkan sesi TUI terakhir (default: sesi baru)
-  node main.js --check      Cek semua modul bisa dimuat
-  node main.js --version    Tampilkan versi
-  node main.js --help       Tampilkan bantuan ini
+  node main.js toolsearch <q>  Search the capability catalog for a tool
+  node main.js --mode coding   Return to pure Agentic Coding
+  node main.js --plain      Simple CLI mode (legacy)
+  node main.js --setup      Open setup in the TUI (default)
+  node main.js --project <id>  Use a specific multi-folder project
+  node main.js --resume      Resume the last TUI session (default: new session)
+  node main.js --check      Check that all modules load
+  node main.js --version    Show the version
+  node main.js --help       Show this help
 
 TUI:
   Ctrl+K palette · Ctrl+L clear · Ctrl+T chat/crew · Ctrl+C exit
-  /help untuk semua perintah, /crew untuk tim multi-agent.
+  /help for all commands, /crew for the multi-agent team.
 `);
 }
 
@@ -572,7 +572,7 @@ async function attachSession(args = []) {
     const response = await fetch(`${base}/api/daemon/sessions/${encodeURIComponent(id)}`, { headers });
     const state = await response.json();
     if (!response.ok) {
-      console.error(state.error || 'Session tidak ditemukan.');
+      console.error(state.error || 'session not found.');
       process.exit(1);
     }
     status = state.status;
@@ -594,7 +594,7 @@ async function bootstrap() {
     return index >= 0 ? String(args[index + 1] || '').toLowerCase() : '';
   })();
   if (args.includes('--trading') || args.includes('--enable-trading') || agentArg === 'trading') {
-    console.log('Fitur trading sudah dihapus dari Exelyn.');
+    console.log('The trading feature has been removed from Exelyn.');
     process.exit(0);
   }
   if (agentArg === 'coding') process.env.ENABLE_TRADING_AGENT = 'false';
@@ -623,7 +623,7 @@ async function bootstrap() {
     const trace = require('./agent/trace');
     if (args[1] === 'list' || !args[1]) {
       const rows = trace.list(50);
-      console.log(rows.length ? rows.map((row) => `${row.id} · ${(row.size / 1024).toFixed(1)}KB · ${new Date(row.updatedAt).toISOString()}`).join('\n') : 'Belum ada trace.');
+      console.log(rows.length ? rows.map((row) => `${row.id} · ${(row.size / 1024).toFixed(1)}KB · ${new Date(row.updatedAt).toISOString()}`).join('\n') : 'No trace.');
       return;
     }
     if (args[1] === 'show' && args[2]) {
@@ -715,7 +715,7 @@ async function bootstrap() {
     return;
   }
   if (args.includes('--setup-trading') || args.includes('--trading-setup')) {
-    console.log('Fitur trading sudah dihapus dari Exelyn.');
+    console.log('The trading feature has been removed from Exelyn.');
     return;
   }
 
@@ -761,7 +761,7 @@ async function bootstrap() {
     const app = await require('./tui').launch({ resume });
     if (!app) await plainMain();
   } catch (err) {
-    console.error(`${c.red}[TUI] gagal start: ${redactSecrets(err.message)}${c.reset}`);
+    console.error(`${c.red}[TUI] failed to start: ${redactSecrets(err.message)}${c.reset}`);
     await plainMain();
   }
 }

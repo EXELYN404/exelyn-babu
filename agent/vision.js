@@ -25,10 +25,10 @@ function info(file) {
   };
 }
 
-async function analyze(file, prompt = 'Jelaskan isi gambar ini secara detail. Jika ini screenshot UI, sebutkan elemen, error, dan saran perbaikan.') {
+async function analyze(file, prompt = 'Jelaskan fill image this by detail. if this screenshot UI, sebutkan element, error, and saran perbaikan.') {
   const meta = info(file);
-  if (!meta.supported) throw new Error(`Format gambar tidak didukung: ${meta.name}`);
-  if (meta.size > 12 * 1024 * 1024) throw new Error(`Gambar terlalu besar (${meta.size} byte, maks 12MB).`);
+  if (!meta.supported) throw new Error(`unsupported image format: ${meta.name}`);
+  if (meta.size > 12 * 1024 * 1024) throw new Error(`image terlalu large (${meta.size} byte, maks 12MB).`);
   const data = fs.readFileSync(meta.path).toString('base64');
   const router = require('../provider/router');
   const response = await router.chat([
@@ -53,7 +53,7 @@ function format(result) {
     `image: ${result.path}`,
     `mime: ${result.mime} · size: ${result.size} byte${result.model ? ` · model: ${result.model}` : ''}`,
     '',
-    result.text || '(model tidak mengembalikan teks)',
+    result.text || '(model returned no text)',
   ].join('\n');
 }
 

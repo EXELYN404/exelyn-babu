@@ -31,7 +31,7 @@ test('project without arguments opens an action menu', async () => {
   await run(app, 'project');
   assert.equal(app.captured.kind, 'items');
   assert.equal(app.captured.title, 'Projects');
-  assert.ok(app.captured.items.some((item) => item.label === 'Pilih project aktif'));
+  assert.ok(app.captured.items.some((item) => item.label === 'Select active project'));
 });
 
 test('entity commands without arguments open pickers', async () => {
@@ -39,7 +39,7 @@ test('entity commands without arguments open pickers', async () => {
   await run(app, 'kanban');
   assert.equal(app.captured.kind, 'items');
   assert.equal(app.captured.title, 'Kanban');
-  assert.ok(app.captured.items.some((item) => item.label === 'Tambah card'));
+  assert.ok(app.captured.items.some((item) => item.label === 'Add card'));
 });
 
 test('provider without arguments opens provider actions', async () => {
@@ -47,7 +47,7 @@ test('provider without arguments opens provider actions', async () => {
   await run(app, 'provider');
   assert.equal(app.captured.kind, 'actions');
   assert.equal(app.captured.title, 'Provider Hub');
-  assert.ok(app.captured.items.some((item) => item.label === 'Daftar provider'));
+  assert.ok(app.captured.items.some((item) => item.label === 'List providers'));
 });
 
 test('benchmark without arguments opens a menu without requiring an id', async () => {
@@ -55,7 +55,7 @@ test('benchmark without arguments opens a menu without requiring an id', async (
   await run(app, 'benchmark');
   assert.equal(app.captured.kind, 'items');
   assert.equal(app.captured.title, 'Benchmark');
-  assert.ok(app.captured.items.some((item) => item.label === 'Jalankan benchmark'));
+  assert.ok(app.captured.items.some((item) => item.label === 'Run benchmark'));
 });
 
 test('command palette uses arrow-navigable groups instead of typed filtering', () => {

@@ -155,7 +155,7 @@ function search(query, options = {}) {
 }
 
 function format(result) {
-  if (!result || !result.results || !result.results.length) return 'Tidak ada sesi yang cocok.';
+  if (!result || !result.results || !result.results.length) return 'No sesi that cocok.';
   return result.results.map((item, index) => `${offsetLabel(result, index)} ${item.title} · ${item.role}: ${item.snippet}`).join('\n');
 }
 
@@ -206,7 +206,7 @@ function sessionFile(id) {
 
 function digest(id) {
   const session = readJson(sessionFile(id), null);
-  if (!session || !Array.isArray(session.messages)) return { ok: false, error: `Sesi tidak ditemukan: ${id}` };
+  if (!session || !Array.isArray(session.messages)) return { ok: false, error: `Sesi not found: ${id}` };
   const messages = session.messages;
   const user = messages.filter((message) => message.role === 'user').map((message) => String(message.content || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
   const assistant = messages.filter((message) => message.role === 'assistant' && !message.streaming).map((message) => String(message.content || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
@@ -236,27 +236,27 @@ function resumePrompt(id) {
   const item = digest(id);
   if (!item.ok) return item;
   const lines = [
-    `Lanjutkan sesi "${item.title}" (${item.id}).`,
-    item.lastUser ? `Permintaan terakhir: ${item.lastUser}` : '',
-    item.lastAssistant ? `Jawaban terakhir: ${item.lastAssistant.slice(0, 1200)}` : '',
-    item.goals.length ? `Tujuan sebelumnya:\n${item.goals.map((goal) => `- ${goal.slice(0, 300)}`).join('\n')}` : '',
-    item.files.length ? `File terkait: ${item.files.join(', ')}` : '',
-    'Jangan mengulang pekerjaan yang sudah selesai. Periksa status terbaru sebelum melanjutkan.',
+    `Continue session "${item.title}" (${item.id}).`,
+    item.lastUser ? `Last request: ${item.lastUser}` : '',
+    item.lastAssistant ? `Last answer: ${item.lastAssistant.slice(0, 1200)}` : '',
+    item.goals.length ? `Previous goals:\n${item.goals.map((goal) => `- ${goal.slice(0, 300)}`).join('\n')}` : '',
+    item.files.length ? `Related files: ${item.files.join(', ')}` : '',
+    'Do not repeat completed work. Check the latest status before continuing.',
   ].filter(Boolean);
   return { ok: true, ...item, prompt: lines.join('\n\n') };
 }
 
 function formatDigest(item) {
-  if (!item || item.ok === false) return item?.error || 'Sesi tidak ditemukan.';
+  if (!item || item.ok === false) return item?.error || 'Session not found.';
   return [
-    `Sesi    ${item.title} (${item.id})`,
-    `Update  ${item.updatedAt || item.createdAt || '-'}`,
-    `Pesan   ${item.messageCount}`,
-    item.lastUser ? `Terakhir user: ${item.lastUser.slice(0, 300)}` : '',
-    item.lastAssistant ? `Terakhir agent: ${item.lastAssistant.slice(0, 500)}` : '',
-    item.goals.length ? `Tujuan:\n${item.goals.map((goal) => `- ${goal.slice(0, 240)}`).join('\n')}` : '',
-    item.files.length ? `File: ${item.files.join(', ')}` : '',
-    item.tools.length ? `Tool: ${item.tools.join(', ')}` : '',
+    `Session ${item.title} (${item.id})`,
+    `update  ${item.updatedAt || item.createdAt || '-'}`,
+    `messages  ${item.messageCount}`,
+    item.lastUser ? `Last user: ${item.lastUser.slice(0, 300)}` : '',
+    item.lastAssistant ? `Last agent: ${item.lastAssistant.slice(0, 500)}` : '',
+    item.goals.length ? `Goals:\n${item.goals.map((goal) => `- ${goal.slice(0, 240)}`).join('\n')}` : '',
+    item.files.length ? `Files: ${item.files.join(', ')}` : '',
+    item.tools.length ? `tools: ${item.tools.join(', ')}` : '',
   ].filter(Boolean).join('\n');
 }
 

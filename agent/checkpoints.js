@@ -53,10 +53,10 @@ function list(limit = 20) {
 
 function restore(id) {
   const entry = readIndex().find((item) => item.id === id);
-  if (!entry) return { ok: false, error: `Checkpoint ${id} tidak ditemukan.` };
+  if (!entry) return { ok: false, error: `checkpoint ${id} not found.` };
   if (entry.existed) {
     if (!entry.backup || !fs.existsSync(entry.backup)) {
-      return { ok: false, error: 'File backup checkpoint hilang.' };
+      return { ok: false, error: 'File backup checkpoint missing.' };
     }
     fs.mkdirSync(path.dirname(entry.path), { recursive: true });
     fs.copyFileSync(entry.backup, entry.path);
@@ -75,7 +75,7 @@ function latest() {
 function undoPath(filePath, options = {}) {
   const absolute = path.resolve(filePath);
   const items = readIndex().filter((item) => item.path === absolute && !item.undoneAt && !String(item.label || '').startsWith('redo '));
-  if (!items.length) return { ok: false, error: `Tidak ada checkpoint untuk ${absolute}.` };
+  if (!items.length) return { ok: false, error: `No checkpoint for ${absolute}.` };
   const target = items[items.length - 1];
   const redo = create(absolute, `redo undo ${path.basename(absolute)}`, { turnId: options.turnId });
   const result = restore(target.id);
@@ -105,7 +105,7 @@ function lastTurn() {
 
 function restoreTurn(turnId) {
   const items = listTurn(turnId);
-  if (!items.length) return { ok: false, error: `Turn ${turnId} tidak punya checkpoint.` };
+  if (!items.length) return { ok: false, error: `turn ${turnId} has no checkpoint.` };
   const restored = [];
   for (const item of items.slice().reverse()) {
     const result = restore(item.id);
@@ -131,7 +131,7 @@ function writeRedo(items) {
 
 function undoTurn(turnId) {
   const items = listTurn(turnId);
-  if (!items.length) return { ok: false, error: `Turn ${turnId} tidak punya checkpoint.` };
+  if (!items.length) return { ok: false, error: `turn ${turnId} has no checkpoint.` };
   const redoId = `redo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const redoItems = [];
   const seen = new Set();
@@ -153,7 +153,7 @@ function redoBatch(id) {
   const batch = id
     ? batches.find((item) => item.id === id)
     : batches[batches.length - 1];
-  if (!batch) return { ok: false, error: 'Tidak ada redo yang tersedia.' };
+  if (!batch) return { ok: false, error: 'No redo that available.' };
   const restored = [];
   const errors = [];
   for (const checkpointId of (batch.items || []).slice().reverse()) {
@@ -162,7 +162,7 @@ function redoBatch(id) {
     else errors.push(result.error);
   }
   if (!restored.length) {
-    return { ok: false, error: errors[0] || 'Redo gagal.' };
+    return { ok: false, error: errors[0] || 'Redo failed.' };
   }
   writeRedo(batches.filter((item) => item.id !== batch.id));
   return { ok: true, redoId: batch.id, turnId: batch.turnId, restored: Array.from(new Set(restored)) };

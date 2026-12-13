@@ -89,7 +89,7 @@ function get(name, ctx = {}) {
 }
 
 function format(agent) {
-  if (!agent) return 'Agent tidak ditemukan.';
+  if (!agent) return 'Agent not found.';
   return [
     `@${agent.name}${agent.description ? ` · ${agent.description}` : ''}`,
     agent.model ? `model: ${agent.model}` : '',

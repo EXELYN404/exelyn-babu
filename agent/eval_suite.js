@@ -13,7 +13,7 @@ function ensure() {
 
 function fromTrace(traceId, options = {}) {
   const events = trace.read(traceId, 20000);
-  if (!events.length) return { ok: false, error: `Trace tidak ditemukan: ${traceId}` };
+  if (!events.length) return { ok: false, error: `trace not found: ${traceId}` };
   const start = events.find((event) => event.type === 'start') || {};
   const final = events.slice().reverse().find((event) => event.type === 'final') || {};
   const tools = Array.from(new Set(events
@@ -58,7 +58,7 @@ function load(id) {
 
 async function run(id, options = {}) {
   const testCase = typeof id === 'string' ? load(id) : id;
-  if (!testCase) return { ok: false, error: `Eval tidak ditemukan: ${id}` };
+  if (!testCase) return { ok: false, error: `Eval not found: ${id}` };
   const runner = options.runner || ((input, ctx) => require('../orchestrator').run(input, ctx));
   const startedAt = Date.now();
   let result;

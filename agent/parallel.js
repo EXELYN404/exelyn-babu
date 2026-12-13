@@ -182,7 +182,7 @@ async function runTasks(tasks, ctx = {}) {
             merged.push(item.index + 1);
           }
         } catch (applyError) {
-          item.error = `merge gagal: ${applyError.message}`;
+          item.error = `merge failed: ${applyError.message}`;
         }
       }
     }

@@ -44,7 +44,7 @@ function requestRaw(target, options = {}) {
   const url = target.startsWith('http') ? new URL(target) : new URL(`${API}${target}`);
   const headers = {
     Accept: 'application/vnd.github+json',
-    'User-Agent': USER_AGENT,
+    'User-agent': USER_AGENT,
     'X-GitHub-Api-Version': '2022-11-28',
     ...(token() ? { Authorization: `Bearer ${token()}` } : {}),
     ...(options.headers || {}),
@@ -92,14 +92,14 @@ async function request(target, options = {}) {
   try {
     return result.text ? JSON.parse(result.text) : null;
   } catch {
-    throw new Error(`GitHub mengembalikan JSON tidak valid: ${result.text.slice(0, 200)}`);
+    throw new Error(`GitHub mengembalikan JSON invalid: ${result.text.slice(0, 200)}`);
   }
 }
 
 function ensureRepo(cwd) {
   const info = repo(cwd);
   if (!info) {
-    const error = new Error('Remote GitHub tidak ditemukan. Jalankan dari repo GitHub atau set origin.');
+    const error = new Error('remote GitHub not found. Run from repo GitHub or set origin.');
     error.code = 'NO_GITHUB_REMOTE';
     throw error;
   }

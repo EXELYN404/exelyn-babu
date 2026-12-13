@@ -91,7 +91,7 @@ test('budget governor stops on tokens, commands, and wall time', () => {
   const start = Date.now();
   while (Date.now() - start < 5) {}
   assert.equal(timed.check().stopped, true);
-  assert.match(timed.check().reason, /Waktu budget/);
+  assert.match(timed.check().reason, /Time budget/);
 });
 
 test('impact runner selects only tests related to changed files', () => {

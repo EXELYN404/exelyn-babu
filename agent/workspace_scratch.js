@@ -41,7 +41,7 @@ function writeManifest(dir, manifest) {
 function safeRel(rel) {
   const value = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '');
   const parts = value.split('/').filter(Boolean);
-  if (!parts.length || parts.some((part) => part === '.' || part === '..')) throw new Error('path scratch tidak valid.');
+  if (!parts.length || parts.some((part) => part === '.' || part === '..')) throw new Error('path scratch invalid.');
   return parts.join('/');
 }
 
@@ -66,14 +66,14 @@ function run(turnId, workspace, rel, args = [], options = {}) {
   const dir = dirFor(turnId, workspace);
   const relative = safeRel(rel);
   const script = path.join(dir, ...relative.split('/'));
-  if (!fs.existsSync(script)) return Promise.reject(new Error(`Scratch script tidak ditemukan: ${relative}`));
+  if (!fs.existsSync(script)) return Promise.reject(new Error(`Scratch script not found: ${relative}`));
   const ext = path.extname(script).toLowerCase();
   const command = options.command || (ext === '.js' ? process.execPath : ext === '.py' ? 'python3' : ext === '.sh' ? 'bash' : process.execPath);
   const argv = Array.isArray(args) ? args.map(String) : [];
   const workspaceRoot = workspace ? path.resolve(workspace) : ROOT;
   const cwd = options.cwd ? path.resolve(options.cwd) : dir;
   if (cwd !== workspaceRoot && !cwd.startsWith(`${workspaceRoot}${path.sep}`) && !cwd.startsWith(`${dir}${path.sep}`) && cwd !== dir) {
-    return Promise.reject(new Error('cwd scratch harus di dalam workspace.'));
+    return Promise.reject(new Error('cwd scratch must inside workspace.'));
   }
   return new Promise((resolve) => {
     const child = spawn(command, [script, ...argv], {

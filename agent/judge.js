@@ -100,7 +100,7 @@ async function evaluate(state, answer, ctx = {}) {
     return {
       ok: false,
       verdict: 'fail',
-      reason: 'New project request has no newly created files; existing workspace files are not the deliverable.',
+      reason: 'new project request has no newly created files; existing workspace files are not the deliverable.',
       missing: ['create new project files under the target', 'run verification after the last change'],
     };
   }
@@ -116,7 +116,7 @@ async function evaluate(state, answer, ctx = {}) {
     });
     raw = await Promise.race([
       provider.call(prompt, {
-        systemPrompt: 'You are a critical judge. Reply with valid JSON only. Do not praise. Do not invent evidence.',
+        systemPrompt: 'You are a critical judge. reply with valid JSON only. Do not praise. Do not invent evidence.',
         model: judgeModel(),
         role: 'checker',
         provider: process.env.EXELYN_JUDGE_PROVIDER || undefined,

@@ -11,7 +11,7 @@ async function fetchRaw(url) {
     const lib     = url.startsWith('https') ? https : http;
     const options = {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; ai-agent-cli/1.0)',
+        'User-agent': 'Mozilla/5.0 (compatible; ai-agent-cli/1.0)',
         'Accept'    : 'text/html,application/xhtml+xml',
       },
     };
@@ -38,12 +38,12 @@ async function fetch(url) {
     const html = await fetchRaw(url);
     const root = parse(html);
 
-    // Hapus elemen tidak perlu
+    // Remove unnecessary elements
     for (const tag of ['script', 'style', 'nav', 'footer', 'header', 'iframe', 'noscript']) {
       root.querySelectorAll(tag).forEach(el => el.remove());
     }
 
-    // Ambil teks bersih
+    // Extract clean text
     const text = root.text
       .replace(/\s+/g, ' ')
       .replace(/\n{3,}/g, '\n\n')

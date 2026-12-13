@@ -3,13 +3,13 @@
 const fs = require('fs');
 const path = require('path');
 
-// Root yang boleh diakses — home Termux
+// Allowed root — Termux home
 const ALLOWED_ROOT = process.env.HOME || '/data/data/com.termux/files/home';
 
 function safePath(inputPath) {
   const resolved = path.resolve(inputPath);
   if (!resolved.startsWith(ALLOWED_ROOT)) {
-    throw new Error(`Path tidak diizinkan: ${inputPath}`);
+    throw new Error(`path not allowed: ${inputPath}`);
   }
   return resolved;
 }
@@ -17,7 +17,7 @@ function safePath(inputPath) {
 // List isi folder
 function listDir(dirPath) {
   const safe = safePath(dirPath);
-  if (!fs.existsSync(safe)) return { error: `Folder tidak ada: ${dirPath}` };
+  if (!fs.existsSync(safe)) return { error: `folder none: ${dirPath}` };
 
   const items = fs.readdirSync(safe, { withFileTypes: true });
   return items.map((item) => ({
@@ -27,16 +27,16 @@ function listDir(dirPath) {
   }));
 }
 
-// Baca file
+// Read file
 function readFile(filePath) {
   const safe = safePath(filePath);
-  if (!fs.existsSync(safe)) return { error: `File tidak ada: ${filePath}` };
+  if (!fs.existsSync(safe)) return { error: `File not found: ${filePath}` };
   const stat = fs.statSync(safe);
-  if (stat.size > 100 * 1024) return { error: 'File terlalu besar (>100KB)' };
+  if (stat.size > 100 * 1024) return { error: 'File is too large (>100KB)' };
   return { content: fs.readFileSync(safe, 'utf8') };
 }
 
-// Tulis/edit file
+// Write/edit file
 function writeFile(filePath, content) {
   const safe = safePath(filePath);
   const dir = path.dirname(safe);
@@ -48,12 +48,12 @@ function writeFile(filePath, content) {
 // Hapus file
 function deleteFile(filePath) {
   const safe = safePath(filePath);
-  if (!fs.existsSync(safe)) return { error: 'File tidak ada' };
+  if (!fs.existsSync(safe)) return { error: 'File not found' };
   fs.unlinkSync(safe);
   return { ok: true };
 }
 
-// Cari file berdasarkan nama
+// Find files by name
 function findFiles(dirPath, pattern) {
   const safe = safePath(dirPath);
   const results = [];

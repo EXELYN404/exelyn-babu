@@ -54,7 +54,7 @@ function choose(input, options = {}) {
     baseModel,
     tier,
     pricePer1k: price(model),
-    reason: tier === 'small' ? 'task kecil' : tier === 'large' ? 'task besar' : 'task standar',
+    reason: tier === 'small' ? 'task small' : tier === 'large' ? 'task large' : 'task standar',
   };
 }
 

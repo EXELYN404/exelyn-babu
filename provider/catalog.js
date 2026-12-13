@@ -284,7 +284,7 @@ function requestJson(url, headers = {}) {
           return;
         }
         if (body.trim() === 'OK') {
-          reject(new Error('GitHub Models telah dihentikan. Katalog tidak lagi tersedia.'));
+          reject(new Error('GitHub Models has been retired. The catalog is no longer available.'));
           return;
         }
         try {
@@ -314,7 +314,7 @@ async function fetchModels(provider, apiKey, options = {}) {
   } else if (name === 'openrouter') {
     const headers = {
       'HTTP-Referer': 'https://github.com/exelyn-babu',
-      'X-Title': 'Exelyn Agent',
+      'X-Title': 'Exelyn agent',
     };
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
     const json = await requestJson('https://openrouter.ai/api/v1/models', headers);
@@ -357,7 +357,7 @@ async function fetchModels(provider, apiKey, options = {}) {
     models = (json.data || []).map(normalizeHuggingface);
   } else if (name === 'custom') {
     const base = String(options.baseUrl || process.env.EXELYN_CUSTOM_BASE_URL || '').replace(/\/$/, '');
-    if (!base) throw new Error('EXELYN_CUSTOM_BASE_URL belum di-set.');
+    if (!base) throw new Error('EXELYN_CUSTOM_BASE_URL not yet in-set.');
     const headers = {};
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
     const json = await requestJson(`${base}/models`, headers);

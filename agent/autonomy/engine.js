@@ -21,6 +21,7 @@ function start(options = {}) {
   if (config.delegation) delegation.startWorker(options.delegationOptions || {});
   if (config.kanban) kanban.startWorker(options.kanbanOptions || {});
   if (config.scheduler) scheduler.start({ intervalMs: options.schedulerIntervalMs });
+  try { require('../night_shift').start({ intervalMs: options.nightShiftIntervalMs, workspace: options.workspace }); } catch {}
   jobs.recover({ prune: 1000 });
   kanban.recover();
   started = true;
@@ -32,6 +33,7 @@ function stop() {
   delegation.stopWorker();
   kanban.stopWorker();
   scheduler.stop();
+  try { require('../night_shift').stop(); } catch {}
   started = false;
   return { ok: true };
 }
@@ -82,13 +84,13 @@ function transcript(jobId, limit = 100) {
 function format(statusValue = status()) {
   const s = statusValue;
   return [
-    `Autonomy engine : ${s.started ? 'AKTIF' : 'SIAP'}`,
-    `Job             : ${s.jobs.total} total · ${Object.entries(s.jobs.counts).map(([key, value]) => `${key} ${value}`).join(' · ') || 'kosong'}`,
-    `Delegation      : ${s.delegation.running} berjalan · worker ${s.delegation.worker ? 'aktif' : 'off'}`,
+    `Autonomy engine : ${s.started ? 'ACTIVE' : 'READY'}`,
+    `job             : ${s.jobs.total} total · ${Object.entries(s.jobs.counts).map(([key, value]) => `${key} ${value}`).join(' · ') || 'empty'}`,
+    `Delegation      : ${s.delegation.running} running · worker ${s.delegation.worker ? 'on' : 'off'}`,
     `Kanban          : ${s.kanban.total} card · ${Object.entries(s.kanban.columns).map(([key, value]) => `${key} ${value}`).join(' · ')}`,
-    `Scheduler       : ${s.scheduler.started ? 'aktif' : 'off'} · ${s.scheduler.jobs} jadwal`,
-    `Goal            : ${s.goal?.status || 'tidak ada'}`,
-    `Loop            : ${s.loops?.status || 'tidak ada'}`,
+    `Scheduler       : ${s.scheduler.started ? 'on' : 'off'} · ${s.scheduler.jobs} schedules`,
+    `Goal            : ${s.goal?.status || 'none'}`,
+    `Loop            : ${s.loops?.status || 'none'}`,
   ].join('\n');
 }
 

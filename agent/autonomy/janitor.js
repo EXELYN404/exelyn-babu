@@ -97,7 +97,7 @@ async function audit(cwd) {
       counts,
     };
   } catch {
-    return { ok: false, error: result.stderr || 'npm audit tidak mengembalikan JSON' };
+    return { ok: false, error: result.stderr || 'npm audit did not return JSON' };
   }
 }
 
@@ -134,7 +134,7 @@ async function runJanitor(options = {}) {
     if (fixed.length) actions.push(`trim whitespace: ${fixed.length} file`);
   }
   const issues = [];
-  if (large.length) issues.push(`${large.length} file besar`);
+  if (large.length) issues.push(`${large.length} file large`);
   if (secrets.length) issues.push(`${secrets.length} indikasi secret`);
   if (branches.length) issues.push(`${branches.length} branch stale`);
   if (vulnerabilities?.total) issues.push(`${vulnerabilities.total} vulnerability`);
@@ -144,11 +144,11 @@ async function runJanitor(options = {}) {
     status,
     summary: issues.length ? issues.join(' · ') : `Workspace bersih (${files.length} file dipindai).`,
     detail: [
-      large.length ? `File besar:\n${large.slice(0, 10).map((item) => `- ${path.relative(cwd, item.file)} (${(item.size / 1024 / 1024).toFixed(1)} MB)`).join('\n')}` : '',
+      large.length ? `File large:\n${large.slice(0, 10).map((item) => `- ${path.relative(cwd, item.file)} (${(item.size / 1024 / 1024).toFixed(1)} MB)`).join('\n')}` : '',
       secrets.length ? `Indikasi secret:\n${secrets.slice(0, 10).map((item) => `- ${path.relative(cwd, item.file)} [${item.kind}]`).join('\n')}` : '',
-      branches.length ? `Branch stale: ${branches.join(', ')}` : '',
-      todos.length ? `TODO/FIXME teratas:\n${todos.slice(0, 5).map((item) => `- ${path.relative(cwd, item.file)} (${item.count})`).join('\n')}` : '',
-      vulnerabilities?.ok ? `Audit: ${JSON.stringify(vulnerabilities.counts)}` : vulnerabilities ? `Audit error: ${vulnerabilities.error}` : '',
+      branches.length ? `branch stale: ${branches.join(', ')}` : '',
+      todos.length ? `todo/FIXME teratas:\n${todos.slice(0, 5).map((item) => `- ${path.relative(cwd, item.file)} (${item.count})`).join('\n')}` : '',
+      vulnerabilities?.ok ? `audit: ${JSON.stringify(vulnerabilities.counts)}` : vulnerabilities ? `audit error: ${vulnerabilities.error}` : '',
     ].filter(Boolean).join('\n\n'),
     actions,
     files: [...large, ...secrets].map((item) => path.relative(cwd, item.file)),

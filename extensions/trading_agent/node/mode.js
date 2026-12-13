@@ -82,7 +82,7 @@ function setForChat(chatId, enabled) {
 function setExecutionMode(mode, options = {}) {
   const requested = String(mode || '').trim().toLowerCase();
   if (!['analysis', 'live'].includes(requested)) {
-    return { ok: false, error: 'Mode harus analysis atau live.' };
+    return { ok: false, error: 'Mode must be analysis or live.' };
   }
   if (requested === 'live' && options.confirm !== true) {
     return {

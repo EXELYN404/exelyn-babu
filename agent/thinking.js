@@ -18,14 +18,14 @@ const PHASES = {
   'web-new': [
     { id: 'scaffold', label: 'Create the new web project structure' },
     { id: 'build', label: 'Build or change the UI' },
-    { id: 'audit', label: 'Audit source and anti-slop quality' },
+    { id: 'audit', label: 'audit source and anti-slop quality' },
     { id: 'verify', label: 'Verify render and accessibility' },
     { id: 'report', label: 'Report results and evidence' },
   ],
   'web-build': [
     { id: 'inspect', label: 'Inspect stack, entry points, tokens, and components' },
     { id: 'build', label: 'Build or change the UI' },
-    { id: 'audit', label: 'Audit source and anti-slop quality' },
+    { id: 'audit', label: 'audit source and anti-slop quality' },
     { id: 'verify', label: 'Verify render and accessibility' },
     { id: 'report', label: 'Report results and evidence' },
   ],
@@ -223,7 +223,7 @@ function reflect(state, ctx = {}, step = 0, trigger = '') {
   const failure = lastFailure(state);
   const mutation = ledger.lastMutation;
   const verification = ledger.lastVerification;
-  const lines = [`[PLAN REFLECTION step ${step}]`];
+  const lines = [`[plan REFLECTION step ${step}]`];
   lines.push(`Phase: ${current?.label || 'unknown'} (${current?.id || '-'})`);
   lines.push(`Evidence: ${ledger.entries.length} steps, ${mutation ? 'changes present' : 'no changes yet'}, ${verification ? `last verification ${verification.ok ? 'passed' : 'failed'}` : 'no verification yet'}.`);
   if (failure) {
@@ -239,7 +239,7 @@ function reflect(state, ctx = {}, step = 0, trigger = '') {
     else lines.push('Verification passed. Check the acceptance criteria, then answer final with evidence.');
   }
   if (plan.phases.every((phase) => phase.status === 'done')) {
-    lines.push('All main phases are complete. Answer final with a summary of results and real evidence.');
+    lines.push('All main phases are complete. answer final with a summary of results and real evidence.');
   } else if (!failure && !trigger) {
     lines.push(`Next step: finish the ${current?.label || 'active'} phase before moving on.`);
   }
@@ -278,7 +278,7 @@ function renderPlan(plan) {
     lines.push(`${index + 1}. [${mark}] ${phase.label}${phase.evidence ? ` (${phase.evidence} bukti)` : ''}`);
   });
   if (plan.notes?.length) {
-    lines.push('Plan notes:');
+    lines.push('plan notes:');
     for (const note of plan.notes.slice(0, 4)) lines.push(`- ${note}`);
   }
   return lines.join('\n');

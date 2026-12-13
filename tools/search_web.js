@@ -13,7 +13,7 @@ async function search(query, limit = 6) {
     const res = await axios.get('https://html.duckduckgo.com/html/', {
       params: { q: query },
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; ai-agent-cli/1.0)',
+        'User-agent': 'Mozilla/5.0 (compatible; ai-agent-cli/1.0)',
         Accept: 'text/html',
       },
       timeout: 10000,
@@ -57,9 +57,9 @@ async function search(query, limit = 6) {
   }
 }
 
-// Format untuk inject ke prompt
+// Format for injecting into the prompt
 function format(results) {
-  if (!results.length) return '(tidak ada hasil)';
+  if (!results.length) return '(none result)';
   return results
     .map((r, i) => `[${i + 1}] ${r.title}\n    URL: ${r.url}\n    ${r.snippet}`)
     .join('\n\n');

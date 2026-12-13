@@ -44,7 +44,7 @@ async function runWatchdog(options = {}) {
     return reports.make({
       feature: 'watchdog',
       status: 'skipped',
-      summary: 'Tidak ada perubahan git; watchdog tidak menjalankan test.',
+      summary: 'No git changes; the watchdog did not run tests.',
       files: [],
       durationMs: Date.now() - started,
     });
@@ -54,8 +54,8 @@ async function runWatchdog(options = {}) {
     return reports.make({
       feature: 'watchdog',
       status: 'skipped',
-      summary: 'Tidak ada script package.json yang cocok untuk watchdog.',
-      detail: `Script tersedia: ${Object.keys(scripts).join(', ') || '(kosong)'}`,
+      summary: 'No package.json script matches the watchdog configuration.',
+      detail: `Script available: ${Object.keys(scripts).join(', ') || '(empty)'}`,
       files: changes.files,
       durationMs: Date.now() - started,
     });
@@ -79,7 +79,7 @@ async function runWatchdog(options = {}) {
         repairs += 1;
         const snapshots = runner.snapshot([path.join(cwd, 'package.json'), path.join(cwd, 'package-lock.json')], `watchdog repair: ${repair.label}`);
         const fixed = await runner.run(repair.command, repair.args, { cwd, timeoutMs: 180000 });
-        actions.push(`${repair.label}: ${fixed.ok ? 'berhasil' : 'gagal'}`);
+        actions.push(`${repair.label}: ${fixed.ok ? 'succeeded' : 'failed'}`);
         if (!fixed.ok) runner.restore(snapshots);
         const retry = await runner.npm(['run', name, '--silent'], { cwd, timeoutMs: Number(config.timeoutMs) || 180000 });
         results.push({ name: `${name} (retry)`, ...retry, repaired: fixed.ok });
@@ -91,8 +91,8 @@ async function runWatchdog(options = {}) {
   const failed = results.filter((item) => !item.ok && !item.retry?.ok);
   const status = failed.length ? 'failed' : 'success';
   const summary = failed.length
-    ? `${failed.length} pemeriksaan gagal: ${failed.map((item) => item.name).join(', ')}`
-    : `Semua ${commands.length} pemeriksaan lolos${actions.length ? ` setelah ${actions.length} repair` : ''}.`;
+    ? `${failed.length} checks failed: ${failed.map((item) => item.name).join(', ')}`
+    : `all ${commands.length} checks passed${actions.length ? ` after ${actions.length} repairs` : ''}.`;
   return reports.make({
     feature: 'watchdog',
     status,

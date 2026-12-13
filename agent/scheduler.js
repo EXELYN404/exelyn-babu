@@ -110,7 +110,7 @@ function mark(job, result = null) {
 function update(id, patch = {}) {
   const jobs = load();
   const job = jobs.find((item) => item.id === id);
-  if (!job) return { ok: false, error: 'Jadwal tidak ditemukan.' };
+  if (!job) return { ok: false, error: 'schedule not found.' };
   Object.assign(job, patch);
   if (patch.enabled === true) job.nextRun = nextRun(job.schedule, Date.now());
   save(jobs);

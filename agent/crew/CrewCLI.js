@@ -44,7 +44,7 @@ function printHeader(taskDesc) {
   console.clear();
   console.log(`${CYAN}${BOLD}`);
   console.log('╔══════════════════════════════════════════════════════════╗');
-  console.log('║           EXELYN BABU — CREW LIVE SESSION               ║');
+  console.log('║           EXELYN BABU — CREW LIVE session               ║');
   console.log('╠══════════════════════════════════════════════════════════╣');
   console.log(`║  Task : ${taskDesc.slice(0, 49).padEnd(49)}║`);
   console.log('╚══════════════════════════════════════════════════════════╝');
@@ -85,7 +85,7 @@ function printMessage(msg) {
       totalSubtasks = parseInt(match[2]);
     }
   }
-  if (msg.message.includes('Subtask') && msg.message.includes('selesai')) {
+  if (msg.message.includes('Subtask') && msg.message.includes('completed')) {
     doneSubtasks++;
   }
 
@@ -114,7 +114,7 @@ async function main() {
   const key = keyMap[provider];
 
   if (key && !process.env[key]) {
-    console.error(`${RED}[ERROR] ${key} belum di-set di .env${RESET}`);
+    console.error(`${RED}[ERROR] ${key} is not set in .env${RESET}`);
     process.exit(1);
   }
 
@@ -123,12 +123,12 @@ async function main() {
   console.log('╔══════════════════════════════════════════════════════════╗');
   console.log('║             EXELYN BABU — CREW MODE                     ║');
   console.log('╠══════════════════════════════════════════════════════════╣');
-  console.log('║  Tim Agent:                                              ║');
+  console.log('║  Tim agent:                                              ║');
   console.log('║  👑 Project Manager  — Koordinator & decision maker      ║');
-  console.log('║  🏛️  Architect        — Rancang struktur teknis           ║');
-  console.log('║  🔍 Researcher       — Riset & best practices            ║');
-  console.log('║  ⚙️  Builder          — Tulis kode                        ║');
-  console.log('║  🔬 QA               — Review & quality control          ║');
+  console.log('║  🏛️  Architect        — Design technical structure         ║');
+  console.log('║  🔍 Researcher       — research & best practices            ║');
+  console.log('║  ⚙️  Builder          — Write code                        ║');
+  console.log('║  🔬 QA               — review & quality control          ║');
   console.log('╚══════════════════════════════════════════════════════════╝');
   console.log(`${RESET}`);
 
@@ -138,20 +138,20 @@ async function main() {
   });
 
   const taskDesc = await new Promise((resolve) => {
-    rl.question(`${CYAN}${BOLD}Masukkan task untuk tim: ${RESET}`, (answer) => {
+    rl.question(`${CYAN}${BOLD}Enter a task for the team: ${RESET}`, (answer) => {
       rl.close();
       resolve(answer.trim());
     });
   });
 
   if (!taskDesc) {
-    console.log(`${RED}Task tidak boleh kosong.${RESET}`);
+    console.log(`${RED}Task cannot be empty.${RESET}`);
     process.exit(0);
   }
 
   printHeader(taskDesc);
   startTime = Date.now();
-  console.log(`${DIM}Tim sedang bersiap...${RESET}\n`);
+  console.log(`${DIM}The team is getting ready...${RESET}\n`);
 
   const crew = createCrew(printMessage);
 
@@ -169,10 +169,10 @@ async function main() {
   if (finalResult.ok) {
     console.log(`\n${GREEN}${BOLD}${'═'.repeat(60)}${RESET}`);
     if (finalResult.approved) {
-      console.log(`${GREEN}${BOLD}  ✅ PROJECT SELESAI & APPROVED!${RESET}`);
+      console.log(`${GREEN}${BOLD}  ✅ PROJECT COMPLETED & APPROVED!${RESET}`);
     } else {
       console.log(
-        `${YELLOW}${BOLD}  ⚠️  PROJECT SELESAI (dengan catatan)${RESET}`
+        `${YELLOW}${BOLD}  ⚠️  PROJECT COMPLETED (with notes)${RESET}`
       );
     }
     if (finalResult.savedFiles?.length) {

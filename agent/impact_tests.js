@@ -159,7 +159,7 @@ function fallbackCommand(root) {
 function plan(ctx = {}) {
   const root = path.resolve(ctx.workspace || process.cwd());
   const changed = changedFiles({ ...ctx, workspace: root });
-  if (!changed.length) return { ok: true, root, changed, tests: [], command: '', reason: 'Tidak ada file berubah.' };
+  if (!changed.length) return { ok: true, root, changed, tests: [], command: '', reason: 'No file changed.' };
   const tests = allTests(root);
   const selected = transitive(changed, tests, root);
   const command = selected.length ? commandFor(selected, root) : fallbackCommand(root);
@@ -169,7 +169,7 @@ function plan(ctx = {}) {
     changed,
     tests: selected,
     command,
-    reason: selected.length ? `${selected.length} test terkait ${changed.length} file berubah.` : 'Tidak ada test terkait; jalankan suite penuh.',
+    reason: selected.length ? `${selected.length} test terkait ${changed.length} file berubah.` : 'No test terkait; run suite full.',
     fallback: !selected.length,
   };
 }
@@ -285,7 +285,7 @@ function last() {
 }
 
 function format(result) {
-  if (!result) return 'Belum ada impact test. Jalankan /tests run.';
+  if (!result) return 'No impact test. Run /tests run.';
   const lines = [
     `Impact tests: ${result.pass ? 'PASS' : 'FAIL'}${result.skipped ? ' (skip)' : ''}`,
     `changed: ${(result.changed || []).join(', ') || '-'}`,

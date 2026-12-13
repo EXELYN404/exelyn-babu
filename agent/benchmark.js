@@ -14,7 +14,7 @@ const BASELINE = path.join(DIR, 'baseline.json');
 const DEFAULT_CASES = [
   {
     id: 'smoke-reply',
-    prompt: 'Reply with exactly: PONG',
+    prompt: 'reply with exactly: PONG',
     expect: 'PONG',
     maxSteps: 1,
   },
@@ -102,7 +102,7 @@ function evaluateCase(testCase, result, durationMs) {
 
 async function run(options = {}) {
   const list = cases(options.cases || readJson(path.join(DIR, 'suite.json'), null));
-  if (!list.length) return { ok: false, error: 'Benchmark suite kosong.' };
+  if (!list.length) return { ok: false, error: 'Benchmark suite is empty.' };
   const runner = options.runner || (async (prompt, ctx) => {
     const orchestrator = require('../orchestrator');
     return orchestrator.run(prompt, ctx);
@@ -203,13 +203,13 @@ function load(idOrFile) {
 
 function saveBaseline(idOrFile) {
   const run = load(idOrFile);
-  if (!run) return { ok: false, error: 'Benchmark run tidak ditemukan.' };
+  if (!run) return { ok: false, error: 'Benchmark run not found.' };
   writeJson(BASELINE, run);
   return { ok: true, baseline: BASELINE, id: run.id };
 }
 
 function compare(base, current) {
-  if (!base || !current) return { ok: false, error: 'Baseline/current tidak ditemukan.' };
+  if (!base || !current) return { ok: false, error: 'Baseline/current not found.' };
   const delta = (key) => Number(current.summary?.[key] || 0) - Number(base.summary?.[key] || 0);
   return {
     ok: true,
@@ -227,7 +227,7 @@ function compare(base, current) {
 function gate(options = {}) {
   const base = options.baseline ? load(options.baseline) : readJson(BASELINE, null);
   const current = options.current ? load(options.current) : latest();
-  if (!current) return { ok: false, reasons: ['Belum ada hasil benchmark.'], current: null };
+  if (!current) return { ok: false, reasons: ['No result benchmark.'], current: null };
   const minPassRate = Number.isFinite(Number(options.minPassRate)) ? Number(options.minPassRate) : 1;
   const maxAvgMs = Number(options.maxAvgMs) || Number(process.env.EXELYN_BENCH_MAX_AVG_MS) || 0;
   const maxTokens = Number(options.maxTokens) || Number(process.env.EXELYN_BENCH_MAX_TOKENS) || 0;
@@ -246,7 +246,7 @@ function gate(options = {}) {
       reasons.push(`tokens naik > ${maxRegressionPct}% baseline`);
     }
   } else if (options.requireBaseline) {
-    reasons.push('baseline belum ada');
+    reasons.push('baseline none yet');
   }
   return {
     ok: reasons.length === 0,
@@ -259,8 +259,8 @@ function gate(options = {}) {
 }
 
 function format(run) {
-  if (!run) return 'Belum ada benchmark.';
-  if (run.ok === false) return run.error || 'Benchmark gagal.';
+  if (!run) return 'No benchmark.';
+  if (run.ok === false) return run.error || 'Benchmark failed.';
   const lines = [
     `Benchmark ${run.id} · ${run.at}`,
     `pass ${run.summary.passed}/${run.summary.total} (${Math.round(run.summary.passRate * 100)}%) · avg ${run.summary.avgMs}ms · p95 ${run.summary.p95Ms}ms · tokens ${run.summary.tokens} · tok/s ${run.summary.tokensPerSecond} · tool ${Math.round((run.summary.toolAccuracy || 0) * 100)}%`,

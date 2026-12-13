@@ -4,7 +4,7 @@
 async function run(ctx) {
   const prevOutput = ctx.prev?.output || '';
 
-  // Langsung return ok tanpa format aneh
+  // Return ok immediately without unusual formatting
   return {
     ok: true,
     output: prevOutput,

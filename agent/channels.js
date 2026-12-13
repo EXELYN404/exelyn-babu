@@ -36,14 +36,14 @@ function webhook(channel) {
 
 async function send(channel, text) {
   const url = webhook(channel);
-  if (!url) throw new Error(`Webhook ${channel} belum di-set.`);
+  if (!url) throw new Error(`Webhook ${channel} not yet in-set.`);
   const key = String(channel || '').toLowerCase();
   const payload = key === 'slack'
     ? { text: String(text || '') }
     : { content: String(text || ''), text: String(text || '') };
   const result = await post(url, payload);
-  if (result.status < 200 || result.status >= 300) throw new Error(`Channel HTTP ${result.status}: ${result.body.slice(0, 200)}`);
-  return `Terkirim ke ${key} (${result.status})`;
+  if (result.status < 200 || result.status >= 300) throw new Error(`channel HTTP ${result.status}: ${result.body.slice(0, 200)}`);
+  return `Terkirim to ${key} (${result.status})`;
 }
 
 function parseIncoming(channel, payload = {}) {

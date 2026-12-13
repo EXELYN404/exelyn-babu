@@ -19,17 +19,17 @@ function evaluate(options = {}) {
   if (config.termux?.enabled && status.termux) {
     const battery = status.battery;
     if (battery && !battery.charging && battery.percentage < Number(config.termux.minBattery || 25)) {
-      reasons.push(`baterai ${battery.percentage}% < ${config.termux.minBattery}%`);
+      reasons.push(`battery ${battery.percentage}% < ${config.termux.minBattery}%`);
     }
     if (config.termux.requireCharging && battery && !battery.charging) {
-      reasons.push('butuh charger');
+      reasons.push('requires charger');
     }
     if (status.network?.metered && !config.termux.allowMetered) {
-      reasons.push('jaringan metered');
+      reasons.push('network metered');
     }
     const quiet = config.termux.quietHours;
     if (quiet && quiet.start != null && quiet.end != null && hourInRange(now.getHours(), Number(quiet.start), Number(quiet.end))) {
-      reasons.push('jam tenang');
+      reasons.push('hour tenang');
     }
   }
 

@@ -110,10 +110,10 @@ function setProvenance(key, actor) {
 
 function setFlag(key, flag, value) {
   const skill = skills.find(key);
-  if (!skill || skill.legacy) return { ok: false, error: `Skill tidak ditemukan: ${key}` };
+  if (!skill || skill.legacy) return { ok: false, error: `skill not found: ${key}` };
   ensure(skill);
   const allowed = ['pinned', 'locked', 'state'];
-  if (!allowed.includes(flag)) return { ok: false, error: `Flag tidak dikenal: ${flag}` };
+  if (!allowed.includes(flag)) return { ok: false, error: `Flag unknown: ${flag}` };
   return { ok: true, skill: skill.name, entry: update(skill.slug, { [flag]: value }) };
 }
 
@@ -194,7 +194,7 @@ function captureEntry(skill, existed = true) {
 function rollbackEntry(id) {
   const dir = backupRoot(id);
   const meta = readJson(path.join(dir, 'manifest.json'), null);
-  if (!meta || !meta.path) return { ok: false, error: 'Backup entry tidak ditemukan.' };
+  if (!meta || !meta.path) return { ok: false, error: 'Backup entry not found.' };
   const target = path.join(skills.DIR, ...String(meta.path).split('/').filter(Boolean));
   try {
     fs.rmSync(target, { recursive: true, force: true });
@@ -234,7 +234,7 @@ function manifestFor(skill) {
 
 function archive(key, reason = 'manual') {
   const skill = skills.find(key);
-  if (!skill || skill.legacy) return { ok: false, error: `Skill tidak ditemukan: ${key}` };
+  if (!skill || skill.legacy) return { ok: false, error: `skill not found: ${key}` };
   const before = manifestFor(skill);
   const source = path.dirname(skill.file);
   const target = path.join(ARCHIVE_DIR, skill.slug);
@@ -265,7 +265,7 @@ function listArchived() {
 function restore(key) {
   const slug = skills.slugify(key);
   const source = path.join(ARCHIVE_DIR, slug);
-  if (!fs.existsSync(source)) return { ok: false, error: `Skill arsip tidak ditemukan: ${key}` };
+  if (!fs.existsSync(source)) return { ok: false, error: `skill archive not found: ${key}` };
   const item = entry(slug);
   const relative = item && item.path ? item.path : slug;
   const target = path.join(skills.DIR, ...relative.split('/').filter(Boolean));
@@ -324,7 +324,7 @@ function listSnapshots() {
 function rollback(id) {
   const snapshots = listSnapshots();
   const target = id ? snapshots.find((item) => item.id === id) : snapshots[0];
-  if (!target || !fs.existsSync(target.file)) return { ok: false, error: 'Snapshot tidak ditemukan.' };
+  if (!target || !fs.existsSync(target.file)) return { ok: false, error: 'Snapshot not found.' };
   try {
     execFileSync('tar', ['-xzf', target.file, '-C', skills.DIR], { stdio: 'ignore' });
     skills.invalidateListCache();
@@ -390,11 +390,11 @@ function manage(args = {}, ctx = {}) {
     const action = String(op.action || '').toLowerCase();
     const skill = skills.find(op.name);
     if (skill && isLocked(skill.slug)) {
-      return { ok: false, error: `Skill ${skill.name} terkunci.` };
+      return { ok: false, error: `skill ${skill.name} terkunci.` };
     }
     if (skill && ['patch', 'edit'].includes(action) && !ctx.forceSkillWrite) {
       if (readSkills && !readSkills.has(skill.slug)) {
-        return { ok: false, error: `Read-before-write: panggil skill_view(${skill.slug}) sebelum ${action}.` };
+        return { ok: false, error: `Read-before-write: panggil skill_view(${skill.slug}) before ${action}.` };
       }
     }
     if (action === 'delete' && !ctx.allowDelete) {

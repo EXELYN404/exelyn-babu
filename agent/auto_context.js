@@ -22,10 +22,6 @@ const STOPWORDS = new Set([
   'anda', 'kita', 'bisa', 'tidak', 'jangan', 'agar', 'supaya', 'dalam', 'ke', 'di', 'per',
   'the', 'and', 'or', 'for', 'with', 'from', 'this', 'that', 'you', 'your', 'please',
   'tolong', 'buat', 'buatkan', 'bikin', 'bikinkan', 'ubah', 'tambah', 'perbaiki', 'fix',
-  'debug', 'error', 'bug', 'masalah', 'problem', 'code', 'kode', 'file', 'folder', 'repo',
-  'project', 'proyek', 'workspace', 'aplikasi', 'app', 'program', 'fitur', 'feature',
-  'apa', 'itu', 'adalah', 'jelaskan', 'bagaimana', 'kenapa', 'mengapa', 'which', 'what',
-  'isi', 'baca', 'lihat', 'cek', 'check', 'show', 'read',
 ]);
 
 const EXPLICIT_FILE = /(?:^|[\s(`'"])((?:[\w.-]+\/)*[\w.-]+\.(?:js|jsx|ts|tsx|mjs|cjs|py|go|rs|java|kt|c|h|cc|cpp|hpp|cs|php|rb|swift|lua|sh|md|json|ya?ml|toml|ini|cfg|conf|txt|html|css|scss|vue|svelte))\b/gi;
@@ -173,14 +169,14 @@ function buildBlock(entries, root, query, limits = {}) {
     if (!text) continue;
     const piece = snippet(text, query, Math.min(maxFileChars, maxChars - used));
     if (!piece.body.trim()) continue;
-    const block = `### ${entry.path} (baris ${piece.start}-${piece.end})\n\`\`\`${fenceFor(entry.path)}\n${piece.body}\n\`\`\``;
+    const block = `### ${entry.path} (lines ${piece.start}-${piece.end})\n\`\`\`${fenceFor(entry.path)}\n${piece.body}\n\`\`\``;
     blocks.push(block);
     used += block.length;
   }
   if (!blocks.length) return '';
   return [
-    '## AUTO CONTEXT (dipilih otomatis dari workspace)',
-    'File berikut relevan dengan permintaan. Gunakan sebagai titik awal; baca ulang dengan tool jika butuh bagian lain atau verifikasi terbaru.',
+    '## AUTO context (selected automatically from workspace)',
+    'The following files are relevant to the request. Use them as a starting point; read again with a tool if you need other sections or the latest verification.',
     ...blocks,
   ].join('\n\n');
 }
@@ -323,7 +319,7 @@ function workerContext(ctx = {}) {
 }
 
 function failWorker(error) {
-  const failure = error instanceof Error ? error : new Error(String(error || 'auto context worker gagal'));
+  const failure = error instanceof Error ? error : new Error(String(error || 'auto context worker failed'));
   for (const pending of workerPending.values()) {
     clearTimeout(pending.timer);
     pending.reject(failure);
@@ -343,7 +339,7 @@ function ensureWorker() {
     workerPending.delete(message.id);
     clearTimeout(pending.timer);
     if (message.ok) pending.resolve(message.result);
-    else pending.reject(new Error(message.error || 'auto context worker gagal'));
+    else pending.reject(new Error(message.error || 'auto context worker failed'));
     if (worker && !workerPending.size) worker.unref();
   });
   worker.on('error', (err) => {
@@ -352,7 +348,7 @@ function ensureWorker() {
   });
   worker.on('exit', (code) => {
     if (worker) worker = null;
-    if (code !== 0) failWorker(new Error(`auto context worker berhenti (${code})`));
+    if (code !== 0) failWorker(new Error(`auto context worker stop (${code})`));
   });
   return worker;
 }

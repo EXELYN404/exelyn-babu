@@ -120,7 +120,7 @@ function render(state, options = {}) {
   const lines = ['## WORKSPACE STATE'];
   lines.push(`Root: ${state.root}`);
   if (state.empty) {
-    lines.push('Status: EMPTY — no project files or folders exist in this root.');
+    lines.push('status: empty — no project files or folders exist in this root.');
     lines.push('This is not a tool error and not a reason to scan parent or global folders.');
     if (options.creationMode) {
       lines.push('Mode: NEW PROJECT.');

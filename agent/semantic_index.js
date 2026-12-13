@@ -296,7 +296,7 @@ function stats(ctx = {}) {
 }
 
 function format(result) {
-  if (!result?.results?.length) return 'Tidak ada hasil semantic.';
+  if (!result?.results?.length) return 'No result semantic.';
   return result.results.map((item) => `${item.file}:${item.start}-${item.end} (${item.score})\n${item.snippet}`).join('\n\n');
 }
 

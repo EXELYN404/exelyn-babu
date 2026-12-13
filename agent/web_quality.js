@@ -143,53 +143,53 @@ function scanFile(root, item, findings) {
   const markup = ['.html', '.htm', '.jsx', '.tsx', '.vue', '.svelte', '.astro', '.mdx'].includes(ext);
   const style = ['.css', '.scss', '.sass', '.less', '.vue', '.svelte', '.astro'].includes(ext);
 
-  addMatches(findings, file, text, /\bdangerouslySetInnerHTML\b|\bv-html\b|\.innerHTML\s*=|document\.write\s*\(/i, 'high', 'security', 'unsafe-html', 'HTML mentah tanpa sanitasi dapat menjadi XSS.');
-  addMatches(findings, file, text, /\beval\s*\(|new\s+Function\s*\(/i, 'high', 'security', 'dynamic-code', 'Evaluasi kode dinamis berisiko eksekusi arbitrer.');
-  addMatches(findings, file, text, /target\s*=\s*["']_blank["'](?![^>]*rel\s*=\s*["'][^"']*noopener)/i, 'medium', 'security', 'blank-noopener', 'Link target=_blank sebaiknya memakai rel="noopener noreferrer".');
-  addMatches(findings, file, text, /(?:href|src|action)\s*=\s*["']http:\/\//i, 'medium', 'security', 'insecure-url', 'Gunakan HTTPS untuk resource dan form.');
-  addMatches(findings, file, text, CLIENT_SECRET, 'high', 'security', 'client-secret', 'Nilai sensitif tidak boleh masuk bundle client.');
-  addMatches(findings, file, text, SECRET_VALUE, 'high', 'security', 'hardcoded-secret', 'Secret terlihat hardcoded di source frontend.');
-  addMatches(findings, file, text, /\blocalStorage\.(?:setItem|getItem)\s*\(\s*['"`](?:token|access_token|refresh_token|jwt|auth)['"`]/i, 'medium', 'security', 'token-storage', 'Token di localStorage rentan terhadap XSS; pertimbangkan cookie HttpOnly.');
+  addMatches(findings, file, text, /\bdangerouslySetInnerHTML\b|\bv-html\b|\.innerHTML\s*=|document\.write\s*\(/i, 'high', 'security', 'unsafe-html', 'Raw HTML without sanitization can become XSS.');
+  addMatches(findings, file, text, /\beval\s*\(|new\s+Function\s*\(/i, 'high', 'security', 'dynamic-code', 'Dynamic code evaluation risks arbitrary execution.');
+  addMatches(findings, file, text, /target\s*=\s*["']_blank["'](?![^>]*rel\s*=\s*["'][^"']*noopener)/i, 'medium', 'security', 'blank-noopener', 'links with target=_blank should use rel="noopener noreferrer".');
+  addMatches(findings, file, text, /(?:href|src|action)\s*=\s*["']http:\/\//i, 'medium', 'security', 'insecure-url', 'Use HTTPS for resources and forms.');
+  addMatches(findings, file, text, CLIENT_SECRET, 'high', 'security', 'client-secret', 'Sensitive values must not enter the client bundle.');
+  addMatches(findings, file, text, SECRET_VALUE, 'high', 'security', 'hardcoded-secret', 'A secret appears hardcoded in frontend source.');
+  addMatches(findings, file, text, /\blocalStorage\.(?:setItem|getItem)\s*\(\s*['"`](?:token|access_token|refresh_token|jwt|auth)['"`]/i, 'medium', 'security', 'token-storage', 'tokens in localStorage are vulnerable to XSS; consider HttpOnly cookies.');
 
   if (markup) {
-    addMatches(findings, file, text, /<img\b(?![^>]*\balt\s*=)[^>]*>/gi, 'high', 'accessibility', 'img-alt', 'Setiap <img> butuh alt yang bermakna (atau alt="" jika dekoratif).');
-    addMatches(findings, file, text, /<input\b(?![^>]*(?:aria-label|aria-labelledby|id\s*=\s*["'][^"']+["']))[^>]*>/gi, 'medium', 'accessibility', 'input-label', 'Input butuh label atau aria-label.');
-    addMatches(findings, file, text, /<button\b(?![^>]*(?:aria-label|aria-labelledby|title\s*=\s*["'][^"']+["']))[^>]*>\s*<\/button>/gi, 'high', 'accessibility', 'button-name', 'Tombol tanpa nama aksesibel tidak bisa dipakai screen reader.');
-    addMatches(findings, file, text, /<a\b(?![^>]*(?:aria-label|aria-labelledby|title\s*=\s*["'][^"']+["']))[^>]*>\s*<\/a>/gi, 'medium', 'accessibility', 'link-name', 'Link tanpa teks/nama aksesibel.');
-    addMatches(findings, file, text, /<html\b(?![^>]*\blang\s*=)[^>]*>/gi, 'medium', 'accessibility', 'html-lang', 'Dokumen HTML butuh atribut lang.');
-    addMatches(findings, file, text, /href\s*=\s*["']#["']/i, 'medium', 'ux', 'dead-link', 'Link mati (#) tidak melakukan apa pun.');
-    addMatches(findings, file, text, /onClick\s*=\s*\{\s*\(\s*\)\s*=>\s*\{\s*\}\s*\}/i, 'medium', 'ux', 'inert-handler', 'Handler kosong membuat kontrol terlihat aktif tetapi tidak bekerja.');
-    addMatches(findings, file, text, /\b(?:lorem ipsum|via\.placeholder|placehold\.co|placekitten|dummyimage)\b/i, 'high', 'anti-slop', 'placeholder-content', 'Placeholder/Lorem ipsum tidak boleh dikirim sebagai UI final.');
-    addMatches(findings, file, text, /(?:99\.9%|10x faster|50k\+|100k\+|trusted by \d)/i, 'low', 'anti-slop', 'vanity-metric', 'Metrik tanpa sumber terlihat seperti klaim marketing kosong.');
-    addMatches(findings, file, text, /(?:🚀|🔥|💡|📊|✅|⚡|🎯|💎|✨)/g, 'low', 'anti-slop', 'emoji-icon', 'Emoji sebagai ikon UI bukan ikon vektor yang konsisten.');
+    addMatches(findings, file, text, /<img\b(?![^>]*\balt\s*=)[^>]*>/gi, 'high', 'accessibility', 'img-alt', 'every <img> requires meaningful alt text (or alt="" if decorative).');
+    addMatches(findings, file, text, /<input\b(?![^>]*(?:aria-label|aria-labelledby|id\s*=\s*["'][^"']+["']))[^>]*>/gi, 'medium', 'accessibility', 'input-label', 'input requires label or aria-label.');
+    addMatches(findings, file, text, /<button\b(?![^>]*(?:aria-label|aria-labelledby|title\s*=\s*["'][^"']+["']))[^>]*>\s*<\/button>/gi, 'high', 'accessibility', 'button-name', 'a button without an accessible name cannot be used by a screen reader.');
+    addMatches(findings, file, text, /<a\b(?![^>]*(?:aria-label|aria-labelledby|title\s*=\s*["'][^"']+["']))[^>]*>\s*<\/a>/gi, 'medium', 'accessibility', 'link-name', 'link without text/accessible name.');
+    addMatches(findings, file, text, /<html\b(?![^>]*\blang\s*=)[^>]*>/gi, 'medium', 'accessibility', 'html-lang', 'the HTML document requires a lang attribute.');
+    addMatches(findings, file, text, /href\s*=\s*["']#["']/i, 'medium', 'ux', 'dead-link', 'Dead link (#) does nothing.');
+    addMatches(findings, file, text, /onClick\s*=\s*\{\s*\(\s*\)\s*=>\s*\{\s*\}\s*\}/i, 'medium', 'ux', 'inert-handler', 'An empty handler makes a visible control inactive.');
+    addMatches(findings, file, text, /\b(?:lorem ipsum|via\.placeholder|placehold\.co|placekitten|dummyimage)\b/i, 'high', 'anti-slop', 'placeholder-content', 'Placeholder or Lorem ipsum content must not be sent as final UI.');
+    addMatches(findings, file, text, /(?:99\.9%|10x faster|50k\+|100k\+|trusted by \d)/i, 'low', 'anti-slop', 'vanity-metric', 'Metrics without visible sources look like empty marketing claims.');
+    addMatches(findings, file, text, /(?:🚀|🔥|💡|📊|✅|⚡|🎯|💎|✨)/g, 'low', 'anti-slop', 'emoji-icon', 'Emoji as UI icons are not consistent vector icons.');
   }
 
   if (style || markup) {
-    addMatches(findings, file, text, /transition\s*:\s*all\b|transition-all\b/i, 'medium', 'anti-slop', 'transition-all', 'Hindari transition: all; animasikan properti yang spesifik.');
-    addMatches(findings, file, text, /outline\s*:\s*(?:none|0)\b/i, 'high', 'accessibility', 'focus-removed', 'Jangan menghapus outline tanpa pengganti :focus-visible.');
-    addMatches(findings, file, text, /overflow-x\s*:\s*hidden\b|100vw\b/i, 'medium', 'responsive', 'viewport-overflow', 'Gunakan overflow-x: clip dan hindari 100vw untuk mencegah overflow horizontal.');
-    addMatches(findings, file, text, /(?:from|via|to)-(?:purple|indigo|violet|fuchsia)-\d{3}|(?:#(?:8b5cf6|7c3aed|6366f1|4f46e5|a855f7|d946ef))/i, 'medium', 'anti-slop', 'purple-gradient', 'Gradient ungu/biru adalah default AI yang generik; pilih palet yang disengaja.');
-    addMatches(findings, file, text, /linear-gradient\s*\([^)]*(?:purple|indigo|violet|#8b5cf6|#6366f1)/i, 'medium', 'anti-slop', 'purple-gradient', 'Gradient dekoratif ungu/biru adalah salah satu tanda UI generik.');
-    addMatches(findings, file, text, /(?:border-radius|rounded)[^;\n]{0,40}(?:9999px|full)[^;\n]{0,40}(?:border-radius|rounded)/i, 'low', 'anti-slop', 'nested-radius', 'Radius bertumpuk tanpa perhitungan terlihat tidak disengaja.');
+    addMatches(findings, file, text, /transition\s*:\s*all\b|transition-all\b/i, 'medium', 'anti-slop', 'transition-all', 'Avoid transition: all; animate specific properties.');
+    addMatches(findings, file, text, /outline\s*:\s*(?:none|0)\b/i, 'high', 'accessibility', 'focus-removed', 'Do not remove outlines without a :focus-visible replacement.');
+    addMatches(findings, file, text, /overflow-x\s*:\s*hidden\b|100vw\b/i, 'medium', 'responsive', 'viewport-overflow', 'Use overflow-x: clip and avoid 100vw to prevent horizontal overflow.');
+    addMatches(findings, file, text, /(?:from|via|to)-(?:purple|indigo|violet|fuchsia)-\d{3}|(?:#(?:8b5cf6|7c3aed|6366f1|4f46e5|a855f7|d946ef))/i, 'medium', 'anti-slop', 'purple-gradient', 'Gradient ungu/biru is default AI that generik; select palet that disengaja.');
+    addMatches(findings, file, text, /linear-gradient\s*\([^)]*(?:purple|indigo|violet|#8b5cf6|#6366f1)/i, 'medium', 'anti-slop', 'purple-gradient', 'Gradient dekoratif ungu/biru is wrong satu tanda UI generik.');
+    addMatches(findings, file, text, /(?:border-radius|rounded)[^;\n]{0,40}(?:9999px|full)[^;\n]{0,40}(?:border-radius|rounded)/i, 'low', 'anti-slop', 'nested-radius', 'Nested radii without a visible calculation are unintentional.');
   }
 
   if (style && !/@media\b|@container\b/i.test(text) && /(?:width|padding|font-size)\s*:/i.test(text)) {
-    findings.push(finding(file, 1, 'low', 'responsive', 'no-responsive-rule', 'CSS tidak memiliki media/container query; verifikasi layout di 390 px.'));
+    findings.push(finding(file, 1, 'low', 'responsive', 'no-responsive-rule', 'CSS has no media or container query; verify the layout at 390 px.'));
   }
   if ((style || markup) && /(?:animation|transition)\s*:/i.test(text) && !/prefers-reduced-motion/i.test(text)) {
-    findings.push(finding(file, 1, 'medium', 'accessibility', 'no-reduced-motion', 'Animasi/transisi butuh fallback prefers-reduced-motion.'));
+    findings.push(finding(file, 1, 'medium', 'accessibility', 'no-reduced-motion', 'animation/transisi requires fallback prefers-reduced-motion.'));
   }
   if (markup && /<h[1-6]\b/i.test(text)) {
     const levels = [...text.matchAll(/<h([1-6])\b/gi)].map((match) => Number(match[1]));
     for (let index = 1; index < levels.length; index += 1) {
       if (levels[index] - levels[index - 1] > 1) {
-        findings.push(finding(file, lineAt(text, text.search(/<h[1-6]\b/i)), 'low', 'accessibility', 'heading-skip', `Heading melompat dari h${levels[index - 1]} ke h${levels[index]}.`));
+        findings.push(finding(file, lineAt(text, text.search(/<h[1-6]\b/i)), 'low', 'accessibility', 'heading-skip', `Heading jumps from h${levels[index - 1]} to h${levels[index]}.`));
         break;
       }
     }
   }
   if (markup && /<form\b/i.test(text) && !/(?:loading|submitting|disabled|error|invalid)/i.test(text)) {
-    findings.push(finding(file, 1, 'low', 'ux', 'form-states', 'Form belum menunjukkan state loading/error/disabled yang eksplisit.'));
+    findings.push(finding(file, 1, 'low', 'ux', 'form-states', 'Form not yet menunjukkan state loading/error/disabled that eksplisit.'));
   }
 }
 
@@ -236,11 +236,11 @@ function audit(root = ROOT, options = {}) {
 }
 
 function format(report) {
-  if (!report) return 'Web audit tidak tersedia.';
+  if (!report) return 'Web audit not available.';
   const lines = [
-    `WEB AUDIT  ${report.ok ? 'LULUS' : 'PERLU PERBAIKAN'} · skor ${report.score}/100`,
-    `Stack     ${report.stack.frameworks.length ? report.stack.frameworks.join(' · ') : 'tidak terdeteksi'} · ${report.files} file`,
-    `Ringkas   ${report.summary}`,
+    `WEB AUDIT  ${report.ok ? 'PASSED' : 'NEEDS WORK'} · score ${report.score}/100`,
+    `Stack     ${report.stack.frameworks.length ? report.stack.frameworks.join(' · ') : 'not detected'} · ${report.files} file`,
+    `Summary   ${report.summary}`,
   ];
   const groups = new Map();
   for (const item of report.findings || []) {
@@ -255,8 +255,8 @@ function format(report) {
       lines.push(`- ${item.file}:${item.line} [${item.rule}] ${item.message}${item.evidence ? ` (${item.evidence})` : ''}`);
     }
   }
-  if (!report.findings?.length) lines.push('', 'Tidak ada pola berisiko yang terdeteksi.');
-  lines.push('', 'Langkah berikut: perbaiki temuan high, verifikasi layout di 390/768/1440 px, lalu jalankan web_verify pada URL dev server jika tersedia.');
+  if (!report.findings?.length) lines.push('', 'No pola berisiko that terdeteksi.');
+  lines.push('', 'Next steps: fix high-severity findings, verify layout at 390/768/1440 px, then run web_verify on the dev-server URL if available.');
   return lines.join('\n');
 }
 
@@ -322,9 +322,9 @@ function contextBlock(root, input = '') {
   const routes = listRoutes(base);
   const components = componentFiles(base);
   const lines = [
-    '## WEB PROJECT CONTEXT',
-    `Task: ${String(input || '').replace(/\s+/g, ' ').trim().slice(0, 240) || '(tidak ada)'}`,
-    `Stack: ${stack.frameworks.length ? stack.frameworks.join(' · ') : 'belum terdeteksi'}${stack.hasPackage ? ` · ${stack.name}` : ''}`,
+    '## WEB PROJECT context',
+    `Task: ${String(input || '').replace(/\s+/g, ' ').trim().slice(0, 240) || '(none)'}`,
+    `Stack: ${stack.frameworks.length ? stack.frameworks.join(' · ') : 'not detected yet'}${stack.hasPackage ? ` · ${stack.name}` : ''}`,
   ];
   if (stack.scripts && Object.keys(stack.scripts).length) {
     lines.push(`Scripts: ${Object.entries(stack.scripts).slice(0, 8).map(([key, value]) => `${key}=${String(value).slice(0, 80)}`).join(' · ')}`);
@@ -341,8 +341,8 @@ function contextBlock(root, input = '') {
     } catch {}
   }
   if (tokens.length) lines.push(`Design tokens: ${[...new Set(tokens)].slice(0, 16).join('; ')}`);
-  if (!files.length) lines.push('Greenfield: belum ada entry file; tentukan stack dan design contract sebelum menulis.');
-  lines.push('Aturan: baca file entry/token/komponen di atas sebelum mengubah UI; jangan menebak struktur proyek.');
+  if (!files.length) lines.push('Greenfield: none yet entry file; tentukan stack and design contract before menulis.');
+  lines.push('Rules: read the entry/token/component files above before changing the UI; do not guess the project structure.');
   return { changed: true, text: lines.join('\n'), files, stack, routes, components };
 }
 
@@ -384,20 +384,20 @@ function browserFindings(url, viewport, data) {
   const findings = [];
   const add = (severity, category, rule, message, evidence = '') => findings.push(finding(url, 0, severity, category, rule, message, evidence));
   if (data.overflow > 2) add('high', 'responsive', 'horizontal-overflow', `Halaman overflow horizontal ${data.overflow}px di ${viewport.width}px.`);
-  if (data.missingAlt > 0) add('high', 'accessibility', 'img-alt', `${data.missingAlt} gambar tanpa alt di render.`);
-  if (data.unnamed > 0) add('high', 'accessibility', 'control-name', `${data.unnamed} kontrol tanpa nama aksesibel di render.`);
-  if (data.unlabeledInputs > 0) add('medium', 'accessibility', 'input-label', `${data.unlabeledInputs} input tanpa label di render.`);
+  if (data.missingAlt > 0) add('high', 'accessibility', 'img-alt', `${data.missingAlt} images without alt text in the render.`);
+  if (data.unnamed > 0) add('high', 'accessibility', 'control-name', `${data.unnamed} controls without accessible names in the render.`);
+  if (data.unlabeledInputs > 0) add('medium', 'accessibility', 'input-label', `${data.unlabeledInputs} inputs without labels in the render.`);
   if (data.tinyTargets > 0) add('medium', 'accessibility', 'target-size', `${data.tinyTargets} target sentuh di bawah 24px.`);
   if (data.lowContrast > 0) add('high', 'accessibility', 'contrast', `${data.lowContrast} elemen teks di bawah kontras 4.5:1.`);
-  if (data.noFocus > 0) add('medium', 'accessibility', 'focus-visible', `${data.noFocus} kontrol tanpa indikator fokus yang terlihat.`);
-  if (data.consoleErrors > 0) add('high', 'console', 'console-error', `${data.consoleErrors} error console saat halaman dimuat.`);
+  if (data.noFocus > 0) add('medium', 'accessibility', 'focus-visible', `${data.noFocus} controls without a visible focus indicator.`);
+  if (data.consoleErrors > 0) add('high', 'console', 'console-error', `${data.consoleErrors} console errors while the page loaded.`);
   return findings;
 }
 
 async function browserAuditInner(url, options = {}) {
   const browser = require('./browser');
   const target = String(url || '').trim();
-  if (!/^https?:\/\//i.test(target)) throw new Error('URL harus http/https.');
+  if (!/^https?:\/\//i.test(target)) throw new Error('URL must http/https.');
   const widths = Array.isArray(options.viewports) && options.viewports.length
     ? options.viewports.map((value) => Number(value)).filter((value) => value >= 240 && value <= 2560).slice(0, 5)
     : [390, 768, 1440];
@@ -522,7 +522,7 @@ async function browserAudit(url, options = {}) {
 }
 
 function formatBrowser(report) {
-  if (!report) return 'Web verify tidak tersedia.';
+  if (!report) return 'Web verify not available.';
   const lines = [
     `WEB VERIFY  ${report.ok ? 'LULUS' : 'PERLU PERBAIKAN'} · skor ${report.score}/100`,
     `URL         ${report.url}`,
@@ -550,11 +550,11 @@ function gate(state, ctx = {}) {
       ok: false,
       kind: 'web',
       message: [
-        'TASK WEB BELUM DIVERIFIKASI.',
-        'Sebelum final, jalankan minimal satu verifikasi nyata:',
-        '- web_audit({"path":"."}) untuk audit source (security, accessibility, anti-slop, responsive).',
-        '- web_verify({"url":"http://localhost:PORT"}) jika dev server berjalan, untuk cek render 390/768/1440 px, console, overflow, kontras, dan screenshot.',
-        'Perbaiki semua temuan high, lalu ulangi audit sampai lulus.',
+        'TASK WEB not yet DIVERIFIKASI.',
+        'before final, run minimal satu verifikasi nyata:',
+        '- web_audit({"path":"."}) for audit source (security, accessibility, anti-slop, responsive).',
+        '- web_verify({"URL":"http://localhost:PORT"}) if dev server running, for check render 390/768/1440 px, console, overflow, contrast, and screenshot.',
+        'Perbaiki all finding high, lalu ulangi audit sampai lulus.',
       ].join('\n'),
     };
   }
@@ -568,9 +568,9 @@ function gate(state, ctx = {}) {
       ok: false,
       kind: 'web',
       message: [
-        `WEB GATE GAGAL: ${failed.summary || 'masih ada temuan high.'}`,
+        `WEB GATE FAILED: ${failed.summary || 'high-severity findings remain.'}`,
         top,
-        'Perbaiki temuan high di atas, jalankan web_audit/web_verify lagi, lalu final.',
+        'Fix the high-severity findings above, run web_audit/web_verify again, then finalize.',
       ].filter(Boolean).join('\n'),
     };
   }

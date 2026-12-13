@@ -59,7 +59,7 @@ async function run(input, ctx = {}) {
         shouldBrowse = decision.should_browse;
       }
     } catch (err) {
-      log(`[decider] error: ${err.message}, fallback ke classifier`);
+      log(`[decider] error: ${err.message}, fallback to classifier`);
       finalIntent = classifierResult;
     }
   }
@@ -81,13 +81,13 @@ async function run(input, ctx = {}) {
         mode: ctx.mode || 'chat',
       });
     } catch {
-      result = { ok: true, output: 'ada yang bisa gue bantu? 😄' };
+      result = { ok: true, output: 'ada that can gue bantu? 😄' };
     }
     memory.saveShortTerm(input, result.output);
     return { success: true, output: result.output, steps: [], error: null };
   }
 
-  // ── STEP 4: Pipeline (untuk task non-chat) ──────────────
+  // ── STEP 4: Pipeline (for non-chat tasks) ──────────────
   const task = state.init(input);
   task.type = finalIntent;
   state.save(task);
@@ -114,7 +114,7 @@ async function run(input, ctx = {}) {
     }
   });
 
-  if (!roles.length) return fail(task, 'Semua role tidak tersedia.');
+  if (!roles.length) return fail(task, 'all role not available.');
 
   log(`Pipeline: ${roles.join(' → ')}`);
 
@@ -174,12 +174,12 @@ async function run(input, ctx = {}) {
       if (attempt > MAX_RETRY) {
         return {
           success: false,
-          error: `Role "${roleName}" gagal: ${valid.reason}`,
+          error: `Role "${roleName}" failed: ${valid.reason}`,
           steps: stepLog,
           output: null,
         };
       }
-      log(`  Retry ${attempt}/${MAX_RETRY}: ${valid.reason}`);
+      log(`  retry ${attempt}/${MAX_RETRY}: ${valid.reason}`);
     }
 
     context.prev = roleResult;

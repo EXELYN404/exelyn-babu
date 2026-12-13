@@ -59,14 +59,14 @@ async function callOnce(prompt, options = {}) {
           const json = JSON.parse(data);
           if (json.error) return reject(new Error(`Ollama error: ${json.error}`));
           const text = json.message?.content;
-          if (!text) return reject(new Error('Ollama: response kosong'));
+          if (!text) return reject(new Error('Ollama: empty response'));
           resolve(text.trim());
         } catch {
           reject(new Error(`Parse error: ${data.slice(0, 200)}`));
         }
       });
     });
-    req.on('error', (err) => reject(new Error(`Ollama tidak bisa diakses (${HOST}:${PORT}): ${err.message}`)));
+    req.on('error', (err) => reject(new Error(`Ollama cannot diakses (${HOST}:${PORT}): ${err.message}`)));
     req.setTimeout(timeoutMs(options), () => req.destroy(new Error(`Ollama: timeout (${Math.round(timeoutMs(options) / 1000)}s)`)));
     req.write(body);
     req.end();
@@ -81,7 +81,7 @@ async function call(prompt, options = {}) {
     } catch (err) {
       lastErr = err;
       if (i === MAX_RETRY || /timeout/i.test(err.message)) break;
-      console.log(`[ollama] Attempt ${i}/${MAX_RETRY} gagal: ${err.message}, retry...`);
+      console.log(`[ollama] Attempt ${i}/${MAX_RETRY} failed: ${err.message}, retry...`);
       await sleep(3000 * i);
     }
   }
@@ -171,7 +171,7 @@ async function chat(messages, options = {}) {
         }
       });
     });
-    req.on('error', (err) => reject(new Error(`Ollama tidak bisa diakses (${HOST}:${PORT}): ${err.message}`)));
+    req.on('error', (err) => reject(new Error(`Ollama cannot diakses (${HOST}:${PORT}): ${err.message}`)));
     req.setTimeout(timeoutMs(options), () => req.destroy(new Error(`Ollama: timeout (${Math.round(timeoutMs(options) / 1000)}s)`)));
     req.write(body);
     req.end();

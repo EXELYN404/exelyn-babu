@@ -38,11 +38,11 @@ function safeName(name) {
 function create(name, options = {}) {
   if (!ensureRepo(options)) return { ok: false, error: 'Bukan git repository.' };
   const slug = safeName(name || `task-${Date.now().toString(36)}`);
-  if (!slug) return { ok: false, error: 'Nama worktree tidak valid.' };
+  if (!slug) return { ok: false, error: 'name worktree invalid.' };
   const dir = path.join(baseDir(options), slug);
   const branch = String(options.branch || `exelyn/${slug}`);
   fs.mkdirSync(path.dirname(dir), { recursive: true });
-  if (fs.existsSync(dir)) return { ok: false, error: `Worktree sudah ada: ${dir}` };
+  if (fs.existsSync(dir)) return { ok: false, error: `Worktree already exists: ${dir}` };
   let result = run(['worktree', 'add', '-b', branch, dir], options);
   if (!result.ok && /already exists/i.test(result.error)) result = run(['worktree', 'add', branch, dir], options);
   if (!result.ok) return result;
@@ -70,7 +70,7 @@ function list(options = {}) {
 
 function remove(name, options = {}) {
   const target = String(name || '').trim();
-  if (!target) return { ok: false, error: 'Nama worktree wajib diisi.' };
+  if (!target) return { ok: false, error: 'name worktree wajib diisi.' };
   const dir = path.isAbsolute(target) ? target : path.join(baseDir(options), safeName(target));
   const result = run(['worktree', 'remove', '--force', dir], options);
   if (!result.ok) return result;

@@ -35,7 +35,7 @@ test('unknown providers are rejected before any request', async () => {
   const previous = process.env.AI_PROVIDER;
   process.env.AI_PROVIDER = 'tidak-ada';
   try {
-    await assert.rejects(() => router.call('halo'), /tidak dikenal/i);
+    await assert.rejects(() => router.call('halo'), /unknown/i);
   } finally {
     if (previous === undefined) delete process.env.AI_PROVIDER;
     else process.env.AI_PROVIDER = previous;
@@ -47,7 +47,7 @@ test('call fails fast when no provider has an API key', async () => {
     process.env.AI_PROVIDER = 'nvidia';
     await assert.rejects(
       () => router.call('halo'),
-      /Tidak ada provider dengan API key/
+      /No provider with API key/
     );
   });
 });
@@ -57,7 +57,7 @@ test('stream fails fast when no provider has an API key', async () => {
     process.env.AI_PROVIDER = 'nvidia';
     await assert.rejects(
       () => router.stream('halo', {}, () => {}),
-      /Tidak ada provider dengan API key/
+      /No provider with API key/
     );
   });
 });
@@ -169,7 +169,7 @@ test('native chat reports every provider failure', async () => {
     await assert.rejects(
       () => router.chat([{ role: 'user', content: 'halo' }]),
       (err) => {
-        assert.match(err.message, /Semua provider native gagal/);
+        assert.match(err.message, /All native providers failed/);
         assert.match(err.message, /groq: HTTP 400: tools unsupported/);
         assert.match(err.message, /nvidia: NVIDIA: timeout \(60s\)/);
         assert.equal(err.code, 'PROVIDER_FAILED');

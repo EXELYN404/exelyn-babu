@@ -10,14 +10,14 @@ class ResearcherAgent extends AgentBase {
       id: 'researcher',
       role: 'Researcher',
       model: 'meta/llama-3.3-70b-instruct',
-      personality: `Kamu adalah Research Specialist yang teliti dan faktual.
-Kamu tidak pernah mengarang fakta. Selalu kasih referensi konkret.
-Gunakan bahasa Indonesia natural.`,
+      personality: `You are a meticulous and factual Research Specialist.
+Never invent facts. Always provide concrete references.
+Use natural English.`,
     });
   }
 
   async work(task) {
-    this.say(`Cari referensi: "${task.desc}"`);
+    this.say(`Search reference: "${task.desc}"`);
     this.memory.setCurrentTask(task);
 
     let webData = '';
@@ -33,29 +33,29 @@ Gunakan bahasa Indonesia natural.`,
       }
       if (!webData) webData = searchWeb.format(results);
     } catch (err) {
-      this.say(`Web search gagal: ${err.message}, lanjut tanpa data web`);
+      this.say(`Web search failed: ${err.message}, continuing without web data`);
     }
 
     let result;
     try {
       result = await this.think(
-        `Research untuk:
+        `Research for:
 
 TASK: ${task.desc}
-ARSITEKTUR: ${(task.architecture || '').slice(0, 200)}
-DATA WEB:\n${webData || '(tidak ada)'}
+ARCHITECTURE: ${(task.architecture || '').slice(0, 200)}
+WEB DATA:\n${webData || '(none)'}
 
-Berikan: best practices, library yang direkomendasikan, pattern yang terbukti, anti-patterns.
-Fokus ke hal yang berguna untuk Builder.`,
+Provide: best practices, recommended libraries, proven patterns, and anti-patterns.
+Focus on what is useful to the Builder.`,
         { maxTokens: 1500, temperature: 0.3 }
       );
     } catch (err) {
-      this.say(`Research timeout: ${err.message}, pakai knowledge dasar`);
+      this.say(`Research timeout: ${err.message}, using baseline knowledge`);
       result =
-        'BEST PRACTICES:\n- Gunakan async/await dengan try/catch\n- Validasi semua input\n- Simpan config di .env\n- Tulis README yang jelas\n\nLIBRARY:\n- dotenv untuk config\n- axios untuk HTTP request\n\nPATTERN:\n- Error handling di semua async operations\n- Graceful shutdown dengan SIGTERM handler';
+        'BEST PRACTICES:\n- Use async/await with try/catch\n- Validate all input\n- Store config in .env\n- Write a clear README\n\nLIBRARY:\n- dotenv for config\n- axios for HTTP requests\n\nPATTERN:\n- error handling in all async operations\n- Graceful shutdown with SIGTERM handler';
     }
 
-    this.say('Research selesai');
+    this.say('Research completed');
     this.memory.completeTask(result);
     return { ok: true, role: 'researcher', output: result };
   }

@@ -38,10 +38,10 @@ function parseArgs(argv) {
 }
 
 function askApproval(request) {
-  if (!process.stdin.isTTY) return Promise.resolve({ approved: false, reason: 'Mode manual tanpa TTY. Gunakan --approval auto.' });
+  if (!process.stdin.isTTY) return Promise.resolve({ approved: false, reason: 'Manual mode without a TTY. Use --approval auto.' });
   return new Promise((resolve) => {
     const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-    rl.question(`Izinkan ${request.tool}? [y/N] `, (answer) => {
+    rl.question(`allow ${request.tool}? [y/N] `, (answer) => {
       rl.close();
       resolve({ approved: /^y(es)?$/i.test(String(answer).trim()) });
     });
@@ -54,15 +54,15 @@ async function run(argv = [], io = {}) {
   const write = io.write || ((line) => process.stdout.write(line));
   const writeErr = io.writeErr || ((line) => process.stderr.write(line));
   if (argv.includes('--help') || argv.includes('-h')) {
-    write('Usage: exelyn run "task" [--json] [--approval auto|full|manual] [--max-steps 32] [--budget tokens] [--budget-cost usd] [--budget-ms ms] [--budget-commands n] [--cwd path] [--remote url]\n');
+    write('Usage: exelyn run "task" [--json] [--approval auto|full|manual] [--max-steps 32] [--budget tokens] [--budget-cost usd] [--budget-ms ms] [--budget-commands n] [--cwd path] [--remote URL]\n');
     return 0;
   }
   if (args.trading) {
-    writeErr('Fitur trading sudah dihapus dari Exelyn.\n');
+    writeErr('Fitur trading already deleted from Exelyn.\n');
     return 1;
   }
   if (!input) {
-    writeErr('Usage: exelyn run "task" [--json] [--approval auto|full|manual] [--max-steps 32] [--budget tokens] [--budget-cost usd] [--budget-ms ms] [--budget-commands n] [--cwd path] [--remote url]\n');
+    writeErr('Usage: exelyn run "task" [--json] [--approval auto|full|manual] [--max-steps 32] [--budget tokens] [--budget-cost usd] [--budget-ms ms] [--budget-commands n] [--cwd path] [--remote URL]\n');
     return 2;
   }
   if (args.cwd) {
@@ -101,7 +101,7 @@ async function run(argv = [], io = {}) {
     });
     if (args.json) write(`${JSON.stringify(body.json || body)}\n`);
     else if (body.json?.ok) write(`${body.json.output || 'Selesai.'}\n`);
-    else writeErr(`${body.json?.error || body.text || 'Remote gagal.'}\n`);
+    else writeErr(`${body.json?.error || body.text || 'Remote request failed.'}\n`);
     return body.status >= 200 && body.status < 300 && body.json?.ok ? 0 : 1;
   }
   const sessionId = trace.newSessionId('run');
@@ -154,7 +154,7 @@ async function run(argv = [], io = {}) {
   emit({ type: 'final', ok: Boolean(result?.success), output, error: result?.error || null, usage: result?.usage || null, budget: budget.snapshot(), steps: result?.steps?.length || 0 });
   if (!args.json) {
     if (result?.success) write(`${output || 'Selesai.'}\n`);
-    else writeErr(`${result?.error || 'Task gagal.'}\n`);
+    else writeErr(`${result?.error || 'Task failed.'}\n`);
   }
   return result?.success ? 0 : 1;
 }

@@ -44,7 +44,7 @@ async function fetchToken(config = {}) {
     if (!response.ok) throw new Error(`OAuth HTTP ${response.status}: ${text.slice(0, 300)}`);
     const data = JSON.parse(text);
     const token = data.access_token || data.token;
-    if (!token) throw new Error('OAuth tidak mengembalikan access_token.');
+    if (!token) throw new Error('OAuth did not return an access_token.');
     const expiresIn = Math.max(60, Number(data.expires_in) || 3600);
     cache.set(key, { token, expiresAt: Date.now() + expiresIn * 1000 });
     return String(token);

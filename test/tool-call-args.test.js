@@ -32,6 +32,6 @@ test('tool argument validation normalizes common synonyms', () => {
 });
 
 test('repair message tells the model exactly what to do', () => {
-  assert.match(toolArgs.repairMessage('read_file', 'path wajib'), /JSON valid/);
+  assert.match(toolArgs.repairMessage('read_file', 'path wajib'), /valid JSON object/);
   assert.match(toolArgs.repairMessage('read_file', 'path wajib'), /read_file/);
 });

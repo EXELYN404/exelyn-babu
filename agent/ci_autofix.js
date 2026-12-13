@@ -40,56 +40,56 @@ function summarizeRun(run) {
 
 async function status(cwd = process.cwd(), options = {}) {
   const info = github.repo(cwd);
-  if (!info) return { ok: false, error: 'Remote GitHub tidak ditemukan.', code: 'NO_GITHUB_REMOTE' };
+  if (!info) return { ok: false, error: 'remote GitHub not found.', code: 'NO_GITHUB_REMOTE' };
   const current = options.branch || branch(cwd);
   const run = await github.latestRun(cwd, { branch: current });
   return { ok: true, repo: info.full, branch: current, run: summarizeRun(run), green: run?.conclusion === 'success' };
 }
 
 async function failedLogs(cwd, run) {
-  if (!run) return { ok: false, error: 'Run tidak ditemukan.' };
+  if (!run) return { ok: false, error: 'Run not found.' };
   const jobs = await github.runJobs(cwd, run.id);
   const failed = jobs.filter((job) => ['failure', 'timed_out', 'cancelled', 'action_required'].includes(String(job.conclusion || '')));
   const selected = failed.length ? failed : jobs.filter((job) => job.status === 'completed');
   const parts = [];
   for (const job of selected.slice(0, 5)) {
     let log;
-    try { log = await github.jobLog(cwd, job.id); } catch (err) { log = `Gagal mengambil log: ${err.message}`; }
+    try { log = await github.jobLog(cwd, job.id); } catch (err) { log = `failed mengambil log: ${err.message}`; }
     parts.push(`## ${job.name} (${job.conclusion || job.status})\n${String(log || '').slice(-8000)}`);
   }
   return {
     ok: true,
     run: summarizeRun(run),
     jobs: selected.map((job) => ({ id: job.id, name: job.name, conclusion: job.conclusion, status: job.status })),
-    text: parts.join('\n\n') || 'Tidak ada log job yang bisa dibaca.',
+    text: parts.join('\n\n') || 'No log job that can read.',
   };
 }
 
 function fixPrompt(run, logs) {
   return [
-    'CI gagal. Perbaiki penyebabnya sampai test lulus.',
+    'CI failed. Perbaiki penyebabnya sampai test lulus.',
     '',
     `Run: ${run?.name || '-'} #${run?.id || '-'}`,
-    `Branch: ${run?.head_branch || '-'}`,
+    `branch: ${run?.head_branch || '-'}`,
     `Kesimpulan: ${run?.conclusion || '-'}`,
     `URL: ${run?.html_url || '-'}`,
     '',
-    'Log kegagalan:',
+    'log kegagalan:',
     String(logs || '').slice(0, 12000),
     '',
     'Instruksi:',
-    '1. Baca log dan cari akar masalah, bukan hanya gejala.',
-    '2. Perbaiki kode atau test yang relevan.',
-    '3. Jalankan test yang gagal secara lokal.',
-    '4. Jangan mengubah CI hanya untuk membuatnya hijau.',
-    '5. Jangan commit atau push; proses luar akan melakukannya setelah perubahan bersih.',
+    '1. Read log and search akar problem, bukan only gejala.',
+    '2. Perbaiki code or test that relevan.',
+    '3. Run test that failed by lokal.',
+    '4. Do not change CI just to make it green.',
+    '5. Do not commit or push; an external process will do that after the changes are clean.',
   ].join('\n');
 }
 
 function commitAndPush(cwd, options = {}) {
   const statusResult = git(cwd, ['status', '--porcelain']);
   if (!statusResult.ok) return statusResult;
-  if (!statusResult.output) return { ok: true, changed: false, message: 'Tidak ada perubahan untuk di-commit.' };
+  if (!statusResult.output) return { ok: true, changed: false, message: 'No perubahan for in-commit.' };
   const current = options.branch || branch(cwd);
   const added = git(cwd, ['add', '-A']);
   if (!added.ok) return added;
@@ -120,7 +120,7 @@ async function waitForRun(cwd, options = {}) {
 
 async function watch(cwd = process.cwd(), options = {}) {
   const info = github.repo(cwd);
-  if (!info) return { ok: false, error: 'Remote GitHub tidak ditemukan.', code: 'NO_GITHUB_REMOTE' };
+  if (!info) return { ok: false, error: 'remote GitHub not found.', code: 'NO_GITHUB_REMOTE' };
   if (typeof options.fix !== 'function') return { ok: false, error: 'Callback fix wajib diisi.' };
   const current = options.branch || branch(cwd);
   const maxAttempts = Math.max(1, Math.min(8, Number(options.maxAttempts) || 3));
@@ -131,11 +131,11 @@ async function watch(cwd = process.cwd(), options = {}) {
     if (!run) return { ok: true, status: 'no-run', repo: info.full, branch: current, attempts };
     if (run.status !== 'completed') {
       run = await waitForRun(cwd, { branch: current, afterRunId: null, timeoutMs: options.runTimeoutMs, pollMs: options.pollMs, onEvent: options.onEvent });
-      if (!run) return { ok: false, status: 'timeout', error: 'Workflow tidak selesai dalam batas waktu.', attempts };
+      if (!run) return { ok: false, status: 'timeout', error: 'workflow did not complete within the time limit.', attempts };
     }
     if (run.conclusion === 'success') return { ok: true, status: 'green', repo: info.full, branch: current, run, attempts };
     if (lastRunId === run.id) {
-      return { ok: false, status: 'no-new-run', error: 'Tidak ada workflow baru setelah perbaikan. Pastikan perubahan sudah di-push.', run, attempts };
+      return { ok: false, status: 'no-new-run', error: 'No workflow new after perbaikan. Ensure perubahan already in-push.', run, attempts };
     }
     lastRunId = run.id;
     const logs = await failedLogs(cwd, run);
@@ -143,7 +143,7 @@ async function watch(cwd = process.cwd(), options = {}) {
       try { options.onEvent({ type: 'ci_failure', run: logs.run, jobs: logs.jobs, attempt }); } catch {}
     }
     const fixed = await options.fix({ run: logs.run, logs: logs.text, attempt, repo: info.full, branch: current });
-    if (fixed && fixed.ok === false) return { ok: false, status: 'fix-failed', error: fixed.error || 'Perbaikan gagal.', run, attempts };
+    if (fixed && fixed.ok === false) return { ok: false, status: 'fix-failed', error: fixed.error || 'Perbaikan failed.', run, attempts };
     const pushed = options.commit === false ? { ok: true, changed: false } : commitAndPush(cwd, { branch: current, message: options.message });
     if (pushed && pushed.ok === false) return { ok: false, status: 'push-failed', error: pushed.error, run, attempts };
     attempts.push({ attempt, run: run.id, conclusion: run.conclusion, fixed: Boolean(pushed?.changed), commit: pushed?.commit || null });
@@ -154,15 +154,15 @@ async function watch(cwd = process.cwd(), options = {}) {
       pollMs: options.pollMs,
       onEvent: options.onEvent,
     });
-    if (!next) return { ok: false, status: 'no-new-run', error: 'Workflow baru tidak muncul setelah push.', run, attempts };
+    if (!next) return { ok: false, status: 'no-new-run', error: 'the new workflow did not appear after the push.', run, attempts };
     if (next.conclusion === 'success') return { ok: true, status: 'green', repo: info.full, branch: current, run: next, attempts };
-    if (attempt === maxAttempts) return { ok: false, status: 'max-attempts', error: `Masih gagal setelah ${maxAttempts} percobaan.`, run: next, attempts };
+    if (attempt === maxAttempts) return { ok: false, status: 'max-attempts', error: `still failed after ${maxAttempts} percobaan.`, run: next, attempts };
   }
-  return { ok: false, status: 'failed', error: 'Batas percobaan habis.', attempts };
+  return { ok: false, status: 'failed', error: 'limit percobaan habis.', attempts };
 }
 
 function format(result) {
-  if (!result) return 'CI tidak tersedia.';
+  if (!result) return 'CI not available.';
   const lines = [];
   if (result.repo) lines.push(`repo    ${result.repo}`);
   if (result.branch) lines.push(`branch  ${result.branch}`);
@@ -170,7 +170,7 @@ function format(result) {
   if (result.run) lines.push(`run     #${result.run.id} ${result.run.name || ''} · ${result.run.conclusion || result.run.status || ''}`);
   if (result.error) lines.push(`error   ${result.error}`);
   for (const attempt of result.attempts || []) lines.push(`attempt ${attempt.attempt}: run #${attempt.run} ${attempt.conclusion} · fixed=${attempt.fixed}${attempt.commit ? ` · ${attempt.commit.slice(0, 8)}` : ''}`);
-  return lines.join('\n') || 'CI selesai.';
+  return lines.join('\n') || 'CI completed.';
 }
 
 module.exports = { branch, status, failedLogs, fixPrompt, commitAndPush, waitForRun, watch, format, summarizeRun };

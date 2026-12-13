@@ -5,7 +5,7 @@ const fetch = require('node-fetch');
 // ============ EXTRACTOR PER DOMAIN ============
 
 async function extractCoinmarketcap(query) {
-  // Untuk crypto: ambil harga dari API
+  // For crypto: fetch the price from an API
   const cryptoMap = {
     bitcoin: 'btc',
     btc: 'btc',
@@ -61,7 +61,7 @@ async function extractIndodax(query) {
 }
 
 async function extractWikipedia(query) {
-  // Ambil kata kunci dari query
+  // Extract keywords from the query
   const keywords = query
     .replace(/apa itu|siapa itu|jelaskan|tentang/gi, '')
     .trim();
@@ -94,7 +94,7 @@ async function extractNews(query) {
 
   try {
     // Pake DuckDuckGo berita (gratis, no API key)
-    const encoded = encodeURIComponent(query + ' berita terbaru');
+    const encoded = encodeURIComponent(query + ' news terbaru');
     const res = await fetch(
       `https://api.duckduckgo.com/?q=${encoded}&format=json`
     );
@@ -165,7 +165,7 @@ function formatResult(result) {
   switch (result.type) {
   case 'crypto':
     if (result.price_idr) {
-      return `💰 ${result.name}: Rp${result.price_idr} (dari ${result.source})`;
+      return `💰 ${result.name}: Rp${result.price_idr} (from ${result.source})`;
     }
     return `💰 ${result.name}: $${result.price_usd} (${result.source})`;
 

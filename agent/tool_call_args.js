@@ -56,7 +56,7 @@ function parse(raw) {
       try {
         const parsed = JSON.parse(value);
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          lastError = new Error('Argumen tool harus berupa object JSON.');
+          lastError = new Error('arguments tool must berupa object JSON.');
           continue;
         }
         return { ok: true, args: parsed, repaired: value !== candidate };
@@ -65,19 +65,19 @@ function parse(raw) {
       }
     }
   }
-  return { ok: false, args: {}, error: lastError?.message || 'JSON tidak valid', raw: text.slice(0, 400) };
+  return { ok: false, args: {}, error: lastError?.message || 'JSON invalid', raw: text.slice(0, 400) };
 }
 
 function validate(name, args, tools) {
   const normalized = tools.normalizeToolArgs(name, args || {});
   const tool = tools.get(name);
-  if (!tool) return { ok: false, args: normalized, error: `Tool "${name}" tidak dikenal.` };
+  if (!tool) return { ok: false, args: normalized, error: `tool "${name}" unknown.` };
   const missing = tools.requiredArgs(name).filter((key) => {
     if (name === 'run_command' && key === 'command' && normalized.path && normalized.content) return false;
     return normalized[key] === undefined || normalized[key] === null || normalized[key] === '';
   });
   if (missing.length) {
-    return { ok: false, args: normalized, error: `Argumen wajib belum ada untuk ${name}: ${missing.join(', ')}.` };
+    return { ok: false, args: normalized, error: `arguments wajib none yet for ${name}: ${missing.join(', ')}.` };
   }
   return { ok: true, args: normalized, error: '' };
 }
@@ -90,7 +90,7 @@ function parseAndValidate(raw, name, tools) {
 }
 
 function repairMessage(name, error) {
-  return `ERROR: argumen tool ${name} tidak valid: ${error}\nPerbaiki argumen menjadi satu object JSON valid sesuai schema tool, lalu panggil tool lagi. Jangan mengirim markdown atau teks di luar JSON.`;
+  return `error: tool arguments for ${name} are invalid: ${error}\nFix the arguments into one valid JSON object that matches the tool schema, then call the tool again. Do not send markdown or text outside JSON.`;
 }
 
 module.exports = { stripFences, firstObject, repairJson, parse, validate, parseAndValidate, repairMessage };

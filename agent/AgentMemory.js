@@ -46,7 +46,7 @@ class AgentMemory {
         'utf8'
       );
     } catch (err) {
-      console.error(`[AgentMemory] Gagal simpan ${this.agentId}:`, err.message);
+      console.error(`[AgentMemory] failed save ${this.agentId}:`, err.message);
     }
   }
 

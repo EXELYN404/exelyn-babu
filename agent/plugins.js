@@ -113,6 +113,7 @@ function components(dir) {
     mcp: has('.mcp.json') || has('mcp.json'),
     agents: has('agents'),
     commands: has('commands'),
+    tools: has('tools'),
   };
 }
 
@@ -174,7 +175,7 @@ function pluginHooks(plugin) {
 
 function load(name) {
   const plugin = find(name);
-  if (!plugin) throw new Error(`Plugin tidak ditemukan: ${name}`);
+  if (!plugin) throw new Error(`plugin not found: ${name}`);
   if (loaded.has(plugin.name)) return loaded.get(plugin.name);
 
   const skills = require('./skills');
@@ -205,6 +206,21 @@ function load(name) {
       registered.mcp = true;
     }
   }
+  const toolDir = path.join(plugin.dir, 'tools');
+  if (fs.existsSync(toolDir)) {
+    const modernTools = require('./modern_tools');
+    for (const file of fs.readdirSync(toolDir).filter((name) => name.endsWith('.js'))) {
+      try {
+        const mod = require(path.join(toolDir, file));
+        const value = mod.default || mod;
+        const definitions = Array.isArray(value) ? value : [value];
+        modernTools.registerExtension(plugin.name, definitions.filter((item) => item && item.name));
+        registered.tools.push(...definitions.filter((item) => item && item.name).map((item) => item.name));
+      } catch (err) {
+        if (process.env.EXELYN_DEBUG) console.error(`[plugins] ${file}: ${err.message}`);
+      }
+    }
+  }
   commandCache.set(plugin.name, commandFiles(plugin.dir));
   loaded.set(plugin.name, { plugin, registered });
   try { require('./modern_tools').refreshMcp({ force: true }).catch(() => {}); } catch {}
@@ -223,6 +239,7 @@ function unload(name) {
   if (current.registered.agents) agents.unregisterDir(current.registered.agents);
   for (const hook of current.registered.hooks) hooks.unregister(hook);
   if (current.registered.mcp) mcp.unregisterServers(key);
+  if (current.registered.tools?.length) require('./modern_tools').unregisterExtension(key);
   loaded.delete(key);
   commandCache.delete(key);
   return true;
@@ -230,7 +247,7 @@ function unload(name) {
 
 function setEnabled(name, value) {
   const plugin = find(name);
-  if (!plugin) throw new Error(`Plugin tidak ditemukan: ${name}`);
+  if (!plugin) throw new Error(`plugin not found: ${name}`);
   const state = readState();
   state[plugin.name] = { ...(state[plugin.name] || {}), enabled: Boolean(value) };
   writeState(state);
@@ -267,6 +284,7 @@ function info(name) {
     ...plugin,
     loaded: Boolean(current),
     hooks: current?.registered.hooks || pluginHooks(plugin).map((hook) => hook.name),
+    tools: current?.registered.tools || [],
     commands: (commandCache.get(plugin.name) || commandFiles(plugin.dir)).map((item) => ({ name: item.name, description: item.description })),
   };
 }

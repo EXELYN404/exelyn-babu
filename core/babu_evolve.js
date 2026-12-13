@@ -113,9 +113,9 @@ function analyzePattern(conversation) {
     p.successes++;
   }
 
-  // Simpan contoh sukses untuk learning
+  // Save successful examples for learning
   if (output && output.length > 50 && p.examples.length < 5) {
-    // Ekstrak template dari output
+    // Extract a template from the output
     const template = extractTemplate(taskType, input, output);
     if (template) {
       p.examples.push({
@@ -145,7 +145,7 @@ function analyzePattern(conversation) {
 
 // ── Extract dynamic template from successful output ──────────
 function extractTemplate(taskType, input, output) {
-  // Cari pola di output yang bisa jadi template
+  // Find patterns in the output that can become templates
   const lines = output.split('\n');
 
   if (taskType === 'code_gen') {
@@ -197,7 +197,7 @@ function isMature(patternKey) {
   const recent = Date.now() - p.lastSeen < 24 * 60 * 60 * 1000;
   const successRate = p.count > 0 ? p.successes / p.count : 0;
 
-  // Minimal 3x, success rate > 60%, dan baru dipakai
+  // At least 3 uses, success rate > 60%, and newly used
   return p.count >= 3 && successRate > 0.6 && recent;
 }
 
@@ -207,7 +207,7 @@ function evolveSkill(patternKey) {
   const p = patterns[patternKey];
   if (!p) return null;
 
-  // Ambil contoh terbaik sebagai template
+  // Take the best example as a template
   const bestExample = p.examples
     .sort((a, b) => (a.output?.length || 0) - (b.output?.length || 0))
     .pop();
@@ -215,7 +215,7 @@ function evolveSkill(patternKey) {
   const skillName = `evolved_${patternKey}`;
   const skillFile = path.join(SKILLS_DIR, `${skillName}.js`);
 
-  // Jangan overwrite, tapi improve
+  // Do not overwrite; improve
   let version = 1;
   if (fs.existsSync(skillFile)) {
     const existing = fs.readFileSync(skillFile, 'utf8');
@@ -226,7 +226,7 @@ function evolveSkill(patternKey) {
   const code = `'use strict';
 // Auto-evolved skill v${version} — Pattern: ${patternKey}
 // Generated: ${new Date().toISOString()}
-// Usage count: ${p.count} | Success rate: ${Math.round((p.successes / p.count) * 100)}%
+// Usage count: ${p.count} | success rate: ${Math.round((p.successes / p.count) * 100)}%
 
 module.exports = {
   name: '${skillName}',
@@ -243,8 +243,8 @@ module.exports = {
     : '// No template yet — learning...'
 }
     
-    // TODO: Implement based on pattern
-    return 'Skill v${version} ready. Processing: ' + input.slice(0, 100);
+    // todo: Implement based on pattern
+    return 'skill v${version} ready. Processing: ' + input.slice(0, 100);
   }
 };`;
 
@@ -280,7 +280,7 @@ function validateSkill(skillName) {
     // Cek exports
     const skill = require(skillFile);
     if (!skill.name || !skill.execute) {
-      return { valid: false, error: 'Missing name or execute' };
+      return { valid: false, error: 'missing name or execute' };
     }
 
     return { valid: true, name: skill.name };
@@ -289,7 +289,7 @@ function validateSkill(skillName) {
   }
 }
 
-// ── Auto-evolve dengan validation ────────────────────────────
+// ── Auto-evolve with validation ────────────────────────────
 function autoEvolve() {
   const patterns = loadPatterns();
   const evolved = [];
