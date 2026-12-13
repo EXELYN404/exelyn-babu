@@ -414,3 +414,14 @@ test('json loop keeps extending past the old 120-step ceiling', async () => {
   assert.equal(calls, 131);
   assert.match(result.output, /130 langkah/);
 });
+
+test('stuck detector treats three consecutive failed actions as a stuck loop', () => {
+  const observations = [
+    { step: 1, tool: 'read_file', args: { path: 'a.txt' }, result: 'File does not exist: a.txt' },
+    { step: 2, tool: 'run_command', args: { command: 'npm test' }, result: 'Error: missing script test' },
+    { step: 3, tool: 'edit_file', args: { path: 'b.js' }, result: 'Error: Old text was not found.' },
+  ];
+  const result = stuckDetector.detect(observations);
+  assert.equal(result?.kind, 'action-error');
+  assert.match(result.hint, /earliest error|root cause/i);
+});

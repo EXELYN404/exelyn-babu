@@ -40,12 +40,33 @@ function workspace(ctx = {}) {
   return projects.primary(projectFor(ctx));
 }
 
+function realTarget(target) {
+  let probe = target;
+  while (!fs.existsSync(probe)) {
+    const parent = path.dirname(probe);
+    if (parent === probe) return path.resolve(target);
+    probe = parent;
+  }
+  const real = fs.realpathSync(probe);
+  return path.resolve(real, path.relative(probe, target));
+}
+
+function assertRealInside(target, ctx) {
+  const project = projectFor(ctx);
+  const roots = (project.folders || []).map((folder) => {
+    try { return fs.realpathSync(folder.path); } catch { return path.resolve(folder.path); }
+  });
+  const real = realTarget(target);
+  if (roots.some((root) => real === root || real.startsWith(root + path.sep))) return target;
+  throw new Error(`Path keluar dari workspace lewat symlink: ${target}`);
+}
+
 function safePath(input, ctx = {}) {
   if (ctx.fullAccess || ctx.allowOutside) {
     const raw = String(input || '.').trim() || '.';
     return path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(workspace(ctx), raw);
   }
-  return projects.resolvePath(input, projectFor(ctx));
+  return assertRealInside(projects.resolvePath(input, projectFor(ctx)), ctx);
 }
 
 function rel(file, ctx = {}) {
@@ -239,6 +260,9 @@ async function editFile(args, ctx) {
   const before = fs.readFileSync(file, 'utf8');
   const count = before.split(oldText).length - 1;
   if (count === 0) throw new Error('Old text was not found.');
+  if (count > 1 && !args.replace_all) {
+    throw new Error(`Old text appears ${count} times. Add surrounding context to make it unique, or set replace_all=true.`);
+  }
   const after = args.replace_all ? before.split(oldText).join(newText) : before.replace(oldText, newText);
   const review = await reviewMutation(file, before, after, `edit ${rel(file, ctx)}`, ctx);
   recordDiff(ctx, file, review, 'edit_file');
@@ -252,8 +276,9 @@ function commandTimeoutMs(command, requested) {
   const text = String(command || '');
   const termux = /\btermux-[a-z-]+/i.test(text);
   const heavy = /\b(npm|pnpm|yarn|bun)\s+(install|ci|run\s+(build|test)|test)|\b(pip|pip3)\s+install|\bpkg\s+install|\bapt(-get)?\s+install|\bpytest\b|\bcargo\s+(build|test|run)|\bgo\s+(build|test)|\bgradle\b|\bmvn\b|\bdocker\s+build|\bmake\b|\btsc\b|\beslint\b/i.test(text);
-  const ceiling = heavy ? timeouts.commandMaxTimeout() : termux ? 8000 : 30000;
-  const fallback = heavy ? timeouts.commandTimeout() : termux ? 8000 : 30000;
+  const normal = Math.max(30000, Number(process.env.EXELYN_NORMAL_COMMAND_MAX_MS) || 120000);
+  const ceiling = heavy ? timeouts.commandMaxTimeout() : termux ? 8000 : normal;
+  const fallback = heavy ? timeouts.commandTimeout() : termux ? 8000 : normal;
   return Math.max(1000, Math.min(ceiling, Number(requested) || fallback));
 }
 
@@ -279,8 +304,9 @@ async function runCommand(args, ctx) {
     const inCommand = mutating && (command.includes(dir) || (relative && relative !== '..' && new RegExp(`(^|[\\s'\"])${relative.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\s'\"/]|$)`).test(command)));
     if (inCwd || inCommand) throw new Error(`Skill ${path.basename(dir)} terkunci. Buka lock lewat /curator unlock.`);
   }
+  const env = args.env && typeof args.env === 'object' && !Array.isArray(args.env) ? args.env : null;
   if (args.background === true || String(args.background || '').toLowerCase() === 'true') {
-    const job = commandJobs.start(command, { cwd, ctx, fullAccess: Boolean(ctx.fullAccess) });
+    const job = commandJobs.start(command, { cwd, ctx, fullAccess: Boolean(ctx.fullAccess), env });
     return `[background] id=${job.id} pid=${job.pid}\nlog=${job.log}\nPoll with command_status or command_output; stop with command_stop.`;
   }
   const timeout = commandTimeoutMs(command, args.timeout);
@@ -288,6 +314,8 @@ async function runCommand(args, ctx) {
     cwd,
     timeout,
     ctx,
+    env,
+    stdin: args.stdin,
     fullAccess: Boolean(ctx.fullAccess),
     onOutput: ctx.onToolOutput,
   });
@@ -1089,6 +1117,7 @@ async function prependFile(args, ctx) {
 async function deleteFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
+  assertCreationTarget(file, ctx);
   if (!fs.existsSync(file)) throw new Error(`File does not exist: ${args.path}`);
   if (fs.statSync(file).isDirectory()) throw new Error('Use remove_dir for folders.');
   const before = fs.readFileSync(file, 'utf8');
@@ -1105,6 +1134,8 @@ function moveFile(args, ctx) {
   const to = safePath(args.to || args.destination, ctx);
   assertSkillWritable(from);
   assertSkillWritable(to);
+  assertCreationTarget(from, ctx);
+  assertCreationTarget(to, ctx);
   if (!fs.existsSync(from)) throw new Error(`Source does not exist: ${args.from || args.source || args.path}`);
   checkpoints.create(from, `move ${rel(from, ctx)}`, { turnId: ctx.turnId });
   checkpoints.create(to, `move ${fs.existsSync(to) ? 'overwrite ' : ''}${rel(to, ctx)}`, { turnId: ctx.turnId });
@@ -1150,6 +1181,7 @@ function checkpointTree(dir, ctx) {
 function removeDir(args, ctx) {
   const dir = safePath(args.path, ctx);
   assertSkillWritable(dir);
+  assertCreationTarget(dir, ctx);
   if (!fs.existsSync(dir)) throw new Error(`Folder does not exist: ${args.path}`);
   if (!fs.statSync(dir).isDirectory()) throw new Error(`Bukan folder: ${args.path}`);
   if (!args.recursive) {
@@ -1225,6 +1257,7 @@ function replaceInFiles(args, ctx) {
     }
     if (!content.includes(query)) return;
     assertSkillWritable(full);
+    assertCreationTarget(full, ctx);
     checkpoints.create(full, `replace ${rel(full, ctx)}`, { turnId: ctx.turnId });
     fs.writeFileSync(full, content.split(query).join(replacement), 'utf8');
     changed.push(rel(full, ctx));
@@ -1257,6 +1290,8 @@ async function runScript(args, ctx) {
     cwd: path.dirname(file),
     timeout,
     ctx,
+    env: args.env && typeof args.env === 'object' && !Array.isArray(args.env) ? args.env : null,
+    stdin: args.stdin,
     fullAccess: Boolean(ctx.fullAccess),
     onOutput: ctx.onToolOutput,
   });
@@ -2065,7 +2100,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'edit_file',
-    description: 'Ganti teks di file. Butuh approval dan membuat checkpoint.',
+    description: 'Ganti teks di file. Old text must be unique unless replace_all=true. Butuh approval dan membuat checkpoint.',
     args: '{"path":"relatif","old":"teks lama","new":"teks baru","replace_all":false}',
     risk: 'write',
     approval: true,
@@ -2073,8 +2108,8 @@ const BASE_TOOLS = [
   },
   {
     name: 'run_command',
-    description: 'Run a shell command in the workspace. Set background=true for long builds and poll with command_status/command_output.',
-    args: '{"command":"npm test","cwd":".","timeout":600000,"background":false}',
+    description: 'Run a shell command in the workspace. Set background=true for long builds and poll with command_status/command_output. Use stdin for prompts and env for temporary variables.',
+    args: '{"command":"npm test","cwd":".","timeout":600000,"background":false,"stdin":"","env":{}}',
     risk: 'exec',
     approval: true,
     run: runCommand,
@@ -2729,7 +2764,7 @@ const EXTRA_TOOLS = [
   tool('hash_file', 'file', 'Hash file (sha256 default).', '{"path":"...","algorithm":"sha256"}', 'read', hashFile),
   tool('replace_in_files', 'file', 'Ganti teks di banyak file. Butuh approval.', '{"query":"...","replacement":"...","path":"."}', 'write', replaceInFiles),
 
-  tool('run_script', 'terminal', 'Jalankan script .js/.sh/.py. Butuh approval.', '{"path":"script.js","timeout":60000}', 'exec', runScript),
+  tool('run_script', 'terminal', 'Jalankan script .js/.sh/.py. Butuh approval.', '{"path":"script.js","timeout":60000,"stdin":"","env":{}}', 'exec', runScript),
   tool('which', 'terminal', 'Cek lokasi executable.', '{"name":"node"}', 'read', which),
   tool('env_get', 'terminal', 'Baca environment variable (secret diredaksi).', '{"name":"HOME"}', 'read', envGet),
   tool('system_info', 'terminal', 'Info OS, CPU, memory, Node, dan cwd.', '{}', 'read', systemInfo),
@@ -3015,6 +3050,9 @@ const NATIVE_PROPERTIES = {
   depth: { type: 'number', description: 'Kedalaman folder.' },
   limit: { type: 'number', description: 'Batas hasil.' },
   timeout: { type: 'number', description: 'Timeout perintah dalam ms.' },
+  stdin: { type: 'string', description: 'Teks yang dikirim ke stdin perintah.' },
+  env: { type: 'object', additionalProperties: { type: 'string' }, description: 'Environment variable tambahan untuk perintah.' },
+  background: { type: 'boolean', description: 'Jalankan perintah di background.' },
   max_steps: { type: 'number', description: 'Batas langkah subagent.' },
   replace_all: { type: 'boolean', description: 'Ganti semua kecocokan.' },
   case_sensitive: { type: 'boolean', description: 'Pencarian peka huruf besar/kecil.' },

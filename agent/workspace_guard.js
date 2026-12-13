@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
@@ -41,7 +42,16 @@ function candidatePath(token, root) {
   if (raw.startsWith('$PWD/')) return path.resolve(root, raw.slice(5));
   if (raw.startsWith('${PWD}/')) return path.resolve(root, raw.slice(7));
   if (path.isAbsolute(raw)) return path.resolve(raw);
-  return null;
+  return path.resolve(root, raw);
+}
+
+function realInside(target, root) {
+  try {
+    const real = fs.realpathSync(target);
+    return inside(real, root);
+  } catch {
+    return true;
+  }
 }
 
 function scanLine(line, root) {
@@ -50,7 +60,8 @@ function scanLine(line, root) {
     const value = token.includes('=') && !token.startsWith('=') ? token.slice(token.indexOf('=') + 1) : token;
     const target = candidatePath(value, root);
     if (!target) continue;
-    if (inside(target, root) || isSystemPath(target)) continue;
+    if (inside(target, root) && realInside(target, root)) continue;
+    if (isSystemPath(target)) continue;
     return target;
   }
   return null;
@@ -62,22 +73,24 @@ function assertCommand(command, ctx = {}) {
   const text = String(command || '');
   if (!text.trim()) return;
 
-  const firstLine = text.split('\n').find((line) => line.trim()) || '';
-  if (/(?:^|[;&|]\s*)cd\s+(?:\.\.(?:\/|\s|$)|~(?:\/|\s|$)|\/)/i.test(firstLine)) {
-    throw new Error(`Access outside the workspace is blocked: cd outside ${root} is not allowed.`);
-  }
-  if (/\bgit\s+-C\s+(?:\/|~)/i.test(firstLine) || /\b(?:npm|pnpm|yarn|bun)\s+--prefix\s+(?:\/|~)/i.test(firstLine)) {
-    throw new Error(`Access outside the workspace is blocked. Run the command from the workspace root or use a relative path.`);
-  }
-  if (/\b(?:python3?|node|bash|sh|zsh)\s+(?:\/|~)/i.test(firstLine)) {
-    const target = scanLine(firstLine, root);
-    if (target && !inside(target, root) && !isSystemPath(target)) {
-      throw new Error(`Access outside the workspace is blocked: ${target}. Write the script inside ${root} and run it with a relative path.`);
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    if (/(?:^|[;&|]\s*)cd\s+(?:[^;&|]*?)(?:\.\.(?:\/|["']|\s|$)|\$HOME|\$\{HOME\}|~(?:\/|["']|\s|$))/i.test(line)) {
+      throw new Error(`Access outside the workspace is blocked: cd outside ${root} is not allowed.`);
     }
-  }
-  const outside = scanLine(firstLine, root);
-  if (outside) {
-    throw new Error(`Access outside the workspace is blocked: ${outside}. Work only inside ${root}; use relative paths.`);
+    if (/\bgit\s+-C\s+(?:\/|~)/i.test(line) || /\b(?:npm|pnpm|yarn|bun)\s+--prefix\s+(?:\/|~)/i.test(line)) {
+      throw new Error(`Access outside the workspace is blocked. Run the command from the workspace root or use a relative path.`);
+    }
+    if (/\b(?:python3?|node|bash|sh|zsh)\s+(?:\/|~)/i.test(line)) {
+      const target = scanLine(line, root);
+      if (target && !inside(target, root) && !isSystemPath(target)) {
+        throw new Error(`Access outside the workspace is blocked: ${target}. Write the script inside ${root} and run it with a relative path.`);
+      }
+    }
+    const outside = scanLine(line, root);
+    if (outside) {
+      throw new Error(`Access outside the workspace is blocked: ${outside}. Work only inside ${root}; use relative paths.`);
+    }
   }
 }
 

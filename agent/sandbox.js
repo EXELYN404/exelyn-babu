@@ -71,22 +71,33 @@ async function run(command, options = {}) {
   const timeout = Math.max(1000, Number(options.timeout) || 60000);
   const selected = options.fullAccess ? 'process' : (options.backend || await backendAsync());
   const detached = process.platform !== 'win32';
+  const input = options.stdin == null ? null : String(options.stdin);
+  const extraEnv = options.env && typeof options.env === 'object' && !Array.isArray(options.env)
+    ? Object.entries(options.env).map(([key, value]) => [`${key}`, `${value}`])
+    : [];
+  const dockerEnv = extraEnv.flatMap(([key, value]) => ['--env', `${key}=${value}`]);
   const child = selected === 'docker'
     ? spawn('docker', [
       'run', '--rm', '--init',
+      ...(input != null ? ['--interactive'] : []),
       '--workdir', '/workspace',
       '--volume', `${cwd}:/workspace`,
       '--env', 'EXELYN_AGENT=1',
+      ...dockerEnv,
       '--network', process.env.EXELYN_SANDBOX_NETWORK || 'bridge',
       process.env.EXELYN_SANDBOX_IMAGE || 'node:20-alpine',
       'sh', '-lc', command,
-    ], { stdio: ['ignore', 'pipe', 'pipe'], detached })
+    ], { stdio: [input != null ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached })
     : spawn(process.env.SHELL || '/bin/bash', ['-lc', command], {
       cwd,
       env: options.fullAccess ? { ...process.env, ...(options.env || {}) } : safeEnv(options.env),
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [input != null ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       detached,
     });
+  if (input != null && child.stdin) {
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
+  }
 
   return new Promise((resolve, reject) => {
     let stdout = '';
