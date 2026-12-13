@@ -10,7 +10,7 @@ const MONOLOGUE_TOOLS = new Set([
 ]);
 const PROGRESS_TOOLS = new Set([
   'write_file', 'write_json', 'edit_file', 'append_file', 'prepend_file',
-  'replace_in_files', 'delete_file', 'undo_edit', 'move_file', 'copy_file', 'git_commit', 'git_push',
+  'replace_in_files', 'delete_file', 'undo_edit', 'move_file', 'copy_file', 'shell_session', 'git_commit', 'git_push',
 ]);
 const ERROR_RESULT = /^(?:ERROR|REJECTED|Error|Traceback|fatal:|command not found|No such file|File does not exist|Old text was not found|Empty file|Path is a directory|permission denied|exit [1-9])/i;
 const CONTEXT_ERROR = /(?:context (?:window|length)|maximum context|prompt is too long|reduce the length of|too many tokens|token limit|input length.*exceed)/i;

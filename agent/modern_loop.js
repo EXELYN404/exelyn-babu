@@ -34,7 +34,7 @@ const DEFAULT_MAX_STEPS = 32;
 const SMALL_TASK_MAX_STEPS = 16;
 const FAST_TOOLS = [
   'read_file', 'write_file', 'edit_file', 'list_files', 'search_files',
-  'run_command', 'finish', 'todo_write', 'todo_read', 'web_search',
+  'run_command', 'shell_session', 'finish', 'todo_write', 'todo_read', 'web_search',
   'fetch_url', 'skill_list', 'skill_view', 'invoke_skill', 'tool_search', 'capability_list', 'calculator', 'time',
 ];
 
@@ -1749,6 +1749,9 @@ async function runJson(input, ctx = {}) {
     if (ok && (spec.name === 'run_script' || (spec.name === 'run_command' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(args.command || ''))))) {
       state.workspaceTouched = true;
     }
+    if (ok && spec.name === 'shell_session' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(args.command || ''))) {
+      state.workspaceTouched = true;
+    }
     if (ok && (EDIT_TOOLS.has(spec.name) || wroteViaCommand) && args.path) {
       state.savedFiles.push(String(args.path));
       refreshWorkspaceState(state, ctx);
@@ -2507,6 +2510,9 @@ async function runNative(input, ctx = {}) {
         if (item.ok && (item.spec.name === 'run_script' || (item.spec.name === 'run_command' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(item.args.command || ''))))) {
           state.workspaceTouched = true;
         }
+        if (item.ok && item.spec.name === 'shell_session' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(item.args.command || ''))) {
+          state.workspaceTouched = true;
+        }
         if (item.ok && EDIT_TOOLS.has(item.spec.name) && item.args.path) {
           state.savedFiles.push(String(item.args.path));
         }
@@ -2632,6 +2638,9 @@ async function runNative(input, ctx = {}) {
       const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
       const wroteViaCommand = ok && spec.name === 'run_command' && args.path && /^File written:/i.test(String(result));
       if (ok && (spec.name === 'run_script' || (spec.name === 'run_command' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(args.command || ''))))) {
+        state.workspaceTouched = true;
+      }
+      if (ok && spec.name === 'shell_session' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(args.command || ''))) {
         state.workspaceTouched = true;
       }
       if (ok && (EDIT_TOOLS.has(spec.name) || wroteViaCommand) && args.path) {

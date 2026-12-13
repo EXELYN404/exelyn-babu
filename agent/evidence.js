@@ -47,7 +47,7 @@ function classify(tool, args = {}) {
   const name = String(tool || '');
   if (MUTATION.has(name)) return 'mutation';
   if (VERIFY.has(name)) return name.startsWith('web_') ? 'web' : 'verify';
-  if (name === 'run_command' || name === 'run_script' || name === 'bash' || name === 'terminal') {
+  if (name === 'run_command' || name === 'run_script' || name === 'shell_session' || name === 'bash' || name === 'terminal') {
     const command = String(args.command || args.cmd || args.script || args.shell || '');
     if (VERIFY_COMMAND.test(command) || SCRIPT_RUN.test(command)) return 'verify';
     return MUTATING_COMMAND.test(command) ? 'mutation' : 'execute';
@@ -64,7 +64,7 @@ function failed(result) {
 function mutates(tool, args = {}) {
   if (MUTATION.has(String(tool || ''))) return true;
   const name = String(tool || '');
-  if (name === 'run_command' || name === 'run_script' || name === 'bash' || name === 'terminal') {
+  if (name === 'run_command' || name === 'run_script' || name === 'shell_session' || name === 'bash' || name === 'terminal') {
     return MUTATING_COMMAND.test(String(args.command || args.cmd || args.script || args.shell || ''));
   }
   return false;

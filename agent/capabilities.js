@@ -285,6 +285,7 @@ const ESSENTIAL_TOOLS = [
   'list_files',
   'search_files',
   'run_command',
+  'shell_session',
   'todo_write',
   'todo_read',
   'skill_view',
