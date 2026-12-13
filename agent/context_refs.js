@@ -55,20 +55,20 @@ function safeRead(file, ctx = {}, maxChars = MAX_REF_CHARS) {
     return { ok: false, error: 'file sensitif diblokir' };
   }
   if (!ctx.fullAccess && !within(workspace, absolute)) {
-    return { ok: false, error: 'di luar workspace' };
+    return { ok: false, error: 'outside workspace' };
   }
   let stat;
   try {
     stat = fs.statSync(absolute);
   } catch {
-    return { ok: false, error: 'file tidak ditemukan' };
+    return { ok: false, error: 'file not found' };
   }
   if (!stat.isFile()) return { ok: false, error: 'bukan file' };
   try {
     const real = fs.realpathSync(absolute);
-    if (!ctx.fullAccess && !within(workspace, real)) return { ok: false, error: 'di luar workspace (symlink)' };
+    if (!ctx.fullAccess && !within(workspace, real)) return { ok: false, error: 'outside workspace (symlink)' };
   } catch {
-    return { ok: false, error: 'file tidak dapat dibaca' };
+    return { ok: false, error: 'file cannot read' };
   }
   if (stat.size > Math.max(maxChars * 4, 1024 * 1024)) {
     return { ok: false, error: `file terlalu besar (${stat.size} byte)` };
@@ -109,12 +109,12 @@ function folderList(dir, ctx = {}) {
   const workspace = path.resolve(ctx.workspace || process.cwd());
   const absolute = path.resolve(workspace, unquote(dir));
   if (isSensitivePath(dir) || isSensitivePath(absolute)) return { ok: false, error: 'folder sensitif diblokir' };
-  if (!ctx.fullAccess && !within(workspace, absolute)) return { ok: false, error: 'di luar workspace' };
+  if (!ctx.fullAccess && !within(workspace, absolute)) return { ok: false, error: 'outside workspace' };
   try {
     const real = fs.realpathSync(absolute);
-    if (!ctx.fullAccess && !within(workspace, real)) return { ok: false, error: 'di luar workspace (symlink)' };
+    if (!ctx.fullAccess && !within(workspace, real)) return { ok: false, error: 'outside workspace (symlink)' };
   } catch {
-    return { ok: false, error: 'folder tidak ditemukan' };
+    return { ok: false, error: 'folder not found' };
   }
   const files = [];
   const walk = (current, depth) => {
@@ -161,9 +161,9 @@ async function fetchUrl(url, ctx = {}) {
   try {
     parsed = new URL(unquote(url));
   } catch {
-    return { ok: false, error: 'URL tidak valid' };
+    return { ok: false, error: 'URL invalid' };
   }
-  if (!['http:', 'https:'].includes(parsed.protocol)) return { ok: false, error: 'hanya http/https' };
+  if (!['http:', 'https:'].includes(parsed.protocol)) return { ok: false, error: 'only http/https' };
   if (!ctx.allowPrivateUrls && privateHost(parsed.hostname)) return { ok: false, error: 'host privat diblokir' };
   try {
     const response = await fetch(parsed.href, {
@@ -203,7 +203,7 @@ async function expand(input, ctx = {}) {
   let total = 0;
   for (const match of matches.slice(0, MAX_REFS)) {
     if (total >= MAX_TOTAL_CHARS) {
-      warnings.push('Batas total referensi tercapai; sebagian referensi tidak diperluas.');
+      warnings.push('total reference limit reached; some references were not expanded.');
       break;
     }
     const simple = match.groups.simple;
@@ -213,7 +213,7 @@ async function expand(input, ctx = {}) {
     if (simple) {
       const result = gitDiff(simple === 'staged', ctx);
       if (!result.ok) { warnings.push(`${label}: ${result.error}`); continue; }
-      const body = result.content || '(tidak ada perubahan)';
+      const body = result.content || '(none perubahan)';
       blocks.push(`### ${label}\n\`\`\`diff\n${body}\n\`\`\`${result.truncated ? '\n… output dipotong' : ''}`);
       refs.push({ kind, target: simple, chars: body.length, ok: true });
       total += body.length;
@@ -230,7 +230,7 @@ async function expand(input, ctx = {}) {
     if (kind === 'folder') {
       const result = folderList(value, ctx);
       if (!result.ok) { warnings.push(`${label}: ${result.error}`); continue; }
-      const body = result.files.join('\n') || '(folder kosong)';
+      const body = result.files.join('\n') || '(empty folder)';
       blocks.push(`### ${label}\n${body}${result.truncated ? `\n… maksimal ${MAX_FOLDER_FILES} file` : ''}`);
       refs.push({ kind, target: value, files: result.files.length, ok: true });
       total += body.length;
@@ -250,7 +250,7 @@ async function expand(input, ctx = {}) {
   if (!blocks.length) {
     return { ok: true, changed: false, text: source, refs, warnings };
   }
-  const text = `${source}\n\n## REFERENSI KONTEKS\n${blocks.join('\n\n')}`;
+  const text = `${source}\n\n## reference KONTEKS\n${blocks.join('\n\n')}`;
   return { ok: true, changed: true, text, refs, warnings, chars: total };
 }
 

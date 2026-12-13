@@ -1,5 +1,5 @@
 /**
- * roles/architect.js — Rancang arsitektur teknis (no coding)
+ * roles/architect.js — Design technical architecture (no coding)
  */
 'use strict';
 
@@ -7,7 +7,7 @@ const provider = require('../../provider/router');
 const { buildSystemPrompt } = require('../system_prompt');
 
 async function run(ctx) {
-  // Potong context — ambil yang paling penting saja
+  // Trim context — keep only the most important parts
   const source = (ctx.prev?.output || ctx.input).slice(0, 800);
   const skillHint = ctx.skillMatch
     ? ctx.skillMatch.summary?.slice(0, 150)
@@ -48,7 +48,7 @@ RISKS:
       systemPrompt: buildSystemPrompt({ role: 'architect' }),
     });
   } catch (err) {
-    return { ok: false, error: `Provider error: ${err.message}` };
+    return { ok: false, error: `provider error: ${err.message}` };
   }
 
   if (!output.includes('TECH_STACK:') || !output.includes('FILE_STRUCTURE:')) {

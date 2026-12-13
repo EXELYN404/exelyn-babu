@@ -237,9 +237,9 @@ async function runGoal(goal, ctx = {}) {
 }
 
 function format(goal) {
-  if (!goal) return 'Tidak ada goal aktif. Pakai /goal <objective>.';
+  if (!goal) return 'No goal active. Pakai /goal <objective>.';
   return [
-    `Goal: ${goal.text}`,
+    `goal: ${goal.text}`,
     `status: ${goal.status} · turn ${goal.turnsUsed}/${goal.maxTurns}`,
     goal.contract.outcome ? `outcome: ${goal.contract.outcome}` : '',
     goal.gates.length ? `gates: ${goal.gates.join(' · ')}` : '',

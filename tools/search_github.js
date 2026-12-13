@@ -10,7 +10,7 @@ async function search(query, limit = 5) {
     const res = await axios.get('https://api.github.com/search/repositories', {
       params: { q: query, per_page: limit, sort: 'stars' },
       headers: {
-        'User-Agent': 'ai-agent-cli',
+        'User-agent': 'ai-agent-cli',
         Accept: 'application/vnd.github.v3+json',
       },
       timeout: 10000,
@@ -31,7 +31,7 @@ async function search(query, limit = 5) {
 }
 
 function format(results) {
-  if (!results.length) return '(tidak ada hasil)';
+  if (!results.length) return '(none result)';
   return results
     .map(
       (r, i) =>

@@ -22,7 +22,7 @@ test('resolves models with environment overrides', () => {
 test('rejects unknown providers without writing .env', () => {
   const result = features.setProvider('not-a-provider');
   assert.equal(result.ok, false);
-  assert.match(result.error, /tidak dikenal/);
+  assert.match(result.error, /unknown provider/);
 });
 
 test('loads plugins and Termux tools', () => {

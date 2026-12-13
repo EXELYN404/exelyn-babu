@@ -45,7 +45,7 @@ class SmartOrchestrator {
     if (!parsed) {
       return {
         success: false,
-        message: 'Format file tidak valid',
+        message: 'Invalid file format',
       };
     }
 
@@ -53,7 +53,7 @@ class SmartOrchestrator {
 
     return {
       success: true,
-      message: 'File berhasil dibuat',
+      message: 'File created successfully',
       path: path.basename(filePath),
     };
   }

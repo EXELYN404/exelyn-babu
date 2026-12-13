@@ -54,7 +54,7 @@ function loadConfig() {
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     servers = data.mcpServers || data.servers || data;
     if (!servers || typeof servers !== 'object' || Array.isArray(servers)) {
-      throw new Error('mcp.json harus berisi objek "mcpServers" atau "servers".');
+      throw new Error('mcp.json must berisi objek "mcpServers" or "servers".');
     }
   }
   for (const extra of EXTRA_SERVERS.values()) servers = { ...servers, ...extra };
@@ -76,7 +76,7 @@ function expandEnv(value) {
 function serverConfig(name) {
   const { servers } = loadConfig();
   const value = servers[name];
-  if (!value) throw new Error(`MCP server tidak dikenal: ${name}`);
+  if (!value) throw new Error(`MCP server unknown: ${name}`);
   if (value.enabled === false) throw new Error(`MCP server ${name} dinonaktifkan.`);
   return expandEnv(value);
 }
@@ -138,7 +138,7 @@ class HttpClient {
 
   async start() {
     if (this.ready) return this.ready;
-    if (!this.url) throw new Error(`MCP ${this.name} tidak punya url.`);
+    if (!this.url) throw new Error(`MCP ${this.name} has no URL.`);
     this.ready = this.request('initialize', {
       protocolVersion: '2024-11-05',
       capabilities: {},
@@ -158,7 +158,7 @@ class HttpClient {
       Accept: 'application/json, text/event-stream',
       ...auth,
       ...(this.config.headers && typeof this.config.headers === 'object' ? this.config.headers : {}),
-      ...(this.sessionId ? { 'Mcp-Session-Id': this.sessionId } : {}),
+      ...(this.sessionId ? { 'Mcp-session-Id': this.sessionId } : {}),
     };
   }
 
@@ -201,7 +201,7 @@ class HttpClient {
     const id = this.nextId++;
     const messages = await this.post({ jsonrpc: '2.0', id, method, params }, timeoutMs);
     const message = (messages || []).find((item) => item && item.id === id) || (messages || [])[0];
-    if (!message) throw new Error(`MCP ${this.name} tidak mengembalikan respons untuk ${method}.`);
+    if (!message) throw new Error(`MCP ${this.name} returned no response for ${method}.`);
     if (message.error) throw new Error(message.error.message || JSON.stringify(message.error));
     return message.result || {};
   }
@@ -238,7 +238,7 @@ class StdioClient {
   start() {
     if (this.ready) return this.ready;
     const command = this.config.command || this.config.cmd;
-    if (!command) return Promise.reject(new Error(`MCP server ${this.name} tidak punya command.`));
+    if (!command) return Promise.reject(new Error(`MCP server ${this.name} has no command.`));
     const args = Array.isArray(this.config.args) ? this.config.args.map(String) : [];
     const cwd = this.config.cwd ? path.resolve(ROOT, this.config.cwd) : ROOT;
     this.child = spawn(command, args, {
@@ -252,7 +252,7 @@ class StdioClient {
     });
     this.child.on('error', (err) => this.rejectAll(err));
     this.child.on('exit', (code) => {
-      if (code !== 0) this.rejectAll(new Error(`MCP ${this.name} keluar dengan kode ${code}${this.lastError ? `: ${this.lastError}` : ''}`));
+      if (code !== 0) this.rejectAll(new Error(`MCP ${this.name} exited with code ${code}${this.lastError ? `: ${this.lastError}` : ''}`));
       this.child = null;
     });
     this.ready = this.request('initialize', {
@@ -267,7 +267,7 @@ class StdioClient {
   }
 
   write(message) {
-    if (!this.child || !this.child.stdin.writable) throw new Error(`MCP ${this.name} tidak berjalan.`);
+    if (!this.child || !this.child.stdin.writable) throw new Error(`MCP ${this.name} is not running.`);
     this.child.stdin.write(`${JSON.stringify(message)}\n`);
   }
 
@@ -344,7 +344,7 @@ class StdioClient {
   async handleServerRequest(message) {
     if (message.method !== 'sampling/createMessage') {
       try {
-        this.write({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: `Metode server tidak didukung: ${message.method}` } });
+        this.write({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: `Unsupported server method: ${message.method}` } });
       } catch {}
       return;
     }
@@ -438,12 +438,12 @@ async function listTools() {
 }
 
 async function callTool(server, tool, args = {}) {
-  if (!server || !tool) throw new Error('server dan tool wajib diisi.');
+  if (!server || !tool) throw new Error('server and tool wajib diisi.');
   const config = serverConfig(server);
   const allow = allowedTools(config);
-  if (allow && !allow.has(tool)) throw new Error(`Tool ${server}/${tool} tidak ada di allowTools.`);
+  if (allow && !allow.has(tool)) throw new Error(`tool ${server}/${tool} none in allowTools.`);
   const deny = deniedTools(config);
-  if (deny && deny.has(tool)) throw new Error(`Tool ${server}/${tool} diblokir oleh denyTools.`);
+  if (deny && deny.has(tool)) throw new Error(`tool ${server}/${tool} diblokir by denyTools.`);
   if (config.readOnly === true) {
     const explicit = Array.isArray(config.readOnlyTools) ? config.readOnlyTools : [];
     let readOnlyHint = false;

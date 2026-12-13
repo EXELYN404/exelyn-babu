@@ -30,18 +30,18 @@ function expandField(raw, min, max, names) {
       end = start;
     }
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < min || end > max || start > end) {
-      throw new Error(`Nilai cron tidak valid: ${part}`);
+      throw new Error(`invalid cron value: ${part}`);
     }
     for (let current = start; current <= end; current += step) values.add(current);
   }
-  if (!values.size) throw new Error(`Field cron kosong: ${raw}`);
+  if (!values.size) throw new Error(`empty cron field: ${raw}`);
   return values;
 }
 
 function parse(expression) {
   const parts = String(expression || '').trim().split(/\s+/).filter(Boolean);
   if (parts.length !== 5 && parts.length !== 6) {
-    throw new Error('Cron harus 5 atau 6 field: menit jam tanggal bulan hari [detik].');
+    throw new Error('Cron must 5 or 6 field: minute hour date month day [second].');
   }
   const offset = parts.length === 6 ? 1 : 0;
   return {
@@ -104,7 +104,7 @@ function next(expression, from = new Date(), timeZone = 'UTC', options = {}) {
 function describe(expression) {
   const spec = parse(expression);
   const list = (set) => [...set].sort((a, b) => a - b).join(',');
-  return `menit ${list(spec.minute)} · jam ${list(spec.hour)} · tanggal ${list(spec.day)} · bulan ${list(spec.month)} · hari ${list(spec.weekday)}`;
+  return `minute ${list(spec.minute)} · hour ${list(spec.hour)} · date ${list(spec.day)} · month ${list(spec.month)} · day ${list(spec.weekday)}`;
 }
 
 module.exports = { parse, matches, next, describe, zonedParts };

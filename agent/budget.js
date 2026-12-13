@@ -41,18 +41,18 @@ function create(options = {}) {
   function stop(reason) {
     if (!state.stopped) {
       state.stopped = true;
-      state.reason = String(reason || 'Budget habis.');
+      state.reason = String(reason || 'Budget exhausted.');
     }
     return state;
   }
 
   function check() {
     if (state.stopped) return { ok: false, stopped: true, reason: state.reason, snapshot: snapshot() };
-    if (state.maxTokens && state.tokens >= state.maxTokens) stop(`Token budget habis (${state.tokens}/${state.maxTokens}).`);
-    if (state.maxCost && state.cost >= state.maxCost) stop(`Biaya budget habis (${state.cost.toFixed(4)}/${state.maxCost}).`);
-    if (state.maxMs && Date.now() - state.startedAt >= state.maxMs) stop(`Waktu budget habis (${Date.now() - state.startedAt}/${state.maxMs} ms).`);
-    if (state.maxCommands && state.commands >= state.maxCommands) stop(`Command budget habis (${state.commands}/${state.maxCommands}).`);
-    if (state.maxToolCalls && state.toolCalls >= state.maxToolCalls) stop(`Tool-call budget habis (${state.toolCalls}/${state.maxToolCalls}).`);
+    if (state.maxTokens && state.tokens >= state.maxTokens) stop(`Token budget exhausted (${state.tokens}/${state.maxTokens}).`);
+    if (state.maxCost && state.cost >= state.maxCost) stop(`Cost budget exhausted (${state.cost.toFixed(4)}/${state.maxCost}).`);
+    if (state.maxMs && Date.now() - state.startedAt >= state.maxMs) stop(`Time budget exhausted (${Date.now() - state.startedAt}/${state.maxMs} ms).`);
+    if (state.maxCommands && state.commands >= state.maxCommands) stop(`Command budget exhausted (${state.commands}/${state.maxCommands}).`);
+    if (state.maxToolCalls && state.toolCalls >= state.maxToolCalls) stop(`Tool-call budget exhausted (${state.toolCalls}/${state.maxToolCalls}).`);
     return { ok: !state.stopped, stopped: state.stopped, reason: state.reason, snapshot: snapshot() };
   }
 

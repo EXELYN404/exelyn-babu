@@ -35,7 +35,7 @@ function request(method, target, body, options = {}) {
         let json = null;
         try { json = data ? JSON.parse(data) : null; } catch {}
         if (res.statusCode < 200 || res.statusCode >= 300) {
-          const error = new Error(`Remote HTTP ${res.statusCode}: ${json?.error || data.slice(0, 240)}`);
+          const error = new Error(`remote HTTP ${res.statusCode}: ${json?.error || data.slice(0, 240)}`);
           error.status = res.statusCode;
           return reject(error);
         }
@@ -43,7 +43,7 @@ function request(method, target, body, options = {}) {
       });
     });
     req.on('error', reject);
-    req.setTimeout(Math.max(5000, Number(options.timeoutMs) || 30000), () => req.destroy(new Error('Remote request timeout')));
+    req.setTimeout(Math.max(5000, Number(options.timeoutMs) || 30000), () => req.destroy(new Error('remote request timeout')));
     if (payload) req.write(payload);
     req.end();
   });
@@ -109,22 +109,22 @@ async function wait(id, options = {}) {
     }
     await new Promise((resolve) => setTimeout(resolve, pollMs));
   }
-  return { ok: false, status: 'timeout', error: 'Remote session timeout.', state };
+  return { ok: false, status: 'timeout', error: 'remote session timeout.', state };
 }
 
 function format(result) {
-  if (!result) return 'Remote tidak tersedia.';
+  if (!result) return 'remote not available.';
   if (result.state) {
     const state = result.state;
     return [
-      `Session ${state.id}`,
-      `Status  ${state.status}`,
-      `Output  ${String(state.output || state.error || '').slice(0, 1200) || '-'}`,
+      `session ${state.id}`,
+      `status  ${state.status}`,
+      `output  ${String(state.output || state.error || '').slice(0, 1200) || '-'}`,
       `Events  ${(state.events || []).length}`,
     ].join('\n');
   }
-  if (result.session) return `Session ${result.session.id} · ${result.session.status}\n${result.session.title || ''}`;
-  if (result.ok === false) return `Remote gagal: ${result.error || 'unknown'}`;
+  if (result.session) return `session ${result.session.id} · ${result.session.status}\n${result.session.title || ''}`;
+  if (result.ok === false) return `remote failed: ${result.error || 'unknown'}`;
   return JSON.stringify(result, null, 2);
 }
 

@@ -14,7 +14,7 @@ function baseState(overrides = {}) {
     busyLabel: '',
     spinner: 0,
     messages: [],
-    session: { title: 'Sesi baru', updatedAt: new Date().toISOString(), messages: [] },
+    session: { title: 'New session', updatedAt: new Date().toISOString(), messages: [] },
     sessions: [],
     input: { text: '', cursor: 0 },
     scroll: 0,
@@ -27,7 +27,7 @@ function baseState(overrides = {}) {
       online: true,
       memory: { short: 3, long: 10, skills: 2 },
       sessionMessages: 0,
-      sessionTitle: 'Sesi baru',
+      sessionTitle: 'New session',
       toolCount: 11,
       daemon: false,
       crewDaemon: { running: false },
@@ -58,7 +58,7 @@ test('welcome frame is safe at mobile and desktop sizes', () => {
     assertFrame(frame, cols, rows);
     const plain = stripAnsi(frame.lines.join('\n'));
     assert.match(plain, /EXELYN BABU/);
-    assert.match(plain, /Tulis pesan/);
+    assert.match(plain, /Write a messag/);
   }
 });
 
@@ -269,7 +269,7 @@ test('approval popup floats over the transcript and keeps chat visible', () => {
   const review = require('../agent/diff').unified('a\n', 'b\n', { file: 'x.txt', context: 0 });
   const state = baseState({
     busy: true,
-    busyLabel: 'menunggu persetujuan x.txt',
+    busyLabel: 'waiting for approval x.txt',
     messages: [
       {
         role: 'diff',
@@ -295,11 +295,11 @@ test('approval popup floats over the transcript and keeps chat visible', () => {
   assertFrame(frame, 100, 32);
   const plain = stripAnsi(frame.lines.join('\n'));
   assert.match(plain, /hunk 1/);
-  assert.match(plain, /menunggu persetujuan/);
-  assert.match(plain, /Review perubahan/);
-  assert.match(plain, /Terapkan/);
-  assert.match(plain, /Tolak/);
-  assert.match(plain, /pilih hunk di popup/);
+  assert.match(plain, /waiting for approval/);
+  assert.match(plain, /Review changes/);
+  assert.match(plain, /Apply/);
+  assert.match(plain, /Reject/);
+  assert.match(plain, /select hunks in the popup/);
 });
 
 test('status bar keeps the original shortcut hints', () => {
@@ -408,7 +408,7 @@ test('blocked task renders as a dedicated card, not an agent answer', () => {
   const frame = renderFrame(state, { cols: 80, rows: 24 });
   assertFrame(frame, 80, 24);
   const plain = stripAnsi(frame.lines.join('\n'));
-  assert.match(plain, /TASK BELUM SELESAI/);
+  assert.match(plain, /TASK not yet completed/);
   assert.match(plain, /batas langkah/);
 });
 
@@ -534,7 +534,7 @@ test('running tool cards show elapsed time and a live placeholder', () => {
   );
   const plain = stripAnsi(lines.join('\n'));
   assert.match(plain, /live/);
-  assert.match(plain, /berjalan/);
+  assert.match(plain, /running/);
 });
 
 test('transcript renders the viewport instead of every historical message', () => {
@@ -556,7 +556,7 @@ test('very long streaming output is bounded to its latest content', () => {
   assert.match(bottom, /AKHIR/);
   assert.doesNotMatch(bottom, /AWAL-/);
   const top = stripAnsi(renderFrame(baseState({ busy: true, scroll: 100000, messages }), { cols: 100, rows: 24 }).lines.join('\n'));
-  assert.match(top, /karakter awal disembunyikan/);
+  assert.match(top, /initial characters hidden/);
   assert.doesNotMatch(top, /AWAL-/);
 });
 
@@ -617,7 +617,7 @@ test('very large diff cards render a bounded preview', () => {
   });
   const frame = renderFrame(state, { cols: 100, rows: 32 });
   assertFrame(frame, 100, 32);
-  assert.match(stripAnsi(frame.lines.join('\n')), /baris diff disembunyikan/);
+  assert.match(stripAnsi(frame.lines.join('\n')), /diff lines hidden/);
 });
 
 test('large git_diff tool output is bounded', () => {
@@ -629,5 +629,5 @@ test('large git_diff tool output is bounded', () => {
     { spinner: 0 }
   );
   assert.ok(lines.length < 300, `expected bounded lines, got ${lines.length}`);
-  assert.match(stripAnsi(lines.join('\n')), /diff dipotong/);
+  assert.match(stripAnsi(lines.join('\n')), /diff truncated/);
 });

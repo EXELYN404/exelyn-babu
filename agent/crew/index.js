@@ -13,10 +13,10 @@ function createCrew(onMessage) {
   const qa = new QAAgent();
   const pm = new ProjectManagerAgent({ architect, researcher, builder, qa });
 
-  // Link agents buat diskusi
+  // Link agents for discussion
   builder.setArchitect(architect);
 
-  // Set message callback ke semua agent
+  // Set the message callback on every agent
   [architect, researcher, builder, qa, pm].forEach((a) =>
     a.onMessage(onMessage)
   );

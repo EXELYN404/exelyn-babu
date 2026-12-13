@@ -10,55 +10,55 @@ const description = 'Akses fitur HP via Termux:API';
 async function run(input) {
   const cmd = String(input).toLowerCase().trim();
 
-  // SMS — harus dicek PERTAMA sebelum pattern lain
+  // SMS — check FIRST before other patterns
   if (/\b(sms|pesan masuk|pesan yang belum|inbox)\b/.test(cmd) ||
       /\b(baca|lihat|cek|tampil)\b.*\b(sms|pesan|notifikasi sms)\b/.test(cmd)) {
     const limit  = parseInt(cmd.match(/\d+/)?.[0] || '5');
     const unread = /belum dibaca|unread/.test(cmd);
     const sms    = api.getSMS({ limit, type: 'inbox' });
-    if (!sms || sms.length === 0) return '📱 Tidak ada SMS masuk';
+    if (!sms || sms.length === 0) return '📱 No SMS incoming';
     const filtered = unread ? sms.filter(s => s.read === false) : sms;
-    if (filtered.length === 0) return '📱 Tidak ada SMS yang belum dibaca';
+    if (filtered.length === 0) return '📱 No SMS that not yet read';
     const list = filtered.map((s, i) => {
-      return `[${i+1}] Dari: ${s.address}\nWaktu: ${s.received}\nIsi: ${s.body}`;
+      return `[${i+1}] from: ${s.address}\nWaktu: ${s.received}\nIsi: ${s.body}`;
     }).join('\n\n');
     return `📱 ${filtered.length} SMS:\n\n${list}`;
   }
 
-  // TTS — baca teks, bukan baca SMS
+  // TTS — read text, not SMS
   if (/^\s*(bacain|ucapkan|speak|tts)\s+.+/i.test(input)) {
     const text = input.replace(/^\s*(bacain|ucapkan|speak|tts)\s+/i, '').trim();
-    if (!text) return '❌ Tulis teks yang mau dibacain';
+    if (!text) return '❌ No text to read';
     const ok = api.speak(text, { lang: 'id' });
-    return ok ? `🔊 Dibacain: "${text}"` : '❌ Gagal TTS';
+    return ok ? `🔊 Dibacain: "${text}"` : '❌ failed TTS';
   }
 
   // Notifikasi
   if (/\b(kasih|kirim|tampil|buat)\s*(notif|notifikasi)\b/.test(cmd)) {
-    const text = input.replace(/.*?(kasih|kirim|tampil|buat)\s*(notif|notifikasi)\s*/i, '').trim() || 'Pesan dari Exelyn Agent';
-    const ok   = api.notify('Exelyn Agent', text, { sound: true });
-    return ok ? `✅ Notifikasi terkirim: "${text}"` : '❌ Gagal kirim notifikasi';
+    const text = input.replace(/.*?(kasih|kirim|tampil|buat)\s*(notif|notifikasi)\s*/i, '').trim() || 'message from Exelyn agent';
+    const ok   = api.notify('Exelyn agent', text, { sound: true });
+    return ok ? `✅ notification terkirim: "${text}"` : '❌ failed send notification';
   }
 
   // Baterai
   if (/\b(cek|lihat|info)\s*(baterai|battery|daya)\b/.test(cmd)) {
     const b = api.getBattery();
-    if (!b) return '❌ Gagal baca baterai';
-    return `🔋 Baterai: ${b.percentage}% — ${b.status}`;
+    if (!b) return '❌ failed read battery';
+    return `🔋 battery: ${b.percentage}% — ${b.status}`;
   }
 
   // Lokasi
   if (/\b(cek|lihat|kirim|ambil)\s*(lokasi|location|gps)\b/.test(cmd) ||
       /\b(dimana|di mana)\s*(aku|gue|saya|lo)\b/.test(cmd)) {
     const loc = await api.getLocation();
-    if (!loc) return '❌ Gagal baca lokasi. Pastiin GPS aktif.';
+    if (!loc) return '❌ failed read lokasi. Pastiin GPS active.';
     return `📍 Lokasi: ${loc.latitude}, ${loc.longitude}\nAkurasi: ${loc.accuracy}m`;
   }
 
   // Clipboard
   if (/\b(cek|baca|lihat)\s*(clipboard|papan klip)\b/.test(cmd)) {
     const content = api.getClipboard();
-    return content ? `📋 Clipboard: ${content}` : '📋 Clipboard kosong';
+    return content ? `📋 Clipboard: ${content}` : '📋 Clipboard is empty';
   }
 
   // Foto kamera
@@ -69,14 +69,14 @@ async function run(input) {
     fs.mkdirSync(outputDir, { recursive: true });
     const outPath = path.join(outputDir, `foto_${Date.now()}.jpg`);
     const ok      = api.takePicture(outPath, camera);
-    return ok ? `📸 Foto tersimpan: ${outPath}` : '❌ Gagal ambil foto';
+    return ok ? `📸 Foto saved: ${outPath}` : '❌ failed fetch foto';
   }
 
   // Device info
   if (/\b(cek|lihat|info)\s*(device|hp|wifi)\b/.test(cmd)) {
     const info = api.getDeviceInfo();
-    const wifi = info.wifi ? `WiFi: ${info.wifi.ssid}` : 'WiFi: tidak terhubung';
-    const bat  = info.battery ? `Baterai: ${info.battery.percentage}%` : '';
+    const wifi = info.wifi ? `WiFi: ${info.wifi.ssid}` : 'WiFi: not connected';
+    const bat  = info.battery ? `battery: ${info.battery.percentage}%` : '';
     return `📱 ${wifi}\n${bat}`;
   }
 
@@ -88,7 +88,7 @@ async function run(input) {
 
   // Toast
   if (/\btoast\b/.test(cmd)) {
-    const text = input.replace(/.*?toast\s*/i, '').trim() || 'Halo dari Exelyn Agent!';
+    const text = input.replace(/.*?toast\s*/i, '').trim() || 'Halo from Exelyn agent!';
     api.toast(text);
     return `✅ Toast: "${text}"`;
   }

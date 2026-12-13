@@ -164,7 +164,7 @@ test('boundary compaction reduces messages and keeps the plan and evidence block
     assert.equal(result.changed, true);
     assert.equal(result.boundary, true);
     assert.ok(result.messages.length < messages.length);
-    assert.match(result.messages.map((item) => item.content).join('\n'), /BATAS TASK/);
+    assert.match(result.messages.map((item) => item.content).join('\n'), /TASK BOUNDARY/);
     assert.match(result.messages.map((item) => item.content).join('\n'), /ACTIVE PLAN/);
   } finally {
     if (old == null) delete process.env.EXELYN_CONDENSER_LLM;

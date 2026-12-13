@@ -38,21 +38,21 @@ async function handle(message, config = {}, options = {}) {
   const params = message?.params || {};
   if (!cfg.enabled) {
     audit({ event: 'sampling_rejected', reason: 'disabled', server: options.server });
-    return { ok: false, error: 'MCP sampling dinonaktifkan untuk server ini.' };
+    return { ok: false, error: 'MCP sampling dinonaktifkan for server this.' };
   }
   if (cfg.requireApproval) {
     if (typeof options.approve !== 'function') {
       audit({ event: 'sampling_rejected', reason: 'approval_required', server: options.server });
-      return { ok: false, error: 'Sampling butuh approval; set sampling.requireApproval=false untuk mode lokal.' };
+      return { ok: false, error: 'Sampling requires approval; set sampling.requireApproval=false for mode lokal.' };
     }
     const approved = await options.approve({ server: options.server, messages: params.messages || [], maxTokens: cfg.maxTokens });
     if (!approved) {
       audit({ event: 'sampling_rejected', reason: 'not_approved', server: options.server });
-      return { ok: false, error: 'Sampling ditolak user.' };
+      return { ok: false, error: 'Sampling rejected user.' };
     }
   }
   const messages = Array.isArray(params.messages) ? params.messages : [];
-  if (!messages.length) return { ok: false, error: 'Sampling tanpa messages.' };
+  if (!messages.length) return { ok: false, error: 'Sampling without messages.' };
   const system = messages.filter((item) => item.role === 'system').map(textOf).filter(Boolean).join('\n');
   const prompt = messages.filter((item) => item.role !== 'system').map((item) => `${item.role || 'user'}: ${textOf(item)}`).join('\n');
   try {

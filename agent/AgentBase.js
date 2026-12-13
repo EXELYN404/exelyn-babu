@@ -39,7 +39,7 @@ class AgentBase {
   async think(prompt, opts = {}) {
     const ctx = this.memory.getContext();
 
-    // Batasi context yang diinject biar tidak overflow
+    // Limit injected context to avoid overflow
     const recentSlice = (ctx.recent || '').slice(0, 300);
     const lessonsSlice = (ctx.lessons || '').slice(0, 200);
     const taskDesc = ctx.currentTask?.desc?.slice(0, 100) || '';
@@ -66,21 +66,21 @@ class AgentBase {
     });
   }
 
-  // 💬 Diskusi antar agent
+  // 💬 Discussion between agents
   async discussWith(agent, topic, opts = {}) {
-    const prompt = `Kamu adalah ${this.role} di tim AI.
-Konteks tim: ${this.memory.getContext().recent || 'baru mulai'}
+    const prompt = `You are the ${this.role} on an AI team.
+Team context: ${this.memory.getContext().recent || 'new start'}
 
-TOPIK DISKUSI: ${topic}
+DISCUSSION TOPIC: ${topic}
 
 Rules:
-- Ngomong natural kayak kolega profesional, BUKAN template
-- Kalau setuju → bilang setuju + alasan singkat
-- Kalau tidak setuju → bilang kenapa + kasih alternatif konkret
-- Boleh kritik, tapi tetap profesional
-- Jawab 1-4 kalimat aja, langsung ke poin
+- Speak naturally like a professional colleague, NOT a template
+- If you agree, say so and give a short reason
+- If you disagree, explain why and offer a concrete alternative
+- Critique is allowed, but stay professional
+- Reply in 1-4 sentences, straight to the point
 
-Pesan untuk ${agent.role}:`;
+Message for ${agent.role}:`;
 
     const response = await this.think(prompt, {
       maxTokens: opts.maxTokens || 300,
@@ -90,7 +90,7 @@ Pesan untuk ${agent.role}:`;
     return { from: this.role, to: agent.role, message: response };
   }
 
-  // 🎯 Round table debate — semua agent debat bareng
+  // 🎯 Round-table debate — every agent debates together
   async debateRound(allAgents, topic, maxRounds = 3) {
     const conversation = [];
 
@@ -98,27 +98,27 @@ Pesan untuk ${agent.role}:`;
       this.say(`💬 ROUND ${round + 1}/${maxRounds}`);
 
       for (const agent of allAgents) {
-        if (agent.id === this.id) continue; // skip diri sendiri
+        if (agent.id === this.id) continue; // skip self
 
         const context = conversation
           .slice(-6)
           .map((c) => `[${c.from}]: ${c.message}`)
           .join('\n');
 
-        const prompt = `Kamu adalah ${agent.role} di tim AI. Lagi rapat bahas: ${topic}
+        const prompt = `You are the ${agent.role} on an AI team. The meeting is discussing: ${topic}
 
-KONTEKS DEBAT:
-${context || 'Baru mulai'}
+DEBATE CONTEXT:
+${context || 'new start'}
 
-TUGAS LO:
-- Evaluasi hasil kerja Builder: apa yang udah bagus, apa yang kurang
-- Kalau QA protes → bela pendapat lo dengan alasan teknis
-- Kalau PM minta revisi → jelasin effort yang dibutuhkan
-- Kalau Researcher nemu data baru → kasih tau
-- Jangan cuma bilang "setuju" — kasih argumen!
-- Natural kayak Slack/Huddle, BUKAN template
+YOUR TASK:
+- Evaluate the Builder output: what is good and what is missing
+- If QA objects, defend your position with technical reasoning
+- If the PM asks for revisions, explain the required effort
+- If the Researcher finds new data, share it
+- Do not just say "agree" — give an argument!
+- Keep it natural like Slack/Huddle, NOT a template
 
-Jawab sebagai ${agent.role}:`;
+Reply as ${agent.role}:`;
 
         try {
           const response = await agent.think(prompt, {
@@ -146,7 +146,7 @@ Jawab sebagai ${agent.role}:`;
         lastMsgs.includes('approved') ||
         lastMsgs.includes('ok')
       ) {
-        this.say('✅ Debat selesai — ada kesepakatan!');
+        this.say('✅ Debat completed — ada kesepakatan!');
         break;
       }
     }
@@ -155,7 +155,7 @@ Jawab sebagai ${agent.role}:`;
   }
 
   async work() {
-    throw new Error(`${this.role}.work() belum diimplementasi`);
+    throw new Error(`${this.role}.work() not yet diimplementasi`);
   }
 }
 

@@ -119,7 +119,7 @@ test('session digest keeps goals, files, and resume prompt', () => {
   assert.ok(digest.files.includes('src/auth.js'));
   assert.match(digest.lastUser, /login/);
   const resumed = index.resumePrompt('abc');
-  assert.match(resumed.prompt, /Jangan mengulang pekerjaan/);
+  assert.match(resumed.prompt, /Do not repeat completed work/);
   assert.match(index.formatDigest(digest), /Perbaiki login/);
   delete process.env.EXELYN_SESSIONS_DIR;
   delete require.cache[require.resolve('../agent/session_index')];
@@ -236,7 +236,7 @@ test('marketplace exposes catalog, search, and formatting', () => {
   const catalog = marketplace.catalog();
   assert.ok(Array.isArray(catalog));
   assert.ok(Array.isArray(marketplace.search('security')));
-  assert.match(marketplace.format([]), /Tidak ada/);
+  assert.match(marketplace.format([]), /No matching skills/);
   assert.ok(Array.isArray(marketplace.snapshots()));
 });
 

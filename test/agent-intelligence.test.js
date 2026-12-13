@@ -14,7 +14,7 @@ test('prompt truncation keeps both the opening instructions and the tail task', 
   const output = loop.capPreserveTail(text, 800);
   assert.match(output, /HEAD-/);
   assert.match(output, /TAIL-TASK-MARKER/);
-  assert.match(output, /di tengah dipotong/);
+  assert.match(output, /truncated in the middle/);
   assert.ok(output.length <= 800);
 });
 
@@ -43,7 +43,7 @@ test('native context trimming keeps a digest of dropped work', () => {
   }
   const trimmed = loop.trimNativeMessages(messages, 4000);
   assert.ok(trimmed.length < messages.length);
-  assert.ok(trimmed.some((message) => message.role === 'system' && /RINGKASAN KONTEKS SEBELUMNYA/.test(message.content)));
+  assert.ok(trimmed.some((message) => message.role === 'system' && /PREVIOUS CONTEXT SUMMARY/.test(message.content)));
   assert.ok(trimmed.some((message) => message.role === 'system' && /write_file/.test(message.content)));
 });
 
@@ -86,7 +86,7 @@ test('loop recovers when the same result repeats through different arguments', a
       lspGate: false,
       verifyCommand: false,
       callModel: async ({ prompt }) => {
-        if (/RECOVERY OTOMATIS/.test(prompt)) return JSON.stringify({ action: 'final', answer: 'Pendekatan baru berhasil.' });
+        if (/RECOVERY automatically/.test(prompt)) return JSON.stringify({ action: 'final', answer: 'New approach succeeded.' });
         calls += 1;
         return JSON.stringify({
           action: 'run_command',
@@ -95,7 +95,7 @@ test('loop recovers when the same result repeats through different arguments', a
       },
     });
     assert.equal(result.success, true);
-    assert.match(result.output, /Pendekatan baru berhasil/);
+    assert.match(result.output, /New approach succeeded/);
     assert.ok(result.observations.some((item) => item.tool === 'run_command'));
   } finally {
     fs.rmSync(workspace, { recursive: true, force: true });

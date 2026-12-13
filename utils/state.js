@@ -1,5 +1,5 @@
 /**
- * utils/state.js — Handle state task aktif
+ * utils/state.js — Handle active task state
  * Persist ke memory/tasks.json
  */
 

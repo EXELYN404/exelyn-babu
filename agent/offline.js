@@ -30,7 +30,7 @@ function status() {
 function guard(tool) {
   if (!isEnabled()) return;
   if (NETWORK_TOOLS.has(String(tool))) {
-    throw new Error(`Mode offline aktif: tool network "${tool}" diblokir. Matikan dengan /offline off.`);
+    throw new Error(`Mode offline active: tool network "${tool}" diblokir. Matikan with /offline off.`);
   }
 }
 

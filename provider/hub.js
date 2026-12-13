@@ -80,9 +80,9 @@ function writeEnv(updates) {
 
 function activate(providerId, model) {
   const id = String(providerId || '').toLowerCase();
-  if (!registry.isKnown(id)) throw new Error(`Provider tidak dikenal: ${id}`);
+  if (!registry.isKnown(id)) throw new Error(`provider unknown: ${id}`);
   const provider = registry.get(id);
-  if (provider.retired) throw new Error(provider.retiredMessage || `${provider.name} sudah tidak tersedia.`);
+  if (provider.retired) throw new Error(provider.retiredMessage || `${provider.name} already not available.`);
   const selected = model || provider.defaultModel;
   writeEnv({ AI_PROVIDER: id, EXELYN_MODEL: selected });
   if (id === 'ollama') writeEnv({ OLLAMA_MODEL: selected });
@@ -92,8 +92,8 @@ function activate(providerId, model) {
 async function models(providerId, options = {}) {
   const id = String(providerId || process.env.AI_PROVIDER || 'nvidia').toLowerCase();
   const provider = registry.get(id);
-  if (!provider) throw new Error(`Provider tidak dikenal: ${id}`);
-  if (provider.retired) throw new Error(provider.retiredMessage || `${provider.name} sudah tidak tersedia.`);
+  if (!provider) throw new Error(`provider unknown: ${id}`);
+  if (provider.retired) throw new Error(provider.retiredMessage || `${provider.name} already not available.`);
   const key = options.apiKey || keyFor(id) || (id === 'ollama' ? process.env.OLLAMA_HOST || 'localhost' : '');
   const fetched = await catalog.fetchModels(id, key, {
     refresh: options.refresh,
@@ -185,11 +185,11 @@ async function autoConfigure() {
 async function connect(providerId, apiKey) {
   const id = String(providerId || '').toLowerCase();
   const provider = registry.get(id);
-  if (!provider) throw new Error(`Provider tidak dikenal: ${id}`);
-  if (provider.retired) throw new Error(provider.retiredMessage || `${provider.name} sudah tidak tersedia.`);
+  if (!provider) throw new Error(`provider unknown: ${id}`);
+  if (provider.retired) throw new Error(provider.retiredMessage || `${provider.name} already not available.`);
   if (apiKey) vault.setKey(id, apiKey);
   const list = await models(id, { refresh: true, freeOnly: false, allowPaid: true });
-  if (!list.length) throw new Error(`${provider.name} tidak mengembalikan model.`);
+  if (!list.length) throw new Error(`${provider.name} did not return any models.`);
   const chosen = policy.choose(list, { freeOnly: false, allowPaid: true, requireTools: true })
     || list.find((model) => model.free)
     || list[0];
@@ -199,7 +199,7 @@ async function connect(providerId, apiKey) {
 
 async function authorize(providerId, options = {}) {
   const provider = registry.get(providerId);
-  if (provider?.retired) throw new Error(provider.retiredMessage || `${provider.name} sudah tidak tersedia.`);
+  if (provider?.retired) throw new Error(provider.retiredMessage || `${provider.name} already not available.`);
   const result = await oauth.authorize(providerId, options);
   if (result.ok) {
     const list = await models(providerId, { refresh: true, freeOnly: false, allowPaid: true }).catch(() => []);

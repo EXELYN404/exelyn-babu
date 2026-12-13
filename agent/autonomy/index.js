@@ -49,7 +49,7 @@ async function publish(report) {
 async function runFeature(name, options = {}) {
   const feature = String(name || '').toLowerCase();
   if (!FEATURES.includes(feature)) {
-    return reports.make({ feature: feature || 'autonomy', status: 'failed', summary: `Fitur autonomy tidak dikenal: ${feature}` });
+    return reports.make({ feature: feature || 'autonomy', status: 'failed', summary: `Fitur autonomy unknown: ${feature}` });
   }
   const cfg = config();
   const gate = policy.evaluate({ config: cfg, termuxStatus: options.termuxStatus, now: options.now });
@@ -78,7 +78,7 @@ async function runFeature(name, options = {}) {
     else if (feature === 'routines') {
       const due = routines.due(Date.now());
       if (!due.length) {
-        report = reports.make({ feature: 'routines', status: 'skipped', summary: 'Tidak ada routine yang jatuh tempo.' });
+        report = reports.make({ feature: 'routines', status: 'skipped', summary: 'No routine that jatuh tempo.' });
       } else {
         const results = [];
         for (const routine of due) {
@@ -90,7 +90,7 @@ async function runFeature(name, options = {}) {
         report = reports.make({
           feature: 'routines',
           status: failed.length ? 'failed' : 'success',
-          summary: `${results.length} routine dijalankan${failed.length ? `, ${failed.length} gagal` : ''}.`,
+          summary: `${results.length} routines ran${failed.length ? `, ${failed.length} failed` : ''}.`,
           detail: results.map((item) => reports.render(item, { max: 1200 })).join('\n\n'),
           error: failed.map((item) => item.error).filter(Boolean).join('\n').slice(0, 2000),
           durationMs: Date.now() - startedAtMs,
@@ -103,7 +103,7 @@ async function runFeature(name, options = {}) {
       report = reports.make({
         feature: 'incidents',
         status: 'success',
-        summary: `Incident: ${mined.incidents}; skill baru: ${mined.created.length}.`,
+        summary: `Incident: ${mined.incidents}; skill new: ${mined.created.length}.`,
         detail: mined.created.map((item) => `${item.name} (${item.count}x)`).join('\n'),
         actions: mined.created.map((item) => `skill ${item.name}`),
         durationMs: Date.now() - startedAtMs,
@@ -199,19 +199,19 @@ async function status(options = {}) {
 function formatStatus(statusValue) {
   const s = statusValue;
   const lines = [
-    `Autonomy : ${s.started ? 'AKTIF' : s.enabled ? 'SIAP' : 'OFF'}`,
-    `Fitur    : ${s.features.length ? s.features.join(', ') : '(belum dijadwalkan)'}`,
-    `Terakhir : ${s.state.lastFeature || '-'} · ${s.state.lastRunAt || '-'}`,
+    `Autonomy : ${s.started ? 'ACTIVE' : s.enabled ? 'READY' : 'OFF'}`,
+    `Features : ${s.features.length ? s.features.join(', ') : '(not scheduled)'}`,
+    `Last     : ${s.state.lastFeature || '-'} · ${s.state.lastRunAt || '-'}`,
     '',
-    `Telegram : ${s.telegram.configured ? 'siap' : 'belum siap'}${s.telegram.botUsername ? ` (@${s.telegram.botUsername})` : ''}${s.telegram.running ? ' · gateway jalan' : ''}`,
-    `  ${s.telegram.reason || (s.telegram.chatIds.length ? `chat ${s.telegram.chatIds.join(', ')}` : 'chat belum terdeteksi')}`,
-    `Model    : ${s.model.available ? `${s.model.modelName || s.model.url} (${s.model.mode})` : 'tidak aktif'} · ${s.model.reason || 'siap'}`,
-    `Termux   : ${s.termux.termux ? `baterai ${s.termux.battery?.percentage ?? '?'}% · ${s.termux.battery?.charging ? 'charging' : 'battery'}` : 'bukan Termux'}`,
+    `Telegram : ${s.telegram.configured ? 'ready' : 'not ready'}${s.telegram.botUsername ? ` (@${s.telegram.botUsername})` : ''}${s.telegram.running ? ' · gateway running' : ''}`,
+    `  ${s.telegram.reason || (s.telegram.chatIds.length ? `chat ${s.telegram.chatIds.join(', ')}` : 'chat not detected')}`,
+    `Model    : ${s.model.available ? `${s.model.modelName || s.model.url} (${s.model.mode})` : 'inactive'} · ${s.model.reason || 'ready'}`,
+    `Termux   : ${s.termux.termux ? `battery ${s.termux.battery?.percentage ?? '?'}% · ${s.termux.battery?.charging ? 'charging' : 'battery'}` : 'not Termux'}`,
     '',
-    `Engine   : ${s.engine?.started ? 'AKTIF' : 'siap'} · job ${s.engine?.jobs?.total || 0} · kanban ${s.engine?.kanban?.total || 0}`,
-    `Job      : ${s.jobs.length} terakhir`,
+    `Engine   : ${s.engine?.started ? 'ACTIVE' : 'ready'} · jobs ${s.engine?.jobs?.total || 0} · kanban ${s.engine?.kanban?.total || 0}`,
+    `jobs     : ${s.jobs.length} latest`,
     ...s.jobs.slice(0, 5).map((job) => `- ${job.id} ${job.feature} ${job.status} ${job.durationMs || 0}ms`),
-    `Incident : ${s.incidents.length} terakhir`,
+    `Incident : ${s.incidents.length} latest`,
     ...s.incidents.slice(0, 3).map((item) => `- ${item.feature} ${item.count}x ${item.summary || ''}`.slice(0, 160)),
   ];
   return lines.join('\n');
@@ -227,16 +227,16 @@ async function command(args = '') {
   if (action === 'start') {
     store.updateConfig({ enabled: true });
     const result = start();
-    return { ok: result.ok, title: 'Autonomy', body: result.ok ? `Autonomy aktif.\n${formatStatus(await status())}` : result.reason, value: result };
+    return { ok: result.ok, title: 'Autonomy', body: result.ok ? `Autonomy active.\n${formatStatus(await status())}` : result.reason, value: result };
   }
   if (action === 'stop') {
     store.updateConfig({ enabled: false });
     stop();
-    return { ok: true, title: 'Autonomy', body: 'Autonomy dihentikan. Konfigurasi disimpan sebagai enabled=false.' };
+    return { ok: true, title: 'Autonomy', body: 'Autonomy stopped. Configuration saved with enabled=false.' };
   }
   if (action === 'run') {
     const feature = parts[0];
-    if (!feature) return { ok: false, title: 'Autonomy', body: 'Pakai: /autonomy run watchdog|supervisor|janitor|routines|incidents' };
+    if (!feature) return { ok: false, title: 'Autonomy', body: 'Use: /autonomy run watchdog|supervisor|janitor|routines|incidents' };
     const report = await runFeature(feature, { trigger: 'tui', publishBlocked: true, ignorePolicy: false });
     return { ok: report.status !== 'failed', title: `Autonomy · ${feature}`, body: reports.render(report), value: report };
   }
@@ -245,18 +245,18 @@ async function command(args = '') {
     return {
       ok: true,
       title: 'Autonomy jobs',
-      body: jobs.length ? jobs.map((job) => `${job.id} · ${job.feature} · ${job.status} · ${job.durationMs || 0}ms`).join('\n') : 'Belum ada job.',
+      body: jobs.length ? jobs.map((job) => `${job.id} · ${job.feature} · ${job.status} · ${job.durationMs || 0}ms`).join('\n') : 'No job.',
       value: jobs,
     };
   }
   if (action === 'report') {
     const report = store.listReports(1)[0];
-    return { ok: Boolean(report), title: 'Autonomy report', body: report ? reports.render(report) : 'Belum ada report.', value: report };
+    return { ok: Boolean(report), title: 'Autonomy report', body: report ? reports.render(report) : 'No report.', value: report };
   }
   if (action === 'telegram') {
     if (parts[0] === 'test') {
       const result = await telegram.sendTest(config());
-      return { ok: result.ok, title: 'Telegram', body: result.ok ? 'Test report terkirim.' : result.error || 'Gagal mengirim.', value: result };
+      return { ok: result.ok, title: 'Telegram', body: result.ok ? 'test report sent.' : result.error || 'failed to send.', value: result };
     }
     const info = await telegram.detect({ config: config(), validate: true });
     return { ok: info.configured, title: 'Telegram', body: formatStatus({ ...(await status({ validateTelegram: false })), telegram: info }), value: info };
@@ -270,17 +270,17 @@ async function command(args = '') {
     const info = model.detect();
     return {
       ok: info.available,
-      title: 'Local model',
+      title: 'local model',
       body: [
-        `Status  : ${info.available ? 'tersedia' : 'tidak aktif'}`,
+        `Status  : ${info.available ? 'available' : 'inactive'}`,
         `Mode    : ${info.mode}`,
-        `Model   : ${info.modelName || info.model || '-'}`,
+        `model   : ${info.modelName || info.model || '-'}`,
         `Runtime : ${info.binary}`,
-        `Context : ${info.context} · threads ${info.threads} · max ${info.maxTokens}`,
+        `context : ${info.context} · threads ${info.threads} · max ${info.maxTokens}`,
         info.reason || '',
         '',
         'Set path: /autonomy model path /path/model.gguf',
-        'Set URL : /autonomy model url http://127.0.0.1:8080/completion',
+        'Set URL : /autonomy model URL http://127.0.0.1:8080/completion',
       ].filter(Boolean).join('\n'),
       value: info,
     };
@@ -290,17 +290,17 @@ async function command(args = '') {
     return {
       ok: true,
       title: 'Termux policy',
-      body: `Termux: ${value.termux ? 'ya' : 'tidak'}\nBaterai: ${value.battery ? `${value.battery.percentage}% (${value.battery.charging ? 'charging' : 'battery'})` : 'tidak tersedia'}\nJaringan: ${value.network ? `${value.network.connected ? 'terhubung' : 'offline'}${value.network.metered ? ' · metered' : ''}` : 'tidak tersedia'}`,
+      body: `Termux: ${value.termux ? 'yes' : 'no'}\nBattery: ${value.battery ? `${value.battery.percentage}% (${value.battery.charging ? 'charging' : 'battery'})` : 'unavailable'}\nNetwork: ${value.network ? `${value.network.connected ? 'connected' : 'offline'}${value.network.metered ? ' · metered' : ''}` : 'unavailable'}`,
       value,
     };
   }
   if (action === 'incidents') {
     if (parts[0] === 'mine') {
       const result = incidents.mineSkills({ minOccurrences: config().incidents?.minOccurrences });
-      return { ok: true, title: 'Incident miner', body: `Incident: ${result.incidents}\nSkill dibuat: ${result.created.length}\n${result.created.map((item) => `- ${item.name} (${item.count}x)`).join('\n')}`, value: result };
+      return { ok: true, title: 'Incident miner', body: `Incident: ${result.incidents}\nSkill created: ${result.created.length}\n${result.created.map((item) => `- ${item.name} (${item.count}x)`).join('\n')}`, value: result };
     }
     const items = incidents.list(30);
-    return { ok: true, title: 'Incidents', body: items.length ? items.map((item) => `${item.feature} · ${item.count}x · ${item.summary || ''}`).join('\n') : 'Belum ada incident.', value: items };
+    return { ok: true, title: 'Incidents', body: items.length ? items.map((item) => `${item.feature} · ${item.count}x · ${item.summary || ''}`).join('\n') : 'No incident.', value: items };
   }
   if (action === 'routine') {
     if (parts[0] === 'run') {
@@ -310,12 +310,12 @@ async function command(args = '') {
       return { ok: report.status !== 'failed', title: `Routine ${name}`, body: reports.render(report), value: report };
     }
     const items = routines.list();
-    return { ok: true, title: 'Routines', body: items.length ? items.map((item) => `${item.name} · ${item.steps.length} langkah · ${item.intervalMs || 'default'}ms`).join('\n') : 'Belum ada routine. Tambahkan di memory/autonomy/routines.json.', value: items };
+    return { ok: true, title: 'Routines', body: items.length ? items.map((item) => `${item.name} · ${item.steps.length} langkah · ${item.intervalMs || 'default'}ms`).join('\n') : 'No routine. Tambahkan in memory/autonomy/routines.json.', value: items };
   }
   if (action === 'config') {
     return { ok: true, title: 'Autonomy config', body: JSON.stringify(config(), null, 2), value: config() };
   }
-  return { ok: false, title: 'Autonomy', body: 'Aksi: status, start, stop, run <fitur>, jobs, report, telegram [test], model, termux, incidents [mine], routine [run <nama>], config' };
+  return { ok: false, title: 'Autonomy', body: 'Aksi: status, start, stop, run <fitur>, jobs, report, Telegram [test], model, termux, incidents [mine], routine [run <name>], config' };
 }
 
 module.exports = {

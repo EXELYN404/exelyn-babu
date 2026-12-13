@@ -43,7 +43,7 @@ test('a stalled agent turn times out and clears busy instead of hanging forever'
   assert.equal(app.turnId, null);
   const last = app.state.messages.at(-1);
   assert.equal(last.role, 'error');
-  assert.match(last.content, /Turn timeout/);
+  assert.match(last.content, /turn timed out/);
 });
 
 test('a render failure cannot leave the TUI stuck busy', async () => {
@@ -105,7 +105,7 @@ test('internal agent events are written to a live activity card', () => {
   app.handleAgentEvent({ type: 'judge', ok: false, reason: 'bukti kurang' });
   const activity = app.session.messages.find((message) => message.role === 'activity');
   assert.ok(activity);
-  assert.match(activity.content, /judge menolak/);
+  assert.match(activity.content, /judge rejected/);
   assert.doesNotMatch(activity.content, /recovery/);
   assert.equal(activity.streaming, true);
 });

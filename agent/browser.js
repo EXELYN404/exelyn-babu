@@ -17,7 +17,7 @@ async function ensure(options = {}) {
   try {
     ({ chromium } = require('playwright-core'));
   } catch {
-    throw new Error('playwright-core tidak terpasang. Jalankan npm install playwright-core.');
+    throw new Error('playwright-core is not installed. Run npm install playwright-core.');
   }
   const browser = await chromium.launch({
     headless: options.headless !== false,
@@ -26,7 +26,7 @@ async function ensure(options = {}) {
   });
   const context = await browser.newContext({
     viewport: { width: Number(options.width) || 1280, height: Number(options.height) || 800 },
-    locale: 'id-ID',
+    locale: 'en-US',
   });
   const page = await context.newPage();
   const consoleLogs = [];
@@ -49,7 +49,7 @@ function truncate(text, max = 12000) {
 
 async function open(args = {}) {
   const url = String(args.url || '').trim();
-  if (!/^https?:\/\//i.test(url)) throw new Error('URL harus http/https.');
+  if (!/^https?:\/\//i.test(url)) throw new Error('URL must http/https.');
   const session = await ensure(args);
   await session.page.goto(url, { waitUntil: 'domcontentloaded', timeout: Number(args.timeout) || 30000 });
   return snapshot({ max: args.max });
@@ -76,10 +76,10 @@ async function snapshot(args = {}) {
 async function click(args = {}) {
   const session = await ensure();
   const target = String(args.selector || args.text || '').trim();
-  if (!target) throw new Error('selector atau text wajib diisi.');
+  if (!target) throw new Error('selector or text wajib diisi.');
   const locator = args.selector ? session.page.locator(args.selector).first() : session.page.getByText(target, { exact: Boolean(args.exact) }).first();
   await locator.click({ timeout: Number(args.timeout) || 10000 });
-  return `Klik: ${target}\n${JSON.stringify(await snapshot({ max: 4000 }), null, 2)}`;
+  return `Click: ${target}\n${JSON.stringify(await snapshot({ max: 4000 }), null, 2)}`;
 }
 
 async function type(args = {}) {
@@ -90,7 +90,7 @@ async function type(args = {}) {
   if (args.clear !== false) await locator.fill('');
   await locator.fill(String(args.text == null ? '' : args.text));
   if (args.enter) await locator.press('Enter');
-  return `Input: ${target} (${String(args.text || '').length} karakter)`;
+  return `input: ${target} (${String(args.text || '').length} karakter)`;
 }
 
 async function press(args = {}) {
@@ -112,7 +112,7 @@ async function screenshot(args = {}) {
   const target = path.resolve(String(args.path || `memory/screenshots/browser-${Date.now()}.png`));
   fs.mkdirSync(path.dirname(target), { recursive: true });
   await session.page.screenshot({ path: target, fullPage: Boolean(args.full_page) });
-  return `Screenshot: ${target}`;
+  return `screenshot: ${target}`;
 }
 
 async function consoleLogs(args = {}) {
@@ -134,15 +134,15 @@ async function assert(args = {}) {
   const count = await session.page.locator(selector).count();
   const expected = args.count == null ? null : Number(args.count);
   const ok = expected == null ? count > 0 : count === expected;
-  if (!ok) throw new Error(`Assertion gagal: ${selector} count=${count} expected=${expected == null ? '>0' : expected}`);
+  if (!ok) throw new Error(`Assertion failed: ${selector} count=${count} expected=${expected == null ? '>0' : expected}`);
   return `Assert OK: ${selector} count=${count}`;
 }
 
 async function close() {
-  if (!runtime) return 'Browser tidak aktif.';
+  if (!runtime) return 'browser is not active.';
   await runtime.browser.close();
   runtime = null;
-  return 'Browser ditutup.';
+  return 'browser closed.';
 }
 
 module.exports = { ensure, open, snapshot, click, type, press, wait, screenshot, consoleLogs, networkLog, assert, close };

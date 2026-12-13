@@ -8,7 +8,7 @@ const { buildSystemPrompt } = require('../agent/system_prompt');
 test('detects and hides a leaked system prompt', () => {
   const prompt = buildSystemPrompt({ role: 'agent' });
   assert.equal(containsSystemPrompt(prompt), true);
-  assert.equal(stripSystemPromptLeak(prompt), '[system prompt disembunyikan]');
+  assert.equal(stripSystemPromptLeak(prompt), '[system prompt hidden]');
   assert.equal(stripSystemPromptLeak('jawaban biasa tentang file'), 'jawaban biasa tentang file');
 });
 
@@ -26,7 +26,7 @@ test('TUI hides a leaked prompt in an assistant transcript', () => {
   const frame = renderFrame(state, { cols: 100, rows: 30 });
   const plain = frame.lines.join('\n');
   assert.doesNotMatch(plain, /Tool-use enforcement/);
-  assert.match(plain, /system prompt disembunyikan/);
+  assert.match(plain, /system prompt hidden/);
 });
 
 test('streaming leak detector catches markers split across chunks', () => {

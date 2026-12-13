@@ -12,7 +12,7 @@ const SURFACES = [
   { id: 'compare', pattern: /\b(?:pricing|harga|plan|compare|bandingkan|spec|fitur)\b/i, label: 'Compare', rule: 'aligned columns, one primary differentiator' },
   { id: 'configure', pattern: /\b(?:settings|pengaturan|form|wizard|onboarding|profile|profil)\b/i, label: 'Configure', rule: 'progressive disclosure and save/validation state' },
   { id: 'explore', pattern: /\b(?:gallery|galeri|catalog|katalog|search|cari|filter|explore|jelajah)\b/i, label: 'Explore', rule: 'filters, result grid, and peek/zoom' },
-  { id: 'command', pattern: /\b(?:command|palette|inspector|editor|terminal|keyboard|shortcut)\b/i, label: 'Command / Inspect', rule: 'speed and focus on one object' },
+  { id: 'command', pattern: /\b(?:command|palette|inspector|editor|terminal|keyboard|shortcut)\b/i, label: 'command / Inspect', rule: 'speed and focus on one object' },
   { id: 'decide', pattern: /\b(?:landing|marketing|company|portfolio|hero|promo|product page|halaman produk|website|company profile)\b/i, label: 'Decide / Learn', rule: 'one idea per section; hero only for this surface' },
 ];
 
@@ -36,9 +36,9 @@ function constraintsFor(input, ctx = {}) {
   if (web.isWebTask(text)) {
     out.push('Preserve the existing stack and components; read entry points, tokens, and components before writing.');
     out.push('Surface first: choose one archetype before choosing color or typography.');
-    out.push('Responsive at 390, 768, and 1440 px; no horizontal overflow.');
+    out.push('responsive at 390, 768, and 1440 px; no horizontal overflow.');
     out.push('WCAG 2.2 AA: alt text, labels, accessible button names, focus-visible, contrast, reduced motion.');
-    out.push('Security: no client-side secrets, unsanitized raw HTML, or eval.');
+    out.push('security: no client-side secrets, unsanitized raw HTML, or eval.');
     out.push('Real states: loading, empty, error, disabled, focus, and mobile.');
     out.push('Anti-slop: no default purple/blue gradients, emoji icons, placeholders, fake metrics, or card-in-card.');
   }
@@ -54,7 +54,7 @@ function acceptanceFor(input, ctx = {}) {
       'The new project structure is created in the workspace root, not in an outside folder.',
       'The entry point or main file contains a real implementation, not an empty file.',
       'Verification is run (syntax check, test, build, or smoke run) and its result is reported.',
-      'No placeholder file or TODO replaces a requested feature.',
+      'No placeholder file or todo replaces a requested feature.',
     ];
     if (web.isWebBuildTask(text)) {
       creation.push('Source passes web_audit with no high findings.');
@@ -67,7 +67,7 @@ function acceptanceFor(input, ctx = {}) {
       'Source passes web_audit with no high findings.',
       'Render is verified at 390/768/1440 px with no horizontal overflow.',
       'No console errors, unnamed controls, unlabeled inputs, or text contrast below 4.5:1.',
-      'Security check: no client-side secrets, unsanitized raw HTML, or eval.',
+      'security check: no client-side secrets, unsanitized raw HTML, or eval.',
       'Loading, empty, error, and disabled states are present, and keyboard focus is visible.',
       'The final report names changed files and real verification results.',
     ];
@@ -113,7 +113,7 @@ function render(frame) {
   if (!frame) return '';
   const lines = ['## TASK FRAME'];
   lines.push(`Kind: ${frame.kind}${frame.creation ? ' · NEW PROJECT' : ''}${frame.complexity ? ` · complexity ${frame.complexity}` : ''}`);
-  if (frame.target) lines.push(`Target: ${frame.target}`);
+  if (frame.target) lines.push(`target: ${frame.target}`);
   if (frame.surface) lines.push(`Surface: ${frame.surface.label} — ${frame.surface.rule}`);
   if (frame.stack) lines.push(`Stack: ${frame.stack.frameworks.length ? frame.stack.frameworks.join(' · ') : 'not detected'}`);
   if (frame.constraints?.length) {

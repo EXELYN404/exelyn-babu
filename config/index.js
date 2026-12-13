@@ -1,13 +1,13 @@
 const dotenv = require('dotenv');
 const path = require('path');
 
-// Memuat variabel lingkungan dari file .env
+// Load environment variables from the .env file
 // Pastikan file .env ada di root proyek
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
 /**
  * Objek konfigurasi aplikasi.
- * Mengambil nilai dari process.env atau menyediakan nilai default.
+ * Read a value from process.env or provide a default.
  */
 const config = {
   NODE_ENV: process.env.NODE_ENV || 'development',
@@ -17,7 +17,7 @@ const config = {
   // DB_HOST: process.env.DB_HOST,
 };
 
-// Validasi dasar untuk memastikan konfigurasi penting ada (opsional untuk Hello World)
+// Basic validation to ensure required configuration exists (optional for Hello World)
 if (!config.GREETING_MESSAGE) {
   console.warn('WARNING: GREETING_MESSAGE not set in .env or default. Using "Hello World (fallback)".');
   config.GREETING_MESSAGE = 'Hello World (fallback)';

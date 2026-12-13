@@ -34,7 +34,7 @@ async function select(label, items, options = {}) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     log(label);
     items.forEach((item, index) => log(`  ${c.bold}${index + 1}.${c.reset} ${item.label}${item.hint ? ` ${c.dim}${item.hint}${c.reset}` : ''}`));
-    const input = await ask(`  Pilih [1-${items.length}]${options.defaultLabel ? ` atau Enter ${options.defaultLabel}` : ''}: `);
+    const input = await ask(`  Select [1-${items.length}]${options.defaultLabel ? ` or press Enter for ${options.defaultLabel}` : ''}: `);
     const picked = Number.parseInt(input, 10) - 1;
     return Number.isInteger(picked) && picked >= 0 && picked < items.length ? picked : defaultIndex;
   }
@@ -61,7 +61,7 @@ async function select(label, items, options = {}) {
         const mark = itemIndex === index ? `${c.cyan}›${c.reset}` : ' ';
         stdout.write(`${mark} ${fit(item.label)}${item.hint ? `  ${c.dim}${fit(item.hint)}${c.reset}` : ''}\x1b[K\n`);
       });
-      stdout.write(`${c.dim}↑↓ pilih · Enter konfirmasi · Esc batal${c.reset}\x1b[K\n`);
+      stdout.write(`${c.dim}↑↓ select · Enter confirm · Esc cancel${c.reset}\x1b[K\n`);
     };
     const cleanup = () => {
       stdin.removeListener('data', onData);
@@ -118,7 +118,7 @@ function banner() {
   console.log('  ║                                                      ║');
   console.log('  ╚══════════════════════════════════════════════════════╝');
   console.log(`${c.reset}`);
-  log(`${c.dim}Ketik jawaban dan tekan Enter. Kosongkan untuk skip/default.${c.reset}`);
+  log(`${c.dim}Type your answer and press Enter. Leave empty to skip or use the default.${c.reset}`);
   nl();
 }
 
@@ -158,7 +158,7 @@ async function testProvider(id, apiKey, model) {
     else if (id === 'huggingface') { hostname = 'router.huggingface.co'; pathname = '/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; }
     else if (id === 'openai') { hostname = 'api.openai.com'; pathname = '/v1/chat/completions'; headers.Authorization = `Bearer ${apiKey}`; }
     else if (id === 'ollama') { hostname = apiKey || 'localhost'; pathname = '/api/chat'; useHttp = true; port = 11434; bodyObj = { model, messages: [{ role: 'user', content: 'hi' }], stream: false }; }
-    else return resolve({ ok: false, error: 'Unknown provider' });
+    else return resolve({ ok: false, error: 'unknown provider' });
 
     const body = JSON.stringify(bodyObj);
     headers['Content-Length'] = Buffer.byteLength(body);
@@ -172,7 +172,7 @@ async function testProvider(id, apiKey, model) {
           const j = JSON.parse(data);
           const t = j.choices?.[0]?.message?.content || j.candidates?.[0]?.content?.parts?.[0]?.text || j.message?.content;
           if (t) resolve({ ok: true });
-          else resolve({ ok: false, error: j.error?.message || 'Response kosong' });
+          else resolve({ ok: false, error: j.error?.message || 'empty response' });
         } catch { resolve({ ok: false, error: data.slice(0, 60) }); }
       });
     });
@@ -194,57 +194,57 @@ const PROVIDERS = [
   { id: 'cerebras',   name: 'Cerebras',      free: true,  keyName: 'CEREBRAS_API_KEY',   hint: 'cloud.cerebras.ai → API Keys',          defaultModel: 'llama3.1-8b',                           models: ['llama3.1-8b','llama-3.3-70b'] },
   { id: 'huggingface',name: 'Hugging Face',  free: true,  keyName: 'HF_TOKEN',           hint: 'huggingface.co/settings/tokens',        defaultModel: 'meta-llama/Llama-3.1-8B-Instruct',      models: ['meta-llama/Llama-3.1-8B-Instruct','Qwen/Qwen2.5-7B-Instruct'] },
   { id: 'openai',     name: 'OpenAI',        free: false, keyName: 'OPENAI_API_KEY',     hint: 'platform.openai.com → API Keys',        defaultModel: 'gpt-4o-mini',                          models: ['gpt-4o-mini','gpt-4o','gpt-4-turbo'] },
-  { id: 'ollama',     name: 'Ollama (Local)',free: true,  keyName: null,                 hint: 'ollama.ai — jalankan: ollama pull llama3.2', defaultModel: 'llama3.2',                         models: ['llama3.2','llama3.1','mistral','codellama','deepseek-r1'] },
+  { id: 'ollama',     name: 'Ollama (local)',free: true,  keyName: null,                 hint: 'ollama.ai — run: ollama pull llama3.2', defaultModel: 'llama3.2',                         models: ['llama3.2','llama3.1','mistral','codellama','deepseek-r1'] },
 ];
 
 const CREW_AGENTS = [
   { key: 'CREW_MODEL_PM',         name: 'PM (Project Manager)',  desc: 'Planning & koordinasi' },
-  { key: 'CREW_MODEL_ARCHITECT',  name: 'Architect',             desc: 'Desain teknis' },
-  { key: 'CREW_MODEL_BUILDER',    name: 'Builder',               desc: 'Nulis kode' },
-  { key: 'CREW_MODEL_QA',         name: 'QA',                    desc: 'Review kode' },
-  { key: 'CREW_MODEL_RESEARCHER', name: 'Researcher',            desc: 'Riset & referensi' },
+  { key: 'CREW_MODEL_ARCHITECT',  name: 'Architect',             desc: 'design teknis' },
+  { key: 'CREW_MODEL_BUILDER',    name: 'Builder',               desc: 'Nulis code' },
+  { key: 'CREW_MODEL_QA',         name: 'QA',                    desc: 'review code' },
+  { key: 'CREW_MODEL_RESEARCHER', name: 'Researcher',            desc: 'research & reference' },
 ];
 
 // ─── Install dependencies ──────────────────────────────────────────
 async function installDeps() {
-  header(1, 7, 'Install Dependencies');
+  header(1, 7, 'install Dependencies');
   nl();
 
   // Cek node version
   const nodeVer = process.version;
   const major   = parseInt(nodeVer.slice(1));
-  if (major < 18) { bad(`Node.js ${nodeVer} terlalu lama. Butuh v18+`); process.exit(1); }
+  if (major < 18) { bad(`Node.js ${nodeVer} terlalu old. Requires v18+`); process.exit(1); }
   ok(`Node.js ${nodeVer}`);
 
   // Cek sqlite3
   try {
     execSync('sqlite3 --version', { stdio: 'ignore' });
-    ok('sqlite3 tersedia');
+    ok('sqlite3 available');
   } catch {
-    warn('sqlite3 tidak ditemukan — install: pkg install sqlite');
+    warn('sqlite3 not found — install: pkg install sqlite');
   }
 
   // npm install
   log(`\n  ${c.dim}Menginstall npm dependencies...${c.reset}`);
   const nmExists = fs.existsSync(path.join(ROOT, 'node_modules'));
   if (nmExists) {
-    ok('node_modules sudah ada, skip install');
+    ok('node_modules already exists; skipping install');
   } else {
     try {
       execSync('npm install', { cwd: ROOT, stdio: 'inherit' });
       ok('npm dependencies terinstall');
     } catch (e) {
-      bad('npm install gagal: ' + e.message);
+      bad('npm install failed: ' + e.message);
       process.exit(1);
     }
   }
 
-  // Buat folder yang dibutuhkan
+  // Create the required folders
   for (const dir of ['memory', 'logs', 'output']) {
     const full = path.join(ROOT, dir);
     if (!fs.existsSync(full)) { fs.mkdirSync(full, { recursive: true }); }
   }
-  ok('Folder memory/, logs/, output/ siap');
+  ok('folder memory/, logs/, output/ siap');
 }
 
 // ─── Identitas ────────────────────────────────────────────────────
@@ -252,22 +252,22 @@ async function setupIdentity(env) {
   header(2, 7, 'Identitas');
   nl();
 
-  const agentName = await ask(`  ${c.cyan}Nama agent${c.reset} ${c.dim}(default: Exelyn Babu)${c.reset}: `);
+  const agentName = await ask(`  ${c.cyan}name agent${c.reset} ${c.dim}(default: Exelyn Babu)${c.reset}: `);
   env.AGENT_NAME  = agentName || env.AGENT_NAME || 'Exelyn Babu';
-  ok(`Nama agent: ${c.cyan}${env.AGENT_NAME}${c.reset}`);
+  ok(`name agent: ${c.cyan}${env.AGENT_NAME}${c.reset}`);
 
-  const userName = await ask(`  ${c.cyan}Nama kamu${c.reset} ${c.dim}(biar agent manggil nama lo)${c.reset}: `);
+  const userName = await ask(`  ${c.cyan}Your name${c.reset} ${c.dim}(so the agent can address you by name)${c.reset}: `);
   if (userName) {
     // Simpan ke SQLite
     try {
       const mind = require('./core/babu_mind');
       if (mind.saveUserProfile) {
         mind.saveUserProfile({ name: userName, setupAt: new Date().toISOString() });
-        ok(`Nama user "${userName}" disimpan ke SQLite`);
+        ok(`name user "${userName}" saved to SQLite`);
       }
     } catch {
       env.USER_NAME = userName;
-      ok(`Nama user "${userName}" disimpan ke .env`);
+      ok(`name user "${userName}" saved to .env`);
     }
   }
 }
@@ -285,7 +285,7 @@ async function chooseMainModel(primary, apiKey, env) {
   try {
     models = await catalog.fetchModels(primary.id, apiKey, { host: env.OLLAMA_HOST });
   } catch (err) {
-    warn(`Gagal ambil daftar model ${primary.name}: ${err.message}`);
+    warn(`failed fetch list model ${primary.name}: ${err.message}`);
   }
   if (!models.length) {
     models = (primary.models || [primary.defaultModel]).map((id) => ({
@@ -301,7 +301,7 @@ async function chooseMainModel(primary, apiKey, env) {
   }
   const defaultModelIndex = Math.max(0, models.findIndex((model) => model.id === primary.defaultModel));
   const chosenIndex = await select(
-    `${c.bold}Model ${primary.name}${c.reset} ${c.dim}(${models.length} tersedia, gratis di atas)${c.reset}`,
+    `${c.bold}model ${primary.name}${c.reset} ${c.dim}(${models.length} available, gratis in top)${c.reset}`,
     models.map((model) => ({
       label: `${c.cyan}${model.id}${c.reset}`,
       hint: modelBadge(model).replace(/\x1b\[[0-9;]*m/g, ''),
@@ -310,22 +310,22 @@ async function chooseMainModel(primary, apiKey, env) {
   );
   const chosen = models[chosenIndex] || models.find((model) => model.id === primary.defaultModel) || models[0];
   if (chosen.tools === false) {
-    warn('Model ini tidak melaporkan dukungan tools. Agent mungkin memakai protokol JSON yang lebih rapuh.');
+    warn('This model does not report tool support. The agent may use the more fragile JSON protocol.');
   }
   primary.defaultModel = chosen.id;
   primary.models = models.map((model) => model.id);
   env.EXELYN_MODEL = chosen.id;
-  ok(`Model utama: ${c.cyan}${chosen.id}${c.reset}`);
+  ok(`model utama: ${c.cyan}${chosen.id}${c.reset}`);
   return chosen;
 }
 
 // ─── Provider setup ───────────────────────────────────────────────
 async function setupProvider(env) {
-  header(3, 7, 'AI Provider');
+  header(3, 7, 'AI provider');
   nl();
 
   const providerIndex = await select(
-    `${c.bold}Pilih provider utama${c.reset}`,
+    `${c.bold}Select provider utama${c.reset}`,
     PROVIDERS.map((provider) => {
       const badge = provider.free ? `${c.green}GRATIS${c.reset}` : `${c.yellow}BAYAR${c.reset}`;
       const hasKey = provider.keyName ? Boolean(env[provider.keyName]) : true;
@@ -339,7 +339,7 @@ async function setupProvider(env) {
   const primary = PROVIDERS[providerIndex] || PROVIDERS[0];
   nl();
 
-  // Input key untuk provider yang dipilih
+  // Enter the key for the selected provider
   log(`${c.cyan}${c.bold}Setup ${primary.name}${c.reset}`);
   dim(primary.hint);
   nl();
@@ -349,22 +349,22 @@ async function setupProvider(env) {
 
   if (primary.keyName) {
     while (true) {
-      const existing = env[primary.keyName] ? ` ${c.dim}(Enter = pakai yang lama)${c.reset}` : '';
+      const existing = env[primary.keyName] ? ` ${c.dim}(Enter = keep the existing key)${c.reset}` : '';
       apiKey = await ask(`  ${primary.keyName}=${existing} `);
       if (!apiKey && env[primary.keyName]) { apiKey = env[primary.keyName]; }
 
-      if (!apiKey) { warn('API key kosong, coba lagi atau Ctrl+C untuk keluar'); continue; }
+      if (!apiKey) { warn('API key is empty; try again or press Ctrl+C to exit'); continue; }
 
-      process.stdout.write(`  Testing koneksi... `);
+      process.stdout.write(`  Testing connection... `);
       const result = await testProvider(primary.id, apiKey, primary.testModel || primary.defaultModel);
       if (result.ok) {
-        console.log(`${c.green}✓ Berhasil!${c.reset}`);
+        console.log(`${c.green}✓ succeeded!${c.reset}`);
         vault.setKey(primary.id, apiKey);
         env[primary.keyName] = apiKey;
         break;
       } else {
-        console.log(`${c.red}✗ Gagal: ${result.error?.slice(0, 60)}${c.reset}`);
-        const retry = await ask(`  Coba lagi? (y/N): `);
+        console.log(`${c.red}✗ failed: ${result.error?.slice(0, 60)}${c.reset}`);
+        const retry = await ask(`  Try again? (y/N): `);
         if (retry.toLowerCase() !== 'y') break;
       }
     }
@@ -376,7 +376,7 @@ async function setupProvider(env) {
 
     process.stdout.write(`  Testing Ollama... `);
     const result = await testProvider('ollama', env.OLLAMA_HOST, primary.defaultModel);
-    console.log(result.ok ? `${c.green}✓ OK${c.reset}` : `${c.red}✗ Gagal (pastiin ollama jalan)${c.reset}`);
+    console.log(result.ok ? `${c.green}✓ OK${c.reset}` : `${c.red}✗ failed (pastiin ollama jalan)${c.reset}`);
     chosenModel = await chooseMainModel(primary, env.OLLAMA_HOST, env);
     env.OLLAMA_MODEL = chosenModel.id;
   }
@@ -387,21 +387,21 @@ async function setupProvider(env) {
 
   env.AI_PROVIDER = primary.id;
   env.EXELYN_MODEL = chosenModel?.id || env.EXELYN_MODEL || primary.defaultModel;
-  ok(`Provider utama: ${c.cyan}${primary.name}${c.reset}`);
+  ok(`primary provider: ${c.cyan}${primary.name}${c.reset}`);
 
-  // Provider fallback (opsional)
+  // Provider fallback (optional)
   nl();
   const addFallback = await select(
-    'Tambah provider fallback?',
-    [{ label: 'Tidak', hint: 'lewati' }, { label: 'Ya', hint: 'pilih provider cadangan' }],
+    'add provider fallback?',
+    [{ label: 'No', hint: 'skip' }, { label: 'Yes', hint: 'choose a backup provider' }],
     { defaultIndex: 0 }
   );
   if (addFallback === 1) {
     const others = PROVIDERS.filter(p => p.id !== primary.id);
     const fallbackIndex = await select(
-      'Pilih provider fallback',
+      'Select provider fallback',
       [
-        { label: 'Lewati', hint: 'tanpa fallback' },
+        { label: 'Skip', hint: 'no fallback' },
         ...others.map((p) => ({
           label: `${c.cyan}${p.name}${c.reset}`,
           hint: p.free ? 'GRATIS' : 'BAYAR',
@@ -416,7 +416,7 @@ async function setupProvider(env) {
       if (fbKey) {
         process.stdout.write(`  Testing ${fallback.name}... `);
         const r = await testProvider(fallback.id, fbKey, fallback.testModel || fallback.defaultModel);
-        console.log(r.ok ? `${c.green}✓ OK${c.reset}` : `${c.yellow}⚠ Gagal, disimpan tapi mungkin tidak jalan${c.reset}`);
+        console.log(r.ok ? `${c.green}✓ OK${c.reset}` : `${c.yellow}⚠ failed; saved but may not work${c.reset}`);
         vault.setKey(fallback.id, fbKey);
         env[fallback.keyName] = fbKey;
       }
@@ -428,12 +428,12 @@ async function setupProvider(env) {
 
 // ─── Model per crew agent ─────────────────────────────────────────
 async function setupCrewModels(env, primary) {
-  header(4, 7, 'Model per Crew Agent');
+  header(4, 7, 'model per Crew agent');
   nl();
-  log(`Provider: ${c.cyan}${primary.name}${c.reset}`);
+  log(`provider: ${c.cyan}${primary.name}${c.reset}`);
   nl();
-  log(`Pilih model untuk setiap agent crew.`);
-  log(`${c.dim}Kosongkan untuk pakai default: ${primary.defaultModel}${c.reset}`);
+  log(`Choose a model for each crew agent.`);
+  log(`${c.dim}Leave empty to use the default: ${primary.defaultModel}${c.reset}`);
   nl();
 
   const models = primary.models || [primary.defaultModel];
@@ -454,26 +454,26 @@ async function setupCrewModels(env, primary) {
 
 // ─── Gateway ──────────────────────────────────────────────────────
 async function setupGateway(env) {
-  header(5, 7, 'Gateway (Opsional)');
+  header(5, 7, 'gateway (Opsional)');
   nl();
-  log('Gateway memungkinkan Exelyn Babu diakses via Telegram atau WhatsApp.');
+  log('The gateway lets Exelyn Babu be accessed through Telegram or WhatsApp.');
   nl();
 
   const tg = await select(
-    'Aktifkan Telegram Gateway?',
-    [{ label: 'Tidak', hint: 'lewati' }, { label: 'Ya', hint: 'hubungkan bot Telegram' }],
+    'enable Telegram gateway?',
+    [{ label: 'No', hint: 'skip' }, { label: 'Ya', hint: 'hubungkan bot Telegram' }],
     { defaultIndex: 0 }
   );
   if (tg === 1) {
-    dim('Buat bot di @BotFather di Telegram, copy token-nya');
+    dim('Create bot in @BotFather in Telegram, copy token-nya');
     const token = await ask(`  TELEGRAM_BOT_TOKEN= `);
     if (token) {
       env.TELEGRAM_BOT_TOKEN   = token;
       env.TELEGRAM_GATEWAY     = 'true';
-      ok('Telegram Gateway aktif');
+      ok('Telegram gateway active');
     } else {
       env.TELEGRAM_GATEWAY = 'false';
-      warn('Token kosong; Telegram Gateway dimatikan');
+      warn('empty token; Telegram gateway disabled');
     }
   } else {
     env.TELEGRAM_GATEWAY = 'false';
@@ -481,16 +481,16 @@ async function setupGateway(env) {
 
   nl();
   const wa = await select(
-    'Aktifkan WhatsApp Gateway?',
-    [{ label: 'Tidak', hint: 'lewati' }, { label: 'Ya', hint: 'hubungkan WhatsApp' }],
+    'enable WhatsApp gateway?',
+    [{ label: 'No', hint: 'skip' }, { label: 'Ya', hint: 'hubungkan WhatsApp' }],
     { defaultIndex: 0 }
   );
   if (wa === 1) {
-    dim('Butuh Twilio account atau whatsapp-web.js');
+    dim('Requires a Twilio account or WhatsApp-web.js');
     const waMode = await select(
-      'Pilih mode WhatsApp',
+      'Select mode WhatsApp',
       [
-        { label: 'Twilio', hint: 'butuh account SID dan token' },
+        { label: 'Twilio', hint: 'requires an account SID and token' },
         { label: 'whatsapp-web.js', hint: 'scan QR di terminal' },
       ],
       { defaultIndex: 0 }
@@ -505,14 +505,14 @@ async function setupGateway(env) {
       if (number) env.TWILIO_WHATSAPP_NUMBER  = number;
       if (sid && token && number) {
         env.WA_GATEWAY = 'true';
-        ok(`WhatsApp Gateway aktif (${env.WA_MODE})`);
+        ok(`WhatsApp gateway active (${env.WA_MODE})`);
       } else {
         env.WA_GATEWAY = 'false';
-        warn('Kredensial Twilio belum lengkap; WhatsApp Gateway dimatikan');
+        warn('Twilio credentials are incomplete; the WhatsApp gateway is disabled');
       }
     } else {
       env.WA_GATEWAY = 'true';
-      ok(`WhatsApp Gateway aktif (${env.WA_MODE})`);
+      ok(`WhatsApp gateway active (${env.WA_MODE})`);
     }
   } else {
     env.WA_GATEWAY = 'false';
@@ -523,37 +523,37 @@ async function setupGateway(env) {
 async function setupApproval(env) {
   header(6, 7, 'Mode Persetujuan');
   nl();
-  log('Pilih seberapa sering agent meminta izin sebelum menulis file atau menjalankan perintah.');
+  log('Choose how often the agent asks for permission before writing files or running commands.');
   nl();
   const modes = [
-    { label: `${c.cyan}Otomatis${c.reset}`, hint: 'disetujui otomatis di dalam sandbox', value: 'auto' },
-    { label: `${c.cyan}Manual${c.reset}`, hint: 'setiap tool tulis/eksekusi meminta izin', value: 'manual' },
-    { label: `${c.cyan}Penuh${c.reset}`, hint: 'akses host penuh tanpa sandbox', value: 'full' },
+    { label: `${c.cyan}Automatic${c.reset}`, hint: 'approved automatically inside the sandbox', value: 'auto' },
+    { label: `${c.cyan}manual${c.reset}`, hint: 'every write or exec tool asks for permission', value: 'manual' },
+    { label: `${c.cyan}full${c.reset}`, hint: 'full host access without a sandbox', value: 'full' },
   ];
-  const choice = await select('Pilih mode persetujuan', modes, { defaultIndex: 0 });
+  const choice = await select('Select mode persetujuan', modes, { defaultIndex: 0 });
   env.EXELYN_APPROVAL_MODE = modes[choice]?.value || 'auto';
   ok(`Mode persetujuan: ${c.cyan}${env.EXELYN_APPROVAL_MODE}${c.reset}`);
 }
 
 // ─── Summary ──────────────────────────────────────────────────────
 async function showSummary(env, primary) {
-  header(7, 7, 'Selesai!');
+  header(7, 7, 'completed!');
   nl();
   saveEnv(env);
-  ok('.env tersimpan');
+  ok('.env saved');
   nl();
   divider();
   nl();
 
   log(`${c.bold}Konfigurasi:${c.reset}`);
-  log(`  Agent    : ${c.cyan}${env.AGENT_NAME}${c.reset}`);
-  log(`  Provider : ${c.cyan}${primary.name}${c.reset}`);
-  log(`  Model    : ${c.dim}${env.EXELYN_MODEL || primary.defaultModel}${c.reset}`);
-  log(`  Model PM : ${c.dim}${env.CREW_MODEL_PM || primary.defaultModel}${c.reset}`);
+  log(`  agent    : ${c.cyan}${env.AGENT_NAME}${c.reset}`);
+  log(`  provider : ${c.cyan}${primary.name}${c.reset}`);
+  log(`  model    : ${c.dim}${env.EXELYN_MODEL || primary.defaultModel}${c.reset}`);
+  log(`  model PM : ${c.dim}${env.CREW_MODEL_PM || primary.defaultModel}${c.reset}`);
   log(`  Builder  : ${c.dim}${env.CREW_MODEL_BUILDER || primary.defaultModel}${c.reset}`);
   log(`  Approval : ${c.cyan}${env.EXELYN_APPROVAL_MODE || 'manual'}${c.reset}`);
-  if (env.TELEGRAM_GATEWAY === 'true') log(`  Telegram : ${c.green}Aktif${c.reset}`);
-  if (env.WA_GATEWAY === 'true')       log(`  WhatsApp : ${c.green}Aktif${c.reset}`);
+  if (env.TELEGRAM_GATEWAY === 'true') log(`  Telegram : ${c.green}active${c.reset}`);
+  if (env.WA_GATEWAY === 'true')       log(`  WhatsApp : ${c.green}active${c.reset}`);
   nl();
   divider();
   nl();
@@ -561,7 +561,7 @@ async function showSummary(env, primary) {
   nl();
   log(`  ${c.cyan}npm start${c.reset}        ${c.dim}— Chat biasa${c.reset}`);
   log(`  ${c.cyan}npm run crew${c.reset}     ${c.dim}— Mode multi-agent${c.reset}`);
-  log(`  ${c.cyan}node setup.js${c.reset}    ${c.dim}— Jalankan wizard ini lagi${c.reset}`);
+  log(`  ${c.cyan}node setup.js${c.reset}    ${c.dim}— Run this wizard again${c.reset}`);
   nl();
   divider();
   nl();
@@ -577,14 +577,14 @@ async function main() {
   const arg = process.argv[2];
 
   const MENU = {
-    '1': { label: 'Identitas (nama agent & user)',     fn: () => setupIdentity(env) },
-    '2': { label: 'AI Provider & API Key',             fn: async () => { const p = await setupProvider(env); saveEnv(env); return p; } },
-    '3': { label: 'Model per Crew Agent',              fn: async () => {
+    '1': { label: 'Identitas (name agent & user)',     fn: () => setupIdentity(env) },
+    '2': { label: 'AI provider & API Key',             fn: async () => { const p = await setupProvider(env); saveEnv(env); return p; } },
+    '3': { label: 'model per Crew agent',              fn: async () => {
       const primary = PROVIDERS.find(p => p.id === (env.AI_PROVIDER || 'groq')) || PROVIDERS[0];
       await setupCrewModels(env, primary);
     }},
-    '4': { label: 'Gateway (Telegram / WhatsApp)',     fn: () => setupGateway(env) },
-    '5': { label: 'Full Setup (semua langkah)',        fn: null },
+    '4': { label: 'gateway (Telegram / WhatsApp)',     fn: () => setupGateway(env) },
+    '5': { label: 'full Setup (all steps)',        fn: null },
     '6': { label: 'Mode persetujuan',                  fn: () => setupApproval(env) },
   };
 
@@ -602,7 +602,7 @@ async function main() {
   if (!choice) {
     const keys = Object.keys(MENU);
     const index = await select(
-      `${c.cyan}${c.bold}Mau setup bagian apa?${c.reset}`,
+      `${c.cyan}${c.bold}Which setup section do you want?${c.reset}`,
       keys.map((key) => ({ label: MENU[key].label, hint: key })),
       { defaultIndex: 0 }
     );
@@ -610,7 +610,7 @@ async function main() {
   }
 
   if (!MENU[choice]) {
-    bad('Pilihan tidak valid.');
+    bad('invalid choice.');
     rl.close();
     process.exit(1);
   }
@@ -627,9 +627,9 @@ async function main() {
     console.log(`\n  ${c.cyan}${c.bold}Setup: ${MENU[choice].label}${c.reset}\n`);
     await MENU[choice].fn();
     saveEnv(env);
-    ok('.env tersimpan');
+    ok('.env saved');
     nl();
-    log(`${c.green}Selesai! Restart Exelyn Babu untuk menerapkan perubahan.${c.reset}`);
+    log(`${c.green}Done! Restart Exelyn Babu to apply the changes.${c.reset}`);
     nl();
   }
 
@@ -638,6 +638,6 @@ async function main() {
 }
 
 main().catch(err => {
-  bad(`Error: ${err.message}`);
+  bad(`error: ${err.message}`);
   process.exit(1);
 });

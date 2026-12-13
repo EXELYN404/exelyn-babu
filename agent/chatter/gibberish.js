@@ -12,11 +12,11 @@ function isGibberish(input) {
 
 function randomResponse() {
   const responses = [
-    'waduh, keyboard lo lagi nari-nari ya? 😂',
-    'gue bingung bacanya, coba ulangin deh',
-    'itu tadi kucing lo yang injek keyboard ya?',
-    'maaf, gue ga ngerti bahasa alien 🙃',
-    'keyboard stroke detected, coba lagi bos!',
+    'waduh, keyboard lo more nari-nari ya? 😂',
+    'gue bingung bacanya, try ulangin deh',
+    'that earlier kucing lo that injek keyboard ya?',
+    'maaf, gue ga ngerti language alien 🙃',
+    'keyboard stroke detected, try more bos!',
   ];
 
   return responses[Math.floor(Math.random() * responses.length)];

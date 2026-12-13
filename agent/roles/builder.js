@@ -15,14 +15,14 @@ const PROTECTED = [
 ];
 
 async function run(ctx) {
-  // Ambil output planner dari history kalau ada
+  // Take the planner output from history when present
   const plannerOutput = ctx.agentHistory
     ? ctx.agentHistory.find((h) => h.role === 'planner')?.output || ''
     : ctx.prev?.output || '';
 
   // Self-correction context
   const feedbackSection = ctx.checkerFeedback
-    ? `\nFEEDBACK FROM THE PREVIOUS REVIEW (MUST BE FIXED):\n${ctx.checkerFeedback}\n`
+    ? `\nFEEDBACK FROM THE PREVIOUS review (MUST BE FIXED):\n${ctx.checkerFeedback}\n`
     : '';
   const wantsPython = /\b(python|\.py|pip)\b/i.test(ctx.input);
   const lang = wantsPython ? 'Python' : 'Node.js';
@@ -72,19 +72,19 @@ Do not add any text outside the FILE format until all files are complete.`;
       maxTokens: 3000,
     });
   } catch (err) {
-    return { ok: false, error: `Provider error: ${err.message}` };
+    return { ok: false, error: `provider error: ${err.message}` };
   }
 
   if (!output || output.trim().length < 10) {
     return { ok: false, error: 'Builder output is empty' };
   }
 
-  // Kalau output terpotong (tidak ada END FILE), tambahkan penutup
+  // If output is truncated (no END FILE), add a closing marker
   if (output.includes('=== FILE:') && !output.includes('=== END')) {
     output += '\n=== END FILE ===';
   }
 
-  // Normalisasi — hapus backtick fences
+  // Normalize — remove backtick fences
   const normalized = output
     .replace(/===\s*FILE:\s*(.+?)\s*===\n```[\w]*\n/g, '=== FILE: $1 ===\n')
     .replace(/\n```\n===/g, '\n===');
@@ -114,7 +114,7 @@ Do not add any text outside the FILE format until all files are complete.`;
       savedFiles.push(rawPath);
       console.log(`[builder] Saved: ${rawPath}`);
     } catch (err) {
-      console.error(`[builder] Gagal simpan ${rawPath}: ${err.message}`);
+      console.error(`[builder] failed save ${rawPath}: ${err.message}`);
     }
   }
 

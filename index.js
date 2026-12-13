@@ -17,7 +17,7 @@ async function getLokasi() {
 
 async function kirimLokasi(lokasi) {
   try {
-    const message = `Lokasi saya: ${lokasi.latitude}, ${lokasi.longitude}`;
+    const message = `My location: ${lokasi.latitude}, ${lokasi.longitude}`;
     const response = await axios.post(`${apiUrl}/send-message`, {
       apiKey,
       phoneNumber,

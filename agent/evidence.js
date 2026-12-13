@@ -136,13 +136,13 @@ function required(state, ctx = {}) {
       missing.push('file changes for the requested creation task (write_file/edit_file)');
     }
     if (mutation && mutation.ok && (!verification || (verification.seq || 0) < (mutation.seq || 0) || !verification.ok)) {
-      missing.push('verifikasi setelah perubahan terakhir (test/build/audit)');
+      missing.push('verifikasi after perubahan terakhir (test/build/audit)');
     }
   }
   if (frame.kind === 'web-build' && ctx.webGate !== false) {
-    if (!ledger.lastWebAudit && !ledger.lastWebVerify) missing.push('web_audit atau web_verify');
+    if (!ledger.lastWebAudit && !ledger.lastWebVerify) missing.push('web_audit or web_verify');
     const audit = ledger.lastWebAudit;
-    if (audit && !audit.ok) missing.push('perbaiki temuan high dari web_audit lalu audit ulang');
+    if (audit && !audit.ok) missing.push('perbaiki finding high from web_audit lalu audit repeat');
   }
   if (frame.kind === 'research' && ctx.requireSources === true && !ledger.lastSource) {
     missing.push('sources that were actually opened (web_search/fetch_url)');
@@ -162,7 +162,7 @@ function contradictions(state, answer = '') {
     issues.push(`the answer claims success, but the latest verification failed: ${verification.command || verification.tool}`);
   }
   if (claimsSuccess && audit && !audit.ok) {
-    issues.push('jawaban mengklaim berhasil, tetapi web_audit terakhir masih menemukan masalah high');
+    issues.push('jawaban mengklaim succeeded, but web_audit terakhir still menemukan problem high');
   }
   if (claimsSuccess && webVerify && !webVerify.ok) {
     issues.push('the answer claims success, but the latest web_verify still failed');

@@ -58,7 +58,7 @@ function assertRealInside(target, ctx) {
   });
   const real = realTarget(target);
   if (roots.some((root) => real === root || real.startsWith(root + path.sep))) return target;
-  throw new Error(`Path keluar dari workspace lewat symlink: ${target}`);
+  throw new Error(`path escapes the workspace through a symlink: ${target}`);
 }
 
 function safePath(input, ctx = {}) {
@@ -77,7 +77,7 @@ function rel(file, ctx = {}) {
 
 function assertSkillWritable(target) {
   const locked = require('./skill_store').isLockedPath(target);
-  if (locked) throw new Error(`Skill ${locked.name} terkunci. Buka lock lewat /curator unlock ${locked.slug}.`);
+  if (locked) throw new Error(`skill ${locked.name} terkunci. Open lock lewat /curator unlock ${locked.slug}.`);
 }
 
 function recordDiff(ctx, file, review, label) {
@@ -96,7 +96,7 @@ async function reviewMutation(file, before, after, label, ctx) {
   if (before.length + after.length > 200000) {
     if (typeof ctx.approve === 'function') {
       const result = await ctx.approve({ tool: 'write_file', args: { path: rel(file, ctx) }, risk: 'write', description: label });
-      if (!result || result.approved === false) throw new Error(`Perubahan ditolak: ${rel(file, ctx)}`);
+      if (!result || result.approved === false) throw new Error(`Change rejected: ${rel(file, ctx)}`);
     }
     return { approved: true, content: after, diff: { file: rel(file, ctx), hunks: [], added: 0, removed: 0, text: '' } };
   }
@@ -104,7 +104,7 @@ async function reviewMutation(file, before, after, label, ctx) {
   if (!diff.hunks.length) return { approved: true, content: after, diff };
   if (typeof ctx.reviewDiff !== 'function') return { approved: true, content: after, diff };
   const result = await ctx.reviewDiff({ file, display: rel(file, ctx), label, before, after, diff });
-  if (!result || result.approved === false) throw new Error(`Perubahan ditolak: ${rel(file, ctx)}`);
+  if (!result || result.approved === false) throw new Error(`Change rejected: ${rel(file, ctx)}`);
   const selected = Array.isArray(result.hunks) ? result.hunks : null;
   if (selected && !selected.length) throw new Error(`No hunk selected: ${rel(file, ctx)}`);
   return { approved: true, content: selected ? require('./diff').applyHunks(before, diff.hunks, selected) : after, diff };
@@ -144,7 +144,7 @@ function readFile(args, ctx) {
     }
     throw new Error(`File does not exist: ${rel(file, ctx)}. Do not read a file that has not been created; use write_file to create it.`);
   }
-  if (stat.isDirectory()) throw new Error('Path is a directory. Use list_files.');
+  if (stat.isDirectory()) throw new Error('path is a directory. Use list_files.');
   if (stat.size > 200 * 1024) throw new Error('File is too large (>200 KB). Use search_files or a line range.');
   let content = fs.readFileSync(file, 'utf8');
   if (!content.trim()) {
@@ -178,7 +178,7 @@ function listFiles(args, ctx) {
       if (ctx.state) ctx.state.emptyWorkspaceListed = true;
       return `Empty workspace: ${rel(dir, ctx)} (0 files, 0 folders). This is not an error. Do not list again or scan outside folders; create the first file with write_file.`;
     }
-    return `Empty folder: ${rel(dir, ctx)}. There are no files or folders at this path. Do not repeat list_files for the same path.`;
+    return `empty folder: ${rel(dir, ctx)}. There are no files or folders at this path. Do not repeat list_files for the same path.`;
   }
   return cap(lines.join('\n'));
 }
@@ -332,9 +332,9 @@ async function editFile(args, ctx) {
   if (!oldText) throw new Error('old/old_string is required.');
   const before = fs.readFileSync(file, 'utf8');
   const count = before.split(oldText).length - 1;
-  if (count === 0) throw new Error('Old text was not found.');
+  if (count === 0) throw new Error('old text was not found.');
   if (count > 1 && !args.replace_all) {
-    throw new Error(`Old text appears ${count} times. Add surrounding context to make it unique, or set replace_all=true.`);
+    throw new Error(`old text appears ${count} times. Add surrounding context to make it unique, or set replace_all=true.`);
   }
   const after = args.replace_all ? before.split(oldText).join(newText) : before.replace(oldText, newText);
   const review = await reviewMutation(file, before, after, `edit ${rel(file, ctx)}`, ctx);
@@ -379,7 +379,7 @@ async function runCommand(args, ctx) {
     // Local models sometimes put write_file arguments on run_command. Honour
     // the intent instead of failing the turn on an empty command.
     if (args.path && args.content !== undefined) return writeFile(args, ctx);
-    const keys = Object.keys(args || {}).join(', ') || 'kosong';
+    const keys = Object.keys(args || {}).join(', ') || 'empty';
     throw new Error(`command is required (received: ${keys}). Example: {"command":"npm test"}`);
   }
   const creationCwd = ctx.creationMode && ctx.creationTarget ? path.resolve(String(ctx.creationTarget)) : '';
@@ -393,7 +393,7 @@ async function runCommand(args, ctx) {
     const relative = path.relative(workspace(ctx), dir).replace(/\\/g, '/');
     const inCwd = cwd === dir || cwd.startsWith(`${dir}${path.sep}`);
     const inCommand = mutating && (command.includes(dir) || (relative && relative !== '..' && new RegExp(`(^|[\\s'\"])${relative.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\s'\"/]|$)`).test(command)));
-    if (inCwd || inCommand) throw new Error(`Skill ${path.basename(dir)} terkunci. Buka lock lewat /curator unlock.`);
+    if (inCwd || inCommand) throw new Error(`skill ${path.basename(dir)} terkunci. Open lock lewat /curator unlock.`);
   }
   const env = args.env && typeof args.env === 'object' && !Array.isArray(args.env) ? args.env : null;
   if (args.background === true || String(args.background || '').toLowerCase() === 'true') {
@@ -450,7 +450,7 @@ function searchSymbolsTool(args, ctx) {
   const results = require('./repo_map').searchSymbols(args.query, ctx, Math.max(1, Math.min(100, Number(args.limit) || 20)));
   return results.length
     ? results.map((item) => `${item.file}:${item.line} ${item.kind} ${item.name}`).join('\n')
-    : 'Symbol not found.';
+    : 'symbol not found.';
 }
 
 function findReferencesTool(args, ctx) {
@@ -489,18 +489,18 @@ async function channelSend(args) {
 
 async function scheduleAdd(args) {
   const job = require('./scheduler').add(args.when, args.task, { channel: args.channel });
-  return `Jadwal dibuat: ${job.id} · ${job.scheduleText} · next ${new Date(job.nextRun).toISOString()}`;
+  return `schedule created: ${job.id} · ${job.scheduleText} · next ${new Date(job.nextRun).toISOString()}`;
 }
 
 function scheduleList() {
   const jobs = require('./scheduler').list();
-  if (!jobs.length) return 'Belum ada jadwal.';
+  if (!jobs.length) return 'No schedule.';
   return jobs.map((job) => `${job.id} · ${job.scheduleText} · next ${new Date(job.nextRun).toISOString()} · ${job.enabled ? 'on' : 'off'} · ${job.task}`).join('\n');
 }
 
 function scheduleRemove(args) {
   require('./scheduler').remove(args.id);
-  return `Jadwal dihapus: ${args.id}`;
+  return `schedule deleted: ${args.id}`;
 }
 
 async function readImage(args) {
@@ -596,11 +596,11 @@ function memorySave(args) {
     };
     if (mode === 'patch') {
       const saved = durableMemory.patch(target, args.old_text, content, meta);
-      return `Dipatch di ${target === 'user' ? 'USER.md' : 'MEMORY.md'} (${saved.length}/${saved.limit}).`;
+      return `Dipatch in ${target === 'user' ? 'USER.md' : 'MEMORY.md'} (${saved.length}/${saved.limit}).`;
     }
     if (mode === 'remove') {
       const saved = durableMemory.remove(target, args.old_text);
-      return `Dihapus dari ${target === 'user' ? 'USER.md' : 'MEMORY.md'} (${saved.length}/${saved.limit}).`;
+      return `Removed from ${target === 'user' ? 'USER.md' : 'MEMORY.md'} (${saved.length}/${saved.limit}).`;
     }
     const saved = mode === 'replace'
       ? durableMemory.write(target, content)
@@ -613,7 +613,7 @@ function memorySave(args) {
     tags: Array.isArray(args.tags) ? args.tags : String(args.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean),
     source: 'agent',
   });
-  return `Disimpan ke memory: ${content.slice(0, 160)}`;
+  return `saved to memory: ${content.slice(0, 160)}`;
 }
 
 function memoryRead(args = {}) {
@@ -727,27 +727,27 @@ function todoWrite(args, ctx) {
   const todos = normalizeTodos(args.todos || args.items);
   if (ctx.state) ctx.state.todos = todos;
   if (ctx.onEvent) ctx.onEvent({ type: 'todo', todos });
-  if (!todos.length) return 'Todo list is empty.';
+  if (!todos.length) return 'todo list is empty.';
   return todos.map((todo) => `[${todo.status === 'done' ? 'x' : todo.status === 'in_progress' ? '>' : ' '}] ${todo.id}. ${todo.content}`).join('\n');
 }
 
 function todoRead(args, ctx) {
   const todos = ctx.state?.todos || [];
-  if (!todos.length) return 'Todo list is empty.';
+  if (!todos.length) return 'todo list is empty.';
   return todos.map((todo) => `[${todo.status === 'done' ? 'x' : todo.status === 'in_progress' ? '>' : ' '}] ${todo.id}. ${todo.content}`).join('\n');
 }
 
 function skillList(args = {}) {
   const category = String(args.category || '').toLowerCase();
   const items = skills.list().filter((skill) => !category || String(skill.category || '').toLowerCase().startsWith(category));
-  if (!items.length) return category ? `Belum ada skill di kategori ${category}.` : 'Belum ada skill tersimpan.';
+  if (!items.length) return category ? `No skill in kategori ${category}.` : 'No skill saved.';
   return items.map((skill) => `- ${skill.slug}${skill.category ? ` [${skill.category}]` : ''}: ${String(skill.description || skill.name).slice(0, 180)}`).join('\n');
 }
 
 function skillView(args, ctx = {}) {
   const key = args.name || args.id || args.slug;
   const skill = skills.find(key);
-  if (!skill) return `Skill not found: ${key}`;
+  if (!skill) return `skill not found: ${key}`;
   if (ctx.state) {
     if (!ctx.state.loadedSkills) ctx.state.loadedSkills = new Set();
     if (!ctx.state.readFiles) ctx.state.readFiles = new Set();
@@ -761,7 +761,7 @@ function skillView(args, ctx = {}) {
       return 'file_path must be inside references/, templates/, scripts/, or assets/.';
     }
     const file = path.join(path.dirname(skill.file), ...parts);
-    if (!fs.existsSync(file)) return `Skill file not found: ${args.file_path}`;
+    if (!fs.existsSync(file)) return `skill file not found: ${args.file_path}`;
     if (ctx.state?.readFiles) ctx.state.readFiles.add(`${skill.slug}:${relative}`);
     return cap(fs.readFileSync(file, 'utf8'), 12000);
   }
@@ -775,7 +775,7 @@ function invokeSkill(args, ctx = {}) {
 function skillManage(args, ctx = {}) {
   if (ctx.state && !ctx.state.readFiles) ctx.state.readFiles = new Set();
   const result = require('./skill_store').manage(args, { ...ctx, actor: ctx.actor || 'agent' });
-  if (!result.ok) throw new Error(result.error || 'Skill manage failed.');
+  if (!result.ok) throw new Error(result.error || 'skill manage failed.');
   if (!ctx.backgroundReview) {
     try { require('./background_review').noteSkillManage(); } catch {}
   }
@@ -786,12 +786,12 @@ function skillManage(args, ctx = {}) {
 async function skillRun(args, ctx = {}) {
   const skills = require('./skills');
   const skill = skills.find(args.name);
-  if (!skill || !skill.file) throw new Error(`Skill not found: ${args.name}`);
+  if (!skill || !skill.file) throw new Error(`skill not found: ${args.name}`);
   const relative = String(args.script || '').replace(/\\/g, '/').replace(/^\/+/, '');
   if (!relative.startsWith('scripts/')) throw new Error('script must be inside the skill scripts/ directory.');
   const root = path.resolve(path.dirname(skill.file));
   const file = path.resolve(root, relative);
-  if (!file.startsWith(root + path.sep)) throw new Error('script keluar dari folder skill.');
+  if (!file.startsWith(root + path.sep)) throw new Error('script escapes the skill folder.');
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error(`Script not found: ${relative}`);
   const sandbox = require('./sandbox');
   const ext = path.extname(file).toLowerCase();
@@ -806,8 +806,8 @@ async function skillRun(args, ctx = {}) {
     env: { EXELYN_SKILL_DIR: root, SKILL_DIR: root, ...(args.env && typeof args.env === 'object' ? args.env : {}) },
   });
   const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
-  if (result.code !== 0) throw new Error(`Skill script ${relative} failed (exit=${result.code}${result.killed ? ', timeout' : ''}):\n${cap(redactSecrets(output), 4000)}`);
-  return `Skill script ${skill.slug}/${relative} selesai (exit=0).\n${cap(redactSecrets(output), 8000) || '(tanpa output)'}`;
+  if (result.code !== 0) throw new Error(`skill script ${relative} failed (exit=${result.code}${result.killed ? ', timeout' : ''}):\n${cap(redactSecrets(output), 4000)}`);
+  return `Skill script ${skill.slug}/${relative} completed (exit=0).\n${cap(redactSecrets(output), 8000) || '(no output)'}`;
 }
 
 function skillSave(args, ctx = {}) {
@@ -820,7 +820,7 @@ function skillSave(args, ctx = {}) {
     author: args.author,
   }, { ...ctx, actor: 'user' });
   if (!result.ok) throw new Error(result.error);
-  return `Skill disimpan: ${result.skill.name} (${result.skill.slug})`;
+  return `skill saved: ${result.skill.name} (${result.skill.slug})`;
 }
 
 function parseJsonOutput(text) {
@@ -880,11 +880,11 @@ async function delegateWithSchema(task, base, schema) {
   let parsed = parseJsonOutput(output);
   let errors = schema ? (parsed.ok ? validateSchema(parsed.value, schema) : [parsed.error || 'invalid JSON']) : [];
   if (schema && errors.length) {
-    const correction = `${task}\n\nThe previous output did not match the schema. Reply with valid JSON only, no markdown, matching this schema:\n${JSON.stringify(schema)}\n\nValidation errors:\n${errors.slice(0, 8).join('\n')}\n\nPrevious output:\n${output.slice(0, 4000)}`;
+    const correction = `${task}\n\nThe previous output did not match the schema. reply with valid JSON only, no markdown, matching this schema:\n${JSON.stringify(schema)}\n\nValidation errors:\n${errors.slice(0, 8).join('\n')}\n\nPrevious output:\n${output.slice(0, 4000)}`;
     result = await require('./modern_loop').run(correction, {
       ...base,
       maxSteps: Math.min(4, Math.max(2, Number(base.maxSteps) || 4)),
-      history: [{ role: 'assistant', content: `[OUTPUT SEBELUMNYA]\n${output.slice(0, 4000)}` }],
+      history: [{ role: 'assistant', content: `[output SEBELUMNYA]\n${output.slice(0, 4000)}` }],
     });
     output = String(result?.output || result?.error || '');
     parsed = parseJsonOutput(output);
@@ -902,9 +902,9 @@ async function askOracle(args, ctx = {}) {
   const configured = Boolean(model || providerName);
   const prompt = [
     'You are the Oracle: a second opinion for another agent. You cannot use tools and you do not see the conversation.',
-    'Answer the question directly, name the main risk or trade-off, and give one concrete recommendation.',
+    'answer the question directly, name the main risk or trade-off, and give one concrete recommendation.',
     '',
-    `QUESTION:\n${question.slice(0, 12000)}`,
+    `question:\n${question.slice(0, 12000)}`,
     context ? `\nCONTEXT:\n${context.slice(0, 12000)}` : '',
   ].filter(Boolean).join('\n');
   let raw;
@@ -946,7 +946,7 @@ function pluginManage(args = {}) {
   else if (action === 'load') value = plugins.load(name);
   else if (action === 'unload') value = { unloaded: plugins.unload(name) };
   else if (action === 'reload') value = plugins.reload(name);
-  else throw new Error(`Action plugin tidak dikenal: ${action}`);
+  else throw new Error(`unknown plugin action: ${action}`);
   return JSON.stringify(value, null, 2);
 }
 
@@ -969,7 +969,7 @@ async function acpAgent(args = {}, ctx = {}) {
   if (ctx.audit) ctx.audit({ type: 'acp', tool: 'acp_agent', sessionId: result.sessionId, stopReason: result.stopReason, chars: result.text.length });
   const details = [
     `[ACP ${result.stopReason || 'unknown'} · session ${result.sessionId}]`,
-    result.text || '(ACP tidak menghasilkan teks.)',
+    result.text || '(ACP produced no text.)',
   ];
   if (result.toolCalls?.length) details.push(`tool calls: ${result.toolCalls.length}`);
   if (result.stderr) details.push(`stderr: ${result.stderr.slice(-1000)}`);
@@ -980,6 +980,103 @@ function observabilityStatus() {
   return JSON.stringify(require('./telemetry').status(), null, 2);
 }
 
+
+async function speculateTool(args = {}, ctx = {}) {
+  const candidates = typeof args.candidates === 'string' ? JSON.parse(args.candidates) : args.candidates;
+  const result = await require('./speculation').run({
+    candidates,
+    cwd: ctx.workspace || process.cwd(),
+    testCommand: args.test_command || args.testCommand,
+    timeout: args.timeout,
+    maxCandidates: args.max_candidates,
+  });
+  return JSON.stringify(result, null, 2);
+}
+
+async function reproForge(args = {}, ctx = {}) {
+  const repro = require('./repro');
+  const action = String(args.action || 'compile').toLowerCase();
+  const cwd = ctx.workspace || process.cwd();
+  if (action === 'capture') return JSON.stringify(await repro.capture({ command: args.command, cwd, timeout: args.timeout }), null, 2);
+  if (action === 'forge') {
+    const bundle = args.bundle || repro.get(args.id);
+    if (!bundle) throw new Error('A reproduction bundle or id is required.');
+    return JSON.stringify(repro.forge(bundle, { cwd, testPath: args.path }), null, 2);
+  }
+  if (action === 'list') return JSON.stringify(repro.list(args.limit), null, 2);
+  if (action === 'compile') return JSON.stringify(await repro.compile({ command: args.command, cwd, timeout: args.timeout }), null, 2);
+  throw new Error(`unknown repro action: ${action}`);
+}
+
+async function behaviorDiff(args = {}, ctx = {}) {
+  const behavior = require('./behavior_diff');
+  const action = String(args.action || 'capture').toLowerCase();
+  const label = String(args.label || 'baseline');
+  const cwd = ctx.workspace || process.cwd();
+  if (action === 'capture') return JSON.stringify(await behavior.capture(label, { command: args.command, cwd, timeout: args.timeout }), null, 2);
+  if (action === 'compare') {
+    const baseline = behavior.load(label, { cwd });
+    if (!baseline) throw new Error(`No behavior baseline for ${label}.`);
+    return JSON.stringify(await behavior.compare(label, baseline, { command: args.command, cwd, timeout: args.timeout }), null, 2);
+  }
+  if (action === 'status') return JSON.stringify(behavior.status(), null, 2);
+  throw new Error(`unknown behavior action: ${action}`);
+}
+
+function causalMemoryTool(args = {}, ctx = {}) {
+  const memory = require('./causal_memory');
+  const action = String(args.action || 'query').toLowerCase();
+  if (action === 'record') return JSON.stringify(memory.record(args.kind || 'decision', { text: args.query || args.text, files: args.files, confidence: args.confidence }, ctx), null, 2);
+  if (action === 'impact') return JSON.stringify(memory.impact(args.target || args.query, { ctx }), null, 2);
+  if (action === 'status') return JSON.stringify(memory.status(ctx), null, 2);
+  return JSON.stringify(memory.query(args.query || args.text || '', { ctx, limit: args.limit, kind: args.kind, file: args.file || args.path }), null, 2);
+}
+
+async function redteamScan(args = {}, ctx = {}) {
+  const result = await require('./redteam').run(args.target || args.path || '.', { cwd: ctx.workspace || process.cwd() });
+  return JSON.stringify(result, null, 2);
+}
+
+async function nightShiftTool(args = {}, ctx = {}) {
+  const night = require('./night_shift');
+  const action = String(args.action || 'tick').toLowerCase();
+  if (action === 'list') return JSON.stringify(night.list(args.limit), null, 2);
+  if (action === 'status') return JSON.stringify({ enabled: night.enabled(), reports: night.list(5).length }, null, 2);
+  return JSON.stringify(await night.tick({ cwd: ctx.workspace || process.cwd(), testCommand: args.command, timeout: args.timeout }), null, 2);
+}
+
+async function toolForgeTool(args = {}, ctx = {}) {
+  const forge = require('./tool_forge');
+  const action = String(args.action || 'list').toLowerCase();
+  if (action === 'detect') return JSON.stringify(forge.detect({ threshold: args.threshold }), null, 2);
+  if (action === 'list') return JSON.stringify(forge.list(), null, 2);
+  if (action === 'build') return JSON.stringify(await forge.build({
+    name: args.name,
+    description: args.description,
+    args: args.schema || args.args_schema,
+    risk: args.risk,
+    implementation: args.implementation,
+    testArgs: args.test_args,
+  }, { cwd: ctx.workspace || process.cwd(), activate: args.activate !== false }), null, 2);
+  throw new Error(`unknown tool forge action: ${action}`);
+}
+
+function proofAttest(args = {}, ctx = {}) {
+  const attest = require('./attest');
+  const action = String(args.action || 'list').toLowerCase();
+  if (action === 'verify') return JSON.stringify(attest.verify(args.id || ctx.sessionId), null, 2);
+  if (action === 'finalize') return JSON.stringify(attest.finalize(ctx, { success: true }), null, 2);
+  return JSON.stringify(attest.list(args.limit), null, 2);
+}
+
+function intentGuard(args = {}, ctx = {}) {
+  const firewall = require('./intent_firewall');
+  const action = String(args.action || 'status').toLowerCase();
+  if (action === 'compile') return JSON.stringify(firewall.compile(args.query || args.text || '', ctx), null, 2);
+  if (action === 'check') return JSON.stringify(firewall.check(args.tool, args.args || {}, ctx), null, 2);
+  return JSON.stringify({ enabled: firewall.enabled(), contract: ctx.intentContract || null, summary: firewall.summary(ctx.intentContract) }, null, 2);
+}
+
 async function delegateTask(args, ctx) {
   if (Array.isArray(args.tasks) && args.tasks.length > 1) {
     return delegateParallel(args, ctx);
@@ -987,13 +1084,13 @@ async function delegateTask(args, ctx) {
   const task = String(args.task || args.prompt || '').trim();
   if (!task) throw new Error('task is required.');
   const custom = args.agent ? require('./agents').get(args.agent, ctx) : null;
-  if (args.agent && !custom) throw new Error(`Agent not found: ${args.agent}`);
+  if (args.agent && !custom) throw new Error(`agent not found: ${args.agent}`);
   const parentContext = String(args.context || '').trim();
   const schema = schemaFor(args);
   const base = {
     ...ctx,
     history: parentContext
-      ? [{ role: 'assistant', content: `[PARENT CONTEXT — do not repeat this work]\n${parentContext.slice(0, 6000)}` }]
+      ? [{ role: 'assistant', content: `[PARENT context — do not repeat this work]\n${parentContext.slice(0, 6000)}` }]
       : [],
     maxSteps: Math.max(1, Math.min(20, Number(args.max_steps) || custom?.maxSteps || (custom ? 10 : 8))),
     isSubagent: true,
@@ -1049,7 +1146,7 @@ async function jobCreate(args, ctx) {
     const done = await delegation.runJob(result.job.id, ctx);
     return `${done.ok ? 'Job complete' : 'Job failed'}: ${result.job.id}\n${String(done.result?.output || done.error || '').slice(0, 4000)}`;
   }
-  return `Job dibuat: ${result.job.id} (${result.job.state})`;
+  return `job created: ${result.job.id} (${result.job.state})`;
 }
 
 function engineStatus() {
@@ -1072,14 +1169,14 @@ function jobList(args = {}) {
 function jobSteer(args) {
   const result = require('./delegation').steer(args.job_id || args.id, args.message || args.text);
   if (!result.ok) throw new Error(result.error);
-  return `Steering dikirim ke ${args.job_id || args.id}.`;
+  return `Steering sent to ${args.job_id || args.id}.`;
 }
 
 function jobCancel(args) {
   const id = args.job_id || args.id;
   const result = require('./delegation').cancel(id, args.reason);
   if (!result.ok) throw new Error(result.error);
-  return `Job dibatalkan: ${id}`;
+  return `job cancelled: ${id}`;
 }
 
 function jobResult(args = {}) {
@@ -1087,7 +1184,7 @@ function jobResult(args = {}) {
   const id = String(args.job_id || args.id || '').trim();
   if (!id) throw new Error('job_id is required.');
   const job = jobs.get(id);
-  if (!job) throw new Error(`Job not found: ${id}`);
+  if (!job) throw new Error(`job not found: ${id}`);
   return JSON.stringify({
     id: job.id,
     state: job.state,
@@ -1115,7 +1212,7 @@ function kanbanAdd(args, ctx = {}) {
     baseWorkspace: args.workspace || ctx.workspace,
   });
   if (!result.ok) throw new Error(result.error);
-  return `Card dibuat: ${result.card.id}`;
+  return `card created: ${result.card.id}`;
 }
 
 function kanbanList(args = {}) {
@@ -1128,7 +1225,7 @@ function kanbanList(args = {}) {
 function kanbanReview(args) {
   const result = require('./kanban').review(args.card_id || args.id, args.decision || args.action, args.note);
   if (!result.ok) throw new Error(result.error);
-  return `Card ${args.card_id || args.id}: ${result.card.column}`;
+  return `card ${args.card_id || args.id}: ${result.card.column}`;
 }
 
 async function batchRun(args, ctx = {}) {
@@ -1140,13 +1237,13 @@ async function batchRun(args, ctx = {}) {
     maxSteps: Number(args.max_steps) || 5,
   });
   if (!result.ok) throw new Error(result.error || 'Batch failed.');
-  return `Batch ${result.runId}: ${result.passed}/${result.total} lulus\n${result.results.map((item) => `${item.ok ? 'OK' : 'FAIL'} ${String(item.output || item.error || '').slice(0, 500)}`).join('\n')}`;
+  return `batch ${result.runId}: ${result.passed}/${result.total} lulus\n${result.results.map((item) => `${item.ok ? 'OK' : 'FAIL'} ${String(item.output || item.error || '').slice(0, 500)}`).join('\n')}`;
 }
 
 function replayTool(args = {}) {
   const replay = require('./replay');
   const id = String(args.id || args.trace_id || args.job_id || '').trim();
-  if (!id) return replay.list(Number(args.limit) || 20).map((item) => `${item.kind.padEnd(9)} ${item.id}${item.state ? ` · ${item.state}` : ''}${item.title ? ` · ${item.title}` : ''}`).join('\n') || 'Belum ada replay.';
+  if (!id) return replay.list(Number(args.limit) || 20).map((item) => `${item.kind.padEnd(9)} ${item.id}${item.state ? ` · ${item.state}` : ''}${item.title ? ` · ${item.title}` : ''}`).join('\n') || 'No replay.';
   const data = args.step == null ? replay.inspect(id) : replay.at(id, args.step);
   return replay.format(data);
 }
@@ -1156,7 +1253,7 @@ function replayForkTool(args = {}) {
   if (!id) throw new Error('job id is required.');
   const result = require('./replay').fork(id, { step: args.step, prompt: args.prompt, title: args.title });
   if (!result.ok) throw new Error(result.error);
-  return `Fork job: ${result.job.id} · dari ${result.from} step ${result.step ?? '-'}${result.warning ? `\n${result.warning}` : ''}`;
+  return `fork job: ${result.job.id} · from ${result.from} step ${result.step ?? '-'}${result.warning ? `\n${result.warning}` : ''}`;
 }
 
 async function impactTestsTool(args = {}, ctx = {}) {
@@ -1174,11 +1271,11 @@ function memoryDoctorTool(args = {}) {
   const action = String(args.action || 'doctor').toLowerCase();
   if (action === 'backfill') {
     const result = provenance.backfill();
-    return `Provenance backfill: ${result.added} entri baru, total ${result.total}.`;
+    return `Provenance backfill: ${result.added} entri new, total ${result.total}.`;
   }
   if (action === 'prune') {
     const result = provenance.prune({ expired: true, lowConfidence: Boolean(args.low_confidence) });
-    return `Memory prune: ${result.removed} entri dihapus.`;
+    return `memory prune: ${result.removed} entri deleted.`;
   }
   return provenance.format(provenance.doctor({ maxAgeDays: args.max_age_days, minConfidence: args.min_confidence }));
 }
@@ -1198,7 +1295,7 @@ function blackboardTool(args = {}, ctx = {}) {
         acceptance: args.acceptance || args.required,
       },
     });
-    return `Task blackboard dibuat: ${result.task.id}`;
+    return `Task blackboard created: ${result.task.id}`;
   }
   if (action === 'summary') {
     const summary = board.summary();
@@ -1237,8 +1334,8 @@ async function benchmarkTool(args = {}, ctx = {}) {
   if (action === 'compare') return JSON.stringify(benchmark.compare(benchmark.load(args.baseline), benchmark.load(args.id)), null, 2);
   if (action === 'baseline') {
     const saved = benchmark.saveBaseline(args.id);
-    if (!saved.ok) throw new Error(saved.error || 'Failed to save the baseline.');
-    return `Baseline: ${saved.id}`;
+    if (!saved.ok) throw new Error(saved.error || 'failed to save the baseline.');
+    return `baseline: ${saved.id}`;
   }
   return benchmark.format(benchmark.load(args.id));
 }
@@ -1256,7 +1353,7 @@ function calculator(args) {
   if (!expression) throw new Error('expression is required.');
   const plugins = require('../tools/plugin_loader').loadPlugins();
   if (plugins.calculator) return String(plugins.calculator.run(expression));
-  if (!/^[\d\s+\-*/().%^]+$/.test(expression)) throw new Error('Unsafe expression.');
+  if (!/^[\d\s+\-*/().%^]+$/.test(expression)) throw new Error('unsafe expression.');
   return String(Function(`"use strict"; return (${expression.replace(/\^/g, '**')});`)());
 }
 
@@ -1377,7 +1474,7 @@ async function applyStructuredPatch(patch, args, ctx) {
   const states = new Map();
   const targets = new Set();
   for (const op of ops) {
-    if (op.moveTo && op.kind !== 'update') throw new Error('*** Move to is only valid for Update File.');
+    if (op.moveTo && op.kind !== 'update') throw new Error('*** Move to is only valid for update File.');
     const file = safePath(op.path, ctx);
     assertSkillWritable(file);
     assertCreationTarget(file, ctx);
@@ -1391,10 +1488,10 @@ async function applyStructuredPatch(patch, args, ctx) {
       if (!fs.existsSync(file)) throw new Error(`Delete File target does not exist: ${rel(file, ctx)}.`);
       states.set(file, { kind: 'delete', file, before: fs.readFileSync(file, 'utf8'), content: null });
     } else if (op.kind === 'update') {
-      if (!fs.existsSync(file)) throw new Error(`Update File target does not exist: ${rel(file, ctx)}.`);
+      if (!fs.existsSync(file)) throw new Error(`update File target does not exist: ${rel(file, ctx)}.`);
       const before = fs.readFileSync(file, 'utf8');
       const content = applyHunksToContent(before, op.hunks, rel(file, ctx));
-      if (content === before) throw new Error(`Update File made no changes: ${rel(file, ctx)}.`);
+      if (content === before) throw new Error(`update File made no changes: ${rel(file, ctx)}.`);
       const state = { kind: op.moveTo ? 'move' : 'update', file, before, content };
       if (op.moveTo) {
         state.target = safePath(op.moveTo, ctx);
@@ -1406,7 +1503,7 @@ async function applyStructuredPatch(patch, args, ctx) {
       }
       states.set(file, state);
     } else {
-      throw new Error(`Unknown patch operation: ${op.kind}`);
+      throw new Error(`unknown patch operation: ${op.kind}`);
     }
   }
   for (const state of states.values()) {
@@ -1562,7 +1659,7 @@ function makeDir(args, ctx) {
   assertSkillWritable(dir);
   assertCreationTarget(dir, ctx);
   fs.mkdirSync(dir, { recursive: true });
-  return `Folder dibuat: ${rel(dir, ctx)}`;
+  return `folder created: ${rel(dir, ctx)}`;
 }
 
 function checkpointTree(dir, ctx) {
@@ -1587,11 +1684,11 @@ function removeDir(args, ctx) {
   if (!fs.statSync(dir).isDirectory()) throw new Error(`Bukan folder: ${args.path}`);
   if (!args.recursive) {
     fs.rmdirSync(dir);
-    return `Folder dihapus: ${rel(dir, ctx)}`;
+    return `folder deleted: ${rel(dir, ctx)}`;
   }
   checkpointTree(dir, ctx);
   fs.rmSync(dir, { recursive: true, force: true });
-  return `Folder dihapus rekursif: ${rel(dir, ctx)}`;
+  return `folder deleted rekursif: ${rel(dir, ctx)}`;
 }
 
 function fileInfo(args, ctx) {
@@ -1602,10 +1699,10 @@ function fileInfo(args, ctx) {
   return [
     `path: ${rel(file, ctx)}`,
     `tipe: ${stat.isDirectory() ? 'folder' : 'file'}`,
-    `ukuran: ${stat.size} byte`,
-    `baris: ${lines}`,
+    `size: ${stat.size} byte`,
+    `row: ${lines}`,
     `mode: ${(stat.mode & 0o777).toString(8)}`,
-    `diubah: ${stat.mtime.toISOString()}`,
+    `changed: ${stat.mtime.toISOString()}`,
     hash ? `sha256: ${hash}` : '',
   ].filter(Boolean).join('\n');
 }
@@ -1736,7 +1833,7 @@ function systemInfo() {
     `os: ${os.type()} ${os.release()}`,
     `cpu: ${os.cpus().length} core`,
     `memory: ${Math.round(os.totalmem() / 1024 / 1024)} MB`,
-    `uptime: ${Math.round(os.uptime() / 60)} menit`,
+    `uptime: ${Math.round(os.uptime() / 60)} minute`,
     `cwd: ${process.cwd()}`,
   ].join('\n');
 }
@@ -1764,7 +1861,7 @@ function killProcess(args) {
   const pid = Number(args.pid);
   if (!Number.isInteger(pid) || pid <= 0) throw new Error('invalid pid.');
   process.kill(pid, args.signal || 'SIGTERM');
-  return `Sinyal ${args.signal || 'SIGTERM'} dikirim ke PID ${pid}.`;
+  return `Sinyal ${args.signal || 'SIGTERM'} sent to PID ${pid}.`;
 }
 
 async function portCheck(args) {
@@ -1903,7 +2000,7 @@ function memoryDelete(args) {
   const next = items.filter((item) => String(item.id) !== id);
   if (next.length === items.length) throw new Error(`Memory not found: ${id}`);
   fs.writeFileSync(file, JSON.stringify(next, null, 2));
-  return `Memory dihapus: ${id}`;
+  return `memory deleted: ${id}`;
 }
 
 function todoUpdate(args, ctx) {
@@ -1915,7 +2012,7 @@ function todoUpdate(args, ctx) {
   if (args.content) target.content = String(args.content);
   if (ctx.state) ctx.state.todos = todos;
   if (ctx.onEvent) ctx.onEvent({ type: 'todo', todos });
-  return `Todo ${id} diperbarui: [${target.status}] ${target.content}`;
+  return `todo ${id} diperbarui: [${target.status}] ${target.content}`;
 }
 
 function todoClear(args, ctx) {
@@ -1928,11 +2025,11 @@ function skillDelete(args) {
   if (args.hard) {
     const result = skills.remove(args.name || args.id || args.slug);
     if (!result.ok) throw new Error(result.error);
-    return `Skill dihapus permanen: ${result.removed}`;
+    return `skill deleted permanent: ${result.removed}`;
   }
   const result = require('./skill_store').archive(args.name || args.id || args.slug, 'skill_delete_tool');
   if (!result.ok) throw new Error(result.error);
-  return `Skill archived: ${result.archived} (restore with /curator restore)`;
+  return `skill archived: ${result.archived} (restore with /curator restore)`;
 }
 
 function skillSearch(args) {
@@ -1944,7 +2041,7 @@ function skillSearch(args) {
 async function skillInstall(args, ctx) {
   const result = await skills.install(args.source || args.id || args.url, ctx);
   if (!result.ok) throw new Error(result.error);
-  return `Skill terpasang: ${result.skill.name} (${result.skill.slug}) dari ${result.origin}`;
+  return `skill installed: ${result.skill.name} (${result.skill.slug}) from ${result.origin}`;
 }
 
 function skillExport(args) {
@@ -1956,20 +2053,20 @@ function skillExport(args) {
 function skillBundleList() {
   const items = skills.bundles();
   if (!items.length) return 'Belum ada bundle skill.';
-  return items.map((bundle) => `- ${bundle.name}: ${bundle.description || '(tanpa deskripsi)'} · ${bundle.skills.join(', ')}`).join('\n');
+  return items.map((bundle) => `- ${bundle.name}: ${bundle.description || '(no description)'} · ${bundle.skills.join(', ')}`).join('\n');
 }
 
 function skillBundleView(args) {
   const result = skills.bundleSkills(args.name);
   if (!result.ok) throw new Error(result.error);
-  if (!result.skills.length) return `Bundle ${result.bundle.name} has no installed skills.`;
+  if (!result.skills.length) return `bundle ${result.bundle.name} has no installed skills.`;
   return result.skills.map((skill) => `# ${skill.name}\n${skill.body}`).join('\n\n---\n\n');
 }
 
 function scratchWrite(args, ctx = {}) {
   const turnId = ctx.state?.turnId || ctx.turnId;
   const result = require('./workspace_scratch').write(turnId, ctx.workspace, args.path, args.content);
-  return `Scratch file ditulis: ${result.relative} (${result.dir})`;
+  return `Scratch file written: ${result.relative} (${result.dir})`;
 }
 
 async function scratchRun(args, ctx = {}) {
@@ -2003,7 +2100,7 @@ function scratchStatus(args, ctx = {}) {
   const turnId = ctx.state?.turnId || ctx.turnId;
   const result = require('./workspace_scratch').status(turnId, ctx.workspace);
   if (!result.exists) return 'This scratch turn is empty.';
-  return `Scratch: ${result.dir}\nkeep=${result.keep}\nfiles:\n${result.files.join('\n') || '(none)'}`;
+  return `scratch: ${result.dir}\nkeep=${result.keep}\nfiles:\n${result.files.join('\n') || '(none)'}`;
 }
 
 async function codeExec(args, ctx = {}) {
@@ -2046,13 +2143,13 @@ function projectCreate(args) {
     activate: args.activate !== false,
   });
   if (!result.ok) throw new Error(result.error);
-  return `Project dibuat: ${result.project.id} (${result.project.name})`;
+  return `Project created: ${result.project.id} (${result.project.name})`;
 }
 
 function projectUse(args) {
   const result = projects.use(args.id || args.name);
   if (!result.ok) throw new Error(result.error);
-  return `Project aktif: ${result.project.id} (${result.project.name})`;
+  return `Project active: ${result.project.id} (${result.project.name})`;
 }
 
 function projectAddFolder(args) {
@@ -2060,26 +2157,26 @@ function projectAddFolder(args) {
   fs.mkdirSync(folderPath, { recursive: true });
   const result = projects.addFolder(args.project || null, args.name, folderPath);
   if (!result.ok) throw new Error(result.error);
-  return `Folder @${result.folder.name} ditambahkan ke ${result.project.id}: ${result.folder.path}`;
+  return `folder @${result.folder.name} ditambahkan to ${result.project.id}: ${result.folder.path}`;
 }
 
 function projectRemoveFolder(args) {
   const result = projects.removeFolder(args.project || null, args.name);
   if (!result.ok) throw new Error(result.error);
-  return `Folder @${args.name} dihapus dari ${result.project.id}.`;
+  return `folder @${args.name} removed from ${result.project.id}.`;
 }
 
 function projectDelete(args) {
   const result = projects.remove(args.id || args.name);
   if (!result.ok) throw new Error(result.error);
-  return `Project dihapus: ${result.project.id}. Aktif: ${result.active}`;
+  return `Project deleted: ${result.project.id}. active: ${result.active}`;
 }
 
 function clarify(args, ctx) {
   const question = String(args.question || args.text || '').trim();
   if (!question) throw new Error('question is required.');
   if (ctx.state) ctx.state.clarification = question;
-  return `PERTANYAAN UNTUK USER: ${question}`;
+  return `PERTANYAAN for USER: ${question}`;
 }
 
 
@@ -2173,13 +2270,13 @@ function toolsetList() {
 function toolsetEnable(args) {
   const result = toolsets.enable(args.name || args.id);
   if (!result.ok) throw new Error(result.error);
-  return `Toolset aktif: ${result.enabled.join(', ')}`;
+  return `Toolset active: ${result.enabled.join(', ')}`;
 }
 
 function toolsetDisable(args) {
   const result = toolsets.disable(args.name || args.id);
   if (!result.ok) throw new Error(result.error);
-  return `Toolset aktif: ${result.enabled.join(', ')}`;
+  return `Toolset active: ${result.enabled.join(', ')}`;
 }
 
 function cacheStats() {
@@ -2263,10 +2360,10 @@ async function telegramPhoto(args, ctx) {
   const file = safePath(args.path || '', ctx);
   const result = await require('./autonomy/telegram').sendPhoto(file, {
     chatId: args.chat_id || args.chatId,
-    caption: args.caption || 'Foto dari Exelyn Babu',
+    caption: args.caption || 'Photo from Exelyn Babu',
   });
   if (!result.ok) throw new Error(`Failed to send photo to Telegram: ${result.error || 'all targets failed'}`);
-  return `Foto terkirim ke Telegram (${result.results.length} chat).`;
+  return `Photo sent to Telegram (${result.results.length} chats).`;
 }
 
 async function photoToTelegram(args, ctx) {
@@ -2278,12 +2375,12 @@ async function photoToTelegram(args, ctx) {
   }
   const result = await require('./autonomy/telegram').sendPhoto(output, {
     chatId: args.chat_id || args.chatId,
-    caption: args.caption || 'Foto dari Exelyn Babu',
+    caption: args.caption || 'Photo from Exelyn Babu',
   });
   if (!result.ok) {
     throw new Error(`Photo saved at ${rel(output, ctx)} but failed to send to Telegram: ${result.error || 'all targets failed'}`);
   }
-  return `Foto tersimpan: ${rel(output, ctx)} · terkirim ke Telegram (${result.results.length} chat).`;
+  return `Photo saved: ${rel(output, ctx)} · sent to Telegram (${result.results.length} chats).`;
 }
 
 
@@ -2294,7 +2391,7 @@ async function mcpList() {
   const lines = [`MCP server: ${result.servers.join(', ')}`];
   for (const tool of result.tools) {
     if (tool.error) {
-      lines.push(`- ${tool.server}: ERROR ${tool.error}`);
+      lines.push(`- ${tool.server}: error ${tool.error}`);
     } else if (tool.name) {
       lines.push(`- ${tool.server}/${tool.name}${tool.description ? ` — ${tool.description}` : ''}`);
     }
@@ -2340,7 +2437,7 @@ function toolSearch(args, ctx = {}) {
     ...entries.map((entry) => {
       const tool = get(entry.name);
       const readOnly = (tool?.risk || entry.risk || 'read') === 'read';
-      return `- ${entry.name} [${entry.toolset}/${entry.risk}; ${readOnly ? 'read-only' : 'mutating'}] ${entry.description} Argumen: ${entry.args}`;
+      return `- ${entry.name} [${entry.toolset}/${entry.risk}; ${readOnly ? 'read-only' : 'mutating'}] ${entry.description} arguments: ${entry.args}`;
     }),
     '',
     'Use tool_describe for the full schema, then tool_call to invoke one or more tools in a batch. The selected tool will also be available directly on the next step.',
@@ -2410,7 +2507,7 @@ async function toolCall(args = {}, ctx = {}) {
     const normalized = normalizeToolArgs(call.name, call.arguments);
     const missing = (tool.requiredArgs || REQUIRED_ARGS[call.name] || []).filter((key) => normalized[key] === undefined || normalized[key] === null || normalized[key] === '');
     if (missing.length) {
-      results.push({ name: call.name, ok: false, error: `Missing required arguments: ${missing.join(', ')}. Tool was not executed.` });
+      results.push({ name: call.name, ok: false, error: `Missing required arguments: ${missing.join(', ')}. tool was not executed.` });
       continue;
     }
     try {
@@ -2439,7 +2536,7 @@ function capabilityList(args = {}) {
   for (const entry of entries.slice(0, limit)) {
     lines.push(`- ${entry.kind} ${entry.name} [${entry.toolset}] ${entry.description}`);
   }
-  if (entries.length > limit) lines.push(`… ${entries.length - limit} lagi`);
+  if (entries.length > limit) lines.push(`… ${entries.length - limit} more`);
   return cap(lines.join('\n'), 12000);
 }
 
@@ -2490,28 +2587,28 @@ function finishTask(args = {}) {
 const BASE_TOOLS = [
   {
     name: 'read_file',
-    description: 'Baca file di workspace. Bisa pakai start/end untuk rentang baris.',
+    description: 'Read a file in the workspace. Use start/end for a line range.',
     args: '{"path":"relatif","start":1,"end":200}',
     risk: 'read',
     run: readFile,
   },
   {
     name: 'list_files',
-    description: 'Lihat struktur folder workspace.',
+    description: 'View the workspace folder structure.',
     args: '{"path":".","depth":2}',
     risk: 'read',
     run: listFiles,
   },
   {
     name: 'search_files',
-    description: 'Cari teks/regex di file workspace.',
+    description: 'Search text/regex in workspace files.',
     args: '{"query":"regex","path":".","case_sensitive":false}',
     risk: 'read',
     run: searchFiles,
   },
   {
     name: 'write_file',
-    description: 'Tulis file baru atau timpa file. Butuh approval dan membuat checkpoint.',
+    description: 'Write a new file or overwrite a file. Requires approval and creates a checkpoint.',
     args: '{"path":"relatif","content":"isi lengkap"}',
     risk: 'write',
     approval: true,
@@ -2519,7 +2616,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'edit_file',
-    description: 'Ganti teks di file. Old text must be unique unless replace_all=true. Butuh approval dan membuat checkpoint.',
+    description: 'Replace text in a file. Old text must be unique unless replace_all=true. Requires approval and creates a checkpoint.',
     args: '{"path":"relatif","old":"teks lama","new":"teks baru","replace_all":false}',
     risk: 'write',
     approval: true,
@@ -2546,7 +2643,7 @@ const BASE_TOOLS = [
   tool('command_list', 'terminal', 'List background commands in this workspace.', '{"limit":20}', 'read', commandList, { cache: false }),
   {
     name: 'git_status',
-    description: 'Status git workspace.',
+    description: 'Git workspace status.',
     args: '{"path":"."}',
     risk: 'read',
     run: (args, ctx) => gitCommand(args, ctx, ['status', '--short', '--branch']),
@@ -2560,133 +2657,133 @@ const BASE_TOOLS = [
   },
   {
     name: 'web_search',
-    description: 'Cari informasi di web.',
+    description: 'Search the web for information.',
     args: '{"query":"topik","limit":6}',
     risk: 'read',
     run: webSearch,
   },
   {
     name: 'fetch_url',
-    description: 'Ambil dan baca isi halaman web.',
+    description: 'Fetch and read the content of a web page.',
     args: '{"url":"https://..."}',
     risk: 'read',
     run: fetchUrl,
   },
   {
     name: 'memory_save',
-    description: 'Simpan fakta/preferensi ke memory.',
+    description: 'Save facts/preferences to memory.',
     args: '{"content":"...","target":"memory|user","mode":"append"}',
     risk: 'read',
     run: memorySave,
   },
   {
     name: 'memory_read',
-    description: 'Baca MEMORY.md atau USER.md yang persisten.',
+    description: 'Read the persistent MEMORY.md or USER.md.',
     args: '{"target":"memory|user"}',
     risk: 'read',
     run: memoryRead,
   },
   {
     name: 'memory_search',
-    description: 'Cari memory yang relevan.',
+    description: 'Search relevant memory.',
     args: '{"query":"...","limit":5}',
     risk: 'read',
     run: memorySearch,
   },
   {
     name: 'session_search',
-    description: 'Cari percakapan lama di sesi tersimpan. Gunakan offset untuk hasil berikutnya.',
+    description: 'Search old conversations in saved sessions. Use offset for the next page of results.',
     args: '{"query":"...","session_id":"...","offset":0,"limit":10}',
     risk: 'read',
     run: sessionSearch,
   },
   {
     name: 'recall',
-    description: 'Cari sesi lama atau buat digest sesi untuk melanjutkan pekerjaan tanpa mengulang konteks.',
+    description: 'Search old sessions or create a session digest to continue work without repeating context.',
     args: '{"query":"...","session_id":"...","limit":10}',
     risk: 'read',
     run: recall,
   },
   {
     name: 'semantic_search',
-    description: 'Cari kode dan dokumen berdasarkan makna, bukan hanya nama symbol. Index dibuat otomatis saat pertama dipakai.',
+    description: 'Search code and documents by meaning, not just symbol name. The index is created automatically on first use.',
     args: '{"query":"...","limit":8}',
     risk: 'read',
     run: semanticSearch,
   },
   {
     name: 'ci_status',
-    description: 'Lihat status workflow GitHub Actions terakhir untuk branch ini.',
+    description: 'View the latest GitHub Actions workflow status for this branch.',
     args: '{"branch":"..."}',
     risk: 'read',
     run: ciStatus,
   },
   {
     name: 'pr_review',
-    description: 'Review pull request GitHub: diff, risiko, test yang hilang, dan temuan keamanan.',
+    description: 'Review a GitHub pull request: diff, risks, missing tests, and security findings.',
     args: '{"number":1,"post":false,"ai":true}',
     risk: 'read',
     run: prReviewTool,
   },
   {
     name: 'security_scan',
-    description: 'Scan secret, dependency vulnerability, lisensi copyleft, dan buat SBOM.',
+    description: 'Scan secrets, dependency vulnerabilities, and copyleft licenses, and create an SBOM.',
     args: '{"audit":true,"license":true,"sbom":true}',
     risk: 'read',
     run: securityScan,
   },
   {
     name: 'web_audit',
-    description: 'Audit statis frontend: security XSS/secret, accessibility, anti-slop, responsive, state, dan placeholder.',
+    description: 'Static frontend audit: XSS/secret security, accessibility, anti-slop, responsive behavior, state, and placeholders.',
     args: '{"path":".","include_tests":false,"max_files":1200}',
     risk: 'read',
     run: webAudit,
   },
   {
     name: 'web_verify',
-    description: 'Verifikasi render URL di Chromium: overflow, kontras, label, target, focus, console, dan screenshot 390/768/1440 px.',
+    description: 'Verify URL rendering in Chromium: overflow, contrast, labels, targets, focus, console, and 390/768/1440 px screenshots.',
     args: '{"url":"http://localhost:3000","viewports":[390,768,1440],"timeout":30000}',
     risk: 'read',
     run: webVerify,
   },
   {
     name: 'todo_write',
-    description: 'Buat/ganti todo list untuk task multi-langkah.',
+    description: 'Create or replace the todo list for a multi-step task.',
     args: '{"todos":[{"content":"...","status":"pending"}]}',
     risk: 'read',
     run: todoWrite,
   },
   {
     name: 'todo_read',
-    description: 'Baca todo list saat ini.',
+    description: 'Read the current todo list.',
     args: '{}',
     risk: 'read',
     run: todoRead,
   },
   {
     name: 'skill_list',
-    description: 'Lihat skill/prosedur yang tersimpan.',
+    description: 'View saved skills and procedures.',
     args: '{}',
     risk: 'read',
     run: skillList,
   },
   {
     name: 'skill_view',
-    description: 'Baca isi skill lengkap (progressive disclosure). Ini satu-satunya cara memuat skill dari daftar available_skills.',
+    description: 'Read the full skill content (progressive disclosure). This is the only way to load a skill from available_skills.',
     args: '{"name":"...","file_path":"references/..."}',
     risk: 'read',
     run: skillView,
   },
   {
     name: 'invoke_skill',
-    description: 'Alias skill_view untuk memuat skill berdasarkan nama dari available_skills.',
+    description: 'Alias for skill_view to load a skill by name from available_skills.',
     args: '{"name":"..."}',
     risk: 'read',
     run: invokeSkill,
   },
   {
     name: 'skill_run',
-    description: 'Jalankan script yang disertakan skill di scripts/. Butuh approval.',
+    description: 'Run a script included with the skill in scripts/. Requires approval.',
     args: '{"name":"...","script":"scripts/run.py","argv":[],"timeout":60000}',
     risk: 'exec',
     approval: true,
@@ -2694,21 +2791,21 @@ const BASE_TOOLS = [
   },
   {
     name: 'skill_save',
-    description: 'Simpan prosedur/skill baru.',
+    description: 'Save a new procedure/skill.',
     args: '{"name":"...","content":"..."}',
     risk: 'read',
     run: skillSave,
   },
   {
     name: 'delegate_task',
-    description: 'Serahkan subtask ke subagent dengan konteks terisolasi.',
+    description: 'Hand a subtask to a subagent with isolated context.',
     args: '{"task":"...","model":"...","max_steps":8,"context":"...","tools":["read_file","search_files"],"tasks":[{"task":"...","model":"...","schema":{}}]}',
     risk: 'read',
     run: delegateTask,
   },
   {
     name: 'delegate_parallel',
-    description: 'Jalankan beberapa subtask independen secara paralel memakai git worktree; hasil digabung otomatis.',
+    description: 'Run several independent subtasks in parallel using git worktrees; results are merged automatically.',
     args: '{"tasks":["subtask 1","subtask 2"],"max_steps":6}',
     risk: 'exec',
     approval: true,
@@ -2716,7 +2813,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'job_create',
-    description: 'Buat job otonom durable untuk subagent; bisa ditunggu atau berjalan di background.',
+    description: 'Create a durable autonomous job for a subagent; it can be awaited or run in the background.',
     args: '{"prompt":"...","title":"...","context":"...","max_steps":12,"priority":0,"max_attempts":3,"wait":false}',
     risk: 'exec',
     approval: true,
@@ -2724,14 +2821,14 @@ const BASE_TOOLS = [
   },
   {
     name: 'engine_status',
-    description: 'Lihat status mesin otonomi: job, delegation, Kanban, scheduler, goal, dan loop.',
+    description: 'View autonomy-engine status: jobs, delegation, Kanban, scheduler, goals, and loops.',
     args: '{}',
     risk: 'read',
     run: engineStatus,
   },
   {
     name: 'engine_recover',
-    description: 'Pulihkan job dan card yang lease-nya kedaluwarsa.',
+    description: 'Recover jobs and cards with expired leases.',
     args: '{}',
     risk: 'write',
     approval: true,
@@ -2739,14 +2836,14 @@ const BASE_TOOLS = [
   },
   {
     name: 'job_list',
-    description: 'Lihat job otonom dan statusnya.',
+    description: 'View autonomous jobs and their status.',
     args: '{"state":"queued|running|done|failed","limit":20}',
     risk: 'read',
     run: jobList,
   },
   {
     name: 'job_steer',
-    description: 'Kirim instruksi baru ke job yang sedang berjalan.',
+    description: 'Send new instructions to a running job.',
     args: '{"job_id":"...","message":"..."}',
     risk: 'write',
     approval: true,
@@ -2762,21 +2859,21 @@ const BASE_TOOLS = [
   },
   {
     name: 'job_result',
-    description: 'Ambil hasil akhir job otonom: output, artifact, dan error.',
+    description: 'Fetch the final result of an autonomous job: output, artifacts, and errors.',
     args: '{"job_id":"..."}',
     risk: 'read',
     run: jobResult,
   },
   {
     name: 'job_transcript',
-    description: 'Baca live transcript job otonom.',
+    description: 'Read the live transcript of an autonomous job.',
     args: '{"job_id":"...","limit":50}',
     risk: 'read',
     run: jobTranscript,
   },
   {
     name: 'kanban_add',
-    description: 'Tambah card Kanban lokal.',
+    description: 'Add a local Kanban card.',
     args: '{"title":"...","prompt":"...","deps":["card-id"],"priority":0}',
     risk: 'write',
     approval: true,
@@ -2784,14 +2881,14 @@ const BASE_TOOLS = [
   },
   {
     name: 'kanban_list',
-    description: 'Lihat board Kanban lokal.',
+    description: 'View the local Kanban board.',
     args: '{"column":"ready|running|review|done"}',
     risk: 'read',
     run: kanbanList,
   },
   {
     name: 'kanban_review',
-    description: 'Setujui atau minta perubahan pada card Kanban.',
+    description: 'Approve or request changes on a Kanban card.',
     args: '{"card_id":"...","decision":"approve|changes","note":"..."}',
     risk: 'write',
     approval: true,
@@ -2799,7 +2896,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'batch_run',
-    description: 'Jalankan batch task lokal dengan concurrency terbatas dan trajectory.',
+    description: 'Run a local batch of tasks with bounded concurrency and trajectories.',
     args: '{"tasks":["..."],"concurrency":2,"max_steps":5}',
     risk: 'exec',
     approval: true,
@@ -2807,14 +2904,14 @@ const BASE_TOOLS = [
   },
   {
     name: 'replay_show',
-    description: 'Replay trace/job, tampilkan timeline, atau lompat ke step tertentu.',
+    description: 'Replay a trace or job, show the timeline, or jump to a specific step.',
     args: '{"id":"trace-or-job","step":4,"limit":20}',
     risk: 'read',
     run: replayTool,
   },
   {
     name: 'replay_fork',
-    description: 'Fork job dari checkpoint step tertentu untuk time-travel.',
+    description: 'Fork a job from a specific step checkpoint for time travel.',
     args: '{"id":"job-id","step":4,"prompt":"...","title":"..."}',
     risk: 'write',
     approval: true,
@@ -2822,7 +2919,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'impact_tests',
-    description: 'Rencanakan atau jalankan hanya test yang terdampak oleh file berubah.',
+    description: 'Plan or run only the tests affected by changed files.',
     args: '{"action":"plan|run|last","changed_files":["src/a.js"]}',
     risk: 'exec',
     approval: true,
@@ -2830,7 +2927,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'memory_doctor',
-    description: 'Cek provenance, stale/expired, confidence, duplikasi memori; prune terkontrol.',
+    description: 'Check memory provenance, stale/expired entries, confidence, and duplicates; prune with control.',
     args: '{"action":"doctor|provenance|backfill|prune","low_confidence":false}',
     risk: 'write',
     approval: true,
@@ -2838,14 +2935,14 @@ const BASE_TOOLS = [
   },
   {
     name: 'blackboard_list',
-    description: 'Lihat blackboard lokal dan kontrak task.',
+    description: 'View the local blackboard and task contracts.',
     args: '{"status":"open|review|done","limit":50}',
     risk: 'read',
     run: (args, ctx) => blackboardTool({ ...args, action: 'list' }, ctx),
   },
   {
     name: 'blackboard_add',
-    description: 'Tambah task blackboard dengan kontrak dan kriteria diterima.',
+    description: 'Add a blackboard task with a contract and acceptance criteria.',
     args: '{"title":"...","prompt":"...","acceptance":["test lulus"],"priority":0}',
     risk: 'write',
     approval: true,
@@ -2853,7 +2950,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'blackboard_run',
-    description: 'Jalankan task blackboard lewat delegation worker dan submit evidence.',
+    description: 'Run a blackboard task through the delegation worker and submit evidence.',
     args: '{"id":"task-id","max_steps":8}',
     risk: 'exec',
     approval: true,
@@ -2861,7 +2958,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'blackboard_review',
-    description: 'Approve atau minta perubahan pada hasil task blackboard.',
+    description: 'Approve or request changes on a blackboard task result.',
     args: '{"id":"task-id","decision":"approve|changes","note":"..."}',
     risk: 'write',
     approval: true,
@@ -2869,7 +2966,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'benchmark_run',
-    description: 'Jalankan self-benchmark latency, token, pass rate; bisa gate terhadap baseline.',
+    description: 'Run a self-benchmark for latency, tokens, and pass rate; can gate against a baseline.',
     args: '{"action":"run|gate|compare|baseline|latest","id":"...","baseline":"..."}',
     risk: 'exec',
     approval: true,
@@ -2877,7 +2974,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'policy_check',
-    description: 'Cek keputusan policy untuk tool, path, command, dan risk.',
+    description: 'Check the policy decision for a tool, path, command, and risk.',
     args: '{"tool":"run_command","command":"npm test","path":".","risk":"exec"}',
     risk: 'read',
     run: policyCheckTool,
@@ -2891,49 +2988,49 @@ const BASE_TOOLS = [
   },
   {
     name: 'repo_map',
-    description: 'Peta struktur repo: file, symbol, import, dan ringkasan arsitektur.',
+    description: 'Map the repo structure: files, symbols, imports, and an architecture summary.',
     args: '{"limit":80}',
     risk: 'read',
     run: repoMapTool,
   },
   {
     name: 'search_symbols',
-    description: 'Cari function/class/symbol di repo.',
+    description: 'Find a function/class/symbol in the repo.',
     args: '{"query":"nama","limit":20}',
     risk: 'read',
     run: searchSymbolsTool,
   },
   {
     name: 'find_references',
-    description: 'Cari semua referensi nama symbol di repo.',
+    description: 'Find every reference to a symbol name in the repo.',
     args: '{"name":"nama","limit":40}',
     risk: 'read',
     run: findReferencesTool,
   },
   {
     name: 'impact_analysis',
-    description: 'Lihat file yang bergantung pada file tertentu.',
+    description: 'View files that depend on a given file.',
     args: '{"path":"src/app.ts","limit":40}',
     risk: 'read',
     run: impactAnalysisTool,
   },
   {
     name: 'agent_list',
-    description: 'Daftar agent khusus dari .exelyn/agents.',
+    description: 'List custom agents from .exelyn/agents.',
     args: '{}',
     risk: 'read',
     run: agentListTool,
   },
   {
     name: 'agent_view',
-    description: 'Baca definisi agent khusus.',
+    description: 'Read a custom agent definition.',
     args: '{"name":"reviewer"}',
     risk: 'read',
     run: agentViewTool,
   },
   {
     name: 'channel_send',
-    description: 'Kirim hasil ke Discord/Slack/Telegram webhook.',
+    description: 'Send results to a Discord/Slack/Telegram webhook.',
     args: '{"channel":"slack","text":"..."}',
     risk: 'exec',
     approval: true,
@@ -2941,7 +3038,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'telegram_photo',
-    description: 'Kirim file foto lokal ke Telegram lewat bot. Butuh approval.',
+    description: 'Send a local photo file to Telegram through the bot. Requires approval.',
     args: '{"path":"output/foto.jpg","caption":"..."}',
     risk: 'exec',
     approval: true,
@@ -2949,7 +3046,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'photo_to_telegram',
-    description: 'Ambil foto dari kamera lalu langsung kirim ke Telegram dalam satu langkah. Butuh approval.',
+    description: 'Take a camera photo and send it to Telegram in one step. Requires approval.',
     args: '{"camera":0,"caption":"..."}',
     risk: 'exec',
     approval: true,
@@ -2957,7 +3054,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'schedule_add',
-    description: 'Buat jadwal natural language, misalnya setiap Senin 09:00.',
+    description: 'Create a natural-language schedule, for example every Monday 09:00.',
     args: '{"when":"setiap senin 09:00","task":"cek repo","channel":"slack"}',
     risk: 'write',
     approval: true,
@@ -2965,14 +3062,14 @@ const BASE_TOOLS = [
   },
   {
     name: 'schedule_list',
-    description: 'Daftar jadwal otomatis.',
+    description: 'List automatic schedules.',
     args: '{}',
     risk: 'read',
     run: scheduleList,
   },
   {
     name: 'schedule_remove',
-    description: 'Hapus jadwal.',
+    description: 'Delete a schedule.',
     args: '{"id":"job-..."}',
     risk: 'write',
     approval: true,
@@ -2980,35 +3077,35 @@ const BASE_TOOLS = [
   },
   {
     name: 'read_image',
-    description: 'Baca gambar/screenshot dengan model vision. Cocok untuk debug UI dan OCR.',
+    description: 'Read an image or screenshot with a vision model. Useful for UI debugging and OCR.',
     args: '{"path":"screenshot.png","prompt":"Jelaskan error UI ini"}',
     risk: 'read',
     run: readImage,
   },
   {
     name: 'image_info',
-    description: 'Info format dan ukuran gambar.',
+    description: 'Image format and size info.',
     args: '{"path":"screenshot.png"}',
     risk: 'read',
     run: imageInfo,
   },
   {
     name: 'browser_open',
-    description: 'Buka URL di browser Chromium dan ambil snapshot halaman.',
+    description: 'Open a URL in Chromium and take a page snapshot.',
     args: '{"url":"http://localhost:3000","headless":true}',
     risk: 'read',
     run: browserOpen,
   },
   {
     name: 'browser_snapshot',
-    description: 'Ambil teks dan elemen interaktif halaman aktif.',
+    description: 'Fetch text and interactive elements from the active page.',
     args: '{"max":12000}',
     risk: 'read',
     run: browserSnapshot,
   },
   {
     name: 'browser_click',
-    description: 'Klik elemen berdasarkan selector atau teks.',
+    description: 'Click an element by selector or text.',
     args: '{"selector":"button.login"}',
     risk: 'exec',
     approval: true,
@@ -3016,7 +3113,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'browser_type',
-    description: 'Isi input pada halaman aktif.',
+    description: 'Fill an input on the active page.',
     args: '{"selector":"input[name=email]","text":"...","enter":false}',
     risk: 'exec',
     approval: true,
@@ -3024,7 +3121,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'browser_press',
-    description: 'Tekan tombol keyboard di halaman aktif.',
+    description: 'Press a keyboard key on the active page.',
     args: '{"key":"Enter"}',
     risk: 'exec',
     approval: true,
@@ -3032,14 +3129,14 @@ const BASE_TOOLS = [
   },
   {
     name: 'browser_wait',
-    description: 'Tunggu selector atau durasi.',
+    description: 'Wait for a selector or duration.',
     args: '{"selector":"#app","timeout":10000}',
     risk: 'read',
     run: browserWait,
   },
   {
     name: 'browser_screenshot',
-    description: 'Simpan screenshot halaman aktif.',
+    description: 'Save a screenshot of the active page.',
     args: '{"path":"memory/screenshots/page.png","full_page":false}',
     risk: 'write',
     approval: true,
@@ -3047,35 +3144,35 @@ const BASE_TOOLS = [
   },
   {
     name: 'browser_console',
-    description: 'Baca console log dan page error browser.',
+    description: 'Read browser console logs and page errors.',
     args: '{"limit":50}',
     risk: 'read',
     run: browserConsole,
   },
   {
     name: 'browser_network',
-    description: 'Baca request/response jaringan browser.',
+    description: 'Read browser network requests/responses.',
     args: '{"limit":80}',
     risk: 'read',
     run: browserNetwork,
   },
   {
     name: 'browser_assert',
-    description: 'Pastikan selector ada atau jumlahnya sesuai.',
+    description: 'Ensure a selector exists or has the expected count.',
     args: '{"selector":".success","count":1}',
     risk: 'read',
     run: browserAssert,
   },
   {
     name: 'browser_close',
-    description: 'Tutup browser aktif.',
+    description: 'Close the active browser.',
     args: '{}',
     risk: 'read',
     run: browserClose,
   },
   {
     name: 'time',
-    description: 'Waktu dan tanggal sekarang.',
+    description: 'Current time and date.',
     args: '{}',
     risk: 'read',
     run: currentTime,
@@ -3169,120 +3266,129 @@ function tool(name, toolset, description, args, risk, run, options = {}) {
 
 const EXTRA_TOOLS = [
   tool('ask_oracle', 'agent', 'Second opinion.', '{"question":"...","context":""}', 'read', askOracle),
-  tool('agent_metrics', 'agent', 'Metrik token, biaya, latency, dan error model.', '{"reset":false,"limit":10}', 'read', agentMetrics, { cache: false }),
+  tool('agent_metrics', 'agent', 'Token, cost, latency, and model error metrics.', '{"reset":false,"limit":10}', 'read', agentMetrics, { cache: false }),
   tool('plugin_manage', 'agent', 'Kelola plugin bundle: list, info, enable, disable, load, unload, reload.', '{"action":"list","name":"..."}', 'exec', pluginManage, { cache: false, approval: true }),
-  tool('acp_agent', 'agent', 'Jalankan agent ACP eksternal lewat stdio.', '{"prompt":"...","command":"...","acp_args":[],"cwd":".","timeout":120000}', 'exec', acpAgent, { cache: false, approval: true }),
-  tool('observability_status', 'agent', 'Status ekspor OTLP dan antrean trace.', '{}', 'read', observabilityStatus, { cache: false }),
+  tool('acp_agent', 'agent', 'Run an external ACP agent over stdio.', '{"prompt":"...","command":"...","acp_args":[],"cwd":".","timeout":120000}', 'exec', acpAgent, { cache: false, approval: true }),
+  tool('observability_status', 'agent', 'OTLP export and trace queue status.', '{}', 'read', observabilityStatus, { cache: false }),
+  tool('speculate', 'agent', 'Run isolated candidate branches and select the best passing result.', '{"candidates":[{"name":"a","patch":"..."}],"test_command":"npm test"}', 'exec', speculateTool, { cache: false, approval: true }),
+  tool('repro_forge', 'agent', 'Compile a failure into a verified regression test.', '{"action":"compile","command":"npm test"}', 'exec', reproForge, { cache: false, approval: true }),
+  tool('behavior_diff', 'agent', 'Capture and compare runtime behavior baselines.', '{"action":"capture","label":"baseline","command":"npm test"}', 'read', behaviorDiff, { cache: false }),
+  tool('causal_memory', 'agent', 'Query causal decisions, evidence, and impact history.', '{"action":"query","query":"why auth token","limit":10}', 'read', causalMemoryTool, { cache: false }),
+  tool('redteam_scan', 'agent', 'Run adversarial security checks on changed files.', '{"target":"."}', 'read', redteamScan, { cache: false }),
+  tool('night_shift', 'agent', 'Scan the workspace for verified improvement opportunities.', '{"action":"tick","command":""}', 'read', nightShiftTool, { cache: false }),
+  tool('tool_forge', 'agent', 'Detect, build, test, and activate a new tool plugin.', '{"action":"build","name":"demo","description":"...","implementation":"return 1;"}', 'exec', toolForgeTool, { cache: false, approval: true }),
+  tool('proof_attest', 'agent', 'Verify or finalize the signed proof ledger for a run.', '{"action":"verify","id":""}', 'read', proofAttest, { cache: false }),
+  tool('intent_guard', 'agent', 'Inspect or check the active intent contract.', '{"action":"status"}', 'read', intentGuard, { cache: false }),
   tool('append_file', 'file', 'Tambahkan teks ke akhir file. Butuh approval.', '{"path":"...","content":"..."}', 'write', appendFile),
   tool('insert_file', 'file', 'Sisipkan teks di baris.', '{"path":"...","line":1,"content":"..."}', 'write', insertFile),
-  tool('multi_edit', 'file', 'Edit banyak file atomik.', '{"edits":[]}', 'write', multiEdit),
+  tool('multi_edit', 'file', 'Edit many files atomically.', '{"edits":[]}', 'write', multiEdit),
   tool('prepend_file', 'file', 'Tambahkan teks ke awal file. Butuh approval.', '{"path":"...","content":"..."}', 'write', prependFile),
-  tool('delete_file', 'file', 'Hapus file dengan checkpoint. Butuh approval.', '{"path":"..."}', 'write', deleteFile),
+  tool('delete_file', 'file', 'Delete a file with a checkpoint. Requires approval.', '{"path":"..."}', 'write', deleteFile),
   tool('undo_edit', 'file', 'Pulihkan file ke checkpoint terakhir. Butuh approval.', '{"path":"..."}', 'write', undoEdit),
-  tool('apply_patch', 'file', 'Terapkan unified atau structured patch.', '{"patch":"..."}', 'write', applyPatch),
-  tool('remove_dir', 'file', 'Hapus folder. Pakai recursive=true untuk isi folder. Butuh approval.', '{"path":"...","recursive":false}', 'write', removeDir),
+  tool('apply_patch', 'file', 'Apply a unified or structured patch.', '{"patch":"..."}', 'write', applyPatch),
+  tool('remove_dir', 'file', 'Delete a folder. Use recursive=true for its contents. Requires approval.', '{"path":"...","recursive":false}', 'write', removeDir),
   tool('move_file', 'file', 'Pindahkan/rename file. Butuh approval.', '{"from":"...","to":"..."}', 'write', moveFile),
   tool('copy_file', 'file', 'Salin file. Butuh approval.', '{"from":"...","to":"..."}', 'write', copyFile),
-  tool('make_dir', 'file', 'Buat folder rekursif. Butuh approval.', '{"path":"..."}', 'write', makeDir),
-  tool('file_info', 'file', 'Info ukuran, baris, mode, dan hash file.', '{"path":"..."}', 'read', fileInfo),
-  tool('read_json', 'file', 'Baca dan format file JSON.', '{"path":"..."}', 'read', readJson),
-  tool('write_json', 'file', 'Tulis file JSON yang valid. Butuh approval.', '{"path":"...","data":{}}', 'write', writeJson),
-  tool('head_file', 'file', 'Baca N baris pertama.', '{"path":"...","lines":20}', 'read', headFile),
-  tool('tail_file', 'file', 'Baca N baris terakhir.', '{"path":"...","lines":20}', 'read', tailFile),
+  tool('make_dir', 'file', 'Create folders recursively. Requires approval.', '{"path":"..."}', 'write', makeDir),
+  tool('file_info', 'file', 'File size, line count, mode, and hash info.', '{"path":"..."}', 'read', fileInfo),
+  tool('read_json', 'file', 'Read and format a JSON file.', '{"path":"..."}', 'read', readJson),
+  tool('write_json', 'file', 'Write a valid JSON file. Requires approval.', '{"path":"...","data":{}}', 'write', writeJson),
+  tool('head_file', 'file', 'Read the first N lines.', '{"path":"...","lines":20}', 'read', headFile),
+  tool('tail_file', 'file', 'Read the last N lines.', '{"path":"...","lines":20}', 'read', tailFile),
   tool('hash_file', 'file', 'Hash file (sha256 default).', '{"path":"...","algorithm":"sha256"}', 'read', hashFile),
-  tool('replace_in_files', 'file', 'Ganti teks di banyak file. Butuh approval.', '{"query":"...","replacement":"...","path":"."}', 'write', replaceInFiles),
+  tool('replace_in_files', 'file', 'Replace text in many files. Requires approval.', '{"query":"...","replacement":"...","path":"."}', 'write', replaceInFiles),
 
-  tool('run_script', 'terminal', 'Jalankan script .js/.sh/.py. Butuh approval.', '{"path":"script.js","timeout":60000,"stdin":"","env":{}}', 'exec', runScript),
-  tool('shell_session', 'terminal', 'Jalankan perintah di shell persisten (cd/env bertahan). Butuh approval.', '{"command":"...","reset":false,"timeout":120000}', 'exec', shellSession),
+  tool('run_script', 'terminal', 'Run a .js/.sh/.py script. Requires approval.', '{"path":"script.js","timeout":60000,"stdin":"","env":{}}', 'exec', runScript),
+  tool('shell_session', 'terminal', 'Run a command in a persistent shell (cd/env persist). Requires approval.', '{"command":"...","reset":false,"timeout":120000}', 'exec', shellSession),
   tool('which', 'terminal', 'Cek lokasi executable.', '{"name":"node"}', 'read', which),
-  tool('env_get', 'terminal', 'Baca environment variable (secret diredaksi).', '{"name":"HOME"}', 'read', envGet),
-  tool('system_info', 'terminal', 'Info OS, CPU, memory, Node, dan cwd.', '{}', 'read', systemInfo),
+  tool('env_get', 'terminal', 'Read an environment variable (secrets are redacted).', '{"name":"HOME"}', 'read', envGet),
+  tool('system_info', 'terminal', 'OS, CPU, memory, Node, and cwd info.', '{}', 'read', systemInfo),
   tool('disk_usage', 'terminal', 'Disk usage host.', '{}', 'read', diskUsage),
-  tool('process_list', 'terminal', 'Daftar proses berjalan.', '{"limit":30}', 'read', processList),
-  tool('kill_process', 'terminal', 'Kirim sinyal ke proses. Butuh approval.', '{"pid":1234,"signal":"SIGTERM"}', 'exec', killProcess),
-  tool('port_check', 'terminal', 'Cek listener pada port.', '{"port":3000}', 'read', portCheck),
+  tool('process_list', 'terminal', 'List running processes.', '{"limit":30}', 'read', processList),
+  tool('kill_process', 'terminal', 'Send a signal to a process. Requires approval.', '{"pid":1234,"signal":"SIGTERM"}', 'exec', killProcess),
+  tool('port_check', 'terminal', 'Check listeners on a port.', '{"port":3000}', 'read', portCheck),
 
   tool('git_log', 'git', 'Log commit terakhir.', '{"limit":15}', 'read', gitLog),
   tool('git_show', 'git', 'Tampilkan commit/tag.', '{"ref":"HEAD"}', 'read', gitShow),
-  tool('git_branch', 'git', 'Daftar branch.', '{}', 'read', gitBranch),
-  tool('git_remote', 'git', 'Daftar remote.', '{}', 'read', gitRemote),
+  tool('git_branch', 'git', 'List branches.', '{}', 'read', gitBranch),
+  tool('git_remote', 'git', 'List remotes.', '{}', 'read', gitRemote),
   tool('git_add', 'git', 'Stage file. Butuh approval.', '{"paths":["."]}', 'write', gitAdd),
   tool('git_commit', 'git', 'Commit staged changes. Butuh approval.', '{"message":"..."}', 'write', gitCommit),
   tool('git_checkout', 'git', 'Checkout branch/ref. Butuh approval.', '{"ref":"main"}', 'write', gitCheckout),
   tool('git_stash', 'git', 'Operasi git stash. Butuh approval.', '{"action":"list"}', 'write', gitStash),
 
-  tool('extract_links', 'web', 'Ambil link dari halaman web.', '{"url":"https://..."}', 'read', extractLinks),
-  tool('download_file', 'web', 'Unduh file dari URL ke project. Butuh approval.', '{"url":"https://...","path":"..."}', 'write', downloadFile),
+  tool('extract_links', 'web', 'Extract links from a web page.', '{"url":"https://..."}', 'read', extractLinks),
+  tool('download_file', 'web', 'Download a file from a URL into the project. Requires approval.', '{"url":"https://...","path":"..."}', 'write', downloadFile),
   tool('http_request', 'web', 'HTTP request GET/POST dan lihat status/body.', '{"url":"https://...","method":"GET"}', 'read', httpRequest),
 
   tool('memory_list', 'memory', 'Lihat memory jangka panjang.', '{"limit":30}', 'read', memoryList, { cache: false }),
   tool('memory_delete', 'memory', 'Hapus memory berdasarkan id. Butuh approval.', '{"id":"..."}', 'write', memoryDelete),
 
-  tool('skill_manage', 'skills', 'Buat/ubah/hapus skill: create, edit, patch, delete, write_file, remove_file. Butuh approval.', '{"action":"create","name":"...","content":"---\\nname: ...\\ndescription: ...\\n---\\n# ...","category":"...","file_path":"references/...","file_content":"...","old_string":"...","new_string":"..."}', 'write', skillManage),
-  tool('skill_delete', 'skills', 'Arsipkan skill (hard=true untuk hapus permanen). Butuh approval.', '{"name":"...","hard":false}', 'write', skillDelete),
-  tool('skill_search', 'skills', 'Cari skill berdasarkan teks.', '{"query":"...","limit":20}', 'read', skillSearch, { cache: false }),
-  tool('skill_install', 'skills', 'Pasang skill dari katalog/URL/path. Butuh approval.', '{"source":"systematic-debugging"}', 'write', skillInstall),
-  tool('skill_export', 'skills', 'Ekspor skill sebagai markdown.', '{"name":"..."}', 'read', skillExport, { cache: false }),
-  tool('skill_bundle_list', 'skills', 'Daftar bundle skill.', '{}', 'read', skillBundleList, { cache: false }),
-  tool('skill_bundle_view', 'skills', 'Baca semua skill dalam bundle.', '{"name":"engineering"}', 'read', skillBundleView, { cache: false }),
+  tool('skill_manage', 'skills', 'Create, change, or delete a skill: create, edit, patch, delete, write_file, remove_file. Requires approval.', '{"action":"create","name":"...","content":"---\\nname: ...\\ndescription: ...\\n---\\n# ...","category":"...","file_path":"references/...","file_content":"...","old_string":"...","new_string":"..."}', 'write', skillManage),
+  tool('skill_delete', 'skills', 'Archive a skill (hard=true for permanent deletion). Requires approval.', '{"name":"...","hard":false}', 'write', skillDelete),
+  tool('skill_search', 'skills', 'Search skills by text.', '{"query":"...","limit":20}', 'read', skillSearch, { cache: false }),
+  tool('skill_install', 'skills', 'Install a skill from the catalog, URL, or path. Requires approval.', '{"source":"systematic-debugging"}', 'write', skillInstall),
+  tool('skill_export', 'skills', 'Export a skill as markdown.', '{"name":"..."}', 'read', skillExport, { cache: false }),
+  tool('skill_bundle_list', 'skills', 'List skill bundles.', '{}', 'read', skillBundleList, { cache: false }),
+  tool('skill_bundle_view', 'skills', 'Read every skill in a bundle.', '{"name":"engineering"}', 'read', skillBundleView, { cache: false }),
 
-  tool('scratch_write', 'file', 'Tulis file sementara di scratch turn ini. File scratch dibersihkan otomatis saat turn sukses.', '{"path":"test.js","content":"..."}', 'write', scratchWrite, { cache: false }),
-  tool('scratch_run', 'terminal', 'Jalankan file scratch turn ini (.js/.py/.sh) dan kembalikan stdout/stderr.', '{"path":"test.js","args":[],"timeout":120000}', 'exec', scratchRun, { cache: false }),
-  tool('scratch_keep', 'file', 'Pertahankan scratch turn ini dan salin artifact yang dipilih ke .exelyn/artifacts.', '{"artifacts":["test.js"]}', 'read', scratchKeep, { cache: false }),
-  tool('scratch_cleanup', 'file', 'Bersihkan scratch turn ini. Hanya file yang dicatat manifest yang dihapus.', '{"force":false}', 'read', scratchCleanup, { cache: false }),
-  tool('scratch_status', 'file', 'Lihat file scratch turn ini.', '{}', 'read', scratchStatus, { cache: false }),
-  tool('code_exec', 'terminal', 'Jalankan kode JavaScript/Python. rpc=true memberi akses tool agent; hanya stdout yang masuk konteks. Butuh approval.', '{"language":"javascript","code":"...","rpc":true,"tools":["read_file"],"timeout":30000}', 'exec', codeExec, { cache: false }),
+  tool('scratch_write', 'file', 'Write a temporary file in this turn scratch. Scratch files are cleaned automatically after a successful turn.', '{"path":"test.js","content":"..."}', 'write', scratchWrite, { cache: false }),
+  tool('scratch_run', 'terminal', 'Run a scratch file from this turn (.js/.py/.sh) and return stdout/stderr.', '{"path":"test.js","args":[],"timeout":120000}', 'exec', scratchRun, { cache: false }),
+  tool('scratch_keep', 'file', 'Keep this turn scratch and copy selected artifacts to .exelyn/artifacts.', '{"artifacts":["test.js"]}', 'read', scratchKeep, { cache: false }),
+  tool('scratch_cleanup', 'file', 'Clean this turn scratch. Only files recorded in the manifest are deleted.', '{"force":false}', 'read', scratchCleanup, { cache: false }),
+  tool('scratch_status', 'file', 'View scratch files from this turn.', '{}', 'read', scratchStatus, { cache: false }),
+  tool('code_exec', 'terminal', 'Run JavaScript/Python code. rpc=true gives access to agent tools; only stdout enters the context. Requires approval.', '{"language":"javascript","code":"...","rpc":true,"tools":["read_file"],"timeout":30000}', 'exec', codeExec, { cache: false }),
 
   tool('todo_update', 'todo', 'Perbarui status/isi todo.', '{"id":1,"status":"done"}', 'read', todoUpdate, { cache: false }),
   tool('todo_clear', 'todo', 'Bersihkan todo list.', '{}', 'read', todoClear, { cache: false }),
 
-  tool('project_list', 'project', 'Daftar project multi-folder.', '{}', 'read', projectList, { cache: false }),
-  tool('project_info', 'project', 'Info project aktif atau berdasarkan id.', '{"id":"..."}', 'read', projectInfo, { cache: false }),
-  tool('project_create', 'project', 'Buat project multi-folder. Butuh approval.', '{"name":"...","folders":[{"name":"root","path":"..."}]}', 'write', projectCreate),
+  tool('project_list', 'project', 'List multi-folder projects.', '{}', 'read', projectList, { cache: false }),
+  tool('project_info', 'project', 'Info about the active project or a project by id.', '{"id":"..."}', 'read', projectInfo, { cache: false }),
+  tool('project_create', 'project', 'Create a multi-folder project. Requires approval.', '{"name":"...","folders":[{"name":"root","path":"..."}]}', 'write', projectCreate),
   tool('project_use', 'project', 'Aktifkan project.', '{"id":"..."}', 'read', projectUse, { cache: false }),
   tool('project_add_folder', 'project', 'Tambah folder ke project. Butuh approval.', '{"name":"api","path":"/path"}', 'write', projectAddFolder),
-  tool('project_remove_folder', 'project', 'Hapus folder dari project. Butuh approval.', '{"name":"api"}', 'write', projectRemoveFolder),
+  tool('project_remove_folder', 'project', 'Remove a folder from the project. Requires approval.', '{"name":"api"}', 'write', projectRemoveFolder),
   tool('project_delete', 'project', 'Hapus project. Butuh approval.', '{"id":"..."}', 'write', projectDelete),
 
   tool('clarify', 'agent', 'Ajukan pertanyaan klarifikasi ke user.', '{"question":"..."}', 'read', clarify, { cache: false }),
-  tool('uuid', 'utility', 'Buat UUID v4.', '{}', 'read', uuid, { cache: false }),
-  tool('random', 'utility', 'Buat angka acak.', '{"min":1,"max":100,"integer":true}', 'read', randomValue, { cache: false }),
+  tool('uuid', 'utility', 'Generate a UUID v4.', '{}', 'read', uuid, { cache: false }),
+  tool('random', 'utility', 'Generate a random number.', '{"min":1,"max":100,"integer":true}', 'read', randomValue, { cache: false }),
   tool('hash_text', 'utility', 'Hash teks (sha256 default).', '{"text":"...","algorithm":"sha256"}', 'read', hashText),
   tool('base64', 'utility', 'Encode/decode base64.', '{"text":"...","decode":false}', 'read', base64Tool),
-  tool('json_format', 'utility', 'Format, minify, atau ambil keys JSON.', '{"text":"{}","mode":"pretty"}', 'read', jsonFormat),
-  tool('regex_test', 'utility', 'Uji regex dan lihat match.', '{"pattern":"...","flags":"g","text":"..."}', 'read', regexTest),
+  tool('json_format', 'utility', 'Format, minify, or extract JSON keys.', '{"text":"{}","mode":"pretty"}', 'read', jsonFormat),
+  tool('regex_test', 'utility', 'Test a regex and view matches.', '{"pattern":"...","flags":"g","text":"..."}', 'read', regexTest),
   tool('diff_text', 'utility', 'Diff dua teks baris demi baris.', '{"before":"...","after":"..."}', 'read', diffText),
   tool('sort_lines', 'utility', 'Urutkan baris teks.', '{"text":"...","reverse":false}', 'read', sortLines),
   tool('count_tokens', 'utility', 'Estimasi token teks.', '{"text":"..."}', 'read', countTokens),
-  tool('tool_list', 'utility', 'Daftar tool yang aktif di sesi ini.', '{}', 'read', toolList, { cache: false }),
-  tool('tool_search', 'utility', 'Cari tool yang tepat dari katalog kapabilitas (BM25). Gunakan ini jika tool yang dibutuhkan tidak terlihat.', '{"query":"...","limit":10}', 'read', toolSearch, { cache: false }),
-  tool('tool_describe', 'utility', 'Lihat schema, contoh argumen, dan anotasi satu atau beberapa tool sebelum memanggilnya.', '{"name":"tool_name","names":["tool_a"],"query":"..."}', 'read', toolDescribe, { cache: false }),
-  tool('tool_call', 'utility', 'Panggil beberapa tool dalam batch.', '{"calls":[{"name":"read_file","arguments":{"path":"..."}}]}', 'read', toolCall, { cache: false }),
-  tool('capability_list', 'utility', 'Daftar dan hitung seluruh tool, skill, dan MCP capability.', '{"kind":"tool","domain":"media","limit":30}', 'read', capabilityList, { cache: false }),
-  tool('capability_profile', 'utility', 'Lihat atau ganti profile kapabilitas: full, coder, reviewer, researcher, data, ops, creator.', '{"name":"coder"}', 'write', capabilityProfile, { cache: false }),
+  tool('tool_list', 'utility', 'List tools active in this session.', '{}', 'read', toolList, { cache: false }),
+  tool('tool_search', 'utility', 'Find the right tool in the capability catalog (BM25). Use this when the needed tool is not visible.', '{"query":"...","limit":10}', 'read', toolSearch, { cache: false }),
+  tool('tool_describe', 'utility', 'View the schema, example arguments, and annotations for one or more tools before calling them.', '{"name":"tool_name","names":["tool_a"],"query":"..."}', 'read', toolDescribe, { cache: false }),
+  tool('tool_call', 'utility', 'Call several tools in a batch.', '{"calls":[{"name":"read_file","arguments":{"path":"..."}}]}', 'read', toolCall, { cache: false }),
+  tool('capability_list', 'utility', 'List and count every tool, skill, and MCP capability.', '{"kind":"tool","domain":"media","limit":30}', 'read', capabilityList, { cache: false }),
+  tool('capability_profile', 'utility', 'View or change the capability profile: full, coder, reviewer, researcher, data, ops, creator.', '{"name":"coder"}', 'write', capabilityProfile, { cache: false }),
 
-  tool('mcp_list', 'mcp', 'Daftar tool dari MCP server yang dikonfigurasi di mcp.json.', '{}', 'read', mcpList, { cache: false }),
-  tool('mcp_health', 'mcp', 'Cek kesehatan, transport, latency, dan jumlah tool setiap MCP server.', '{}', 'read', mcpHealth, { cache: false }),
+  tool('mcp_list', 'mcp', 'List tools from MCP servers configured in mcp.json.', '{}', 'read', mcpList, { cache: false }),
+  tool('mcp_health', 'mcp', 'Check health, transport, latency, and tool count for each MCP server.', '{}', 'read', mcpHealth, { cache: false }),
   tool('mcp_call', 'mcp', 'Panggil tool MCP. Butuh approval.', '{"server":"...","tool":"...","args":{}}', 'exec', mcpCall, { cache: false }),
 
-  tool('toolset_list', 'utility', 'Daftar toolset dinamis dan status aktif.', '{}', 'read', toolsetList, { cache: false }),
+  tool('toolset_list', 'utility', 'List dynamic toolsets and their active status.', '{}', 'read', toolsetList, { cache: false }),
   tool('toolset_enable', 'utility', 'Aktifkan toolset.', '{"name":"media"}', 'write', toolsetEnable),
   tool('toolset_disable', 'utility', 'Matikan toolset.', '{"name":"media"}', 'write', toolsetDisable),
-  tool('cache_stats', 'cache', 'Statistik cache tool dan prompt.', '{}', 'read', cacheStats, { cache: false }),
+  tool('cache_stats', 'cache', 'Tool and prompt cache statistics.', '{}', 'read', cacheStats, { cache: false }),
   tool('cache_clear', 'cache', 'Bersihkan cache.', '{}', 'read', cacheClear, { cache: false }),
-  tool('guardrail_stats', 'cache', 'Statistik guardrail turn ini.', '{}', 'read', guardrailStats, { cache: false }),
+  tool('guardrail_stats', 'cache', 'Guardrail statistics for this turn.', '{}', 'read', guardrailStats, { cache: false }),
 
   tool('tts', 'media', 'Text-to-speech lewat Termux:API.', '{"text":"...","lang":"id"}', 'read', ttsTool),
   tool('battery_status', 'media', 'Baterai device lewat Termux:API.', '{}', 'read', batteryStatus, { cache: false }),
-  tool('device_info', 'media', 'Info WiFi dan baterai device.', '{}', 'read', deviceInfo, { cache: false }),
-  tool('clipboard_get', 'media', 'Baca clipboard device.', '{}', 'read', clipboardGet, { cache: false }),
-  tool('clipboard_set', 'media', 'Tulis clipboard device. Butuh approval.', '{"text":"..."}', 'write', clipboardSet),
-  tool('notify', 'media', 'Kirim notifikasi device. Butuh approval.', '{"title":"...","content":"..."}', 'write', notify),
+  tool('device_info', 'media', 'Device WiFi and battery info.', '{}', 'read', deviceInfo, { cache: false }),
+  tool('clipboard_get', 'media', 'Read the device clipboard.', '{}', 'read', clipboardGet, { cache: false }),
+  tool('clipboard_set', 'media', 'Write the device clipboard. Requires approval.', '{"text":"..."}', 'write', clipboardSet),
+  tool('notify', 'media', 'Send a device notification. Requires approval.', '{"title":"...","content":"..."}', 'write', notify),
   tool('vibrate', 'media', 'Getarkan device. Butuh approval.', '{"duration":500}', 'write', vibrate),
-  tool('location', 'media', 'Ambil lokasi device.', '{}', 'read', deviceLocation, { cache: false }),
-  tool('sms_list', 'media', 'Baca SMS masuk.', '{"limit":10,"type":"inbox"}', 'read', smsList, { cache: false }),
-  tool('sms_send', 'media', 'Kirim SMS. Butuh approval.', '{"number":"...","message":"..."}', 'write', smsSend),
-  tool('take_photo', 'media', 'Ambil foto lewat kamera. Butuh approval.', '{"path":"output/foto.jpg","camera":0}', 'write', takePhoto),
+  tool('location', 'media', 'Get the device location.', '{}', 'read', deviceLocation, { cache: false }),
+  tool('sms_list', 'media', 'Read incoming SMS.', '{"limit":10,"type":"inbox"}', 'read', smsList, { cache: false }),
+  tool('sms_send', 'media', 'Send an SMS. Requires approval.', '{"number":"...","message":"..."}', 'write', smsSend),
+  tool('take_photo', 'media', 'Take a photo with the camera. Requires approval.', '{"path":"output/foto.jpg","camera":0}', 'write', takePhoto),
 ];
 
 const BASE = BASE_TOOLS.map((item) => ({ ...item, ...(BASE_META[item.name] || { toolset: 'core' }) }));
@@ -3454,55 +3560,64 @@ const REQUIRED_ARGS = {
   kanban_review: ['card_id'],
   batch_run: ['tasks'],
   acp_agent: ['prompt'],
+  speculate: ['candidates'],
+  repro_forge: ['action'],
+  behavior_diff: ['action'],
+  causal_memory: ['action'],
+  redteam_scan: [],
+  night_shift: ['action'],
+  tool_forge: ['action'],
+  proof_attest: ['action'],
+  intent_guard: ['action'],
 };
 
 const NATIVE_PROPERTIES = {
-  path: { type: 'string', description: 'Path relatif di dalam project.' },
-  content: { type: 'string', description: 'Isi file atau teks.' },
-  query: { type: 'string', description: 'Query pencarian.' },
-  command: { type: 'string', description: 'Perintah shell.' },
-  cwd: { type: 'string', description: 'Direktori kerja relatif.' },
+  path: { type: 'string', description: 'Relative path inside the project.' },
+  content: { type: 'string', description: 'File or text content.' },
+  query: { type: 'string', description: 'Search query.' },
+  command: { type: 'string', description: 'Shell command.' },
+  cwd: { type: 'string', description: 'Relative working directory.' },
   url: { type: 'string', description: 'URL http/https.' },
-  viewports: { type: 'array', items: { type: 'number' }, description: 'Lebar viewport untuk web_verify.' },
-  include_tests: { type: 'boolean', description: 'Ikut audit file test.' },
-  max_files: { type: 'number', description: 'Batas file audit.' },
-  old: { type: 'string', description: 'Teks lama yang diganti.' },
-  reset: { type: 'boolean', description: 'Reset sesi shell persisten.' },
-  stat: { type: 'boolean', description: 'Tampilkan diff stat.' },
-  patch: { type: 'string', description: 'Unified diff untuk apply_patch.' },
-  line: { type: 'number', description: 'Nomor baris untuk insert_file.' },
-  edits: { type: 'array', items: { type: 'object' }, description: 'Daftar edit multi_edit.' },
-  new: { type: 'string', description: 'Teks pengganti.' },
-  name: { type: 'string', description: 'Nama tool/skill/project.' },
-  schema: { type: 'object', description: 'Skema JSON output subagent (subset JSON Schema).' },
-  output_schema: { type: 'object', description: 'Alias schema output subagent.' },
-  script: { type: 'string', description: 'Path script di dalam folder skill (scripts/...).' },
-  argv: { type: 'array', items: { type: 'string' }, description: 'Argumen untuk script skill.' },
-  id: { type: 'string', description: 'ID resource.' },
-  task: { type: 'string', description: 'Subtask untuk subagent.' },
-  prompt: { type: 'string', description: 'Prompt untuk agent eksternal.' },
-  auto_approve: { type: 'boolean', description: 'Setujui permission ACP otomatis.' },
-  acp_args: { type: 'array', items: { type: 'string' }, description: 'Argumen ACP.' },
+  viewports: { type: 'array', items: { type: 'number' }, description: 'Viewport width for web_verify.' },
+  include_tests: { type: 'boolean', description: 'Include test files in the audit.' },
+  max_files: { type: 'number', description: 'Audit file limit.' },
+  old: { type: 'string', description: 'Old text to replace.' },
+  reset: { type: 'boolean', description: 'Reset the persistent shell session.' },
+  stat: { type: 'boolean', description: 'Show diff stats.' },
+  patch: { type: 'string', description: 'Unified diff for apply_patch.' },
+  line: { type: 'number', description: 'Line number for insert_file.' },
+  edits: { type: 'array', items: { type: 'object' }, description: 'Multi-edit list.' },
+  new: { type: 'string', description: 'Replacement text.' },
+  name: { type: 'string', description: 'Tool, skill, or project name.' },
+  schema: { type: 'object', description: 'JSON schema for subagent output or tool input.' },
+  output_schema: { type: 'object', description: 'Alias for the subagent output schema.' },
+  script: { type: 'string', description: 'Script path inside the skill folder (scripts/...).' },
+  argv: { type: 'array', items: { type: 'string' }, description: 'Arguments for the skill script.' },
+  id: { type: 'string', description: 'Resource ID.' },
+  task: { type: 'string', description: 'Subtask for the subagent.' },
+  prompt: { type: 'string', description: 'Prompt for an external agent.' },
+  auto_approve: { type: 'boolean', description: 'Automatically approve ACP permissions.' },
+  acp_args: { type: 'array', items: { type: 'string' }, description: 'ACP arguments.' },
   question: { type: 'string', description: 'Pertanyaan klarifikasi.' },
-  context: { type: 'string', description: 'Konteks tambahan.' },
+  context: { type: 'string', description: 'Additional context.' },
   expression: { type: 'string', description: 'Ekspresi matematika.' },
   type: { type: 'string', description: 'Jenis memory/SMS.' },
-  target: { type: 'string', description: 'Target memory: memory atau user.' },
+  target: { type: 'string', description: 'Memory target: memory or user.' },
   start: { type: 'number', description: 'Baris awal.' },
   end: { type: 'number', description: 'Baris akhir.' },
   depth: { type: 'number', description: 'Kedalaman folder.' },
-  limit: { type: 'number', description: 'Batas hasil.' },
-  timeout: { type: 'number', description: 'Timeout perintah dalam ms.' },
-  stdin: { type: 'string', description: 'Teks yang dikirim ke stdin perintah.' },
-  env: { type: 'object', additionalProperties: { type: 'string' }, description: 'Environment variable tambahan untuk perintah.' },
-  background: { type: 'boolean', description: 'Jalankan perintah di background.' },
+  limit: { type: 'number', description: 'Result limit.' },
+  timeout: { type: 'number', description: 'Command timeout in ms.' },
+  stdin: { type: 'string', description: 'Text sent to the command stdin.' },
+  env: { type: 'object', additionalProperties: { type: 'string' }, description: 'Additional environment variables for the command.' },
+  background: { type: 'boolean', description: 'Run the command in the background.' },
   max_steps: { type: 'number', description: 'Batas langkah subagent.' },
-  replace_all: { type: 'boolean', description: 'Ganti semua kecocokan.' },
-  case_sensitive: { type: 'boolean', description: 'Pencarian peka huruf besar/kecil.' },
+  replace_all: { type: 'boolean', description: 'Replace every match.' },
+  case_sensitive: { type: 'boolean', description: 'Case-sensitive search.' },
   staged: { type: 'boolean', description: 'Diff staged git.' },
   tags: { type: 'array', items: { type: 'string' }, description: 'Tag.' },
-  tools: { type: 'array', items: { type: 'string' }, description: 'Tool yang diizinkan untuk subagent.' },
-  tasks: { type: 'array', items: { type: 'string' }, description: 'Daftar subtask paralel.' },
+  tools: { type: 'array', items: { type: 'string' }, description: 'Tools allowed for the subagent.' },
+  tasks: { type: 'array', items: { type: 'string' }, description: 'List of parallel subtasks.' },
   calls: {
     type: 'array',
     description: 'Batch tool calls: [{name, arguments}].',
@@ -3519,13 +3634,13 @@ const NATIVE_PROPERTIES = {
   arguments: { type: 'object', additionalProperties: true, description: 'Argumen tool.' },
   job_id: { type: 'string', description: 'ID job otonom.' },
   card_id: { type: 'string', description: 'ID card Kanban.' },
-  decision: { type: 'string', description: 'Keputusan review: approve atau changes.' },
-  note: { type: 'string', description: 'Catatan review.' },
+  decision: { type: 'string', description: 'Review decision: approve or changes.' },
+  note: { type: 'string', description: 'Review note.' },
   deps: { type: 'array', items: { type: 'string' }, description: 'Dependency card.' },
-  priority: { type: 'number', description: 'Prioritas job/card.' },
-  max_attempts: { type: 'number', description: 'Batas percobaan job.' },
-  concurrency: { type: 'number', description: 'Jumlah worker paralel.' },
-  wait: { type: 'boolean', description: 'Tunggu job selesai.' },
+  priority: { type: 'number', description: 'Job/card priority.' },
+  max_attempts: { type: 'number', description: 'Job attempt limit.' },
+  concurrency: { type: 'number', description: 'Number of parallel workers.' },
+  wait: { type: 'boolean', description: 'Wait for the job to finish.' },
   todos: {
     type: 'array',
     items: {
@@ -3537,64 +3652,73 @@ const NATIVE_PROPERTIES = {
     },
     description: 'Todo list.',
   },
-  from: { type: 'string', description: 'Path sumber.' },
-  to: { type: 'string', description: 'Path tujuan.' },
-  source: { type: 'string', description: 'Sumber skill.' },
-  category: { type: 'string', description: 'Kategori skill.' },
-  file_path: { type: 'string', description: 'Path file pendukung skill.' },
-  file_content: { type: 'string', description: 'Isi file pendukung skill.' },
-  old_string: { type: 'string', description: 'Teks lama untuk patch.' },
-  new_string: { type: 'string', description: 'Teks pengganti untuk patch.' },
-  operations: { type: 'array', items: { type: 'object' }, description: 'Batch operasi skill_manage.' },
-  hard: { type: 'boolean', description: 'Hapus skill permanen alih-alih mengarsipkan.' },
-  destination: { type: 'string', description: 'Path tujuan.' },
-  paths: { type: 'array', items: { type: 'string' }, description: 'Daftar path.' },
-  folders: { type: 'array', items: { type: 'object' }, description: 'Daftar folder project.' },
+  from: { type: 'string', description: 'Source path.' },
+  to: { type: 'string', description: 'Destination path.' },
+  source: { type: 'string', description: 'Skill source.' },
+  category: { type: 'string', description: 'Skill category.' },
+  file_path: { type: 'string', description: 'Supporting skill file path.' },
+  file_content: { type: 'string', description: 'Supporting skill file content.' },
+  old_string: { type: 'string', description: 'Old text for the patch.' },
+  new_string: { type: 'string', description: 'Replacement text for the patch.' },
+  operations: { type: 'array', items: { type: 'object' }, description: 'Batch of skill_manage operations.' },
+  hard: { type: 'boolean', description: 'Delete the skill permanently instead of archiving it.' },
+  destination: { type: 'string', description: 'Destination path.' },
+  paths: { type: 'array', items: { type: 'string' }, description: 'List of paths.' },
+  folders: { type: 'array', items: { type: 'object' }, description: 'List of project folders.' },
   project: { type: 'string', description: 'ID project.' },
-  server: { type: 'string', description: 'Nama MCP server.' },
-  tool: { type: 'string', description: 'Nama tool MCP.' },
-  args: { type: 'object', description: 'Argumen tool MCP.' },
+  server: { type: 'string', description: 'MCP server name.' },
+  tool: { type: 'string', description: 'MCP tool name.' },
+  args: { type: 'object', description: 'MCP tool arguments.' },
   ref: { type: 'string', description: 'Git ref/branch.' },
-  message: { type: 'string', description: 'Pesan commit/SMS.' },
-  caption: { type: 'string', description: 'Caption foto.' },
-  chat_id: { type: 'string', description: 'ID chat Telegram tujuan.' },
-  action: { type: 'string', description: 'Aksi tool.' },
-  symbol: { type: 'string', description: 'Simbol MT5, misalnya XAUUSD.' },
-  timeframes: { type: 'array', items: { type: 'string' }, description: 'Timeframe MT5: H4, H1, M15.' },
-  sl_price: { type: 'number', description: 'Harga stop loss.' },
-  tp_price: { type: 'number', description: 'Harga take profit.' },
-  risk_percent: { type: 'number', description: 'Risiko per trade dalam persen; dibatasi guardrail.' },
-  rationale: { type: 'string', description: 'Alasan order untuk audit.' },
-  ticket: { type: 'number', description: 'Ticket posisi MT5.' },
-  new_sl: { type: 'number', description: 'Stop loss baru untuk MODIFY.' },
-  new_tp: { type: 'number', description: 'Take profit baru untuk MODIFY.' },
-  signal: { type: 'string', description: 'Sinyal proses.' },
-  pid: { type: 'number', description: 'PID proses.' },
-  port: { type: 'number', description: 'Port jaringan.' },
-  number: { type: 'string', description: 'Nomor telepon atau angka.' },
-  title: { type: 'string', description: 'Judul.' },
-  text: { type: 'string', description: 'Teks input.' },
+  message: { type: 'string', description: 'Commit/SMS message.' },
+  caption: { type: 'string', description: 'Photo caption.' },
+  chat_id: { type: 'string', description: 'Target Telegram chat ID.' },
+  action: { type: 'string', description: 'Action.' },
+  candidates: { type: 'array', items: { type: 'object' }, description: 'Candidate branches.' },
+  test_command: { type: 'string', description: 'Test command.' },
+  label: { type: 'string', description: 'Snapshot label.' },
+  implementation: { type: 'string', description: 'Tool body.' },
+  risk: { type: 'string', description: 'Tool risk.' },
+  test_args: { type: 'object', description: 'Tool test args.' },
+  files: { type: 'array', items: { type: 'string' }, description: 'File list.' },
+  kind: { type: 'string', description: 'Node, memory, or capability kind.' },
+  confidence: { type: 'number', description: 'Confidence.' },
+  args_schema: { type: 'object', description: 'Tool input schema alias.' },
+  symbol: { type: 'string', description: 'MT5 symbol, for example XAUUSD.' },
+  timeframes: { type: 'array', items: { type: 'string' }, description: 'MT5 timeframe: H4, H1, M15.' },
+  sl_price: { type: 'number', description: 'Stop-loss price.' },
+  tp_price: { type: 'number', description: 'Take-profit price.' },
+  risk_percent: { type: 'number', description: 'Risk per trade in percent; bounded by the guardrail.' },
+  rationale: { type: 'string', description: 'Order reason for the audit.' },
+  ticket: { type: 'number', description: 'MT5 position ticket.' },
+  new_sl: { type: 'number', description: 'New stop loss for MODIFY.' },
+  new_tp: { type: 'number', description: 'New take profit for MODIFY.' },
+  signal: { type: 'string', description: 'Process signal.' },
+  pid: { type: 'number', description: 'Process PID.' },
+  port: { type: 'number', description: 'Network port.' },
+  number: { type: 'string', description: 'Phone number or numeric value.' },
+  title: { type: 'string', description: 'Title.' },
+  text: { type: 'string', description: 'Input text.' },
   data: { type: 'object', description: 'Data JSON.' },
-  replacement: { type: 'string', description: 'Teks pengganti.' },
-  min: { type: 'number', description: 'Nilai minimum.' },
-  max: { type: 'number', description: 'Nilai maksimum.' },
-  integer: { type: 'boolean', description: 'Hasil bilangan bulat.' },
-  duration: { type: 'number', description: 'Durasi milidetik.' },
-  sound: { type: 'boolean', description: 'Aktifkan suara.' },
-  camera: { type: 'number', description: 'Indeks kamera.' },
-  algorithm: { type: 'string', description: 'Algoritma hash.' },
+  replacement: { type: 'string', description: 'Replacement text.' },
+  min: { type: 'number', description: 'Minimum value.' },
+  max: { type: 'number', description: 'Maximum value.' },
+  integer: { type: 'boolean', description: 'Integer result.' },
+  duration: { type: 'number', description: 'Duration in milliseconds.' },
+  sound: { type: 'boolean', description: 'Enable sound.' },
+  camera: { type: 'number', description: 'Camera index.' },
+  algorithm: { type: 'string', description: 'Hash algorithm.' },
   decode: { type: 'boolean', description: 'Decode base64.' },
-  indent: { type: 'number', description: 'Indentasi JSON.' },
-  mode: { type: 'string', description: 'Mode operasi atau mode tulis memory: append/replace.' },
+  indent: { type: 'number', description: 'JSON indentation.' },
+  mode: { type: 'string', description: 'Operation mode or memory write mode: append/replace.' },
   flags: { type: 'string', description: 'Flag regex.' },
-  before: { type: 'string', description: 'Teks sebelum.' },
-  after: { type: 'string', description: 'Teks sesudah.' },
-  reverse: { type: 'boolean', description: 'Urutan terbalik.' },
-  names: { type: 'array', items: { type: 'string' }, description: 'Daftar nama.' },
-  lines: { type: 'number', description: 'Jumlah baris.' },
-  kind: { type: 'string', description: 'Jenis capability: tool, mcp, atau skill.' },
-  domain: { type: 'string', description: 'Domain atau toolset capability.' },
-  profile: { type: 'string', description: 'Nama profile kapabilitas.' },
+  before: { type: 'string', description: 'Text before.' },
+  after: { type: 'string', description: 'Text after.' },
+  reverse: { type: 'boolean', description: 'Reverse order.' },
+  names: { type: 'array', items: { type: 'string' }, description: 'List of names.' },
+  lines: { type: 'number', description: 'Line count.' },
+  domain: { type: 'string', description: 'Capability domain or toolset.' },
+  profile: { type: 'string', description: 'Capability profile name.' },
 };
 
 function compactProperty(property) {
@@ -3697,6 +3821,23 @@ function normalizeToolArgs(name, args) {
   } else if (name === 'acp_agent') {
     next.prompt = firstText(next.prompt, next.task, next.input, next.text);
     next.acp_args = next.acp_args || next.args;
+  } else if (name === 'speculate') {
+    next.test_command = firstText(next.test_command, next.testCommand, next.command);
+  } else if (name === 'repro_forge') {
+    next.command = firstText(next.command, next.cmd, next.script);
+  } else if (name === 'behavior_diff') {
+    next.command = firstText(next.command, next.cmd, next.script);
+    next.label = firstText(next.label, next.name, 'baseline');
+  } else if (name === 'causal_memory') {
+    next.query = firstText(next.query, next.text, next.question);
+    next.target = firstText(next.target, next.path, next.file);
+  } else if (name === 'redteam_scan') {
+    next.target = firstText(next.target, next.path, next.file, '.');
+  } else if (name === 'night_shift') {
+    next.command = firstText(next.command, next.cmd, next.script);
+  } else if (name === 'tool_forge') {
+    next.name = firstText(next.name, next.tool, next.id);
+    next.implementation = firstText(next.implementation, next.code, next.body);
   } else if (name === 'plugin_manage') {
     next.action = firstText(next.action, next.command, next.mode, 'list');
     next.name = firstText(next.name, next.plugin, next.id);
@@ -3719,16 +3860,21 @@ function outsidePath(args = {}, ctx = {}) {
 
 async function execute(name, args, ctx = {}) {
   const tool = get(name);
-  if (!tool) throw new Error(`Tool tidak dikenal: ${name}`);
+  if (!tool) throw new Error(`Unknown tool: ${name}`);
   require('./offline').guard(name);
-  if (!isAllowed(tool, ctx)) throw new Error(`Tool ${name} tidak diizinkan pada sesi/toolset ini.`);
+  if (!isAllowed(tool, ctx)) throw new Error(`Tool ${name} is not allowed in this session/toolset.`);
   const parsed = typeof args === 'string' ? (args.trim().startsWith('{') ? JSON.parse(args) : { input: args }) : (args || {});
   const normalized = normalizeToolArgs(name, parsed);
   const missing = (tool.requiredArgs || REQUIRED_ARGS[name] || []).filter((key) => {
     if (name === 'run_command' && key === 'command' && normalized.path && normalized.content) return false;
     return normalized[key] === undefined || normalized[key] === null || normalized[key] === '';
   });
-  if (missing.length) throw new Error(`Argumen wajib belum ada untuk ${name}: ${missing.join(', ')}. Tool tidak dijalankan.`);
+  if (missing.length) throw new Error(`Missing required arguments for ${name}: ${missing.join(', ')}. Tool was not executed.`);
+  const intent = require('./intent_firewall').check(name, normalized, ctx);
+  if (!intent.ok) {
+    if (ctx.audit) ctx.audit({ type: 'intent_firewall', tool: name, ok: false, reason: intent.reason });
+    throw new Error(intent.reason);
+  }
   const readTool = ['list_files', 'read_file', 'search_files'].includes(name);
   const targetReady = Boolean(ctx.creationTarget
     && fs.existsSync(ctx.creationTarget)
@@ -3742,7 +3888,7 @@ async function execute(name, args, ctx = {}) {
     throw new Error(`New project mode: ${target} has no project files yet. Do not ${name}; existing files in the workspace are not the requested deliverable. Start with write_file under the target, then continue.`);
   }
   if (name === 'list_files' && initialWorkspace.empty && ctx.state?.emptyWorkspaceListed && !created) {
-    throw new Error(`Workspace sudah dikonfirmasi kosong: ${initialWorkspace.root}. Jangan list ulang; buat file dengan write_file atau laporkan blocker.`);
+    throw new Error(`Workspace is already confirmed empty: ${initialWorkspace.root}. Do not list again; create a file with write_file or report the blocker.`);
   }
   const security = require('./security_analyzer').analyze(name, normalized, ctx);
   if (!ctx.securityApproved && security.risk === 'HIGH' && !ctx.fullAccess && ctx.allowHighRisk !== true) {
@@ -3757,7 +3903,7 @@ async function execute(name, args, ctx = {}) {
       tool: name,
       args: normalized,
       risk: 'outside',
-      description: `Akses di luar workspace: ${outside}`,
+      description: `Akses outside workspace: ${outside}`,
     });
     if (!approval || approval.approved === false) throw new Error(`Akses di luar workspace ditolak: ${outside}`);
     ctx = { ...ctx, allowOutside: true };
@@ -3802,6 +3948,8 @@ async function execute(name, args, ctx = {}) {
   const raw = await tool.run(normalized, ctx);
   const result = cap(redactSecrets(raw == null ? '' : String(raw)), 12000);
   hooks.postToolUse(name, normalized, result, ctx);
+  try { require('./causal_memory').observeTool(name, normalized, result, ctx); } catch {}
+  try { require('./repro').observeFailure(name, normalized, result, ctx); } catch {}
   if (cacheable) cache.setTool(name, normalized, ctx, result);
   if (tool.risk !== 'read') {
     if (tool.name.startsWith('skill_') || tool.name.startsWith('project_')) cache.clear();

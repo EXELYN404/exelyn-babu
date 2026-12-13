@@ -58,7 +58,7 @@ function form(data) {
 
 function providerOAuth(providerId) {
   const provider = registry.get(providerId);
-  if (!provider?.oauth) throw new Error(`Provider ${providerId} tidak punya konfigurasi OAuth.`);
+  if (!provider?.oauth) throw new Error(`provider ${providerId} has no OAuth configuration.`);
   return provider;
 }
 
@@ -102,7 +102,7 @@ function buildAuthorizeUrl(providerId, options = {}) {
   const params = new URLSearchParams();
 
   if (provider.oauth.includeClientId !== false) {
-    if (!id) throw new Error(`${provider.oauth.clientIdEnv || 'Client ID'} belum di-set untuk OAuth ${provider.name}.`);
+    if (!id) throw new Error(`${provider.oauth.clientIdEnv || 'Client ID'} not yet in-set for OAuth ${provider.name}.`);
     params.set('client_id', id);
   }
   if (provider.oauth.includeResponseType !== false) params.set('response_type', 'code');
@@ -148,7 +148,7 @@ function tokenValue(provider, token) {
 
 async function exchangeCode(providerId, { code, verifier = '', redirectUri = '' } = {}) {
   const provider = providerOAuth(providerId);
-  if (!code) throw new Error('OAuth code kosong.');
+  if (!code) throw new Error('OAuth code is empty.');
   const data = provider.oauth.tokenStyle === 'openrouter'
     ? { code, code_verifier: verifier, code_challenge_method: 'S256' }
     : { code, grant_type: 'authorization_code', redirect_uri: redirectUri };
@@ -161,7 +161,7 @@ async function exchangeCode(providerId, { code, verifier = '', redirectUri = '' 
   }
   const token = await tokenRequest(provider, data);
   const value = tokenValue(provider, token);
-  if (!value) throw new Error('OAuth tidak mengembalikan access token.');
+  if (!value) throw new Error('OAuth returned no access token.');
   vault.setOAuth(providerId, { ...token, access_token: value });
   return { ok: true, provider: providerId, token: value, raw: token };
 }
@@ -170,7 +170,7 @@ async function refresh(providerId, refreshToken = '') {
   const provider = providerOAuth(providerId);
   const stored = vault.get(providerId);
   const token = refreshToken || stored?.oauth?.refreshToken || '';
-  if (!token) throw new Error('Refresh token tidak tersedia. Jalankan OAuth ulang.');
+  if (!token) throw new Error('Refresh token not available. Run OAuth repeat.');
   const data = { grant_type: 'refresh_token', refresh_token: token };
   if (provider.oauth.tokenStyle !== 'openrouter') {
     const id = clientId(provider);
@@ -180,7 +180,7 @@ async function refresh(providerId, refreshToken = '') {
   }
   const response = await tokenRequest(provider, data);
   const value = tokenValue(provider, response);
-  if (!value) throw new Error('Refresh OAuth tidak mengembalikan access token.');
+  if (!value) throw new Error('OAuth refresh returned no access token.');
   vault.setOAuth(providerId, { ...response, access_token: value, refresh_token: response.refresh_token || token });
   return { ok: true, provider: providerId, token: value, raw: response };
 }
@@ -188,7 +188,7 @@ async function refresh(providerId, refreshToken = '') {
 async function startDeviceFlow(providerId, options = {}) {
   const provider = providerOAuth(providerId);
   const id = clientId(provider);
-  if (!id) throw new Error(`${provider.oauth.clientIdEnv} belum di-set untuk OAuth ${provider.name}.`);
+  if (!id) throw new Error(`${provider.oauth.clientIdEnv} not yet in-set for OAuth ${provider.name}.`);
   const json = await request(provider.oauth.deviceCodeUrl, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -229,7 +229,7 @@ async function startCodeFlow(providerId, options = {}) {
   const provider = providerOAuth(providerId);
   const id = clientId(provider);
   if (provider.oauth.includeClientId !== false && !id) {
-    throw new Error(`${provider.oauth.clientIdEnv} belum di-set untuk OAuth ${provider.name}.`);
+    throw new Error(`${provider.oauth.clientIdEnv} not yet in-set for OAuth ${provider.name}.`);
   }
   const pair = options.pkce === false ? null : pkcePair();
   const stateValue = state();
@@ -261,7 +261,7 @@ async function startCodeFlow(providerId, options = {}) {
       verifier: pair?.verifier || '',
       redirectUri,
       state: stateValue,
-      message: 'Buka URL OAuth lalu tukar code secara manual.',
+      message: 'Open URL OAuth lalu tukar code by manual.',
     };
   }
 
@@ -286,10 +286,10 @@ async function startCodeFlow(providerId, options = {}) {
       const code = callback.searchParams.get('code');
       const returnedState = callback.searchParams.get('state');
       res.writeHead(200, { 'Content-Type': 'text/html' });
-      res.end('<html><body style="font-family:sans-serif;background:#131a26;color:#e2e8f0"><h2 style="color:#47e4d5">OAuth selesai. Kembali ke terminal.</h2></body></html>');
+      res.end('<html><body style="font-family:sans-serif;background:#131a26;color:#e2e8f0"><h2 style="color:#47e4d5">OAuth completed. back to terminal.</h2></body></html>');
       if (error) finish(new Error(error));
       else if (returnedState !== stateValue) finish(new Error('OAuth state mismatch.'));
-      else if (!code) finish(new Error('OAuth tidak mengembalikan code.'));
+      else if (!code) finish(new Error('OAuth returned no code.'));
       else finish(null, code);
     });
   });
@@ -308,7 +308,7 @@ async function startWebFlow(providerId, options = {}) {
 
 async function authorize(providerId, options = {}) {
   const provider = providerOAuth(providerId);
-  if (provider.retired) throw new Error(provider.retiredMessage || `${provider.name} sudah tidak tersedia.`);
+  if (provider.retired) throw new Error(provider.retiredMessage || `${provider.name} already not available.`);
   if (provider.oauth.ghCli) {
     const token = githubCliToken();
     if (token) {
@@ -325,7 +325,7 @@ async function authorize(providerId, options = {}) {
   if (provider.auth.includes('oauthWeb') && provider.oauth.authorizeUrl) {
     return startWebFlow(providerId, options);
   }
-  throw new Error(`${provider.name} tidak mendukung OAuth resmi. Gunakan API key.`);
+  throw new Error(`${provider.name} does not support official OAuth. Use an API key.`);
 }
 
 module.exports = {

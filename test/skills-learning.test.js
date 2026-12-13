@@ -122,7 +122,7 @@ test('autoCreate generalizes a workflow and updates pitfalls after a failed atte
       project: { id: 'default', name: 'Default' },
     });
     assert.equal(second.updated, true, JSON.stringify(second));
-    assert.match(skills.find(first.name).body, /gagal/);
+    assert.match(skills.find(first.name).body, /failed/);
   } finally {
     cleanup(first.name);
   }

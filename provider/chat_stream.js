@@ -169,7 +169,7 @@ function chatStream(options = {}) {
           }
           if (!result.content && !result.tool_calls.length) {
             const suffix = result.finish_reason === 'length' ? ' (reasoning kehabisan token)' : '';
-            finish(reject, new Error(`Respons stream kosong${suffix}`));
+            finish(reject, new Error(`Empty response stream${suffix}`));
             return;
           }
           finish(resolve, result);

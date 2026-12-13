@@ -10,7 +10,7 @@ const topics = {
   kenalan: { title: '👋 Kenalan', message_thread_id: 12 },
   general: { title: '# General', message_thread_id: 1 },
   rilis_update: { title: '📢 Rilis & Update', message_thread_id: 13 },
-  tanya_jawab: { title: '❓ Tanya Jawab', message_thread_id: 14 },
+  tanya_jawab: { title: '❓ Q&A', message_thread_id: 14 },
   log_admin: { title: '🛡️ Log Admin', message_thread_id: 15 },
 };
 
@@ -28,11 +28,11 @@ test('buildReleaseMessage follows the release template and escapes fields', () =
     code: 'npm run telegram:publish',
     notes: ['Migrasi <aman>'],
   });
-  assert.match(text, /🚀 <b>EXELYN AGENT — RILIS BARU v2\.13\.0 — Telemetri &lt;Live&gt;<\/b>/);
+  assert.match(text, /🚀 <b>EXELYN AGENT — NEW RELEASE v2.13.0 — Telemetri &lt;Live&gt;<\/b>/);
   assert.match(text, /<b>Streaming:<\/b> Output &lt;real-time&gt;/);
   assert.match(text, /<pre><code class="language-bash">npm run telegram:publish<\/code><\/pre>/);
   assert.match(text, /Migrasi &lt;aman&gt;/);
-  assert.match(text, /❓ Tanya Jawab/);
+  assert.match(text, /❓ Q&amp;A/);
 });
 
 test('buildAdminLogMessage follows the audit template', () => {
@@ -41,16 +41,16 @@ test('buildAdminLogMessage follows the audit template', () => {
     files: ['gateway/telegram_publisher.js'],
     tests: '12 lulus',
   });
-  assert.match(text, /LOG ADMIN — DEPLOYMENT &amp; RELEASE AUDIT/);
+  assert.match(text, /ADMIN LOG — DEPLOYMENT &amp; RELEASE AUDIT/);
   assert.match(text, /<code>gateway\/telegram_publisher\.js<\/code>/);
   assert.match(text, /Rilis &lt;uji&gt;/);
 });
 
 test('buildWelcomeMessage includes personal greeting and topic list', () => {
   const text = publisher.buildWelcomeMessage({ first_name: 'Budi <Admin>' }, topics);
-  assert.match(text, /Selamat datang, Budi &lt;Admin&gt;/);
-  assert.match(text, /❓ Tanya Jawab/);
-  assert.doesNotMatch(text, /Log Admin/);
+  assert.match(text, /Welcome, Budi &lt;Admin&gt;/);
+  assert.match(text, /❓ Q&amp;A/);
+  assert.doesNotMatch(text, /Admin Log/);
 });
 
 test('publish sends HTML to the selected topic and escapes plain text', async () => {

@@ -293,7 +293,7 @@ const PROVIDER_DEFAULT_MODELS = registry.defaults();
 function setProvider(id) {
   const provider = String(id || '').toLowerCase();
   if (!registry.isKnown(provider)) {
-    return { ok: false, error: `Provider tidak dikenal. Pilih: ${PROVIDER_IDS.join(', ')}` };
+    return { ok: false, error: `unknown provider. Choose: ${PROVIDER_IDS.join(', ')}` };
   }
   const activated = hub.activate(provider, PROVIDER_DEFAULT_MODELS[provider]);
   const key = providerKeyName(provider);
@@ -301,13 +301,13 @@ function setProvider(id) {
     ok: true,
     provider,
     model: activated.model,
-    warning: key && !vault.getKey(provider) ? `${key} belum di-set. Isi lewat /setup atau /provider add` : null,
+    warning: key && !vault.getKey(provider) ? `${key} is not set. Use /setup or /provider add` : null,
   };
 }
 
 function setModel(role, model) {
   const targetRole = String(role || 'chatter').toLowerCase();
-  if (!model) return { ok: false, error: 'Model tidak boleh kosong' };
+  if (!model) return { ok: false, error: 'model cannot be empty' };
   const envKey = `MODEL_${targetRole.toUpperCase()}`;
   writeEnv({ [envKey]: model });
   return { ok: true, role: targetRole, model };
@@ -332,7 +332,7 @@ function listModelChoices() {
 }
 
 function setGlobalModel(model) {
-  if (!model) return { ok: false, error: 'Model tidak boleh kosong' };
+  if (!model) return { ok: false, error: 'model cannot be empty' };
   const provider = currentProvider();
   writeEnv({ EXELYN_MODEL: model, MODEL_DEFAULT: model });
   return { ok: true, provider, model };
@@ -397,8 +397,8 @@ function readFile(input, options = {}) {
   const target = resolvePath(input, options);
   try {
     const stat = fs.statSync(target);
-    if (stat.isDirectory()) return { ok: false, error: 'Itu direktori. Pakai /ls untuk melihat isinya.' };
-    if (stat.size > 512 * 1024) return { ok: false, error: 'File terlalu besar (>512KB).' };
+    if (stat.isDirectory()) return { ok: false, error: 'That is a directory. Use /ls to view its contents.' };
+    if (stat.size > 512 * 1024) return { ok: false, error: 'File terlalu large (>512KB).' };
     return { ok: true, path: target, content: fs.readFileSync(target, 'utf8') };
   } catch (err) {
     return { ok: false, error: err.message };
@@ -470,7 +470,7 @@ function daemonStart() {
 
 function daemonStop() {
   const current = daemonStatus();
-  if (!current.running) return { ok: false, error: 'Daemon tidak berjalan' };
+  if (!current.running) return { ok: false, error: 'Daemon is not running' };
   try {
     process.kill(current.pid, 'SIGTERM');
     try {
@@ -496,7 +496,7 @@ function crewDaemonStart() {
 
 function crewDaemonStop() {
   const current = crewDaemonStatus();
-  if (!current.running) return { ok: false, error: 'Crew daemon tidak berjalan' };
+  if (!current.running) return { ok: false, error: 'Crew daemon is not running' };
   try {
     process.kill(current.pid, 'SIGTERM');
     try {
@@ -552,9 +552,9 @@ function gatewayStart(name) {
     whatsapp: { script: 'gateway/whatsapp.js', pid: path.join(ROOT, 'logs', 'whatsapp.pid'), env: null },
   };
   const config = map[target];
-  if (!config) return { ok: false, error: 'Gateway harus telegram atau whatsapp' };
+  if (!config) return { ok: false, error: 'gateway must be Telegram or WhatsApp' };
   if (config.env && !process.env[config.env]) {
-    return { ok: false, error: `${config.env} belum di-set. Jalankan /setup atau isi .env` };
+    return { ok: false, error: `${config.env} is not set. Run /setup or fill .env` };
   }
   const current = pidRunning(config.pid);
   if (current.running) return { ok: true, already: true, pid: current.pid };
@@ -572,7 +572,7 @@ function gatewayStop(name) {
   const target = String(name || '').toLowerCase();
   const pidFile = path.join(ROOT, 'logs', `${target}.pid`);
   const current = pidRunning(pidFile);
-  if (!current.running) return { ok: false, error: 'Gateway tidak berjalan' };
+  if (!current.running) return { ok: false, error: 'gateway is not running' };
   try {
     process.kill(current.pid, 'SIGTERM');
     try {
@@ -605,31 +605,31 @@ function doctor() {
     execSync('sqlite3 --version', { stdio: 'ignore', timeout: 2000 });
     add('SQLite', true, 'tersedia');
   } catch {
-    add('SQLite', false, 'tidak ditemukan (memory pakai JSON)');
+    add('SQLite', false, 'not found (memory uses JSON)');
   }
   add('Termux:API', Boolean(process.env.PREFIX && String(process.env.PREFIX).includes('com.termux')), process.env.PREFIX || 'bukan Termux');
   const key = providerKeyName();
   const providerReady = key ? Boolean(process.env[key]) : true;
   add(
-    `Provider ${currentProvider()}`,
+    `provider ${currentProvider()}`,
     providerReady,
-    key ? (providerReady ? `${key} siap` : `${key} belum di-set`) : 'lokal'
+    key ? (providerReady ? `${key} ready` : `${key} is not set`) : 'lokal'
   );
   add('node_modules', fs.existsSync(path.join(ROOT, 'node_modules')), 'dependency agent');
-  add('Memory dir', fs.existsSync(path.join(ROOT, 'memory')), path.join(ROOT, 'memory'));
+  add('memory dir', fs.existsSync(path.join(ROOT, 'memory')), path.join(ROOT, 'memory'));
   add('Logs dir', fs.existsSync(path.join(ROOT, 'logs')), path.join(ROOT, 'logs'));
   try {
     execSync('git rev-parse --is-inside-work-tree', { stdio: 'ignore', timeout: 2000 });
     add('Git', true, 'repo terdeteksi');
   } catch {
-    add('Git', false, 'tidak tersedia');
+    add('Git', false, 'not available');
   }
   return checks;
 }
 
 async function runTool(name, input) {
   const toolName = String(name || '').trim();
-  if (!toolName) return { ok: false, error: 'Nama tool kosong' };
+  if (!toolName) return { ok: false, error: 'tool name is empty' };
   const plugins = loadPluginsSilent();
   const plugin = plugins.find((item) => item.name === toolName);
   if (plugin) {
@@ -637,7 +637,7 @@ async function runTool(name, input) {
     return { ok: true, output: String(output) };
   }
   const termux = termuxTools().find((item) => item.name === toolName);
-  if (!termux) return { ok: false, error: `Tool "${toolName}" tidak ditemukan` };
+  if (!termux) return { ok: false, error: `tool "${toolName}" not found` };
 
   const params = {};
   const raw = String(input || '').trim();
@@ -653,7 +653,7 @@ async function runTool(name, input) {
   }
   const caller = require('../agent/roles/tool_caller');
   const output = await caller.execute(toolName, params);
-  if (output == null) return { ok: false, error: `Tool "${toolName}" tidak mengembalikan hasil` };
+  if (output == null) return { ok: false, error: `tool "${toolName}" returned no result` };
   return { ok: true, output: String(output) };
 }
 

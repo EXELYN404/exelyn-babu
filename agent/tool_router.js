@@ -76,7 +76,12 @@ function route(input, ctx = {}) {
     skillLimit: ctx.skillLimit || (ctx.fast ? 3 : 5),
   });
   const explicit = Array.isArray(ctx.tools) ? ctx.tools : null;
-  const tools = explicit ? [...new Set([...explicit, 'tool_search'])] : selected.tools;
+  const actionTools = /\b(kamera|camera|foto|photo|gambar|image|capture|telegram)\b/i.test(String(input || ''))
+    ? ['take_photo', 'photo_to_telegram', 'telegram_photo']
+    : [];
+  const tools = explicit
+    ? [...new Set([...explicit, ...actionTools, 'tool_search'])]
+    : [...new Set([...selected.tools, ...actionTools])];
   const result = {
     ...selected,
     profile: selectedProfile.id,

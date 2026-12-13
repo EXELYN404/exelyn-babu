@@ -45,7 +45,7 @@ async function summarizeAnswer(input, raw) {
     const provider = require('../provider/router');
 
     return await provider.call(
-      `Jawab pertanyaan user dengan natural, singkat, santai, dan jelas.
+      `Answer the user question naturally, briefly, casually, and clearly.
 
 PERTANYAAN:
 ${input}
@@ -77,13 +77,13 @@ async function buildObservationAnswer(input, observations) {
       .join('\n\n');
 
     return await provider.call(
-      `Jawab berdasarkan hasil observasi berikut.
+      `Answer based on the following observations.
 
 ATURAN:
 - Natural
-- Jangan terlalu formal
-- Jangan ngarang
-- Langsung ke poin
+- Do not be too formal
+- Do not make things up
+- Get straight to the point
 
 PERTANYAAN:
 ${input}
@@ -99,7 +99,7 @@ JAWABAN:`,
       }
     );
   } catch {
-    return 'Gue belum nemu jawaban yang valid.';
+    return 'Gue not yet nemu jawaban that valid.';
   }
 }
 
@@ -160,7 +160,7 @@ async function runReAct(input) {
         decision.input
       );
     } catch (err) {
-      result = `Error: ${err.message}`;
+      result = `error: ${err.message}`;
     }
 
     observations.push({
@@ -180,7 +180,7 @@ async function runReAct(input) {
   return {
     answer:
       finalAnswer ||
-      'Maaf, gue belum bisa nemuin jawabannya.',
+      'Maaf, gue not yet can nemuin jawabannya.',
     observations,
   };
 }

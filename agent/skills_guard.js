@@ -28,7 +28,7 @@ function assertSafe(content, options = {}) {
   if (process.env.EXELYN_SKILL_SCAN === '0' || options.force) return { ok: true, findings: [] };
   const result = scan(content);
   if (!result.ok) {
-    const error = new Error(`Skill ditolak oleh security scan: ${result.critical.join(', ')}. Gunakan force=true hanya jika sumber tepercaya.`);
+    const error = new Error(`skill rejected by security scan: ${result.critical.join(', ')}. Use force=true only if the source is trusted.`);
     error.findings = result.findings;
     throw error;
   }

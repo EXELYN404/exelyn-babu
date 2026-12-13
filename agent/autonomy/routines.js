@@ -16,7 +16,7 @@ function find(name) {
 
 function add(routine) {
   if (!routine || !routine.name || !Array.isArray(routine.steps) || !routine.steps.length) {
-    return { ok: false, error: 'routine butuh name dan steps.' };
+    return { ok: false, error: 'routine requires name and steps.' };
   }
   const items = list().filter((item) => item.name !== routine.name);
   items.push(routine);
@@ -31,7 +31,7 @@ async function runRoutine(name, options = {}) {
     return reports.make({
       feature: 'routine',
       status: 'failed',
-      summary: `Routine tidak ditemukan: ${name}`,
+      summary: `Routine not found: ${name}`,
       durationMs: Date.now() - started,
     });
   }
@@ -40,7 +40,7 @@ async function runRoutine(name, options = {}) {
   const actions = [];
   for (const step of routine.steps) {
     if (!step || (!step.command && !step.run)) {
-      results.push({ name: step?.name || 'step', ok: false, error: 'command kosong' });
+      results.push({ name: step?.name || 'step', ok: false, error: 'empty command' });
       if (!step?.continueOnError) break;
       continue;
     }
@@ -63,11 +63,11 @@ async function runRoutine(name, options = {}) {
   return reports.make({
     feature: `routine:${routine.name}`,
     status: failed.length ? 'failed' : 'success',
-    summary: failed.length ? `${failed.length}/${results.length} langkah gagal.` : `${results.length} langkah selesai.`,
+    summary: failed.length ? `${failed.length}/${results.length} langkah failed.` : `${results.length} langkah completed.`,
     detail: results.map((item) => `${item.ok ? 'OK' : 'FAIL'} ${item.name} (${item.durationMs}ms)`).join('\n'),
     actions,
     tests: Object.fromEntries(results.map((item) => [item.name, item.ok ? 'ok' : 'fail'])),
-    error: failed.map((item) => `${item.name}: ${item.stderr || item.stdout || item.error || 'gagal'}`).join('\n').slice(0, 2000),
+    error: failed.map((item) => `${item.name}: ${item.stderr || item.stdout || item.error || 'failed'}`).join('\n').slice(0, 2000),
     durationMs: Date.now() - started,
     risk: 'medium',
     notify: true,

@@ -53,9 +53,9 @@ function getUptime() {
     if (fs.existsSync(logPath)) {
       const stat = fs.statSync(logPath);
       const hours = (Date.now() - stat.mtime) / 3600000;
-      if (hours < 1) return 'baru mulai';
-      if (hours < 24) return `${Math.floor(hours)} jam`;
-      return `${Math.floor(hours / 24)} hari`;
+      if (hours < 1) return 'new start';
+      if (hours < 24) return `${Math.floor(hours)} hour`;
+      return `${Math.floor(hours / 24)} day`;
     }
   } catch {}
   return 'unknown';
@@ -86,11 +86,11 @@ function answer(question) {
     projectRoot: PROJECT_ROOT,
   };
 
-  // Deteksi berdasarkan kata kunci — tapi ini PARSING, BUKAN TEMPLATE
-  // Hasilnya dinamis dari data real
+  // Keyword detection — this is PARSING, not a TEMPLATE.
+  // Results are generated dynamically from real data.
 
   if (q.includes('versi') || q.includes('version')) {
-    return `Exelyn Babu (Exelyn Agent) versi ${info.version}, dibuat oleh EXELYN404.`;
+    return `Exelyn Babu (Exelyn Agent) version ${info.version}, created by EXELYN404.`;
   }
 
   if (
@@ -100,35 +100,35 @@ function answer(question) {
     q.includes('lu ai') ||
     (q.includes('exelyn') && (q.includes('babu') || q.includes('agent')))
   ) {
-    return 'Gue Exelyn Babu (Exelyn Agent), AI agent multi-crew buatan EXELYN404 yang jalan di Termux dan desktop.';
+    return 'I am Exelyn Babu (Exelyn Agent), a multi-crew AI agent by EXELYN404 that runs in Termux and on desktop.';
   }
 
   if (/\b(provider|model|ai)\b/i.test(q)) {
-    return `Provider aktif: ${info.provider}.`;
+    return `provider active: ${info.provider}.`;
   }
 
   if (q.includes('memory') || q.includes('ingatan')) {
-    return `Memory: ${info.memoryType} — ${info.memoryStats.memories} memori, ${info.memoryStats.beliefs} belief.`;
+    return `memory: ${info.memoryType} — ${info.memoryStats.memories} memories, ${info.memoryStats.beliefs} beliefs.`;
   }
 
   if (q.includes('tim') || q.includes('crew') || q.includes('agent')) {
-    if (info.crews.length === 0) return 'Belum ada crew agent yang terdeteksi.';
+    if (info.crews.length === 0) return 'No crew agents detected.';
     return `Crew: ${info.crews.join(', ')}.`;
   }
 
   if (
-    q.includes('bisa apa') ||
+    q.includes('can apa') ||
     q.includes('kemampuan') ||
     q.includes('fitur')
   ) {
-    return `Yang bisa gue lakuin: chat santai, web search, bikin script, debug kode, baca file, task management, dan memory jangka panjang (${info.memoryType}).`;
+    return `I can chat, search the web, create scripts, debug code, read files, manage tasks, and keep long-term memory (${info.memoryType}).`;
   }
 
-  if (q.includes('uptime') || q.includes('lama jalan')) {
-    return `Uptime: ${info.uptime}.`;
+  if (q.includes('uptime') || q.includes('old jalan')) {
+    return `uptime: ${info.uptime}.`;
   }
 
-  // Kalau gak ada yang match, return null biar LLM yang jawab
+  // If nothing matches, return null so the LLM can answer
   return null;
 }
 

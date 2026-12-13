@@ -39,7 +39,7 @@ function compactMessages(messages, keep = 12) {
     {
       id: `summary-${Date.now()}`,
       role: 'system',
-      content: `Ringkasan percakapan sebelumnya:\n${summary || '(tidak ada)'}`,
+      content: `Summary of the previous conversation:\n${summary || '(none)'}`,
       ts: Date.now(),
       summary: true,
     },

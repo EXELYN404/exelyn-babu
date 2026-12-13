@@ -35,7 +35,7 @@ function writeJSON(filePath, data) {
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
   } catch (err) {
     console.error(
-      `[memory] Gagal tulis ${path.basename(filePath)}:`,
+      `[memory] failed write ${path.basename(filePath)}:`,
       err.message
     );
   }
@@ -58,13 +58,6 @@ const STOPWORDS = new Set([
   'bisa',
   'akan',
   'sudah',
-  'juga',
-  'atau',
-  'saya',
-  'gue',
-  'lo',
-  'kamu',
-  'anda',
   'the',
   'is',
   'are',
@@ -97,9 +90,6 @@ const SYNONYMS = {
   bug: 'error',
   fix: 'perbaiki',
   perbaiki: 'fix',
-  bikin: 'create',
-  create: 'bikin',
-  buat: 'create',
 };
 
 function expandSynonyms(tokens) {
@@ -224,11 +214,11 @@ function recordTask({ input, output, status = 'done', files = [], commands = [],
   const result = compact(output || error, 600);
   if (!goal && !result) return null;
   const content = [
-    `Task: ${goal || '(tanpa deskripsi)'}`,
+    `Task: ${goal || '(no description)'}`,
     `Status: ${status}`,
     files.length ? `File: ${Array.from(new Set(files)).slice(-8).join(', ')}` : '',
-    commands.length ? `Perintah: ${Array.from(new Set(commands)).slice(-4).join(' | ')}` : '',
-    `Hasil: ${result || '(belum ada hasil)'}`,
+    commands.length ? `Command: ${Array.from(new Set(commands)).slice(-4).join(' | ')}` : '',
+    `Result: ${result || '(no result yet)'}`,
   ].filter(Boolean).join('\n');
   saveLongTerm({ type: 'task', content, tags: ['task', status], source: 'auto' });
   return content;

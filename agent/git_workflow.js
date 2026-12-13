@@ -124,16 +124,16 @@ function suggestCommitMessage(options = {}) {
 
 function commit(options = {}) {
   const message = String(options.message || '').trim();
-  if (!message) return { ok: false, error: 'Pesan commit wajib diisi.' };
+  if (!message) return { ok: false, error: 'message commit wajib diisi.' };
   if (!isRepo(options)) return { ok: false, error: 'Bukan git repository.' };
   if (options.all !== false) {
     const added = git(['add', '-A'], options);
     if (!added.ok) return added;
   }
   const staged = git(['diff', '--cached', '--quiet'], options);
-  if (staged.ok) return { ok: false, error: 'Tidak ada perubahan untuk di-commit.' };
+  if (staged.ok) return { ok: false, error: 'No perubahan for in-commit.' };
   const check = git(['diff', '--cached', '--check'], options);
-  if (!check.ok) return { ok: false, error: check.error || 'Diff mengandung whitespace error.' };
+  if (!check.ok) return { ok: false, error: check.error || 'diff mengandung whitespace error.' };
   const result = git(['commit', '-m', message], options);
   if (!result.ok) return result;
   const hash = git(['rev-parse', '--short', 'HEAD'], options).output;
@@ -157,28 +157,28 @@ function createPr(options = {}) {
   if (!isRepo(options)) return { ok: false, error: 'Bukan git repository.' };
   const current = branch(options);
   const base = String(options.base || defaultBase(options)).trim();
-  if (!current || current === 'HEAD') return { ok: false, error: 'Tidak berada di branch.' };
-  if (current === base) return { ok: false, error: `Branch saat ini (${base}) tidak bisa menjadi PR ke dirinya sendiri.` };
+  if (!current || current === 'HEAD') return { ok: false, error: 'Tidak berada in branch.' };
+  if (current === base) return { ok: false, error: `branch when this (${base}) cannot menjadi PR to dirinya sendiri.` };
   const pushed = git(['push', '-u', 'origin', 'HEAD'], options);
-  if (!pushed.ok) return { ok: false, error: pushed.error || 'Push gagal.' };
+  if (!pushed.ok) return { ok: false, error: pushed.error || 'push failed.' };
   const title = String(options.title || '').trim() || `chore: ${current}`;
-  const body = String(options.body || '').trim() || 'Dibuat oleh Exelyn Babu.';
+  const body = String(options.body || '').trim() || 'created by Exelyn Babu.';
   const args = ['pr', 'create', '--title', title, '--body', body, '--base', base];
   if (options.draft) args.push('--draft');
   const result = gh(args, options);
   if (!result.ok) {
-    return { ok: false, error: result.error || 'gh pr create gagal. Pastikan gh sudah login.', pushed: true };
+    return { ok: false, error: result.error || 'gh pr create failed. Ensure gh already login.', pushed: true };
   }
   return { ok: true, url: result.output.split('\n').pop().trim(), branch: current, base };
 }
 
 function prStatus(options = {}) {
-  const result = gh(['pr', 'view', '--json', 'number,title,state,url,mergeable,statusCheckRollup'], options);
-  if (!result.ok) return { ok: false, error: result.error || 'Tidak ada PR aktif.' };
+  const result = gh(['pr', 'view', '--json', 'number,title,state,URL,mergeable,statusCheckRollup'], options);
+  if (!result.ok) return { ok: false, error: result.error || 'No PR active.' };
   try {
     return { ok: true, pr: JSON.parse(result.output) };
   } catch {
-    return { ok: false, error: 'Output gh tidak valid.' };
+    return { ok: false, error: 'output gh invalid.' };
   }
 }
 

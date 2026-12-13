@@ -13,7 +13,7 @@ const c = {
   dim   : '\x1b[2m',
 };
 
-function log(msg)  { console.log(`[whatsapp] ${msg}`); }
+function log(msg)  { console.log(`[WhatsApp] ${msg}`); }
 
 // ─── Mode: whatsapp-web.js ────────────────────────────────────────
 async function startWWebJS() {
@@ -25,8 +25,8 @@ async function startWWebJS() {
     LocalAuth = wwebjs.LocalAuth;
     qrcode    = require('qrcode-terminal');
   } catch {
-    console.error(`${c.red}❌ whatsapp-web.js belum terinstall.${c.reset}`);
-    console.error(`${c.dim}Jalankan: npm install whatsapp-web.js qrcode-terminal${c.reset}`);
+    console.error(`${c.red}❌ WhatsApp-web.js not yet terinstall.${c.reset}`);
+    console.error(`${c.dim}Run: npm install WhatsApp-web.js qrcode-terminal${c.reset}`);
     process.exit(1);
   }
 
@@ -51,15 +51,15 @@ async function startWWebJS() {
 
   // QR Code
   client.on('qr', (qr) => {
-    console.log(`\n${c.cyan}Scan QR Code ini di WhatsApp lo:${c.reset}\n`);
+    console.log(`\n${c.cyan}scan QR Code this in WhatsApp lo:${c.reset}\n`);
     qrcode.generate(qr, { small: true });
-    console.log(`\n${c.dim}WhatsApp → Linked Devices → Link a Device${c.reset}\n`);
+    console.log(`\n${c.dim}WhatsApp → Linked Devices → link a device${c.reset}\n`);
   });
 
   // Ready
   client.on('ready', () => {
-    console.log(`${c.green}✅ WhatsApp Gateway aktif!${c.reset}`);
-    console.log(`${c.dim}   Mode: whatsapp-web.js${c.reset}`);
+    console.log(`${c.green}✅ WhatsApp gateway active!${c.reset}`);
+    console.log(`${c.dim}   Mode: WhatsApp-web.js${c.reset}`);
   });
 
   // Auth success
@@ -69,7 +69,7 @@ async function startWWebJS() {
 
   // Auth failure
   client.on('auth_failure', (msg) => {
-    console.error(`${c.red}❌ Auth gagal: ${msg}${c.reset}`);
+    console.error(`${c.red}❌ Auth failed: ${msg}${c.reset}`);
   });
 
   // Disconnected
@@ -78,7 +78,7 @@ async function startWWebJS() {
     setTimeout(() => client.initialize(), 5000);
   });
 
-  // Handle pesan masuk
+  // Handle incoming messages
   client.on('message', async (msg) => {
     // Skip grup, status, media
     if (msg.isGroupMsg)                 return;
@@ -100,7 +100,7 @@ async function startWWebJS() {
       await chat.clearState();
 
       if (!result.success) {
-        await msg.reply(result.clarification || result.error || 'Ada error, coba lagi ya 😅');
+        await msg.reply(result.clarification || result.error || 'Ada error, try more ya 😅');
         return;
       }
 
@@ -108,9 +108,9 @@ async function startWWebJS() {
       const savedFiles = result.savedFiles || [];
 
       if (savedFiles.length > 0) {
-        await msg.reply(`✅ Done! File tersimpan:\n${savedFiles.map(f => `• ${f}`).join('\n')}`);
+        await msg.reply(`✅ Done! File saved:\n${savedFiles.map(f => `• ${f}`).join('\n')}`);
       } else if (output.trim()) {
-        // Pecah kalau terlalu panjang (WA max ~65000 char tapi lebih baik < 4000)
+        // Split when too long (WA max ~65000 chars, but under 4000 is safer)
         if (output.length > 4000) {
           const chunks = [];
           let text = output;
@@ -120,11 +120,11 @@ async function startWWebJS() {
           await msg.reply(output);
         }
       } else {
-        await msg.reply('✅ Selesai!');
+        await msg.reply('✅ completed!');
       }
 
     } catch (err) {
-      log(`Error: ${err.message}`);
+      log(`error: ${err.message}`);
       await msg.reply(`😅 Ada error: ${err.message.slice(0, 100)}`);
     }
   });
@@ -140,8 +140,8 @@ async function startTwilio() {
     express = require('express');
     twilio  = require('twilio');
   } catch {
-    console.error(`${c.red}❌ express/twilio belum terinstall.${c.reset}`);
-    console.error(`${c.dim}Jalankan: npm install express twilio${c.reset}`);
+    console.error(`${c.red}❌ express/twilio not yet terinstall.${c.reset}`);
+    console.error(`${c.dim}Run: npm install express twilio${c.reset}`);
     process.exit(1);
   }
 
@@ -151,7 +151,7 @@ async function startTwilio() {
   const port       = process.env.WA_PORT || 3001;
 
   if (!accountSid || !authToken || !waNumber) {
-    console.error(`${c.red}❌ TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_NUMBER belum di-set${c.reset}`);
+    console.error(`${c.red}❌ TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_NUMBER not yet in-set${c.reset}`);
     process.exit(1);
   }
 
@@ -173,17 +173,17 @@ async function startTwilio() {
     try {
       const result = await orchestrator.run(input);
       const output = result.success
-        ? (result.output || '✅ Selesai!')
+        ? (result.output || '✅ completed!')
         : (result.error  || 'Ada error 😅');
 
       await client.messages.create({
-        from: `whatsapp:${waNumber}`,
+        from: `WhatsApp:${waNumber}`,
         to  : from,
         body: output.slice(0, 1500),
       });
 
     } catch (err) {
-      log(`Error: ${err.message}`);
+      log(`error: ${err.message}`);
     }
 
     res.sendStatus(200);
@@ -192,9 +192,9 @@ async function startTwilio() {
   app.get('/health', (_, res) => res.json({ status: 'ok', gateway: 'whatsapp-twilio' }));
 
   app.listen(port, () => {
-    console.log(`${c.green}✅ WhatsApp Twilio Gateway aktif!${c.reset}`);
+    console.log(`${c.green}✅ WhatsApp Twilio gateway active!${c.reset}`);
     console.log(`${c.cyan}   Webhook: http://your-server:${port}/webhook${c.reset}`);
-    console.log(`${c.dim}   Set webhook di Twilio Console → WhatsApp Sandbox${c.reset}`);
+    console.log(`${c.dim}   Set webhook in Twilio console → WhatsApp Sandbox${c.reset}`);
   });
 }
 

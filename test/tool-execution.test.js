@@ -113,7 +113,7 @@ test('undo_edit walks back file checkpoints and can remove a newly created file'
   assert.equal(fs.existsSync(path.join(dir, 'a.js')), false);
   await assert.rejects(
     tools.execute('undo_edit', { path: 'a.js' }, { workspace: dir, autoApprove: true }),
-    /Tidak ada checkpoint/
+    /No checkpoint/
   );
 });
 

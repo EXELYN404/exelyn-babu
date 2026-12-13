@@ -40,7 +40,7 @@ class AcpClient {
   }
 
   send(message) {
-    if (this.closed || !this.child?.stdin?.writable) throw new Error('ACP process sudah ditutup.');
+    if (this.closed || !this.child?.stdin?.writable) throw new Error('ACP process already ditutup.');
     this.child.stdin.write(`${JSON.stringify(message)}\n`);
   }
 
@@ -49,7 +49,7 @@ class AcpClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`ACP ${method} timeout setelah ${timeoutMs}ms`));
+        reject(new Error(`ACP ${method} timeout after ${timeoutMs}ms`));
       }, Math.max(500, timeoutMs));
       this.timers.add(timer);
       this.pending.set(id, { resolve, reject, timer, method });
@@ -122,7 +122,7 @@ class AcpClient {
 
 async function run(options = {}) {
   const command = String(options.command || process.env.EXELYN_ACP_COMMAND || '').trim();
-  if (!command) throw new Error('ACP command belum di-set. Isi EXELYN_ACP_COMMAND atau kirim command.');
+  if (!command) throw new Error('ACP command not yet in-set. Fill EXELYN_ACP_COMMAND or send command.');
   const args = parseArgs(options.args != null ? options.args : process.env.EXELYN_ACP_ARGS);
   const cwd = path.resolve(options.cwd || process.cwd());
   const timeoutMs = Math.max(1000, Number(options.timeoutMs || process.env.EXELYN_ACP_TIMEOUT_MS) || 120000);
@@ -144,10 +144,10 @@ async function run(options = {}) {
   child.stderr.on('data', (chunk) => {
     client.stderr = `${client.stderr}${chunk}`.slice(-12000);
   });
-  child.on('error', (err) => client.fail(new Error(`ACP spawn gagal: ${err.message}`)));
+  child.on('error', (err) => client.fail(new Error(`ACP spawn failed: ${err.message}`)));
   child.on('exit', (code, signal) => {
     client.closed = true;
-    if (client.pending.size) client.fail(new Error(`ACP process berhenti (${code ?? signal ?? 'unknown'}). ${redactSecrets(client.stderr).slice(-800)}`));
+    if (client.pending.size) client.fail(new Error(`ACP process stop (${code ?? signal ?? 'unknown'}). ${redactSecrets(client.stderr).slice(-800)}`));
   });
 
   const handleServerRequest = async (message) => {
@@ -163,10 +163,10 @@ async function run(options = {}) {
       return;
     }
     if (method === 'fs/read_text_file' || method === 'fs/write_text_file' || method?.startsWith?.('terminal/')) {
-      client.respondError(id, -32601, `Client tidak menyediakan ${method}.`);
+      client.respondError(id, -32601, `Client does not provide ${method}.`);
       return;
     }
-    client.respondError(id, -32601, `Method client tidak didukung: ${method}`);
+    client.respondError(id, -32601, `Unsupported client method: ${method}`);
   };
 
   const handleNotification = (message) => {
@@ -213,7 +213,7 @@ async function run(options = {}) {
     try {
       if (sessionId) client.send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId } });
     } catch {}
-    client.fail(new Error(`ACP prompt timeout setelah ${timeoutMs}ms`));
+    client.fail(new Error(`ACP prompt timeout after ${timeoutMs}ms`));
   }, timeoutMs);
 
   try {
@@ -230,7 +230,7 @@ async function run(options = {}) {
       mcpServers: [],
     }, Math.min(timeoutMs, 30000));
     sessionId = session?.sessionId || '';
-    if (!sessionId) throw new Error('ACP session/new tidak mengembalikan sessionId.');
+    if (!sessionId) throw new Error('ACP session/new returned no sessionId.');
     const response = await client.request('session/prompt', {
       sessionId,
       prompt: [{ type: 'text', text: String(options.prompt || '') }],

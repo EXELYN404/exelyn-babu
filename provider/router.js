@@ -165,7 +165,7 @@ function nextModel(current, options = {}) {
   return choices[(index + 1) % choices.length];
 }
 
-// Urutan fallback kalau provider utama gagal
+// Fallback order when the primary provider fails
 const FALLBACK_ORDER = {
   nvidia    : ['groq', 'openrouter', 'gemini', 'openai'],
   groq      : ['nvidia', 'openrouter', 'gemini', 'openai'],
@@ -195,7 +195,7 @@ function withDeadline(promise, timeoutMs) {
   let timer;
   const timeout = new Promise((_, reject) => {
     const label = timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)}s` : `${timeoutMs}ms`;
-    timer = setTimeout(() => reject(new Error(`Provider timeout (${label})`)), timeoutMs);
+    timer = setTimeout(() => reject(new Error(`provider timeout (${label})`)), timeoutMs);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
@@ -272,7 +272,7 @@ function recordMetric({ operation, provider, model, role, prompt, result, comple
 async function call(prompt, options = {}) {
   const provider = options.provider || currentProvider();
   if (!SUPPORTED.includes(provider)) {
-    throw new Error(`Provider "${provider}" tidak dikenal. Pilih: ${SUPPORTED.join(', ')}`);
+    throw new Error(`provider "${provider}" unknown. Select: ${SUPPORTED.join(', ')}`);
   }
 
   const tryProvider = async (providerName, attempt, timeoutMs) => {
@@ -305,7 +305,7 @@ async function call(prompt, options = {}) {
         recordMetric({ operation: 'call', provider: providerName, model, role: options.role, prompt, started, ok: false, error: err });
         lastError = err;
         if (!isModelFallbackError(err)) throw err;
-        if (debugEnabled()) console.log(`[router] ${providerName}/${model} gagal: ${safeErrorMessage(err).slice(0, 60)}, coba model lain...`);
+        if (debugEnabled()) console.log(`[router] ${providerName}/${model} failed: ${safeErrorMessage(err).slice(0, 60)}, try model lain...`);
       }
     }
     throw lastError;
@@ -318,8 +318,8 @@ async function call(prompt, options = {}) {
   const candidates = keyed.filter((name) => quota.available(name));
   if (candidates.length === 0) {
     throw new Error(keyed.length
-      ? `Kuota harian provider habis: ${keyed.map((name) => `${name} (${quota.usage(name)}/${quota.limit(name)})`).join(', ')}. Isi kredit atau tunggu reset harian.`
-      : 'Tidak ada provider dengan API key. Isi .env atau jalankan /setup.');
+      ? `Kuota harian provider habis: ${keyed.map((name) => `${name} (${quota.usage(name)}/${quota.limit(name)})`).join(', ')}. Fill kredit or wait reset harian.`
+      : 'No provider with API key. Fill .env or run /setup.');
   }
 
   const failures = [];
@@ -328,7 +328,7 @@ async function call(prompt, options = {}) {
   for (const candidate of candidates) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
-      failures.push({ provider: candidate, error: new Error('Fallback deadline habis') });
+      failures.push({ provider: candidate, error: new Error('fallback deadline habis') });
       break;
     }
     try {
@@ -338,20 +338,20 @@ async function call(prompt, options = {}) {
     } catch (err) {
       failures.push({ provider: candidate, error: err });
       if (debugEnabled()) {
-        const suffix = candidate === provider ? ', coba fallback...' : '';
-        console.log(`[router] ${candidate} gagal: ${safeErrorMessage(err).slice(0, 60)}${suffix}`);
+        const suffix = candidate === provider ? ', try fallback...' : '';
+        console.log(`[router] ${candidate} failed: ${safeErrorMessage(err).slice(0, 60)}${suffix}`);
       }
       attempt++;
     }
   }
 
-  throw new Error(`Semua provider gagal. ${failures.length ? failureSummary(failures) : 'Cek API key dan koneksi internet.'}`);
+  throw new Error(`All providers failed. ${failures.length ? failureSummary(failures) : 'Check the API key and internet connection.'}`);
 }
 
 async function stream(prompt, options = {}, onToken) {
   const provider = currentProvider();
   if (!SUPPORTED.includes(provider)) {
-    throw new Error(`Provider "${provider}" tidak dikenal. Pilih: ${SUPPORTED.join(', ')}`);
+    throw new Error(`provider "${provider}" unknown. Select: ${SUPPORTED.join(', ')}`);
   }
 
   const keyed = [provider, ...(FALLBACK_ORDER[provider] || [])]
@@ -361,8 +361,8 @@ async function stream(prompt, options = {}, onToken) {
   const candidates = keyed.filter((name) => quota.available(name));
   if (candidates.length === 0) {
     throw new Error(keyed.length
-      ? `Kuota harian provider habis: ${keyed.map((name) => `${name} (${quota.usage(name)}/${quota.limit(name)})`).join(', ')}. Isi kredit atau tunggu reset harian.`
-      : 'Tidak ada provider dengan API key. Isi .env atau jalankan /setup.');
+      ? `Kuota harian provider habis: ${keyed.map((name) => `${name} (${quota.usage(name)}/${quota.limit(name)})`).join(', ')}. Fill kredit or wait reset harian.`
+      : 'No provider with API key. Fill .env or run /setup.');
   }
 
   let emitted = false;
@@ -376,7 +376,7 @@ async function stream(prompt, options = {}, onToken) {
   for (const candidate of candidates) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
-      failures.push({ provider: candidate, error: new Error('Fallback deadline habis') });
+      failures.push({ provider: candidate, error: new Error('fallback deadline habis') });
       break;
     }
     const p = providerModule(candidate);
@@ -417,15 +417,15 @@ async function stream(prompt, options = {}, onToken) {
         recordMetric({ operation: 'stream', provider: candidate, model, role: options.role, prompt, started, ok: false, error: err });
         lastError = err;
         if (!isModelFallbackError(err)) break;
-        if (debugEnabled()) console.log(`[router] stream ${candidate}/${model} gagal: ${safeErrorMessage(err).slice(0, 60)}, coba model lain...`);
+        if (debugEnabled()) console.log(`[router] stream ${candidate}/${model} failed: ${safeErrorMessage(err).slice(0, 60)}, try model lain...`);
       }
     }
     if (lastError) failures.push({ provider: candidate, error: lastError });
     if (emitted) break;
-    if (debugEnabled()) console.log(`[router] stream ${candidate} gagal: ${safeErrorMessage(lastError).slice(0, 60)}`);
+    if (debugEnabled()) console.log(`[router] stream ${candidate} failed: ${safeErrorMessage(lastError).slice(0, 60)}`);
   }
 
-  throw new Error(`Semua provider gagal. ${failures.length ? failureSummary(failures) : 'Cek API key dan koneksi internet.'}`);
+  throw new Error(`All providers failed. ${failures.length ? failureSummary(failures) : 'Check the API key and internet connection.'}`);
 }
 
 function hasAnyProvider() {
@@ -459,7 +459,7 @@ function supportsNativeTools(providerName) {
 async function chat(messages, options = {}) {
   const provider = currentProvider();
   if (!SUPPORTED.includes(provider)) {
-    throw new Error(`Provider "${provider}" tidak dikenal. Pilih: ${SUPPORTED.join(', ')}`);
+    throw new Error(`provider "${provider}" unknown. Select: ${SUPPORTED.join(', ')}`);
   }
   const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])]
     .filter((name) => name !== provider || hasKey(provider))
@@ -469,7 +469,7 @@ async function chat(messages, options = {}) {
     .filter(providerHasNative)
     .filter((name) => quota.available(name));
   if (!candidates.length) {
-    const error = new Error('Provider ini belum mendukung native tool calls.');
+    const error = new Error('provider this not yet mendukung native tool calls.');
     error.code = 'NATIVE_UNSUPPORTED';
     throw error;
   }
@@ -509,13 +509,13 @@ async function chat(messages, options = {}) {
         recordMetric({ operation: 'chat', provider: candidate, model, role: options.role, prompt: promptText, started, ok: false, error: err });
         lastError = err;
         if (!isModelFallbackError(err)) break;
-        if (debugEnabled()) console.log(`[router] chat ${candidate}/${model} gagal: ${safeErrorMessage(err).slice(0, 60)}, coba model lain...`);
+        if (debugEnabled()) console.log(`[router] chat ${candidate}/${model} failed: ${safeErrorMessage(err).slice(0, 60)}, try model lain...`);
       }
     }
     if (lastError) failures.push({ provider: candidate, error: lastError });
   }
   const lastError = failures.at(-1)?.error || null;
-  const error = new Error(`Semua provider native gagal. ${failures.length ? failureSummary(failures) : 'Tidak ada provider yang merespons.'}`);
+  const error = new Error(`All native providers failed. ${failures.length ? failureSummary(failures) : 'No provider responded.'}`);
   error.code = failures.length ? 'PROVIDER_FAILED' : 'NATIVE_UNSUPPORTED';
   error.cause = lastError;
   throw error;
@@ -524,7 +524,7 @@ async function chat(messages, options = {}) {
 async function chatStream(messages, options = {}, onDelta, onReset) {
   const provider = currentProvider();
   if (!SUPPORTED.includes(provider)) {
-    throw new Error(`Provider "${provider}" tidak dikenal. Pilih: ${SUPPORTED.join(', ')}`);
+    throw new Error(`provider "${provider}" unknown. Select: ${SUPPORTED.join(', ')}`);
   }
   const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])]
     .filter((name) => name !== provider || hasKey(provider))
@@ -534,7 +534,7 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
     .filter(providerHasNative)
     .filter((name) => quota.available(name));
   if (!candidates.length) {
-    const error = new Error('Provider ini belum mendukung native tool calls.');
+    const error = new Error('provider this not yet mendukung native tool calls.');
     error.code = 'NATIVE_UNSUPPORTED';
     throw error;
   }
@@ -600,13 +600,13 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
           } catch {}
         }
         if (!isModelFallbackError(err)) break;
-        if (debugEnabled()) console.log(`[router] chatStream ${candidate}/${model} gagal: ${safeErrorMessage(err).slice(0, 60)}, coba model lain...`);
+        if (debugEnabled()) console.log(`[router] chatStream ${candidate}/${model} failed: ${safeErrorMessage(err).slice(0, 60)}, try model lain...`);
       }
     }
     if (lastError) failures.push({ provider: candidate, error: lastError });
   }
   const lastError = failures.at(-1)?.error || null;
-  const error = new Error(`Semua provider native gagal. ${failures.length ? failureSummary(failures) : 'Tidak ada provider yang merespons.'}`);
+  const error = new Error(`All native providers failed. ${failures.length ? failureSummary(failures) : 'No provider responded.'}`);
   error.code = failures.length ? 'PROVIDER_FAILED' : 'NATIVE_UNSUPPORTED';
   error.cause = lastError;
   throw error;

@@ -86,7 +86,7 @@ function checkRepeat(state, name, args) {
       repeated: state.repeatSteers.get(key) || 0,
       message: hardStop
         ? `Hard stop: tool ${name} is still being called after it was blocked. Stop repeating it and report the blocker.`
-        : `Tool ${name} is blocked for the rest of the turn because the same arguments keep repeating. Use the previous result, choose another tool, or change approach.`,
+        : `tool ${name} is blocked for the rest of the turn because the same arguments keep repeating. Use the previous result, choose another tool, or change approach.`,
     };
   }
   const count = state.calls.get(key) || 0;
@@ -106,8 +106,8 @@ function checkRepeat(state, name, args) {
       message: hardStop
         ? `Hard stop: tool ${name} keeps being called with the same arguments (${count + repeated} times). Stop repeating it and report the blocker.`
         : state.blocked.has(key)
-          ? `Tool ${name} is blocked for the rest of the turn: the same arguments repeated ${count + repeated} times. Choose another tool, change the arguments, or answer final only when the todo list is complete.`
-          : `Tool ${name} has been called ${count + repeated} times with the same arguments. Do not repeat it; use the previous result or change approach.`,
+          ? `tool ${name} is blocked for the rest of the turn: the same arguments repeated ${count + repeated} times. Choose another tool, change the arguments, or answer final only when the todo list is complete.`
+          : `tool ${name} has been called ${count + repeated} times with the same arguments. Do not repeat it; use the previous result or change approach.`,
     };
   }
   state.calls.set(key, count + 1);

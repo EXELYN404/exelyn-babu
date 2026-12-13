@@ -9,17 +9,17 @@ class QAAgent extends AgentBase {
       role: 'QA',
       model: 'deepseek-ai/deepseek-v4-flash',
       personality:
-        'Kamu QA Engineer yang teliti. APPROVED kalau kode bisa jalan dan memenuhi core functionality. REJECTED hanya kalau ada syntax error fatal.',
+        'You are a meticulous QA Engineer. Approve if the code runs and meets the core functionality. Reject only for fatal syntax errors.',
     });
   }
 
   async review(task, builderOutput) {
-    this.say(`Review: "${task.desc}" (attempt ${(task.attempts || 0) + 1})`);
+    this.say(`review: "${task.desc}" (attempt ${(task.attempts || 0) + 1})`);
     this.memory.setCurrentTask(task);
 
-    // Auto-approve kalau udah attempt ke-3+
+    // Auto-approve after the third attempt
     if ((task.attempts || 0) >= 2) {
-      this.say('Attempt ke-3+, auto-approve.');
+      this.say('Attempt to-3+, auto-approve.');
       this.memory.completeTask('auto-approved');
       return {
         approved: true,
@@ -34,11 +34,11 @@ class QAAgent extends AgentBase {
 
     try {
       result = await this.think(
-        `Review kode ini.\n\nTASK: ${task.desc}\nATTEMPT: ${(task.attempts || 0) + 1}\n\nKODE:\n${(builderOutput || '').slice(0, 2500)}\n\nAPPROVED kalau: syntax valid, core functionality ada.\nREJECTED hanya kalau: syntax error fatal yang pasti crash.\n\nJawab format PERSIS ini:\nVERDICT: APPROVED atau REJECTED\nSCORE: [0-10]\nISSUES: [deskripsi atau "none"]\nSUGGESTION: [saran 1-2 kalimat]\nSUMMARY: [ringkasan 1 kalimat]`,
+        `review code this.\n\nTASK: ${task.desc}\nATTEMPT: ${(task.attempts || 0) + 1}\n\nKODE:\n${(builderOutput || '').slice(0, 2500)}\n\nAPPROVED if: syntax valid, core functionality ada.\nREJECTED only if: syntax error fatal that must crash.\n\nJawab format PERSIS this:\nVERDICT: approved or rejected\nSCORE: [0-10]\nISSUES: [deskripsi or "none"]\nSUGGESTION: [saran 1-2 sentence]\nSUMMARY: [summary 1 sentence]`,
         { maxTokens: 400, temperature: 0.1 }
       );
 
-      // Parse score dengan fallback
+      // Parse the score with a fallback
       const scoreMatch = result ? result.match(/SCORE:\s*(\d+)/i) : null;
       score = scoreMatch ? parseInt(scoreMatch[1]) : 5;
 
@@ -54,10 +54,10 @@ class QAAgent extends AgentBase {
       issues = issuesMatch ? issuesMatch[1].trim() : 'No issues detected';
 
       if (isApproved) {
-        this.say(`✅ APPROVED (${score}/10)`);
+        this.say(`✅ approved (${score}/10)`);
         this.memory.completeTask(result);
       } else {
-        this.say(`❌ REJECTED (${score}/10)`);
+        this.say(`❌ rejected (${score}/10)`);
         this.memory.incrementAttempt(issues);
       }
     } catch (err) {
@@ -70,8 +70,8 @@ class QAAgent extends AgentBase {
       score = hasCode ? 7 : 4;
       isApproved = score >= 6;
       issues = hasCode
-        ? 'Auto-reviewed: kode ditemukan'
-        : 'Auto-reviewed: kode terlalu pendek';
+        ? 'Auto-reviewed: code found'
+        : 'Auto-reviewed: code terlalu short';
 
       return {
         approved: isApproved,

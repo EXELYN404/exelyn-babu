@@ -125,7 +125,7 @@ class Session {
   }
 
   send(message) {
-    if (!this.child || !this.child.stdin.writable) throw new Error('LSP server tidak berjalan.');
+    if (!this.child || !this.child.stdin.writable) throw new Error('LSP server is not running.');
     const body = JSON.stringify({ jsonrpc: '2.0', ...message });
     this.child.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
   }
@@ -257,7 +257,7 @@ async function diagnoseFile(file, ctx = {}) {
   const language = languageFor(resolved);
   if (!language) return { skipped: true, diagnostics: [], file: resolved };
   const server = serverFor(language);
-  if (!server) return { skipped: true, diagnostics: [], file: resolved, reason: `LSP ${language} tidak terpasang` };
+  if (!server) return { skipped: true, diagnostics: [], file: resolved, reason: `LSP ${language} is not installed` };
   const root = rootFor(resolved, ctx);
   const key = `${server.command}:${root}`;
   let session = sessions.get(key);

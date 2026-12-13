@@ -7,7 +7,7 @@ const MAX_TOKENS = 2048;
 
 async function call(prompt, options = {}) {
   const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new Error('OPENAI_API_KEY belum di-set di .env');
+  if (!apiKey) throw new Error('OPENAI_API_KEY not yet in-set in .env');
 
   const messages = options.systemPrompt
     ? [
@@ -46,7 +46,7 @@ async function call(prompt, options = {}) {
             if (json.error)
               return reject(new Error(`OpenAI error: ${json.error.message}`));
             const text = json.choices?.[0]?.message?.content;
-            if (!text) return reject(new Error('OpenAI: response kosong'));
+            if (!text) return reject(new Error('OpenAI: empty response'));
             resolve(text.trim());
           } catch {
             reject(new Error(`Parse error: ${data.slice(0, 200)}`));

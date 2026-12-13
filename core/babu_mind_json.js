@@ -253,15 +253,15 @@ function predictNextAction() {
   const hour = new Date().getHours();
   const predictions = [];
   if (hour >= 23 || hour <= 4)
-    predictions.push('user mungkin butuh temen ngobrol malem');
+    predictions.push('user may requires temen ngobrol malem');
   if (hour >= 9 && hour <= 12)
-    predictions.push('user produktif pagi — siap bantu');
+    predictions.push('user produktif morning — siap bantu');
   if (data.emotion.tension > 0.5)
-    predictions.push('butuh solusi cepet, bukan penjelasan panjang');
+    predictions.push('requires solusi cepet, bukan penjelasan long');
   if (data.emotion.energy < 0.3)
     predictions.push('user lelah — jawab singkat aja');
   if (data.emotion.connection > 0.7)
-    predictions.push('user udah nyaman — bisa santai');
+    predictions.push('user udah nyaman — can santai');
   data.foresight = predictions.slice(0, 5);
   _markDirty();
   return predictions;
@@ -323,11 +323,11 @@ function describeEmotion() {
   const { emotion } = _load();
   const parts = [];
   if (emotion.tension > 0.7)
-    parts.push('frustrasi tinggi — butuh solusi INSTAN');
+    parts.push('frustrasi high — requires solusi INSTAN');
   else if (emotion.tension > 0.4) parts.push('ada ketegangan — hati-hati');
   else parts.push('santai');
   if (emotion.connection > 0.7) parts.push('akrab banget');
-  else if (emotion.connection > 0.4) parts.push('cukup akrab');
+  else if (emotion.connection > 0.4) parts.push('enough akrab');
   if (emotion.energy > 0.7) parts.push('semangat');
   else if (emotion.energy < 0.3) parts.push('lemes — jawab singkat');
   return parts.join(', ');

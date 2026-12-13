@@ -102,8 +102,8 @@ test('guardrail and other agent-only events reach a compact activity card', () =
   const activity = app.state.messages[0];
   assert.equal(activity.role, 'activity');
   assert.doesNotMatch(activity.content, /steer/);
-  assert.match(activity.content, /judge menolak/);
-  assert.match(activity.content, /verifikasi gagal/);
+  assert.match(activity.content, /judge rejected/);
+  assert.match(activity.content, /verification failed/);
 });
 
 

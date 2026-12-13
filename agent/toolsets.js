@@ -7,27 +7,27 @@ const ROOT = path.resolve(__dirname, '..');
 const FILE = path.join(ROOT, 'memory', 'toolsets.json');
 
 const TOOLSETS = {
-  core: { label: 'Core', description: 'Tool inti: baca/tulis file, pencarian, shell, dan git.' },
-  file: { label: 'File', description: 'Operasi file lanjutan: append, copy, move, delete, hash, diff.' },
-  search: { label: 'Search', description: 'Cari file dan teks di project.' },
-  code: { label: 'Code', description: 'Repo map, symbol search, references, dan impact analysis.' },
-  browser: { label: 'Browser', description: 'Otomasi Chromium: buka, klik, input, screenshot, console, network, dan web_verify.' },
-  vision: { label: 'Vision', description: 'Baca gambar, screenshot, OCR, dan analisis UI.' },
-  channel: { label: 'Channel', description: 'Kirim hasil ke Discord/Slack/Telegram.' },
-  schedule: { label: 'Schedule', description: 'Jadwal natural language dan job otomatis.' },
-  terminal: { label: 'Terminal', description: 'Perintah shell, script, environment, dan proses.' },
-  git: { label: 'Git', description: 'Status, diff, log, branch, commit, dan stash.' },
-  web: { label: 'Web', description: 'Pencarian web, fetch, link, download, HTTP, dan audit kualitas web.' },
+  core: { label: 'Core', description: 'tool inti: read/write file, pencarian, shell, and git.' },
+  file: { label: 'File', description: 'advanced file operations: append, copy, move, delete, hash, diff.' },
+  search: { label: 'Search', description: 'Search file and text in project.' },
+  code: { label: 'Code', description: 'repo map, symbol search, references, and impact analysis.' },
+  browser: { label: 'Browser', description: 'Chromium automation: open, click, input, screenshot, console, network, and web_verify.' },
+  vision: { label: 'Vision', description: 'Read images, screenshots, OCR, and UI analysis.' },
+  channel: { label: 'Channel', description: 'Send results to Discord/Slack/Telegram.' },
+  schedule: { label: 'Schedule', description: 'schedule natural language and job automatically.' },
+  terminal: { label: 'Terminal', description: 'command shell, script, environment, and process.' },
+  git: { label: 'Git', description: 'status, diff, log, branch, commit, and stash.' },
+  web: { label: 'Web', description: 'Pencarian web, fetch, link, download, HTTP, and audit kualitas web.' },
   memory: { label: 'Memory', description: 'Memory jangka panjang dan pencarian sesi.' },
-  skills: { label: 'Skills', description: 'Skills Hub, skill procedural, dan bundle.' },
+  skills: { label: 'Skills', description: 'Skills Hub, skill procedural, and bundle.' },
   todo: { label: 'Todo', description: 'Rencana dan todo list agent.' },
-  project: { label: 'Project', description: 'Project multi-folder dan workspace.' },
+  project: { label: 'Project', description: 'Project multi-folder and workspace.' },
   agent: { label: 'Agent', description: 'Agent khusus, delegasi, klarifikasi, dan utilitas agent.' },
-  media: { label: 'Media', description: 'TTS, kamera, clipboard, notifikasi, dan info device (Termux).' },
-  utility: { label: 'Utility', description: 'Hash, base64, JSON, regex, diff, dan token counter.' },
-  mcp: { label: 'MCP', description: 'Tool dari MCP server via stdio (mcp.json).' },
+  media: { label: 'Media', description: 'TTS, camera, clipboard, notification, and info device (Termux).' },
+  utility: { label: 'Utility', description: 'Hash, base64, JSON, regex, diff, and token counter.' },
+  mcp: { label: 'MCP', description: 'tool from MCP server via stdio (mcp.json).' },
   cache: { label: 'Cache', description: 'Statistik dan pembersihan cache.' },
-  trading: { label: 'Trading', description: 'MetaTrader 5: portofolio, analisis multi-timeframe, eksekusi terkelola, dan manajemen posisi.' },
+  trading: { label: 'Trading', description: 'MetaTrader 5: portofolio, analyze multi-timeframe, execute terkelola, and manajemen position.' },
 };
 
 const DEFAULT_ENABLED = Object.keys(TOOLSETS).filter((name) => name !== 'trading');
@@ -69,14 +69,14 @@ function isEnabled(name, ctx = {}) {
 
 function setEnabled(names) {
   const next = Array.from(new Set((Array.isArray(names) ? names : []).filter((name) => TOOLSETS[name])));
-  if (!next.length) return { ok: false, error: 'Minimal satu toolset harus aktif.' };
+  if (!next.length) return { ok: false, error: 'Minimal satu toolset must active.' };
   writeSettings({ enabled: next });
   return { ok: true, enabled: next };
 }
 
 function enable(name) {
   const key = String(name || '').trim();
-  if (!TOOLSETS[key]) return { ok: false, error: `Toolset tidak dikenal: ${key}` };
+  if (!TOOLSETS[key]) return { ok: false, error: `Toolset unknown: ${key}` };
   const current = readSettings().enabled;
   if (!current.includes(key)) current.push(key);
   writeSettings({ enabled: current });
@@ -85,9 +85,9 @@ function enable(name) {
 
 function disable(name) {
   const key = String(name || '').trim();
-  if (!TOOLSETS[key]) return { ok: false, error: `Toolset tidak dikenal: ${key}` };
+  if (!TOOLSETS[key]) return { ok: false, error: `Toolset unknown: ${key}` };
   const current = readSettings().enabled.filter((item) => item !== key);
-  if (!current.length) return { ok: false, error: 'Minimal satu toolset harus aktif.' };
+  if (!current.length) return { ok: false, error: 'Minimal satu toolset must active.' };
   writeSettings({ enabled: current });
   return { ok: true, enabled: current };
 }

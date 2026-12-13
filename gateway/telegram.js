@@ -11,7 +11,7 @@ const TOKEN        = process.env.TELEGRAM_BOT_TOKEN;
 const AGENT_NAME   = process.env.AGENT_NAME || 'Exelyn Babu';
 
 if (!TOKEN) {
-  console.error('[telegram] TELEGRAM_BOT_TOKEN belum di-set di .env');
+  console.error('[telegram] TELEGRAM_BOT_TOKEN is not set in .env');
   process.exit(1);
 }
 
@@ -40,8 +40,8 @@ const c = {
 };
 
 // ─── Helper ───────────────────────────────────────────────────────
-function log(msg)  { console.log(`[telegram] ${msg}`); }
-// Pecah pesan panjang jadi chunks (Telegram max 4096 char)
+function log(msg)  { console.log(`[Telegram] ${msg}`); }
+// Split long messages into chunks (Telegram max 4096 chars)
 function chunkText(text, size = 4000) {
   const chunks = [];
   while (text.length > 0) {
@@ -51,31 +51,31 @@ function chunkText(text, size = 4000) {
   return chunks;
 }
 
-// Kirim pesan dengan auto-chunk
+// Send a message with automatic chunking
 async function sendMessage(ctx, text) {
   const chunks = chunkText(text);
   for (const chunk of chunks) {
     try {
       await ctx.reply(chunk, { parse_mode: 'Markdown' });
     } catch {
-      // Fallback tanpa markdown kalau parse error
+      // Fallback without markdown on parse errors
       await ctx.reply(chunk);
     }
   }
 }
 
 
-// Kirim foto ke Telegram
+// Send a photo to Telegram
 async function sendPhoto(ctx, photoPath, caption = '') {
   try {
     if (!fs.existsSync(photoPath)) {
-      await ctx.reply('❌ File foto tidak ditemukan: ' + photoPath);
+      await ctx.reply('❌ Photo file not found: ' + photoPath);
       return;
     }
     await ctx.replyWithPhoto({ source: photoPath }, { caption });
   } catch (err) {
-    log('Gagal kirim foto: ' + err.message);
-    await ctx.reply('❌ Gagal kirim foto: ' + err.message);
+    log('failed send foto: ' + err.message);
+    await ctx.reply('❌ failed send foto: ' + err.message);
   }
 }
 
@@ -107,7 +107,7 @@ function rememberPrivateChat(ctx) {
   } catch {}
 }
 
-// ─── Middleware: log semua pesan ──────────────────────────────────
+// ─── Middleware: log every message ──────────────────────────────────
 bot.use(async (ctx, next) => {
   const user = ctx.from;
   const text = ctx.message?.text || ctx.message?.caption || '';
@@ -117,7 +117,7 @@ bot.use(async (ctx, next) => {
   if (isGroupChat(ctx) && ctx.message && !ctx.message.new_chat_members && !ctx.callbackQuery) {
     const topics = loadCommunityTopics();
     if (!topics || !publisher.isCommunityResponseAllowed(ctx, topics, COMMUNITY_RESPONSE_TOPICS)) {
-      log('skip update komunitas di topik yang tidak diizinkan');
+      log('skip update komunitas in topik that not allowed');
       return;
     }
   }
@@ -131,7 +131,7 @@ bot.on('new_chat_members', async (ctx) => {
   if (!members.length) return;
   const topics = loadCommunityTopics();
   if (!topics) {
-    log('Auto-welcome dilewati: telegram_topics.json belum tersedia.');
+    log('Auto-welcome dilewati: telegram_topics.json not yet available.');
     return;
   }
   for (const member of members) {
@@ -141,7 +141,7 @@ bot.on('new_chat_members', async (ctx) => {
         topics,
       });
     } catch (err) {
-      log(`Auto-welcome gagal untuk ${member.username || member.id}: ${err.message}`);
+      log(`Auto-welcome failed for ${member.username || member.id}: ${err.message}`);
     }
   }
 });
@@ -150,14 +150,14 @@ bot.on('new_chat_members', async (ctx) => {
 bot.start(async (ctx) => {
   const name = ctx.from?.first_name || 'bro';
   await ctx.reply(
-    `Halo ${name}! 👋\n\nGue *${AGENT_NAME}*, AI agent lo.\n\n` +
-    `Yang bisa gue lakuin:\n` +
-    `• Chat santai\n` +
-    `• Browsing info terbaru\n` +
-    `• Buatin script/kode\n` +
-    `• Fix bug\n` +
-    `• Riset & analisis\n\n` +
-    `Ketik /help buat info lebih lanjut.\n\nMau ngapain hari ini?`,
+    `Hello ${name}! 👋\n\nI am *${AGENT_NAME}*, your AI agent.\n\n` +
+    `Here is what I can do:\n` +
+    `• Casual chat\n` +
+    `• Browse the latest information\n` +
+    `• Create scripts and code\n` +
+    `• Fix bugs\n` +
+    `• Research and analysis\n\n` +
+    `Type /help for more information.\n\nWhat would you like to do today?`,
     { parse_mode: 'Markdown' }
   );
 });
@@ -165,27 +165,27 @@ bot.start(async (ctx) => {
 // ─── Command: /help ───────────────────────────────────────────────
 bot.help(async (ctx) => {
   await ctx.reply(
-    `*📖 Cara Pakai ${AGENT_NAME}*\n\n` +
-    `*Chat biasa*\n` +
-    `Langsung ketik apa aja, gue jawab.\n\n` +
+    `*📖 How to use ${AGENT_NAME}*\n\n` +
+    `*Normal chat*\n` +
+    `Type anything and I will answer.\n\n` +
     `*Browsing*\n` +
-    `_"browsing harga bitcoin sekarang"_\n\n` +
-    `*Buat kode*\n` +
-    `_"buatkan script rename file"_\n\n` +
-    `*Fix bug*\n` +
+    `_"browse the current Bitcoin price"_\n\n` +
+    `*Create code*\n` +
+    `_"create a script to rename files"_\n\n` +
+    `*Fix a bug*\n` +
     `_"fix: TypeError cannot read..."_\n\n` +
     `*Commands*\n` +
-    `/start — Mulai\n` +
-    `/help  — Bantuan\n` +
-    `/status — Status agent\n` +
-    `/clear — Reset percakapan`,
+    `/start — start\n` +
+    `/help  — help\n` +
+    `/status — agent status\n` +
+    `/clear — reset the conversation`,
     { parse_mode: 'Markdown' }
   );
 });
 
 // ─── Command: /mode ──────────────────────────────────────────────
 bot.command('mode', async (ctx) => {
-  await ctx.reply('Mode CODING aktif.');
+  await ctx.reply('Mode CODING active.');
 });
 
 // ─── Command: /status ─────────────────────────────────────────────
@@ -197,34 +197,34 @@ bot.command('status', async (ctx) => {
     const provider = process.env.AI_PROVIDER || 'nvidia';
 
     await ctx.reply(
-      `*📊 Status ${AGENT_NAME}*\n\n` +
-      `• Provider : ${provider}\n` +
-      `• Memory   : ${memType}\n` +
-      `• User     : ${profile.name || 'belum di-set'}\n` +
-      `• Gateway  : Telegram ✅`,
+      `*📊 ${AGENT_NAME} status*\n\n` +
+      `• provider : ${provider}\n` +
+      `• memory   : ${memType}\n` +
+      `• User     : ${profile.name || 'not set'}\n` +
+      `• gateway  : Telegram ✅`,
       { parse_mode: 'Markdown' }
     );
   } catch {
-    await ctx.reply(`Status: online ✅\nProvider: ${process.env.AI_PROVIDER || 'nvidia'}`);
+    await ctx.reply(`status: online ✅\nProvider: ${process.env.AI_PROVIDER || 'nvidia'}`);
   }
 });
 
 // ─── Command: /clear ──────────────────────────────────────────────
 bot.command('clear', async (ctx) => {
   try {
-    // Reset short term memory untuk user ini
-    await ctx.reply('✅ Percakapan direset. Mulai fresh!');
+    // Reset short-term memory for this user
+    await ctx.reply('✅ Conversation reset. Starting fresh!');
   } catch {
-    await ctx.reply('✅ Reset done!');
+    await ctx.reply('✅ Reset complete!');
   }
 });
 
 
-// Filter output internal yang tidak perlu ditampilkan ke user
+// Filter internal output that should not be shown to the user
 function cleanOutput(text) {
   if (!text) return text;
   if (
-    /^(STATUS:|ISSUES:|SUMMARY:|Review Kode|STATUS: PASS|STATUS: FAIL)/m.test(text)
+    /^(STATUS:|ISSUES:|SUMMARY:|Code Review|STATUS: PASS|STATUS: FAIL)/m.test(text)
   ) {
     const expMatch = text.match(/EXPLANATION[:\s]+([\s\S]+)/i);
     if (expMatch) return expMatch[1].trim();
@@ -237,7 +237,7 @@ function cleanOutput(text) {
     .trim();
 }
 
-// ─── Handle pesan biasa ───────────────────────────────────────────
+// ─── Handle normal messages ──────────────────────────────────────
 bot.on('text', async (ctx) => {
   const input    = ctx.message.text.trim();
   const username = ctx.from?.username || ctx.from?.first_name || 'user';
@@ -259,7 +259,7 @@ bot.on('text', async (ctx) => {
       });
       await live.start();
     } catch (err) {
-      log(`Live stream gagal start: ${err.message}`);
+      log(`Live stream failed start: ${err.message}`);
       live = null;
     }
   }
@@ -293,19 +293,19 @@ bot.on('text', async (ctx) => {
     if (!result.success) {
       const text = result.clarification
         ? `❓ ${result.clarification}`
-        : `⚠️ ${result.error || 'Ada error, coba lagi ya'}`;
-      if (live) await live.finish({ text, success: false }).catch((err) => log(`Live stream gagal final: ${err.message}`));
+        : `⚠️ ${result.error || 'Something went wrong, please try again'}`;
+      if (live) await live.finish({ text, success: false }).catch((err) => log(`Live stream failed final: ${err.message}`));
       else await sendMessage(ctx, text);
       return;
     }
 
     const output     = result.output || '';
 
-    // Kirim foto kalau ada
-    const photoMatch = output.match(/Foto tersimpan di:\s*(.+\.jpg)/);
+    // Send the photo when present
+    const photoMatch = output.match(/(?:Photo saved|Foto tersimpan di):\s*(.+\.jpg)/);
     if (photoMatch) {
-      if (live) await live.finish({ text: '✅ Foto siap dikirim.', success: true }).catch((err) => log(`Live stream gagal final: ${err.message}`));
-      await sendPhoto(ctx, photoMatch[1].trim(), 'Foto dari Exelyn Babu');
+      if (live) await live.finish({ text: '✅ Photo ready to send.', success: true }).catch((err) => log(`Live stream failed final: ${err.message}`));
+      await sendPhoto(ctx, photoMatch[1].trim(), 'Photo from Exelyn Babu');
       return;
     }
 
@@ -313,13 +313,13 @@ bot.on('text', async (ctx) => {
     const clean = output.trim() ? cleanOutput(output) : '';
     const finalParts = [];
     if (clean) finalParts.push(clean);
-    if (savedFiles.length > 0 && !(clean && /File tersimpan/i.test(clean))) {
-      finalParts.push(`✅ Done! File tersimpan:\n${savedFiles.map(f => `• \`${f}\``).join('\n')}`);
+    if (savedFiles.length > 0 && !(clean && /(?:File saved|File tersimpan)/i.test(clean))) {
+      finalParts.push(`✅ Done! File saved:\n${savedFiles.map(f => `• \`${f}\``).join('\n')}`);
     }
-    if (!finalParts.length) finalParts.push('✅ Selesai!');
+    if (!finalParts.length) finalParts.push('✅ completed!');
 
     const finalText = finalParts.join('\n\n');
-    if (live) await live.finish({ text: finalText, success: true }).catch((err) => log(`Live stream gagal final: ${err.message}`));
+    if (live) await live.finish({ text: finalText, success: true }).catch((err) => log(`Live stream failed to finish: ${err.message}`));
     else await sendMessage(ctx, finalText);
 
   } catch (err) {
@@ -331,7 +331,7 @@ bot.on('text', async (ctx) => {
   }
 });
 
-// ─── Remote approval ──────────────────────────────────────────────
+// ─── remote approval ──────────────────────────────────────────────
 const remoteApprovals = require('../agent/remote_approval');
 const sentApprovals = new Set();
 
@@ -367,7 +367,7 @@ async function pollApprovals() {
           },
         });
       } catch (err) {
-        log(`Gagal kirim approval: ${err.message}`);
+        log(`Failed to send approval: ${err.message}`);
       }
     }
     sentApprovals.add(record.id);
@@ -387,15 +387,15 @@ bot.action(/^approval:(.+):(approve|always|reject)$/, async (ctx) => {
   }
 });
 
-// ─── Handle foto / dokumen ────────────────────────────────────────
+// ─── Handle foto / document ────────────────────────────────────────
 bot.on('document', async (ctx) => {
-  await ctx.reply('📎 Kirim file teks/kode via pesan biasa ya, belum support upload file.');
+  await ctx.reply('📎 Send file text/code via message biasa ya, not yet support upload file.');
 });
 
-// ─── Error handler ────────────────────────────────────────────────
+// ─── error handler ────────────────────────────────────────────────
 bot.catch((err, ctx) => {
   log(`Bot error: ${err.message}`);
-  ctx.reply('😅 Ada error internal, coba lagi.').catch(() => {});
+  ctx.reply('😅 Ada error internal, try more.').catch(() => {});
 });
 
 // ─── Launch ───────────────────────────────────────────────────────
@@ -404,17 +404,17 @@ async function start() {
     await bot.launch();
     setInterval(() => { pollApprovals().catch(() => {}); }, 2000);
     const botInfo = bot.botInfo;
-    console.log(`${c.green}✅ Telegram Gateway aktif!${c.reset}`);
+    console.log(`${c.green}✅ Telegram Gateway active!${c.reset}`);
     console.log(`${c.cyan}   Bot: @${botInfo?.username}${c.reset}`);
-    console.log(`${c.dim}   Tekan Ctrl+C untuk stop${c.reset}`);
+    console.log(`${c.dim}   Press Ctrl+C to stop${c.reset}`);
   } catch (err) {
-    console.error(`${c.red}❌ Gagal start: ${err.message}${c.reset}`);
+    console.error(`${c.red}❌ Failed to start: ${err.message}${c.reset}`);
     process.exit(1);
   }
 }
 
 // Graceful shutdown
-process.once('SIGINT',  () => { bot.stop('SIGINT');  console.log('\n[telegram] Stopped.'); });
-process.once('SIGTERM', () => { bot.stop('SIGTERM'); console.log('\n[telegram] Stopped.'); });
+process.once('SIGINT',  () => { bot.stop('SIGINT');  console.log('\n[Telegram] Stopped.'); });
+process.once('SIGTERM', () => { bot.stop('SIGTERM'); console.log('\n[Telegram] Stopped.'); });
 
 start();

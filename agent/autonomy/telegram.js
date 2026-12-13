@@ -57,7 +57,7 @@ function gatewayRunning() {
 
 function request(method, payload = {}, timeoutMs = 10000) {
   const botToken = token();
-  if (!botToken) return Promise.resolve({ ok: false, error: 'TELEGRAM_BOT_TOKEN belum di-set.' });
+  if (!botToken) return Promise.resolve({ ok: false, error: 'TELEGRAM_BOT_TOKEN is not set.' });
   return new Promise((resolve) => {
     const body = JSON.stringify(payload);
     const req = https.request({
@@ -102,7 +102,7 @@ function multipartBody(fields, file) {
 
 function requestMultipart(method, fields, file, timeoutMs = 30000) {
   const botToken = token();
-  if (!botToken) return Promise.resolve({ ok: false, error: 'TELEGRAM_BOT_TOKEN belum di-set.' });
+  if (!botToken) return Promise.resolve({ ok: false, error: 'TELEGRAM_BOT_TOKEN is not set.' });
   const { boundary, body } = multipartBody(fields, file);
   return new Promise((resolve) => {
     const req = https.request({
@@ -136,7 +136,7 @@ async function detect(options = {}) {
   const ids = chatIds(config.telegram || {});
   const running = gatewayRunning();
   if (!botToken) {
-    return { configured: false, running, chatIds: ids, botUsername: '', reason: 'token Telegram belum ada' };
+    return { configured: false, running, chatIds: ids, botUsername: '', reason: 'Telegram token is not configured' };
   }
   let botUsername = '';
   if (options.validate !== false) {
@@ -163,7 +163,7 @@ async function detect(options = {}) {
     running,
     chatIds: discovered,
     botUsername,
-    reason: discovered.length ? '' : 'chat ID belum terdeteksi; kirim satu pesan ke bot atau set TELEGRAM_CHAT_ID',
+    reason: discovered.length ? '' : 'chat ID not detected; send a message to the bot or set TELEGRAM_CHAT_ID',
   };
 }
 
@@ -185,7 +185,7 @@ async function sendText(text, config = {}) {
   if (!info.token) return { ok: false, error: info.reason };
   const ids = chatIds(config.telegram || {});
   const targets = ids.length ? ids : info.chatIds;
-  if (!targets.length) return { ok: false, error: info.reason || 'chat ID belum ada' };
+  if (!targets.length) return { ok: false, error: info.reason || 'chat ID is not available' };
   if (!ids.length && targets.length) {
     try { store.updateConfig({ telegram: { chatIds: targets } }); } catch {}
   }
@@ -201,14 +201,14 @@ async function sendText(text, config = {}) {
 
 async function sendPhoto(filePath, options = {}) {
   const file = path.resolve(String(filePath || ''));
-  if (!fs.existsSync(file)) return { ok: false, error: `File foto tidak ditemukan: ${file}` };
+  if (!fs.existsSync(file)) return { ok: false, error: `File foto not found: ${file}` };
   const stat = fs.statSync(file);
-  if (!stat.isFile() || stat.size === 0) return { ok: false, error: `File foto kosong: ${file}` };
+  if (!stat.isFile() || stat.size === 0) return { ok: false, error: `Empty photo file: ${file}` };
   const info = await detect({ config: options.config || {}, validate: false, discover: true });
   if (!info.token) return { ok: false, error: info.reason };
   const ids = options.chatId ? [String(options.chatId)] : chatIds((options.config || {}).telegram || {});
   const targets = ids.length ? ids : info.chatIds;
-  if (!targets.length) return { ok: false, error: info.reason || 'chat ID belum ada' };
+  if (!targets.length) return { ok: false, error: info.reason || 'chat ID is not available' };
   if (!ids.length && targets.length) {
     try { store.updateConfig({ telegram: { chatIds: targets } }); } catch {}
   }
@@ -230,7 +230,7 @@ async function sendReport(report, options = {}) {
 }
 
 async function sendTest(config = {}) {
-  return sendText('EXELYN BABU · test report\nAutonomy Telegram channel aktif.', config);
+  return sendText('EXELYN BABU · test report\nAutonomy Telegram channel active.', config);
 }
 
 module.exports = { detect, sendText, sendPhoto, sendReport, sendTest, chatIds, token, request, chunks, gatewayRunning };

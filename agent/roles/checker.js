@@ -17,7 +17,7 @@ async function run(ctx) {
   const codeSection =
     codeBlocks.length > 0 ? codeBlocks.join('\n---\n') : source.slice(0, 1200);
 
-  const prompt = `You are a Code Reviewer. Review the following code briefly.
+  const prompt = `You are a Code Reviewer. review the following code briefly.
 
 TASK: ${original}
 
@@ -50,22 +50,22 @@ SUMMARY: [one sentence]`;
     // Timeout → auto PASS
     return {
       ok: true,
-      output: 'STATUS: PASS\nISSUES: none\nSUMMARY: Auto-passed (timeout).',
+      output: 'status: PASS\nISSUES: none\nSUMMARY: Auto-passed (timeout).',
       role: 'checker',
     };
   }
 
-  if (!output.includes('STATUS:')) {
+  if (!output.includes('status:')) {
     return { ok: true, output: output + '\nSTATUS: PASS', role: 'checker' };
   }
 
-  // FAIL hanya kalau eksplisit ada CRITICAL di issues
+  // FAIL only when CRITICAL is explicitly present in issues
   const isFail = /STATUS:\s*FAIL/i.test(output) && /CRITICAL/i.test(output);
   if (isFail) {
     return {
       ok: false,
       output,
-      error: 'Checker: CRITICAL bug found',
+      error: 'Checker: critical bug found',
       role: 'checker',
     };
   }

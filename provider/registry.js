@@ -39,7 +39,7 @@ const PROVIDERS = [
       tokenField: 'key',
       tokenStyle: 'openrouter',
       scopes: '',
-      keyLabel: 'Exelyn Agent',
+      keyLabel: 'Exelyn agent',
     },
     docs: 'https://openrouter.ai/keys',
   },
@@ -92,7 +92,7 @@ const PROVIDERS = [
     },
     retired: true,
     retiredAt: '2026-07-30',
-    retiredMessage: 'GitHub Models dihentikan 30 Juli 2026. Katalog dan inference API tidak lagi tersedia.',
+    retiredMessage: 'GitHub Models was retired on 30 July 2026. The catalog and inference API are no longer available.',
     docs: 'https://docs.github.com/en/github-models',
   },
   {
@@ -176,7 +176,7 @@ const PROVIDERS = [
   },
   {
     id: 'local',
-    name: 'Local OpenAI-compatible',
+    name: 'local OpenAI-compatible',
     auth: ['none', 'apiKey'],
     keyEnv: 'EXELYN_LOCAL_API_KEY',
     baseUrlEnv: 'EXELYN_LOCAL_BASE_URL',
@@ -191,7 +191,7 @@ const PROVIDERS = [
   },
   {
     id: 'custom',
-    name: 'Custom OpenAI-compatible',
+    name: 'custom OpenAI-compatible',
     auth: ['none', 'apiKey'],
     keyEnv: 'EXELYN_CUSTOM_API_KEY',
     baseUrlEnv: 'EXELYN_CUSTOM_BASE_URL',

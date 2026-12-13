@@ -445,7 +445,7 @@ function save(args = {}) {
   const body = String(args.content || args.body || '').trim();
   if (!name) return { ok: false, error: 'name wajib diisi.' };
   if (!body) return { ok: false, error: 'content wajib diisi.' };
-  if (body.length > MAX_SKILL_CONTENT) return { ok: false, error: `Skill terlalu besar (${body.length} > ${MAX_SKILL_CONTENT}).` };
+  if (body.length > MAX_SKILL_CONTENT) return { ok: false, error: `skill terlalu large (${body.length} > ${MAX_SKILL_CONTENT}).` };
   const slug = slugify(args.slug || name);
   const category = cleanCategory(args.category);
   const existing = exact(slug) || exact(name);
@@ -494,7 +494,7 @@ function save(args = {}) {
 }
 function remove(key) {
   const skill = find(key);
-  if (!skill) return { ok: false, error: `Skill tidak ditemukan: ${key}` };
+  if (!skill) return { ok: false, error: `skill not found: ${key}` };
   if (skill.legacy) {
     try {
       const items = JSON.parse(fs.readFileSync(LEGACY_FILE, 'utf8'));
@@ -565,7 +565,7 @@ function indexText(limit = 30) {
   const hit = indexCache.get(key);
   if (hit && Date.now() - hit.at < 30000) return hit.value;
   const items = list();
-  if (!items.length) return '(belum ada skill)';
+  if (!items.length) return '(none yet skill)';
   const bySlug = new Map(items.map((skill) => [skill.slug, skill]));
   const ordered = [];
   for (const slug of CORE_SKILLS) {
@@ -673,7 +673,7 @@ function recommend(query, limit = 8) {
 
 function recommendText(query, limit = 8, maxDescription = 220) {
   const items = recommend(query, limit);
-  if (!items.length) return '(tidak ada skill yang cocok)';
+  if (!items.length) return '(none skill that cocok)';
   return items.map((skill) => `- ${skill.slug}: ${String(skill.description || skill.name).slice(0, maxDescription)}`).join('\n');
 }
 
@@ -868,10 +868,10 @@ function safeSupportPath(skill, filePath) {
   const normalized = String(filePath || '').replace(/\\/g, '/').replace(/^\/+/, '');
   const parts = normalized.split('/').filter(Boolean);
   if (!parts.length || parts.some((part) => part === '.' || part === '..')) {
-    throw new Error('file_path tidak valid.');
+    throw new Error('file_path invalid.');
   }
   if (!ALLOWED_SUBDIRS.has(parts[0])) {
-    throw new Error('file_path harus di dalam references/, templates/, scripts/, atau assets/.');
+    throw new Error('file_path must inside references/, templates/, scripts/, or assets/.');
   }
   return path.join(path.dirname(skill.file), ...parts);
 }
@@ -884,10 +884,10 @@ function manageOne(op = {}, ctx = {}) {
   const existing = find(name);
   const store = require('./skill_store');
   if (existing && store.isLocked(existing.slug)) {
-    return { ok: false, error: `Skill ${existing.name} terkunci. Buka lock lewat /curator unlock ${existing.slug}.` };
+    return { ok: false, error: `skill ${existing.name} terkunci. Open lock lewat /curator unlock ${existing.slug}.` };
   }
   if (existing && ['patch', 'edit'].includes(action) && ctx.readSkills && !ctx.readSkills.has(existing.slug) && !ctx.forceSkillWrite) {
-    return { ok: false, error: `Read-before-write: panggil skill_view(${existing.slug}) sebelum ${action}.` };
+    return { ok: false, error: `Read-before-write: panggil skill_view(${existing.slug}) before ${action}.` };
   }
   if (existing && ['patch', 'write_file', 'remove_file'].includes(action) && op.file_path && ctx.readFiles && !ctx.forceSkillWrite) {
     const relative = String(op.file_path).replace(/\\/g, '/').replace(/^\/+/, '');
@@ -895,7 +895,7 @@ function manageOne(op = {}, ctx = {}) {
     try { target = safeSupportPath(existing, relative); } catch { target = null; }
     const key = `${existing.slug}:${relative}`;
     if (target && fs.existsSync(target) && !ctx.readFiles.has(key)) {
-      return { ok: false, error: `Read-before-write: panggil skill_view(${existing.slug}, file_path="${relative}") sebelum ${action}.` };
+      return { ok: false, error: `Read-before-write: panggil skill_view(${existing.slug}, file_path="${relative}") before ${action}.` };
     }
   }
   if (action === 'create' || action === 'edit') {
@@ -903,7 +903,7 @@ function manageOne(op = {}, ctx = {}) {
     if (!content) return { ok: false, error: 'content wajib diisi.' };
     const parsed = parseFrontmatter(content);
     const finalName = String(parsed.meta.name || name).trim();
-    if (action === 'edit' && !find(name)) return { ok: false, error: `Skill tidak ditemukan: ${name}` };
+    if (action === 'edit' && !find(name)) return { ok: false, error: `skill not found: ${name}` };
     const result = save({
       ...parsed.meta,
       name: finalName,
@@ -915,7 +915,7 @@ function manageOne(op = {}, ctx = {}) {
       : result;
   }
   const skill = find(name);
-  if (!skill) return { ok: false, error: `Skill tidak ditemukan: ${name}` };
+  if (!skill) return { ok: false, error: `skill not found: ${name}` };
   if (action === 'patch') {
     const content = String(op.content || '').trim();
     if (content) {
@@ -924,11 +924,11 @@ function manageOne(op = {}, ctx = {}) {
       return result.ok ? { ok: true, action, name: skill.name, slug: skill.slug, file: skill.file } : result;
     }
     const oldString = String(op.old_string || '');
-    if (!oldString) return { ok: false, error: 'old_string wajib diisi untuk patch.' };
+    if (!oldString) return { ok: false, error: 'old_string wajib diisi for patch.' };
     const target = op.file_path ? safeSupportPath(skill, op.file_path) : skill.file;
-    if (!fs.existsSync(target)) return { ok: false, error: `File skill tidak ditemukan: ${op.file_path || skill.file}` };
+    if (!fs.existsSync(target)) return { ok: false, error: `File skill not found: ${op.file_path || skill.file}` };
     const before = fs.readFileSync(target, 'utf8');
-    if (!before.includes(oldString)) return { ok: false, error: 'old_string tidak ditemukan.' };
+    if (!before.includes(oldString)) return { ok: false, error: 'old_string not found.' };
     const next = op.replace_all
       ? before.split(oldString).join(String(op.new_string || ''))
       : before.replace(oldString, String(op.new_string || ''));
@@ -945,11 +945,11 @@ function manageOne(op = {}, ctx = {}) {
   }
   if (action === 'remove_file') {
     const target = safeSupportPath(skill, op.file_path);
-    if (!fs.existsSync(target)) return { ok: false, error: `File tidak ditemukan: ${op.file_path}` };
+    if (!fs.existsSync(target)) return { ok: false, error: `File not found: ${op.file_path}` };
     fs.unlinkSync(target);
     return { ok: true, action, name: skill.name, slug: skill.slug, file: target };
   }
-  return { ok: false, error: `Action tidak dikenal: ${action}. Gunakan create, edit, patch, delete, write_file, remove_file.` };
+  return { ok: false, error: `action unknown: ${action}. Use create, edit, patch, delete, write_file, or remove_file.` };
 }
 
 function manage(args = {}, ctx = {}) {
@@ -990,7 +990,7 @@ function manage(args = {}, ctx = {}) {
 
 function recordOutcome(key, outcome = 'view', note = '') {
   const skill = find(key);
-  if (!skill || skill.legacy || !skill.file) return { ok: false, error: `Skill tidak ditemukan: ${key}` };
+  if (!skill || skill.legacy || !skill.file) return { ok: false, error: `skill not found: ${key}` };
   const raw = fs.readFileSync(skill.file, 'utf8');
   const { meta, body } = parseFrontmatter(raw);
   const uses = (Number(meta.uses) || 0) + (outcome === 'view' ? 1 : 0);
@@ -1066,7 +1066,7 @@ function bundle(name) {
 
 function bundleSkills(name) {
   const item = bundle(name);
-  if (!item) return { ok: false, error: `Bundle tidak ditemukan: ${name}` };
+  if (!item) return { ok: false, error: `Bundle not found: ${name}` };
   const loaded = item.skills.map((skillName) => find(skillName)).filter(Boolean);
   return { ok: true, bundle: item, skills: loaded };
 }
@@ -1096,18 +1096,18 @@ function hubSearch(query) {
 
 async function install(input, ctx = {}) {
   const source = String(input || '').trim();
-  if (!source) return { ok: false, error: 'Sumber skill wajib diisi (id katalog, URL, atau path).' };
+  if (!source) return { ok: false, error: 'A skill source is required (catalog id, URL, or path).' };
   const catalog = hubCatalog().find((entry) => entry.id === source || entry.name === source);
   const target = catalog?.url || catalog?.source || source;
   let content;
   let origin = target;
   if (/^https?:\/\//i.test(target)) {
     const page = await require('../tools/fetch_url').fetch(target);
-    if (!page || !page.content) return { ok: false, error: `Gagal mengambil skill dari ${target}` };
+    if (!page || !page.content) return { ok: false, error: `failed mengambil skill from ${target}` };
     content = page.content;
   } else {
     const file = path.isAbsolute(target) ? target : path.resolve(ROOT, target);
-    if (!fs.existsSync(file)) return { ok: false, error: `File skill tidak ditemukan: ${target}` };
+    if (!fs.existsSync(file)) return { ok: false, error: `File skill not found: ${target}` };
     content = fs.readFileSync(file, 'utf8');
     origin = file;
   }
@@ -1134,7 +1134,7 @@ async function install(input, ctx = {}) {
 
 function exportSkill(key) {
   const skill = find(key);
-  if (!skill) return { ok: false, error: `Skill tidak ditemukan: ${key}` };
+  if (!skill) return { ok: false, error: `skill not found: ${key}` };
   return { ok: true, name: skill.name, content: skill.content };
 }
 
@@ -1149,7 +1149,7 @@ function failureLines(observations, steps) {
   return (observations || [])
     .map((item, index) => ({ item, status: observationStatus(item, index, steps) }))
     .filter(({ status }) => status === 'failed')
-    .map(({ item }) => `- \`${item.tool}\` gagal: ${redactSecrets(String(item.result || 'tanpa detail')).replace(/\s+/g, ' ').slice(0, 350)}`);
+    .map(({ item }) => `- \`${item.tool}\` failed: ${redactSecrets(String(item.result || 'no details')).replace(/\s+/g, ' ').slice(0, 350)}`);
 }
 
 function buildAutoBody({ title, observations, steps, project }) {
@@ -1158,36 +1158,36 @@ function buildAutoBody({ title, observations, steps, project }) {
     const status = observationStatus(item, index, steps);
     const args = redactSecrets(JSON.stringify(item.args || {}));
     const result = redactSecrets(String(item.result || '')).replace(/\s+/g, ' ').slice(0, 350);
-    return `${index + 1}. ${status === 'failed' ? 'GAGAL' : 'OK'} \`${item.tool}\` ${args.slice(0, 300)}\n   Hasil: ${result || '(kosong)'}`;
+    return `${index + 1}. ${status === 'failed' ? 'FAILED' : 'OK'} \`${item.tool}\` ${args.slice(0, 300)}\n   result: ${result || '(empty)'}`;
   }).join('\n');
   return `# ${title}
 
 Use when the user asks for a task similar to: **${title}**. Load this skill before acting.
 
 ## When to Use
-- Task mengandung pola, file, command, atau tujuan yang sama dengan: ${title}
-- Workflow ini butuh lebih dari satu tool atau verifikasi nyata
+- The task contains the same pattern, files, commands, or goal as: ${title}
+- This workflow needs more than one tool or real verification
 
 ## Procedure
-${procedure || '(belum ada observasi)'}
+${procedure || '(no observations yet)'}
 
 ## Verification
-- Cek hasil tool sebelum menjawab.
-- Jangan mengarang hasil yang tidak ada di observasi.
-- Kalau tool gagal, baca error dan coba argumen atau pendekatan lain.
-- Pastikan output akhir sudah diverifikasi, bukan hanya rencana.
+- Check tool results before answering.
+- Do not invent results that are not in the observations.
+- If a tool fails, read the error and try another argument or approach.
+- Make sure the final output is verified, not just a plan.
 
 ## Pitfalls
-${failures.length ? failures.join('\n') : '- Tidak ada kegagalan tercatat pada run ini.'}
+${failures.length ? failures.join('\n') : '- No failures recorded in this run.'}
 
 ## Notes
-Dibuat otomatis oleh Exelyn Babu dari task yang berhasil${project?.name ? ` di project ${project.name}` : ''}. Perbarui skill ini dengan \`skill_manage(action='patch')\` saat menemukan langkah, command, atau pitfall baru.
+Created automatically by Exelyn Babu from a successful task${project?.name ? ` in project ${project.name}` : ''}. Update this skill with \`skill_manage(action='patch')\` when you find new steps, commands, or pitfalls.
 `;
 }
 
 function autoCreate({ input, output, observations, steps, project, enabled = true } = {}) {
   if (!enabled) return { created: false, reason: 'disabled' };
-  if (!Array.isArray(observations) || observations.length < 2) return { created: false, reason: 'butuh minimal 2 tool call' };
+  if (!Array.isArray(observations) || observations.length < 2) return { created: false, reason: 'needs at least 2 tool calls' };
   if (!output || String(output).trim().length < 40) return { created: false, reason: 'output terlalu pendek' };
   const title = redactSecrets(String(input || '')).replace(/\s+/g, ' ').trim().slice(0, 80);
   if (title.length < 8) return { created: false, reason: 'task terlalu pendek' };

@@ -37,7 +37,7 @@ function scheduleFlush() {
 }
 
 function append(sessionId, event) {
-  if (!safeId(sessionId)) throw new Error('Session id tidak valid.');
+  if (!safeId(sessionId)) throw new Error('session id invalid.');
   const file = path.join(DIR, `${sessionId}.jsonl`);
   const line = `${JSON.stringify({ ts: Date.now(), ...event })}\n`;
   pending.set(file, `${pending.get(file) || ''}${line}`);

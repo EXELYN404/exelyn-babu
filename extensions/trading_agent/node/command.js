@@ -11,7 +11,7 @@ function usage() {
     '  /trading mode analysis',
     '  /trading mode live confirm',
     '',
-    'Live membutuhkan konfirmasi eksplisit dan MT5_ALLOW_LIVE_EXECUTION=true.',
+    'Live mode requires explicit confirmation and MT5_ALLOW_LIVE_EXECUTION=true.',
   ].join('\n');
 }
 
@@ -48,7 +48,7 @@ async function handle(text, ctx = {}) {
     const stopped = ctx.chatId == null ? mode.stopApi() : { stopped: false };
     return {
       ok: true,
-      message: `Trading Agent OFF. Toolset, skill, dan prompt MT5 dilepas dari konteks.${stopped.stopped ? ' API lokal dihentikan.' : ''}`,
+      message: `Trading Agent OFF. Toolset, skill, and MT5 prompt were removed from context.${stopped.stopped ? ' Local API stopped.' : ''}`,
       status: mode.status(ctx),
       api: stopped,
     };
@@ -56,24 +56,24 @@ async function handle(text, ctx = {}) {
   if (action === 'setup') {
     return {
       ok: true,
-      message: 'Setup interaktif tersedia di TUI dengan /trading setup, atau dari terminal dengan exelyn-babu --setup-trading. Pilih Trading AI atau Trading Local saat wizard berjalan.',
+      message: 'Interactive setup is available in the TUI with /trading setup, or from the terminal with exelyn-babu --setup-trading. Choose Trading AI or Trading Local in the wizard.',
       status: mode.status(ctx),
     };
   }
   if (action === 'mode') {
     const requested = String(parts[1] || '').toLowerCase();
     if (requested === 'live' && !mode.isEnabled(ctx)) {
-      return { ok: false, message: 'Aktifkan Mode Trading dulu dengan /trading on.', status: mode.status(ctx) };
+      return { ok: false, message: 'Enable Trading Mode first with /trading on.', status: mode.status(ctx) };
     }
     const result = mode.setExecutionMode(requested, { confirm: String(parts[2] || '').toLowerCase() === 'confirm' });
     if (!result.ok) return { ok: false, message: result.error, status: mode.status(ctx), requiresConfirmation: result.requiresConfirmation };
     return {
       ok: true,
-      message: `Execution mode: ${result.executionMode}.${result.executionMode === 'LIVE_EXECUTION' ? ' Order live dapat dieksekusi hanya jika seluruh guardrail lulus.' : ' Hanya analisis; eksekusi diblokir.'}`,
+      message: `Execution mode: ${result.executionMode}.${result.executionMode === 'LIVE_EXECUTION' ? ' Live orders can execute only when every guardrail passes.' : ' Analysis only; execution is blocked.'}`,
       status: mode.status(ctx),
     };
   }
-  return { ok: false, message: `Perintah trading tidak dikenal.\n${usage()}`, status: mode.status(ctx) };
+  return { ok: false, message: `Unknown trading command.\n${usage()}`, status: mode.status(ctx) };
 }
 
 module.exports = { handle, formatStatus, usage };

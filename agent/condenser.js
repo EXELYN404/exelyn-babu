@@ -61,7 +61,7 @@ function pruneToolOutputs(messages) {
     if (content.length <= maxChars) continue;
     next[index] = {
       ...message,
-      content: `${content.slice(0, maxChars)}\n… output lama dipangkas (${content.length - maxChars} karakter). Baca ulang file jika detail ini masih dibutuhkan.`,
+      content: `${content.slice(0, maxChars)}\n… output old dipangkas (${content.length - maxChars} karakter). Read repeat file if detail this still needed.`,
       pruned: true,
     };
     saved += content.length - maxChars;
@@ -100,15 +100,15 @@ function deterministicSummary(dropped, maxChars) {
     lines.push(`- ${role}: ${text.slice(0, 360)}`);
     if (lines.join('\n').length >= maxChars) break;
   }
-  const body = lines.join('\n') || '(tidak ada isi yang bisa diringkas)';
+  const body = lines.join('\n') || '(no content to condense)';
   return [
-    '[KONDENSASI KONTEKS — REFERENSI SAJA]',
-    'Pesan lama di bawah ini sudah diringkas. Jangan mengulang pekerjaan yang sudah selesai.',
-    'Gunakan ringkasan ini sebagai latar belakang; hasil tool terbaru tetap menjadi bukti utama.',
+    '[CONTEXT CONDENSATION — REFERENCE ONLY]',
+    'Older messages below have already been condensed. Do not repeat completed work.',
+    'Use this summary as background; the latest tool result remains the primary evidence.',
     '',
     body,
     '',
-    '[AKHIR KONDENSASI]',
+    '[END CONDENSATION]',
   ].join('\n').slice(0, maxChars);
 }
 
@@ -124,18 +124,18 @@ async function llmSummary(dropped, ctx, cfg) {
   const chars = dropped.reduce((sum, message) => sum + messageChars(message), 0);
   if (chars < cfg.llmMinChars) return '';
   const taskFrame = ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : '';
-  const thinking = ctx.thinkingBlock ? `RENCANA DAN BUKTI (jangan diubah):\n${String(ctx.thinkingBlock).slice(0, 5000)}\n\n` : '';
-  const prompt = `Ringkas percakapan agent berikut agar sesi bisa dilanjutkan tanpa membaca ulang semua pesan lama.\n\n${taskFrame ? `TASK FRAME (jangan diubah):\n${taskFrame}\n\n` : ''}${thinking}Pertahankan:
-- tujuan dan permintaan user yang masih aktif
-- keputusan, batasan, dan preferensi user
-- file yang dibuat/diubah dan path penting
-- perintah yang sudah dijalankan, hasil verifikasi, error yang belum selesai
-- pekerjaan yang sudah selesai (supaya tidak diulang) dan langkah berikutnya
+  const thinking = ctx.thinkingBlock ? `PLAN AND EVIDENCE (do not change):\n${String(ctx.thinkingBlock).slice(0, 5000)}\n\n` : '';
+  const prompt = `Summarize the following agent conversation so the session can continue without re-reading every old message.\n\n${taskFrame ? `TASK FRAME (do not change):\n${taskFrame}\n\n` : ''}${thinking}Keep:
+- active user goals and requests
+- user decisions, constraints, and preferences
+- created/modified files and important paths
+- commands already run, verification results, and unresolved errors
+- completed work (so it is not repeated) and next steps
 
-Buang: narasi proses, pujian, pengulangan, dan detail yang tidak lagi relevan.
-Jangan mengarang hasil. Jangan menyalin secret. Tulis ringkasan padat dalam bahasa yang sama dengan percakapan.
+Drop: process narration, praise, repetition, and details that are no longer relevant.
+Do not invent results. Do not copy secrets. Write a compact summary in the same language as the conversation.
 
-PERCAKAPAN LAMA:
+OLD CONVERSATION:
 ${digestForSummary(dropped)}`;
   let timer;
   try {
@@ -146,7 +146,7 @@ ${digestForSummary(dropped)}`;
     });
     const raw = await Promise.race([
       provider.call(prompt, {
-        systemPrompt: 'Kamu adalah kondenser konteks yang faktual dan ringkas. Balas teks ringkasan saja.',
+        systemPrompt: 'You are a factual and concise context condenser. Reply with summary text only.',
         role: 'condenser',
         model: process.env.EXELYN_CONDENSER_MODEL || undefined,
         maxTokens: 900,
@@ -213,7 +213,7 @@ async function condense(messages, ctx = {}) {
   const thinking = ctx.thinkingBlock ? String(ctx.thinkingBlock).slice(0, 5000) : '';
   const summaryMessage = {
     role: 'system',
-    content: `${summary}${taskFrame ? `\n\n${taskFrame}` : ''}${thinking ? `\n\n${thinking}` : ''}\n\n[KONDENSASI${ctx.boundary ? ' BATAS TASK' : ''} ${parts.dropped.length} pesan lama; ${chars} karakter -> ${summary.length} karakter]`,
+    content: `${summary}${taskFrame ? `\n\n${taskFrame}` : ''}${thinking ? `\n\n${thinking}` : ''}\n\n[CONDENSATION${ctx.boundary ? ' TASK BOUNDARY' : ''} ${parts.dropped.length} old messages; ${chars} chars -> ${summary.length} chars]`,
     condensed: true,
   };
   const next = [parts.system, summaryMessage, ...parts.prefix, ...parts.tail].filter(Boolean);

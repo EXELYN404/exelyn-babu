@@ -1,7 +1,7 @@
 'use strict';
 
 function getRoles(ctx) {
-  // Kalau ada kode/file yang dikasih → full pipeline
+  // If code or a file is provided → full pipeline
   const hasCode =
     ctx &&
     (ctx.input.includes('```') ||
@@ -12,7 +12,7 @@ function getRoles(ctx) {
 
   if (hasCode) return ['researcher', 'builder'];
 
-  // Kalau cuma error message tanpa kode → chatter jelasin solusinya
+  // If it is only an error message with no code → chatter explains the fix
   return ['chatter'];
 }
 

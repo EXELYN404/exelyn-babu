@@ -15,7 +15,7 @@ const MUST_BROWSE = [
   /\b(apa\s+aja|apa\s+saja|list|daftar)\s+.{5,}/i,
 ];
 
-// Skip browse — pasti tidak perlu
+// Skip browse — clearly not needed
 const SKIP_BROWSE = [
   /^.{0,12}$/, // terlalu pendek
   /^(halo|hai|hi|hey|yo|oi|test|tes|ping|coba|iya|ya|nah|ok|oke|sip|makasih|thanks|mantap|keren|bye|dadah)\s*[!?.]?\s*$/i,
@@ -35,20 +35,9 @@ function shouldBrowse(input) {
 
 // Noise words
 const NOISE = [
-  'cariin',
-  'cari',
   'search',
+  'browse',
   'browsing',
-  'dong',
-  'deh',
-  'bro',
-  'bang',
-  'gan',
-  'gue',
-  'gw',
-  'aku',
-  'saya',
-  'tolong',
   'please',
   'lu',
   'lo',
@@ -68,25 +57,6 @@ const NOISE = [
   'trus',
   'terus',
   'sebenernya',
-  'beneran',
-  'emangnya',
-  'nih',
-  'sih',
-  'lah',
-  'kah',
-  'nah',
-  'jadi',
-  'kan',
-  'udah',
-  'sudah',
-  'belum',
-  'masih',
-  'emang',
-  'sekarang',
-  'tadi',
-  'tolong',
-  'mohon',
-  'berita',
   'info',
   'informasi',
   'soal',
@@ -101,7 +71,7 @@ function extractKeywords(text) {
   return q.replace(/\s+/g, ' ').trim();
 }
 
-// Domain map untuk follow-up context
+// Domain map for follow-up context
 const DOMAIN_MAP = [
   { re: /openclaw/i, kw: 'openclaw ai agent' },
   { re: /hermes\s+agent/i, kw: 'hermes agent ai framework' },
@@ -163,9 +133,9 @@ async function smartSearch(input, history = '') {
   if (!shouldBrowse(input)) return { needed: false, data: null };
 
   const query = generateQuery(input, history);
-  if (!query) return { needed: true, data: null, reason: 'query tidak valid' };
+  if (!query) return { needed: true, data: null, reason: 'query invalid' };
 
-  console.log(`[search] Query: "${query}"`);
+  console.log(`[search] query: "${query}"`);
 
   let results;
   try {

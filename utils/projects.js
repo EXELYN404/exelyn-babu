@@ -94,7 +94,7 @@ function primary(project = active()) {
 
 function use(id) {
   const project = get(id);
-  if (!project) return { ok: false, error: `Project tidak ditemukan: ${id}` };
+  if (!project) return { ok: false, error: `Project not found: ${id}` };
   const store = readStore();
   store.active = project.id;
   writeStore(store);
@@ -103,7 +103,7 @@ function use(id) {
 
 function create(args = {}) {
   const name = String(args.name || '').trim();
-  if (!name) return { ok: false, error: 'Nama project wajib diisi.' };
+  if (!name) return { ok: false, error: 'name project wajib diisi.' };
   const store = ensureDefault();
   let id = slugify(args.id || name);
   let suffix = 2;
@@ -130,11 +130,11 @@ function create(args = {}) {
 function addFolder(projectId, name, folderPath) {
   const store = ensureDefault();
   const project = store.projects.find((item) => item.id === (projectId || store.active));
-  if (!project) return { ok: false, error: `Project tidak ditemukan: ${projectId}` };
+  if (!project) return { ok: false, error: `Project not found: ${projectId}` };
   const folderName = String(name || '').trim();
-  if (!folderName) return { ok: false, error: 'Nama folder wajib diisi.' };
+  if (!folderName) return { ok: false, error: 'name folder wajib diisi.' };
   if (project.folders.some((folder) => folder.name === folderName)) {
-    return { ok: false, error: `Folder "${folderName}" sudah ada di project ini.` };
+    return { ok: false, error: `folder "${folderName}" already exists in project this.` };
   }
   const folder = normalizeFolder({ name: folderName, path: folderPath });
   project.folders.push(folder);
@@ -146,11 +146,11 @@ function addFolder(projectId, name, folderPath) {
 function removeFolder(projectId, name) {
   const store = ensureDefault();
   const project = store.projects.find((item) => item.id === (projectId || store.active));
-  if (!project) return { ok: false, error: `Project tidak ditemukan: ${projectId}` };
-  if (project.folders.length <= 1) return { ok: false, error: 'Project harus punya minimal satu folder.' };
+  if (!project) return { ok: false, error: `Project not found: ${projectId}` };
+  if (project.folders.length <= 1) return { ok: false, error: 'Project must have at least one folder.' };
   const before = project.folders.length;
   project.folders = project.folders.filter((folder) => folder.name !== String(name || '').trim());
-  if (project.folders.length === before) return { ok: false, error: `Folder tidak ditemukan: ${name}` };
+  if (project.folders.length === before) return { ok: false, error: `folder not found: ${name}` };
   project.updatedAt = now();
   writeStore(store);
   return { ok: true, project };
@@ -159,7 +159,7 @@ function removeFolder(projectId, name) {
 function update(id, updates = {}) {
   const store = ensureDefault();
   const project = store.projects.find((item) => item.id === id);
-  if (!project) return { ok: false, error: `Project tidak ditemukan: ${id}` };
+  if (!project) return { ok: false, error: `Project not found: ${id}` };
   if (updates.name) project.name = String(updates.name).trim();
   if (updates.description != null) project.description = String(updates.description).trim();
   project.updatedAt = now();
@@ -170,8 +170,8 @@ function update(id, updates = {}) {
 function remove(id) {
   const store = ensureDefault();
   const project = store.projects.find((item) => item.id === id);
-  if (!project) return { ok: false, error: `Project tidak ditemukan: ${id}` };
-  if (store.projects.length <= 1) return { ok: false, error: 'Tidak bisa menghapus project terakhir.' };
+  if (!project) return { ok: false, error: `Project not found: ${id}` };
+  if (store.projects.length <= 1) return { ok: false, error: 'Cannot menghapus project terakhir.' };
   store.projects = store.projects.filter((item) => item.id !== id);
   if (store.active === id) store.active = store.projects[0].id;
   writeStore(store);
@@ -189,23 +189,23 @@ function resolvePath(input, project = active()) {
   let target;
   if (raw.startsWith('@')) {
     const match = raw.match(/^@([^/]+)(?:\/(.*))?$/);
-    if (!match) throw new Error(`Path project tidak valid: ${raw}`);
+    if (!match) throw new Error(`path project invalid: ${raw}`);
     const folder = findFolder(project, match[1]);
-    if (!folder) throw new Error(`Folder project tidak ditemukan: @${match[1]}`);
+    if (!folder) throw new Error(`folder project not found: @${match[1]}`);
     target = path.resolve(folder.path, match[2] || '.');
     if (target !== folder.path && !target.startsWith(folder.path + path.sep)) {
-      throw new Error(`Path keluar dari folder project: ${raw}`);
+      throw new Error(`path keluar from folder project: ${raw}`);
     }
     return target;
   }
   if (path.isAbsolute(raw)) {
     const allowed = (project?.folders || []).some((folder) => raw === folder.path || raw.startsWith(folder.path + path.sep));
-    if (!allowed) throw new Error(`Path di luar project: ${raw}`);
+    if (!allowed) throw new Error(`path outside project: ${raw}`);
     return path.resolve(raw);
   }
   target = path.resolve(root, raw);
   if (target !== root && !target.startsWith(root + path.sep)) {
-    throw new Error(`Path di luar workspace: ${raw}`);
+    throw new Error(`path outside workspace: ${raw}`);
   }
   return target;
 }

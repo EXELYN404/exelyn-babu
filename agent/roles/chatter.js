@@ -31,7 +31,7 @@ function ragContext(input) {
   try {
     const rag = require('../../tools/rag');
     const chunks = rag.retrieve(input, 3);
-    return chunks.length ? `INFO DARI DOKUMEN USER:\n${rag.formatContext(chunks)}\n` : '';
+    return chunks.length ? `info from document USER:\n${rag.formatContext(chunks)}\n` : '';
   } catch {
     return '';
   }
@@ -80,11 +80,11 @@ Reply as Exelyn Babu (Exelyn Agent). Answer directly and naturally, without a gr
     }
     const text = stripSystemPromptLeak(redactSecrets(String(output || ''))).trim();
     if (!text) {
-      return { ok: false, role: 'chatter', error: 'Model tidak mengembalikan jawaban.' };
+      return { ok: false, role: 'chatter', error: 'model returned no answer.' };
     }
     return { ok: true, role: 'chatter', output: text };
   } catch (err) {
-    return { ok: false, role: 'chatter', error: `Provider error: ${redactSecrets(err.message)}` };
+    return { ok: false, role: 'chatter', error: `provider error: ${redactSecrets(err.message)}` };
   }
 }
 

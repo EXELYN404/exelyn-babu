@@ -30,7 +30,7 @@ async function read(filePath) {
   return fs.readFileSync(filePath, 'utf8');
 }
 
-// Tmp dir yang valid di Termux
+// Valid temp dir on Termux
 const TMP_DIR = os.tmpdir();
 
 module.exports = { write, append, read, TMP_DIR };

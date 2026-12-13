@@ -100,7 +100,7 @@ function renderHeader(state, width, compact) {
     ' ' +
     (state.mode === 'crew' ? c.chip('Chat') : c.chipActive('Chat')) +
     '   ' +
-    c.muted(truncateAnsi(status.sessionTitle || 'sesi baru', 34));
+    c.muted(truncateAnsi(status.sessionTitle || 'sesi new', 34));
   const right2 = `${c.faint('memory')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('/')} ${c.text(String(status.memory?.long ?? 0))} ${c.faint('/')} ${c.text(String(status.memory?.skills ?? 0))}   ${c.faint('msgs')} ${c.text(String(status.sessionMessages ?? 0))}`;
   return [lineWithBg(compose(left, right, width), width, palette.surface), lineWithBg(compose(tabs, right2, width), width, palette.surfaceAlt)];
 }
@@ -112,8 +112,8 @@ function renderSidebar(state, width, height) {
   const blank = () => add('');
 
   add(sectionTitle('Sesi'));
-  add(c.muted(truncateAnsi(status.sessionTitle || 'sesi baru', width - 2)));
-  add(c.faint(`${status.sessionMessages || 0} pesan ${glyphs.dot} ${formatRelative(state.session?.updatedAt)}`));
+  add(c.muted(truncateAnsi(status.sessionTitle || 'sesi new', width - 2)));
+  add(c.faint(`${status.sessionMessages || 0} messages ${glyphs.dot} ${formatRelative(state.session?.updatedAt)}`));
   blank();
   add(sectionTitle('Mode'));
   add(state.mode === 'crew' ? c.brandAlt(`${glyphs.crew} Crew · multi-agent`) : c.brand(`${glyphs.brand} Chat · single agent`));
@@ -125,7 +125,7 @@ function renderSidebar(state, width, height) {
   }
   blank();
   add(sectionTitle('Status'));
-  add(`${c.faint('provider')} ${c.muted(status.provider || 'n/a')} ${status.providerConnected ? c.success('terhubung') : status.providerHasKey ? c.warn('belum dites') : c.error('belum ada key')}`);
+  add(`${c.faint('provider')} ${c.muted(status.provider || 'n/a')} ${status.providerConnected ? c.success('connected') : status.providerHasKey ? c.warn('saved, not tested') : c.error('no key')}`);
   add(`${c.faint('model')} ${c.muted(ellipsizeMiddle(status.model || 'default', Math.max(8, width - 7)))}`);
   if (status.context) add(`${c.faint('context')} ${c.text(`${status.context.percent}%`)} ${c.faint(status.context.label || '')}`);
   if ((status.todos || []).length) {
@@ -135,16 +135,16 @@ function renderSidebar(state, width, height) {
   add(`${c.faint('memory')} ${c.text(`${status.memory?.short ?? 0} / ${status.memory?.long ?? 0} / ${status.memory?.skills ?? 0}`)}`);
   add(`${c.faint('tools')} ${c.text(String(status.toolCount ?? 0))}`);
   const approval = status.approvalMode || (status.autoApprove ? 'auto' : 'manual');
-  add(`${c.faint('approval')} ${approval === 'full' ? c.error('akses penuh') : approval === 'auto' ? c.warn('otomatis') : c.text('manual')}`);
-  add(`${c.faint('plan')} ${status.planMode ? c.warn('aktif') : c.faint('off')}`);
+  add(`${c.faint('approval')} ${approval === 'full' ? c.error('full access') : approval === 'auto' ? c.warn('auto') : c.text('manual')}`);
+  add(`${c.faint('plan')} ${status.planMode ? c.warn('on') : c.faint('off')}`);
   if (status.offline) add(`${c.faint('mode')} ${c.warn('offline · ollama')}`);
-  if (status.queueCount) add(`${c.faint('queue')} ${c.text(String(status.queueCount))} ${c.faint('pesan')}`);
+  if (status.queueCount) add(`${c.faint('queue')} ${c.text(String(status.queueCount))} ${c.faint('messages')}`);
   if (status.usage?.estimatedTokens) {
     const cost = Number(status.usage.estimatedCost || 0);
     add(`${c.faint('usage')} ${c.text(String(status.usage.estimatedTokens))} tok${cost ? ` ${c.faint('·')} $${cost.toFixed(4)}` : ''}`);
   }
   add(`${c.faint('plugins')} ${c.text(String(status.pluginCount ?? 0))} ${c.faint('· termux')} ${c.text(String(status.termuxCount ?? 0))}`);
-  add(`${c.faint('daemon')} ${status.daemon ? c.success('aktif') : c.faint('mati')}`);
+  add(`${c.faint('daemon')} ${status.daemon ? c.success('on') : c.faint('off')}`);
   if (status.attached) add(`${c.faint('attach')} ${c.info(truncateAnsi(status.attached, Math.max(8, width - 8)))}`);
   blank();
   add(sectionTitle('Shortcut'));
@@ -373,7 +373,7 @@ function renderThinking(message, width, state) {
   const inner = TuiRenderer.blockInnerWidth(width);
   const body = content
     ? renderMarkdown(content, Math.max(1, inner)).map((line) => c.muted(stripAnsi(line)))
-    : [c.faint(message.streaming ? 'menyusun langkah…' : '(tidak ada ringkasan)')];
+    : [c.faint(message.streaming ? 'planning steps…' : '(no summary)')];
   if (body.length) body.unshift('');
   return TuiRenderer.renderBlock({
     width,
@@ -387,7 +387,7 @@ function renderThinking(message, width, state) {
   });
 }
 
-function approvalBadge(status, pending = 'menunggu persetujuan', approved = 'diterapkan', denied = 'ditolak') {
+function approvalBadge(status, pending = 'waiting for approval', approved = 'applied', denied = 'rejected') {
   if (status === 'pending') return c.warn(`${glyphs.dot} ${pending}`);
   if (status === 'denied') return c.error(`${glyphs.fail} ${denied}`);
   return c.success(`${glyphs.ok} ${approved}`);
@@ -428,8 +428,8 @@ function renderDiffCard(message) {
     }
     lines.push('');
   }
-  if (hidden) lines.push(c.faint(`… ${hidden} baris diff disembunyikan`));
-  if (status === 'pending') lines.push(c.faint('pilih hunk di popup · Enter terapkan · r tolak'));
+  if (hidden) lines.push(c.faint(`… ${hidden} diff lines hidden`));
+  if (status === 'pending') lines.push(c.faint('select hunks in the popup · Enter apply · r reject'));
   return lines;
 }
 
@@ -439,22 +439,22 @@ function renderPlanReviewCard(message) {
   const steps = Array.isArray(message.steps) ? message.steps : [];
   const shown = steps.slice(0, 80);
   const lines = [
-    `${approvalBadge(status, 'menunggu persetujuan', 'disetujui', 'ditolak')} ${c.faint(`${steps.length} langkah`)}`,
+    `${approvalBadge(status, 'waiting for approval', 'approved', 'rejected')} ${c.faint(`${steps.length} steps`)}`,
     '',
     ...shown.map((step, index) => `${c.brand(String(index + 1).padStart(2, '0'))} ${c.text(clipRenderLine(step))}`),
   ];
-  if (steps.length > shown.length) lines.push(c.faint(`… ${steps.length - shown.length} langkah lagi`));
-  lines.push('', c.faint(status === 'pending' ? 'setujui di popup · a build · r tolak' : status === 'approved' ? 'disetujui · build dimulai' : 'rencana ditolak'));
+  if (steps.length > shown.length) lines.push(c.faint(`… ${steps.length - shown.length} more steps`));
+  lines.push('', c.faint(status === 'pending' ? 'approve in popup · a build · r reject' : status === 'approved' ? 'approved · build dimulai' : 'rencana rejected'));
   return lines;
 }
 
 function renderApprovalCard(message) {
   const approval = message.approval || {};
   const status = approval.status || 'approved';
-  const lines = [`${approvalBadge(status, 'menunggu izin', 'diizinkan', 'ditolak')} ${c.faint(message.risk || 'write')}`];
+  const lines = [`${approvalBadge(status, 'waiting for permission', 'allowed', 'rejected')} ${c.faint(message.risk || 'write')}`];
   if (message.content) lines.push(c.faint(clipRenderLine(message.content)));
   if (message.description) lines.push(c.muted(clipRenderLine(message.description)));
-  if (status === 'pending') lines.push(c.faint(message.risk === 'outside' ? 'pilih di popup · y izinkan · n tolak' : 'pilih di popup · y izinkan · a selalu · n tolak'));
+  if (status === 'pending') lines.push(c.faint(message.risk === 'outside' ? 'select in the popup · y allow · n reject' : 'select in the popup · y allow · a always · n reject'));
   return lines;
 }
 
@@ -479,7 +479,7 @@ function clipRenderLine(value, limit = MAX_CARD_LINE_CHARS) {
 function boundedLines(lines, limit = MAX_CARD_LINES, label = 'baris') {
   const list = Array.isArray(lines) ? lines : [];
   if (list.length <= limit) return list;
-  return [...list.slice(0, limit), c.faint(`… ${list.length - limit} ${label} lagi`)];
+  return [...list.slice(0, limit), c.faint(`… ${list.length - limit} more ${label}`)];
 }
 
 function boundedRenderText(value, streaming) {
@@ -493,7 +493,7 @@ function boundedRenderText(value, streaming) {
     if (firstNewline >= 0) tail = tail.slice(firstNewline + 1);
     const fences = (tail.match(/^\s*```/gm) || []).length;
     if (fences % 2 === 1) tail = `\`\`\`\n${tail}`;
-    return `… (${text.length - limit} karakter awal disembunyikan)\n${tail}`;
+    return `… (${text.length - limit} initial characters hidden)\n${tail}`;
   }
   return `${text.slice(0, half)}\n… (${text.length - limit} karakter dipotong)\n${text.slice(-half)}`;
 }
@@ -588,7 +588,7 @@ function renderMessage(message, width, state) {
   } else if (message.role === 'blocked') {
     accent = TuiRenderer.colors.noticeAccent;
     bg = TuiRenderer.colors.notice;
-    label = c.warn(`${glyphs.warn || '!'} TASK BELUM SELESAI`);
+    label = c.warn(`${glyphs.warn || '!'} TASK not yet completed`);
     meta = time ? c.faint(time) : '';
   } else if (message.role === 'plan') {
     accent = palette.brandAlt;
@@ -702,15 +702,15 @@ function renderWelcome(state, width) {
     lines.push(`  ${c.faint('project')} ${c.text(status.project.id)} ${c.faint('·')} ${c.text(String(status.project.folders?.length || 0))} ${c.muted('folder')}`);
   }
   lines.push(
-    `  ${c.faint('agent')} ${c.success('siap')} ${c.faint('·')} ${c.text(String(tools))} ${c.muted('tools')} ${c.faint('·')} ${c.text(String(status.context?.percent ?? 0) + '%')} ${c.muted('context')} ${c.faint('·')} ${status.approvalMode === 'full' ? c.error('akses penuh') : status.autoApprove ? c.warn('otomatis') : c.muted('persetujuan manual')}`
+    `  ${c.faint('agent')} ${c.success('ready')} ${c.faint('·')} ${c.text(String(tools))} ${c.muted('tools')} ${c.faint('·')} ${c.text(String(status.context?.percent ?? 0) + '%')} ${c.muted('context')} ${c.faint('·')} ${status.approvalMode === 'full' ? c.error('full access') : status.autoApprove ? c.warn('auto') : c.muted('manual approval')}`
   );
   lines.push('');
   lines.push(
     chipLine(
       [
-        { name: '/plan', label: 'rencana dulu' },
+        { name: '/plan', label: 'plan first' },
         { name: '/todos', label: 'todo agent' },
-        { name: '/help', label: 'semua perintah' },
+        { name: '/help', label: 'all commands' },
         { name: '/settings', label: 'provider & model' },
       ],
       width
@@ -789,7 +789,7 @@ function renderInput(state, width) {
   const text = state.input?.text || '';
   const cursorIndex = state.input?.cursor ?? text.length;
   const layout = layoutInput(text, cursorIndex, innerWidth);
-  const placeholder = busy ? 'Exelyn sedang bekerja…' : state.mode === 'crew' ? 'Tulis task buat tim crew…' : 'Tulis pesan…';
+  const placeholder = busy ? 'Exelyn is working…' : state.mode === 'crew' ? 'Write a task for the crew…' : 'Write a message…';
   const content = [];
 
   for (let i = 0; i < layout.lines.length; i++) {
@@ -867,25 +867,25 @@ function overlayBox(state, width, height) {
     content.push(`${c.user(glyphs.user)} ${c.strong(overlay.query || '')}`);
     content.push('');
     const items = overlay.items || [];
-    if (items.length === 0) content.push(c.faint('  tidak ada perintah yang cocok'));
+    if (items.length === 0) content.push(c.faint('  no matching commands'));
     items.slice(0, MAX_OVERLAY_LINES).forEach((item, index) => {
       const selected = index === overlay.index;
       const label = selected ? `${c.inverseText(` ${item.name} `)}` : ` ${c.brand(item.name)} `;
       const description = truncateAnsi(item.description || '', Math.max(1, innerWidth - visibleWidth(item.name) - 3));
       content.push(`${selected ? c.brand('▸') : ' '} ${label} ${c.muted(description)}`);
     });
-    if (items.length > MAX_OVERLAY_LINES) content.push(c.faint(`… ${items.length - MAX_OVERLAY_LINES} item lagi`));
+    if (items.length > MAX_OVERLAY_LINES) content.push(c.faint(`… ${items.length - MAX_OVERLAY_LINES} more items`));
   } else if (overlay.type === 'model-picker') {
     const items = overlay.items || [];
     const query = String(overlay.query || '').trim().toLowerCase();
     const filtered = query
       ? items.filter((item) => `${item.label || ''} ${item.provider || ''} ${item.description || ''}`.toLowerCase().includes(query))
       : items;
-    content.push(`${c.faint('search')} ${overlay.searchMode ? c.text(overlay.query || '') : c.faint('tekan / untuk mencari')}`);
+    content.push(`${c.faint('search')} ${overlay.searchMode ? c.text(overlay.query || '') : c.faint('press / to search')}`);
     content.push('');
     const pushModel = (item, index) => {
       const selected = index === overlay.index;
-      const badge = item.free ? c.success('GRATIS') : c.warn('PAID');
+      const badge = item.free ? c.success('FREE') : c.warn('PAID');
       const label = selected ? c.inverseText(` ${item.label} `) : c.text(item.label);
       const description = item.description
         ? c.muted(`  ${truncateAnsi(item.description, Math.max(1, innerWidth - visibleWidth(item.label) - 8))}`)
@@ -896,14 +896,14 @@ function overlayBox(state, width, height) {
     const free = filtered.filter((item) => item.free);
     const paid = filtered.filter((item) => !item.free);
     if (free.length) {
-      content.push(c.success('FREE MODELS (GRATIS)'));
+      content.push(c.success('FREE MODELS'));
       filtered.forEach((item, index) => { if (item.free) pushModel(item, index); });
     }
     if (paid.length) {
       content.push(c.warn('PAID MODELS (BERBAYAR)'));
       filtered.forEach((item, index) => { if (!item.free) pushModel(item, index); });
     }
-    if (!filtered.length) content.push(c.faint('  tidak ada model yang cocok'));
+    if (!filtered.length) content.push(c.faint('  no matching models'));
   } else if (overlay.body) {
     const body = Array.isArray(overlay.body) ? overlay.body : [];
     let index = 0;
@@ -912,10 +912,10 @@ function overlayBox(state, width, height) {
       if (visibleWidth(line) <= innerWidth) content.push(line);
       else content.push(...wrapStyledLine(line, innerWidth).slice(0, MAX_OVERLAY_LINES - content.length));
     }
-    if (index < body.length) content.push(c.faint(`… ${body.length - index} baris lagi`));
+    if (index < body.length) content.push(c.faint(`… ${body.length - index} more lines`));
   } else if (overlay.items) {
     const items = overlay.items;
-    if (!items.length) content.push(c.faint('  tidak ada pilihan'));
+    if (!items.length) content.push(c.faint('  no options'));
     items.slice(0, MAX_OVERLAY_LINES).forEach((item, index) => {
       const selected = index === overlay.index;
       const marker = item.active ? c.success(glyphs.dot) : selected ? c.brand(glyphs.arrow) : ' ';
@@ -923,11 +923,11 @@ function overlayBox(state, width, height) {
       const description = item.description ? c.muted(`  ${truncateAnsi(item.description, Math.max(1, innerWidth - visibleWidth(item.label) - 4))}`) : '';
       content.push(`${marker} ${label}${description}`);
     });
-    if (items.length > MAX_OVERLAY_LINES) content.push(c.faint(`… ${items.length - MAX_OVERLAY_LINES} item lagi`));
+    if (items.length > MAX_OVERLAY_LINES) content.push(c.faint(`… ${items.length - MAX_OVERLAY_LINES} more items`));
   }
 
   const title = overlay.title || 'Panel';
-  const footer = overlay.footer || 'esc tutup';
+  const footer = overlay.footer || 'esc close';
   const innerHeight = Math.min(maxHeight - 4, Math.max(1, content.length));
   let scroll = clamp(overlay.scroll || 0, 0, Math.max(0, content.length - innerHeight));
   if (overlay.type === 'model-picker' && selectedContentIndex >= 0) {
@@ -990,22 +990,22 @@ function approvalActions(pending) {
   if (!pending) return [];
   if (pending.kind === 'plan') {
     return [
-      { id: 'approve', label: 'Setujui rencana', hint: 'mulai build' },
-      { id: 'reject', label: 'Tolak', hint: 'batalkan' },
+      { id: 'approve', label: 'Approve rencana', hint: 'start build' },
+      { id: 'reject', label: 'Reject', hint: 'cancel' },
     ];
   }
   if (pending.kind === 'diff') {
     const hunks = pending.request?.diff?.hunks || [];
     const selected = pending.message?.approval?.selected || [];
     return [
-      { id: 'apply', label: 'Terapkan', hint: `${selected.length}/${hunks.length} hunk` },
-      { id: 'all', label: 'Pilih semua', hint: 'tandai semua hunk' },
-      { id: 'reject', label: 'Tolak', hint: 'batalkan' },
+      { id: 'apply', label: 'Apply', hint: `${selected.length}/${hunks.length} hunk` },
+      { id: 'all', label: 'Select all', hint: 'mark every hunk' },
+      { id: 'reject', label: 'Reject', hint: 'cancel' },
     ];
   }
-  const actions = [{ id: 'approve', label: 'Izinkan', hint: 'jalankan tool' }];
-  if (pending.request?.risk !== 'outside') actions.push({ id: 'always', label: 'Selalu izinkan', hint: 'mode otomatis' });
-  actions.push({ id: 'reject', label: 'Tolak', hint: 'batalkan' });
+  const actions = [{ id: 'approve', label: 'Allow', hint: 'run the tool' }];
+  if (pending.request?.risk !== 'outside') actions.push({ id: 'always', label: 'always allow', hint: 'mode automatically' });
+  actions.push({ id: 'reject', label: 'Reject', hint: 'cancel' });
   return actions;
 }
 
@@ -1027,7 +1027,7 @@ function renderApprovalPopup(state, width, bodyHeight) {
   const request = pending.request || {};
   const hunks = request.diff?.hunks || [];
   const selected = pending.message?.approval?.selected || [];
-  const title = plan ? 'Rencana siap' : diff ? 'Review perubahan' : 'Persetujuan tool';
+  const title = plan ? 'Plan ready' : diff ? 'Review changes' : 'Tool approval';
   const badge = plan
     ? `${(pending.pending?.steps || []).length} langkah`
     : diff
@@ -1039,10 +1039,10 @@ function renderApprovalPopup(state, width, bodyHeight) {
 
   if (!compact) {
     const detail = plan
-      ? pending.pending?.task || 'Rencana siap dijalankan.'
+      ? pending.pending?.task || 'Rencana siap run.'
       : diff
-        ? `hunk ${clamp((pending.message?.approval?.index || 0) + 1, 1, Math.max(1, hunks.length))}/${Math.max(1, hunks.length)} · ${selected.length} dipilih`
-        : pending.message?.description || request.description || 'Tool ini bisa mengubah file atau menjalankan perintah.';
+        ? `hunk ${clamp((pending.message?.approval?.index || 0) + 1, 1, Math.max(1, hunks.length))}/${Math.max(1, hunks.length)} · ${selected.length} selected`
+        : pending.message?.description || request.description || 'This tool can modify files or run commands.';
     for (const line of wrapText(detail, innerWidth).slice(0, 2)) rows.push(c.muted(line));
     if (!plan && !diff && pending.message?.content) {
       rows.push(c.faint(truncateAnsi(String(pending.message.content).replace(/\s+/g, ' '), innerWidth)));
@@ -1060,7 +1060,7 @@ function renderApprovalPopup(state, width, bodyHeight) {
     const hint = hintWidth > 2 ? c.faint(`· ${truncateAnsi(action.hint, hintWidth)}`) : '';
     rows.push(`${marker} ${label}${hint ? ` ${hint}` : ''}`);
   });
-  if (!compact) rows.push('', c.faint('↑↓ pilih · Enter konfirmasi · Esc batal'));
+  if (!compact) rows.push('', c.faint('↑↓ select · Enter confirm · Esc cancel'));
 
   const maxRows = Math.max(1, bodyHeight - 3);
   if (rows.length > maxRows) rows.length = maxRows;

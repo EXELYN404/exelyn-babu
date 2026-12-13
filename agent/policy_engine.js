@@ -108,32 +108,32 @@ function evaluate(tool, args = {}, ctx = {}) {
   };
 
   const toolDeny = [...(policy.deny || []), ...(policy.tools?.deny || [])];
-  if (toolDeny.includes(tool)) return deny(`Tool ${tool} dilarang oleh policy.`, 'tools.deny');
-  if (policy.network === false && require('./offline').NETWORK_TOOLS.has(tool)) return deny(`Network dimatikan oleh policy untuk tool ${tool}.`, 'network');
+  if (toolDeny.includes(tool)) return deny(`tool ${tool} dilarang by policy.`, 'tools.deny');
+  if (policy.network === false && require('./offline').NETWORK_TOOLS.has(tool)) return deny(`Network dimatikan by policy for tool ${tool}.`, 'network');
 
   if (candidate.outside && !ctx.fullAccess && !ctx.allowOutside) {
-    return deny(`Path ${candidate.relative} di luar workspace.`, 'paths.outside');
+    return deny(`path ${candidate.relative} outside workspace.`, 'paths.outside');
   }
   if (candidate.relative) {
-    if (matches(candidate.relative, policy.paths?.deny || [])) return deny(`Path ${candidate.relative} dilarang oleh policy.`, 'paths.deny');
+    if (matches(candidate.relative, policy.paths?.deny || [])) return deny(`path ${candidate.relative} dilarang by policy.`, 'paths.deny');
     const allowed = policy.paths?.allow || [];
-    if (allowed.length && !matches(candidate.relative, allowed)) return deny(`Path ${candidate.relative} di luar allow list policy.`, 'paths.allow');
+    if (allowed.length && !matches(candidate.relative, allowed)) return deny(`path ${candidate.relative} outside allow list policy.`, 'paths.allow');
   }
 
   if (command) {
-    if (regexMatches(command, policy.commands?.deny || [])) return deny('Command dilarang oleh policy.', 'commands.deny');
+    if (regexMatches(command, policy.commands?.deny || [])) return deny('command dilarang by policy.', 'commands.deny');
     const allowed = policy.commands?.allow || [];
-    if (allowed.length && !regexMatches(command, allowed)) return deny('Command di luar allow list policy.', 'commands.allow');
-    if (regexMatches(command, policy.commands?.requireApproval || [])) return ask('Command ini butuh approval policy.', 'commands.requireApproval');
+    if (allowed.length && !regexMatches(command, allowed)) return deny('command outside allow list policy.', 'commands.allow');
+    if (regexMatches(command, policy.commands?.requireApproval || [])) return ask('command this requires approval policy.', 'commands.requireApproval');
   }
 
-  if (risk && (policy.risk?.deny || []).includes(risk)) return deny(`Risk ${risk} dilarang oleh policy.`, 'risk.deny');
-  if (risk && (policy.risk?.requireApproval || []).includes(risk)) return ask(`Risk ${risk} butuh approval policy.`, 'risk.requireApproval');
-  if ((policy.tools?.requireApproval || []).includes(tool)) return ask(`Tool ${tool} butuh approval policy.`, 'tools.requireApproval');
+  if (risk && (policy.risk?.deny || []).includes(risk)) return deny(`risk ${risk} dilarang by policy.`, 'risk.deny');
+  if (risk && (policy.risk?.requireApproval || []).includes(risk)) return ask(`risk ${risk} requires approval policy.`, 'risk.requireApproval');
+  if ((policy.tools?.requireApproval || []).includes(tool)) return ask(`tool ${tool} requires approval policy.`, 'tools.requireApproval');
 
   const decision = policy.default === 'deny' ? 'deny' : 'allow';
   audit({ ...base, decision, reason: decision === 'deny' ? 'default policy deny' : '' }, workspace);
-  return { decision, reason: decision === 'deny' ? 'Default policy deny.' : '' };
+  return { decision, reason: decision === 'deny' ? 'default policy deny.' : '' };
 }
 
 function status(cwd = process.cwd()) {
@@ -156,7 +156,7 @@ function status(cwd = process.cwd()) {
 function init(cwd = process.cwd(), options = {}) {
   const dir = path.join(path.resolve(cwd), '.exelyn');
   const file = path.join(dir, 'policy.json');
-  if (fs.existsSync(file) && !options.force) return { ok: false, error: `Policy sudah ada: ${file}`, file };
+  if (fs.existsSync(file) && !options.force) return { ok: false, error: `policy already exists: ${file}`, file };
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(clone(DEFAULT), null, 2)}\n`, 'utf8');
   return { ok: true, file };

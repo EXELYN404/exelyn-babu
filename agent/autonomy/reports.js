@@ -27,11 +27,11 @@ function make(input = {}) {
 }
 
 function label(status) {
-  if (status === 'failed') return 'GAGAL';
-  if (status === 'blocked') return 'DIBLOKIR';
+  if (status === 'failed') return 'FAILED';
+  if (status === 'blocked') return 'BLOCKED';
   if (status === 'skipped') return 'SKIP';
-  if (status === 'running') return 'JALAN';
-  return 'SUKSES';
+  if (status === 'running') return 'RUNNING';
+  return 'SUCCESS';
 }
 
 function render(report, options = {}) {
@@ -43,19 +43,19 @@ function render(report, options = {}) {
     `EXELYN BABU · ${label(safe.status)}`,
     `${safe.feature || 'autonomy'} · ${new Date(safe.ts || Date.now()).toLocaleString('id-ID')}`,
     '',
-    safe.summary || '(tanpa ringkasan)',
+    safe.summary || '(no summary)',
   ];
   if (safe.detail) lines.push('', safe.detail);
-  if (actions.length) lines.push('', 'Tindakan:', ...actions.map((item) => `- ${item}`));
+  if (actions.length) lines.push('', 'Actions:', ...actions.map((item) => `- ${item}`));
   if (files.length) lines.push('', `File: ${files.slice(0, 12).join(', ')}${files.length > 12 ? ` (+${files.length - 12})` : ''}`);
   if (safe.tests && typeof safe.tests === 'object') {
     const parts = Object.entries(safe.tests).map(([key, value]) => `${key}=${value}`);
-    if (parts.length) lines.push('', `Test: ${parts.join(' · ')}`);
+    if (parts.length) lines.push('', `test: ${parts.join(' · ')}`);
   }
-  if (safe.error) lines.push('', `Error: ${safe.error}`);
-  if (safe.model) lines.push('', `Model: ${safe.model}`);
+  if (safe.error) lines.push('', `error: ${safe.error}`);
+  if (safe.model) lines.push('', `model: ${safe.model}`);
   const text = redactSecrets(lines.join('\n')).trim();
-  return text.length > max ? `${text.slice(0, max - 20)}\n… (dipotong)` : text;
+  return text.length > max ? `${text.slice(0, max - 20)}\n… (truncated)` : text;
 }
 
 function shouldNotify(report) {
@@ -69,7 +69,7 @@ function shouldNotify(report) {
 }
 
 function isNoise(report) {
-  return Boolean(report && report.feature === 'autonomy' && report.status === 'success' && /^Autonomy aktif:/i.test(String(report.summary || '')));
+  return Boolean(report && report.feature === 'autonomy' && report.status === 'success' && /^Autonomy (aktif|active):/i.test(String(report.summary || '')));
 }
 
 function onReport(listener) {

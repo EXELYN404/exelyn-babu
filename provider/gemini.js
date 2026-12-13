@@ -11,7 +11,7 @@ const MAX_TOKENS = 2048;
 
 async function call(prompt, options = {}) {
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error('GEMINI_API_KEY belum di-set di .env');
+  if (!apiKey) throw new Error('GEMINI_API_KEY not yet in-set in .env');
 
   const model = options.model || MODEL;
   const tokens = options.maxTokens || MAX_TOKENS;
@@ -53,7 +53,7 @@ async function call(prompt, options = {}) {
               );
             }
             const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (!text) return reject(new Error('Gemini: response kosong'));
+            if (!text) return reject(new Error('Gemini: empty response'));
             resolve(text.trim());
           } catch {
             reject(new Error(`Parse error: ${data.slice(0, 200)}`));
@@ -128,7 +128,7 @@ function geminiContents(messages) {
 
 async function chat(messages, options = {}) {
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error('GEMINI_API_KEY belum di-set di .env');
+  if (!apiKey) throw new Error('GEMINI_API_KEY not yet in-set in .env');
   const model = options.model || MODEL;
   const { system, contents } = geminiContents(messages);
   const payload = {
@@ -192,7 +192,7 @@ async function chat(messages, options = {}) {
         arguments: JSON.stringify(part.functionCall.args || {}),
       },
     }));
-  if (!content && !tool_calls.length) throw new Error('Gemini: response kosong');
+  if (!content && !tool_calls.length) throw new Error('Gemini: empty response');
   return {
     content: content || null,
     tool_calls,

@@ -11,7 +11,7 @@ console.log('[daemon] Exelyn Babu Daemon started');
 console.log('[daemon] PID:', process.pid);
 console.log('[daemon] Watching task queue...');
 
-// Simpan PID biar bisa di-kill
+// Save the PID so the process can be killed
 const fs = require('fs');
 const path = require('path');
 fs.writeFileSync(path.resolve(__dirname, 'daemon.pid'), String(process.pid));

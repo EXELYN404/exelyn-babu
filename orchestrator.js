@@ -44,7 +44,7 @@ async function runLoop(input, ctx = {}, label = 'initial') {
         ctx.onEvent({
           type: 'guardrail',
           kind: 'transient_error',
-          message: `Error sementara pada ${label}; mencoba lagi (${attempt}/${attempts}).`,
+          message: `Temporary error in ${label}; retrying (${attempt}/${attempts}).`,
           error: String(error.message || error).slice(0, 500),
         });
       }
@@ -146,7 +146,7 @@ async function run(input, ctx = {}) {
           ctx.onEvent({
             type: 'guardrail',
             kind: 'stagnation',
-            message: 'Tidak ada progres baru selama beberapa ronde; berhenti agar tidak mengulang blocker yang sama.',
+            message: 'No new progress for several rounds; stopping to avoid repeating the same blocker.',
           });
         }
         break;
@@ -156,15 +156,15 @@ async function run(input, ctx = {}) {
         ctx.onEvent({
           type: 'guardrail',
           kind: 'auto_continue',
-          message: `Task belum final; melanjutkan otomatis (ronde ${round}/${roundLabel}).`,
+          message: `Task is not final; continuing automatically (round ${round}/${roundLabel}).`,
         });
       }
       const previous = {
         role: 'assistant',
         content: [
           `[RECOVERY ROUND ${round}/${Number.isFinite(autoRounds) ? autoRounds : '∞'}] [STATUS TURN SEBELUMNYA — LANJUTKAN, JANGAN ULANG]`,
-          `Pendekatan sebelumnya belum menyelesaikan task: ${String(result.error || 'blocker').slice(0, 1200)}`,
-          'Jangan mengulang tool/argumen yang sama. Pilih pendekatan atau model lain, lalu lanjutkan sampai task benar-benar selesai.',
+          `The previous approach did not complete the task: ${String(result.error || 'blocker').slice(0, 1200)}`,
+          'Do not repeat the same tool or arguments. Choose another approach or model, then continue until the task is truly complete.',
           String(result.output || '').slice(0, 4000),
         ].join('\n'),
       };

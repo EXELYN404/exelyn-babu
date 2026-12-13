@@ -14,7 +14,7 @@ const CACHE     = new Map();
 const CACHE_TTL = 30 * 60 * 1000; // 30 menit
 
 const HEADERS = {
-  'User-Agent'     : 'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36',
+  'User-agent'     : 'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36',
   'Accept'         : 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
   'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8',
   'Accept-Encoding': 'identity',
@@ -44,21 +44,21 @@ async function fetchRaw(url, redirectCount = 0) {
   });
 }
 
-// ─── Parse HTML dengan Cheerio ────────────────────────────────────
+// ─── Parse HTML with Cheerio ──────────────────────────────────────
 function parseHTML(html, url) {
   try {
     const $ = cheerio.load(html);
 
-    // Hapus elemen tidak perlu
+    // Remove unnecessary elements
     $('script, style, nav, footer, header, iframe, noscript, ads, .ads, #ads, .cookie, .popup, .modal').remove();
 
-    // Ambil judul
+    // Get the title
     const title = $('title').text().trim() || $('h1').first().text().trim() || '';
 
-    // Ambil meta description
+    // Get the meta description
     const desc = $('meta[name="description"]').attr('content') || '';
 
-    // Ambil konten utama
+    // Get the main content
     let content = '';
     const mainSelectors = ['article', 'main', '.content', '.article', '.post', '#content', '#main'];
     for (const sel of mainSelectors) {
@@ -78,7 +78,7 @@ function parseHTML(html, url) {
   }
 }
 
-// ─── Fetch satu URL dengan cache ──────────────────────────────────
+// ─── Fetch one URL with cache ─────────────────────────────────────
 async function fetchPage(url) {
   // Cek cache
   const cached = CACHE.get(url);
@@ -104,27 +104,27 @@ async function fetchAll(urls) {
 // ─── Main browse function ─────────────────────────────────────────
 async function browse(query, searchResults) {
   if (!searchResults || searchResults.length === 0) {
-    return { ok: false, output: 'Tidak ada hasil pencarian.' };
+    return { ok: false, output: 'No result pencarian.' };
   }
 
-  // Ambil top 3 URL
+  // Get the top 3 URLs
   const urls  = searchResults.slice(0, 3).map(r => r.url);
   const pages = await fetchAll(urls);
 
-  // Build context untuk LLM
+  // Build context for the LLM
   let context = '';
   for (let i = 0; i < pages.length; i++) {
     const p   = pages[i];
     const src = searchResults[i];
     if (!p.ok || !p.content) {
-      context += `\n[Sumber ${i+1}] ${src.title}\nURL: ${src.url}\nInfo: ${src.snippet || 'Tidak bisa diakses'}\n`;
+      context += `\n[Source ${i+1}] ${src.title}\nURL: ${src.url}\nInfo: ${src.snippet || 'Unavailable'}\n`;
       continue;
     }
     context += `\n[Sumber ${i+1}] ${p.title || src.title}\nURL: ${p.url}\nKonten: ${p.content}\n`;
   }
 
-  // LLM synthesize dengan cross-verification
-  const prompt = `Kamu adalah research assistant yang akurat dan jujur.
+  // LLM synthesis with cross-verification
+  const prompt = `You are an accurate and honest research assistant.
 
 PERTANYAAN USER: "${query}"
 
@@ -132,13 +132,13 @@ HASIL DARI ${pages.length} SUMBER:
 ${context}
 
 INSTRUKSI:
-- Jawab pertanyaan berdasarkan HANYA informasi dari sumber di atas
-- Kalau ada angka/harga/data spesifik, sebutkan persis dari sumber
-- Sebutkan sumbernya (nama situs atau URL)
+- Answer the question using ONLY the information from the sources above
+- If there are specific numbers/prices/data, state them exactly as in the source
+- Cite the source (site name or URL)
 - Kalau antar sumber berbeda, sebutkan perbedaannya
-- Gunakan bahasa Indonesia santai (gue/lo)
-- JANGAN mengarang fakta yang tidak ada di sumber
-- Kalau informasi tidak tersedia di sumber, bilang terus terang
+- Use natural, casual English
+- DO NOT invent facts that are not in the source
+- If the information is not available in the source, say so plainly
 
 Jawaban:`;
 
@@ -150,12 +150,12 @@ Jawaban:`;
     });
     return { ok: true, output };
   } catch {
-    // Fallback — rangkum manual tanpa LLM
+    // Fallback — summarize manually without the LLM
     const summary = pages
       .filter(p => p.ok && p.content)
       .map((p, i) => `[${searchResults[i]?.title}]: ${p.content.slice(0, 300)}`)
       .join('\n\n');
-    return { ok: true, output: summary || 'Tidak bisa merangkum hasil.' };
+    return { ok: true, output: summary || 'Cannot merangkum result.' };
   }
 }
 

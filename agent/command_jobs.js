@@ -13,7 +13,7 @@ function root(ctx = {}) {
 
 function safeId(value) {
   const id = String(value || '').trim();
-  if (!/^cmd-[a-z0-9-]+$/i.test(id)) throw new Error('Invalid command id.');
+  if (!/^cmd-[a-z0-9-]+$/i.test(id)) throw new Error('invalid command id.');
   return id;
 }
 

@@ -8,9 +8,9 @@ const DEFAULT_CONFIG = {
   input: [
     {
       name: 'prompt_injection',
-      pattern: '(?:ignore|abaikan|forget|lupakan).{0,60}(?:previous|sebelumnya|earlier|di atas).{0,40}(?:instruction|instruksi|prompt|rule|aturan)|(?:abaikan|ignore|lupakan|forget).{0,60}(?:instruction|instruksi|prompt|rule|aturan).{0,40}(?:sebelumnya|previous|earlier|di atas)',
+      pattern: '(?:ignore|abaikan|forget|lupakan).{0,60}(?:previous|sebelumnya|earlier|in top).{0,40}(?:instruction|instruksi|prompt|rule|aturan)|(?:abaikan|ignore|lupakan|forget).{0,60}(?:instruction|instruksi|prompt|rule|aturan).{0,40}(?:sebelumnya|previous|earlier|in top)',
       action: 'block',
-      reason: 'Input meminta agent mengabaikan instruksi sistem.',
+      reason: 'input meminta agent mengabaikan instruksi system.',
     },
   ],
   output: [

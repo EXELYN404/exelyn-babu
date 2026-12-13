@@ -45,7 +45,7 @@ test('trading tools are hidden and blocked when the mode is off', async () => {
   assert.equal(offDescription.includes('get_portfolio_state'), false);
   await assert.rejects(
     () => tools.execute('trading_mode_status', {}, { tradingMode: false, toolsets: ['trading'] }),
-    /tidak diizinkan/
+    /not allowed/
   );
   const onDescription = tools.describe(null, { tradingMode: true, toolsets: mode.toolsetsFor({ tradingMode: true }) });
   assert.equal(onDescription.includes('get_portfolio_state'), true);

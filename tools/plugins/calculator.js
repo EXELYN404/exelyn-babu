@@ -2,17 +2,17 @@
 
 const name = 'calculator';
 const description =
-  'Hitung ekspresi matematika. Input: ekspresi string (contoh: "2 + 2 * 3")';
+  'count ekspresi matematika. input: ekspresi string (example: "2 + 2 * 3")';
 
 function run(input) {
   try {
-    // Sanitize — hanya izinkan karakter matematika
+    // Sanitize — allow only math characters
     const sanitized = String(input).replace(/[^0-9+\-*/.() %^]/g, '');
-    if (!sanitized) return 'Input tidak valid';
+    if (!sanitized) return 'input invalid';
     const result = Function(`"use strict"; return (${sanitized})`)();
     return `${sanitized} = ${result}`;
   } catch (err) {
-    return `Error: ${err.message}`;
+    return `error: ${err.message}`;
   }
 }
 

@@ -1,10 +1,10 @@
 'use strict';
 
 // ─── Prompt Compressor ───────────────────────────────────────
-// Mengurangi token dengan:
-// 1. Auto-summarize history panjang
-// 2. Hapus kata-kata tidak penting
-// 3. Batasi context ke yang paling relevan
+// Reduce tokens by:
+// 1. Auto-summarizing long history
+// 2. Removing non-essential words
+// 3. Limiting context to the most relevant parts
 
 const STOPWORDS = new Set([
   'yang',
@@ -23,13 +23,6 @@ const STOPWORDS = new Set([
   'bisa',
   'akan',
   'sudah',
-  'juga',
-  'atau',
-  'saya',
-  'gue',
-  'lo',
-  'kamu',
-  'anda',
   'the',
   'is',
   'are',
@@ -45,10 +38,10 @@ const STOPWORDS = new Set([
 function compress(input, maxChars = 200) {
   if (input.length <= maxChars) return input;
 
-  // 1. Potong kalimat tidak penting
+  // 1. Drop non-essential sentences
   const sentences = input.split(/[.!?]+/).filter((s) => s.trim().length > 5);
 
-  // 2. Ambil kalimat yang paling informatif (ada kata kunci)
+  // 2. Keep the most informative sentences (those with keywords)
   const keywords = [
     'error',
     'bug',
@@ -69,16 +62,16 @@ function compress(input, maxChars = 200) {
       s.length / 50,
   }));
 
-  // 3. Sort dan ambil top sentences
+  // 3. Sort and take the top sentences
   const top = scored
     .sort((a, b) => b.score - a.score)
     .slice(0, 3)
     .map((s) => s.text)
     .join('. ');
 
-  // 4. Potong lagi kalau masih kepanjangan
+  // 4. Trim again if it is still too long
   if (top.length > maxChars) {
-    // Hapus stopwords
+    // Remove stopwords
     const words = top
       .split(/\s+/)
       .filter((w) => !STOPWORDS.has(w.toLowerCase()));
@@ -92,11 +85,11 @@ function compressHistory(history, maxChars = 150) {
   if (!history || !history.length) return '';
   if (history.length <= 3) return history.join('\n').slice(0, maxChars);
 
-  // Ambil 1 pesan terakhir + 1 pesan paling relevan dari sisanya
+  // Keep the last message plus the most relevant older message
   const last = history[history.length - 1];
   const rest = history.slice(0, -1);
 
-  let mostRelevant = rest[rest.length - 1]; // default: paling baru
+  let mostRelevant = rest[rest.length - 1]; // default: newest
   const keywords = [
     'error',
     'bug',

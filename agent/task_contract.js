@@ -102,8 +102,8 @@ function gate(state, ctx = {}) {
       ok: false,
       kind: 'contract',
       message: [
-        'TASK CONTRACT FAILED: this is a NEW PROJECT request, but no new project file was created.',
-        `Target: ${target || '(unknown)'}`,
+        'TASK CONTRACT failed: this is a NEW PROJECT request, but no new project file was created.',
+        `target: ${target || '(unknown)'}`,
         'Existing files in the workspace are NOT the requested deliverable. Reading or matching them does not complete the task.',
         'Create the first file with write_file under the target now, then implement and verify it.',
       ].join('\n'),
@@ -114,8 +114,8 @@ function gate(state, ctx = {}) {
       ok: false,
       kind: 'contract',
       message: [
-        'TASK CONTRACT FAILED: the new project target is still empty.',
-        `Target: ${target}`,
+        'TASK CONTRACT failed: the new project target is still empty.',
+        `target: ${target}`,
         'Write the project files under this target before answering final.',
       ].join('\n'),
     };
@@ -128,7 +128,7 @@ function gate(state, ctx = {}) {
       ok: false,
       kind: 'contract',
       message: [
-        'TASK CONTRACT FAILED: no successful file mutation was recorded for the new project.',
+        'TASK CONTRACT failed: no successful file mutation was recorded for the new project.',
         'Create or edit the project files with write_file/edit_file, then verify them.',
       ].join('\n'),
     };
@@ -138,7 +138,7 @@ function gate(state, ctx = {}) {
       ok: false,
       kind: 'contract',
       message: [
-        'TASK CONTRACT FAILED: the new project has not been verified after the last change.',
+        'TASK CONTRACT failed: the new project has not been verified after the last change.',
         'Run a real check (test, build, syntax check, or smoke run) and report its result before answering final.',
       ].join('\n'),
     };
@@ -150,8 +150,8 @@ function render(contract) {
   if (!contract || !contract.newProject) return '';
   return [
     '## NEW PROJECT CONTRACT',
-    `Goal: ${contract.goal}`,
-    `Target: ${contract.target || '(workspace root)'}`,
+    `goal: ${contract.goal}`,
+    `target: ${contract.target || '(workspace root)'}`,
     'Rules:',
     '- Existing files in the workspace are not the requested project and are not evidence of completion.',
     '- Create new files under the target. Do not copy an unrelated project and call it done.',

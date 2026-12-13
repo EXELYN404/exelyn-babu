@@ -11,12 +11,12 @@ const MEMORY_DIR = process.env.EXELYN_MEMORY_DIR
 
 const TARGETS = {
   memory: { file: path.join(MEMORY_DIR, 'MEMORY.md'), limit: 2200, title: 'MEMORY', hint: 'catatan agent: lingkungan, konvensi project, pitfall, keputusan' },
-  user: { file: path.join(MEMORY_DIR, 'USER.md'), limit: 1375, title: 'USER', hint: 'profil user: nama, peran, preferensi, tujuan' },
+  user: { file: path.join(MEMORY_DIR, 'USER.md'), limit: 1375, title: 'USER', hint: 'profil user: name, peran, preferensi, tujuan' },
 };
 
 function target(name) {
   const key = String(name || 'memory').toLowerCase();
-  if (!TARGETS[key]) throw new Error('target harus "memory" atau "user".');
+  if (!TARGETS[key]) throw new Error('target must "memory" or "user".');
   return { key, ...TARGETS[key] };
 }
 
@@ -38,7 +38,7 @@ function write(name, content, meta = {}) {
   const text = String(content == null ? '' : content).trim();
   if (!text) throw new Error('content wajib diisi.');
   if (text.length > item.limit) {
-    throw new Error(`${item.title}.md terlalu panjang: ${text.length}/${item.limit} karakter. Ringkas dulu sebelum menyimpan.`);
+    throw new Error(`${item.title}.md terlalu long: ${text.length}/${item.limit} karakter. Ringkas dulu before menyimpan.`);
   }
   ensure(item);
   fs.writeFileSync(item.file, `${text}\n`, 'utf8');
@@ -71,7 +71,7 @@ function patch(name, oldText, newText, meta = {}) {
   const needle = String(oldText || '').trim();
   if (!needle) throw new Error('old_text wajib diisi.');
   const current = read(item.key);
-  if (!current.includes(needle)) throw new Error(`old_text tidak ditemukan di ${item.title}.md.`);
+  if (!current.includes(needle)) throw new Error(`old_text not found in ${item.title}.md.`);
   const next = current.replace(needle, String(newText || '').trim());
   const result = write(item.key, next);
   provenance.forget(item.key, needle);
@@ -86,7 +86,7 @@ function remove(name, oldText) {
   const current = read(item.key);
   const lines = current.split('\n');
   const kept = lines.filter((line) => !line.toLowerCase().includes(needle.toLowerCase()));
-  if (kept.length === lines.length) throw new Error(`old_text tidak ditemukan di ${item.title}.md.`);
+  if (kept.length === lines.length) throw new Error(`old_text not found in ${item.title}.md.`);
   const result = write(item.key, kept.join('\n'));
   provenance.forget(item.key, needle);
   return result;

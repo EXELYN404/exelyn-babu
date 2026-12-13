@@ -196,9 +196,9 @@ function status(sessionId) {
 }
 
 function format(loop) {
-  if (!loop) return 'Tidak ada loop aktif. Pakai /loop <interval> <prompt>.';
+  if (!loop) return 'No loop active. Pakai /loop <interval> <prompt>.';
   return [
-    `Loop: ${loop.prompt}`,
+    `loop: ${loop.prompt}`,
     `status: ${loop.status} · tick ${loop.ticks}${loop.times ? `/${loop.times}` : ''}`,
     `interval: ${Math.round(loop.intervalMs / 1000)}s${loop.selfPaced ? ' (self-paced)' : ''}`,
     loop.until ? `until: ${loop.until}` : '',

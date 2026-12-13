@@ -17,7 +17,7 @@ function run(command, args = []) {
 }
 
 async function notifyApproval(id, request = {}, options = {}) {
-  if (!(await available())) return { ok: false, skipped: true, error: 'termux-notification tidak tersedia.' };
+  if (!(await available())) return { ok: false, skipped: true, error: 'termux-notification not available.' };
   const command = options.command || `exelyn-babu approval ${id} approve`;
   const reject = options.reject || `exelyn-babu approval ${id} reject`;
   return run('termux-notification', [

@@ -46,7 +46,7 @@ async function install(source, options = {}) {
 
 async function update(source, options = {}) {
   const entry = skills.hubCatalog().find((item) => item.id === source || item.name === source);
-  if (!entry) return { ok: false, error: `Katalog tidak ditemukan: ${source}` };
+  if (!entry) return { ok: false, error: `Katalog not found: ${source}` };
   const before = store.snapshot(`marketplace update ${source}`);
   const result = await skills.install(entry.id, { ...options });
   if (!result.ok && before.ok) {
@@ -79,11 +79,11 @@ function doctor() {
 }
 
 function format(result) {
-  if (!result) return 'Marketplace tidak tersedia.';
+  if (!result) return 'Marketplace not available.';
   if (Array.isArray(result)) {
     return result.length
       ? result.map((item) => `${item.installed ? '[x]' : '[ ]'} ${item.id} ${item.version || item.installedVersion || ''} ${item.description || ''}`).join('\n')
-      : 'Tidak ada skill yang cocok.';
+      : 'No matching skills.';
   }
   if (result.findings) {
     return [
@@ -91,7 +91,7 @@ function format(result) {
       ...result.findings.map((item) => `[!] ${item.skill}: ${item.findings.map((finding) => finding.id).join(', ')}`),
     ].join('\n');
   }
-  return result.ok ? `OK · ${result.skill?.name || result.skill?.slug || result.id || ''}` : `Gagal: ${result.error || 'unknown'}`;
+  return result.ok ? `OK · ${result.skill?.name || result.skill?.slug || result.id || ''}` : `failed: ${result.error || 'unknown'}`;
 }
 
 module.exports = { installed, catalog, search, install, update, rollback, snapshots, doctor, format };

@@ -75,7 +75,7 @@ function get(provider) {
 
 function set(provider, patch = {}) {
   const id = String(provider || '').toLowerCase();
-  if (!registry.isKnown(id)) throw new Error(`Provider tidak dikenal: ${id}`);
+  if (!registry.isKnown(id)) throw new Error(`provider unknown: ${id}`);
   const data = read();
   data.providers[id] = {
     ...(data.providers[id] || {}),
@@ -111,7 +111,7 @@ function getKey(provider) {
 function setKey(provider, key) {
   const id = String(provider || '').toLowerCase();
   const value = String(key || '').trim();
-  if (!value) throw new Error('API key kosong');
+  if (!value) throw new Error('API key is empty');
   const record = set(id, { apiKey: value, auth: 'apiKey' });
   const name = registry.keyName(id);
   if (name) process.env[name] = value;
@@ -137,7 +137,7 @@ function removeKey(provider) {
 function setOAuth(provider, token) {
   const id = String(provider || '').toLowerCase();
   const value = String(token?.access_token || token?.key || token || '').trim();
-  if (!value) throw new Error('OAuth token kosong');
+  if (!value) throw new Error('OAuth token is empty');
   const record = set(id, {
     apiKey: value,
     auth: 'oauth',

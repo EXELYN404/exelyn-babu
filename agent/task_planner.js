@@ -76,7 +76,7 @@ REQUIRED FORMAT:
       maxTokens: 3000,
     });
   } catch (err) {
-    throw new Error('Provider error: ' + err.message, { cause: err });
+    throw new Error('provider error: ' + err.message, { cause: err });
   }
 
   // Kalau output terpotong
@@ -98,7 +98,7 @@ REQUIRED FORMAT:
     let filePath = match[1].trim();
     const code = match[2].trim();
 
-    // Pastikan file masuk ke projectDir
+    // Ensure file incoming to projectDir
     if (!filePath.startsWith('/')) {
       filePath = path.join(projectDir, filePath);
     }
@@ -123,14 +123,14 @@ async function runTask(taskId) {
   console.log(`\n[daemon] Starting task: ${task.input.slice(0, 60)}`);
 
   try {
-    // Plan subtasks kalau belum ada
+    // plan subtasks if none yet
     let subtasks = task.subtasks;
     if (!subtasks || subtasks.length === 0) {
       console.log('[daemon] Planning subtasks...');
       const plan = await planTask(task.input);
       subtasks = plan.subtasks;
 
-      // Buat output folder
+      // Create output folder
       const projectDir = path.resolve(OUTPUT_DIR, plan.projectName);
       if (!fs.existsSync(projectDir))
         fs.mkdirSync(projectDir, { recursive: true });

@@ -57,7 +57,7 @@ function headers(key = apiKey()) {
 }
 
 function missingKeyMessage() {
-  return 'NVIDIA_API_KEY atau NIM_API_KEY belum di-set. Untuk NIM lokal tanpa auth, set NIM_BASE_URL ke http://localhost:8000/v1.';
+  return 'NVIDIA_API_KEY or NIM_API_KEY not yet in-set. for NIM lokal without auth, set NIM_BASE_URL to http://localhost:8000/v1.';
 }
 
 module.exports = { DEFAULT_BASE, cleanBase, baseUrl, apiKey, isLocal, endpoint, models, chat, headers, missingKeyMessage };

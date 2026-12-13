@@ -23,7 +23,7 @@ function shouldStop(currentStep, maxStep) {
   // 2. Cek durasi total
   if (startTime && Date.now() - startTime > MAX_DURATION_MS) {
     console.error(
-      `[stop] Timeout: eksekusi melebihi ${MAX_DURATION_MS / 1000}s`
+      `[stop] timeout: execute melebihi ${MAX_DURATION_MS / 1000}s`
     );
     return true;
   }

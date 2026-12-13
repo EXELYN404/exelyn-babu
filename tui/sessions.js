@@ -21,7 +21,7 @@ let pendingTimer = null;
 function trimString(value, max = MAX_MESSAGE_CHARS) {
   if (typeof value !== 'string' || value.length <= max) return value;
   const half = Math.floor(max / 2);
-  return `${value.slice(0, half)}\n… (${value.length - max} karakter dipotong saat menyimpan)\n${value.slice(-half)}`;
+  return `${value.slice(0, half)}\n… (${value.length - max} karakter dipotong when menyimpan)\n${value.slice(-half)}`;
 }
 
 function trimValue(value, depth = 0) {
@@ -64,7 +64,7 @@ function persistedSession(session) {
       id: `truncated-${Date.now().toString(36)}`,
       ts: Date.now(),
       role: 'system',
-      content: `… ${messages.length - kept.length} pesan lama tidak disimpan agar sesi tetap ringan.`,
+      content: `… ${messages.length - kept.length} old messages were not saved to keep the session small.`,
     });
   }
   return { ...session, messages: kept };
@@ -102,7 +102,7 @@ function newId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function createSession(title = 'Sesi baru') {
+function createSession(title = 'New session') {
   const now = new Date().toISOString();
   const session = {
     id: newId(),
@@ -123,7 +123,7 @@ function isLegacyAutonomyBoot(message) {
   if (message.name !== 'Exelyn Autonomy' && !message.autonomyReport) return false;
   const text = String(message.content || '');
   return /^EXELYN BABU · SUKSES\s*\nautonomy · /m.test(text)
-    && /Autonomy aktif: watchdog, supervisor, janitor, routines, incidents\./.test(text);
+    && /Autonomy (aktif|active): watchdog, supervisor, janitor, routines, incidents\./.test(text);
 }
 
 function stripLegacyAutonomyBoots(messages) {
@@ -156,7 +156,7 @@ function saveSession(session, options = {}) {
   const entry = index.find((item) => item.id === session.id);
   const meta = {
     id: session.id,
-    title: session.title || 'Sesi baru',
+    title: session.title || 'New session',
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     count: session.messages.length,
@@ -207,7 +207,7 @@ function latestSession() {
 }
 
 function startupSession(resume = false) {
-  return (resume ? latestSession() : null) || createSession('Sesi baru');
+  return (resume ? latestSession() : null) || createSession('New session');
 }
 
 function forkSession(id, messageIndex) {
@@ -217,7 +217,7 @@ function forkSession(id, messageIndex) {
   const index = messageIndex == null || messageIndex === ''
     ? total
     : Math.max(0, Math.min(total, Number(messageIndex) || 0));
-  const session = createSession(`Fork · ${source.title}`);
+  const session = createSession(`fork · ${source.title}`);
   session.messages = source.messages.slice(0, index);
   session.forkedFrom = { id: source.id, title: source.title, messageIndex: index };
   saveSession(session);
@@ -236,7 +236,7 @@ function deriveTitle(text) {
     .replace(/\s+/g, ' ')
     .replace(/^\/(\w+)\s*/, '')
     .trim();
-  if (!cleaned) return 'Sesi baru';
+  if (!cleaned) return 'New session';
   return cleaned.length > 44 ? `${cleaned.slice(0, 43)}…` : cleaned;
 }
 

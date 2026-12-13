@@ -1,19 +1,19 @@
 /**
  * utils/continuation.js — Anti output kepotong
- * Cek apakah output terlihat terpotong, beri marker jika iya
+ * Check whether output looks truncated and add a marker if so
  */
 
 'use strict';
 
-// Tanda output sudah selesai
+// Signals that output is complete
 const COMPLETE_ENDINGS = ['.', '!', '?', '```', '---', 'none', 'n/a', ']', ')'];
 
 const INCOMPLETE_SIGNALS = [
   // Kalimat terpotong di tengah
-  /\w{3,}$/, // diakhiri kata tanpa tanda baca
+  /\w{3,}$/, // ends with a word and no punctuation
   /,$/, // diakhiri koma
   /\band\s*$/i, // diakhiri "and"
-  /\bdan\s*$/i, // diakhiri "dan"
+  /\bdan\s*$/i, // diakhiri "and"
   /\bthe\s*$/i,
   /\byaitu\s*$/i,
 ];
@@ -22,12 +22,12 @@ function isComplete(text) {
   const trimmed = text.trimEnd();
   const tail = trimmed.slice(-20).toLowerCase();
 
-  // Cek ending yang valid
+  // Check for a valid ending
   for (const ending of COMPLETE_ENDINGS) {
     if (tail.endsWith(ending)) return true;
   }
 
-  // Cek sinyal tidak lengkap
+  // Check for incomplete signals
   for (const signal of INCOMPLETE_SIGNALS) {
     if (signal.test(trimmed)) return false;
   }
@@ -43,7 +43,7 @@ function process(text) {
   if (!isComplete(trimmed)) {
     return (
       trimmed +
-      '\n\n[⚠️ Output mungkin terpotong. Ketik "lanjut" untuk melanjutkan.]'
+      '\n\n[⚠️ output may terpotong. Ketik "continue" for melanjutkan.]'
     );
   }
 

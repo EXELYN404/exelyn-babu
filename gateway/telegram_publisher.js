@@ -12,58 +12,58 @@ const API_ROOT = 'https://api.telegram.org';
 const TOPIC_DEFINITIONS = [
   {
     key: 'kenalan',
-    title: '👋 Kenalan',
-    description: 'Perkenalan anggota baru dan panduan komunitas.',
+    title: '👋 Introductions',
+    description: 'New member introductions and community guidelines.',
     closed: false,
   },
   {
     key: 'general',
     title: '# General',
-    description: 'Diskusi umum komunitas.',
+    description: 'General community discussion.',
     closed: false,
     builtin: true,
     message_thread_id: 1,
   },
   {
     key: 'rilis_update',
-    title: '📢 Rilis & Update',
-    description: 'Pengumuman fitur besar dan pembaruan resmi.',
+    title: '📢 Releases & Updates',
+    description: 'Major feature announcements and official updates.',
     closed: true,
   },
   {
     key: 'artikel',
-    title: '📰 Artikel & Tutorial',
-    description: 'Artikel teknis dan panduan penggunaan.',
+    title: '📰 Articles & Tutorials',
+    description: 'Technical articles and usage guides.',
     closed: true,
   },
   {
     key: 'tanya_jawab',
-    title: '❓ Tanya Jawab',
-    description: 'Pertanyaan dan dukungan teknis komunitas.',
+    title: '❓ Q&amp;A',
+    description: 'Community questions and technical support.',
     closed: false,
   },
   {
     key: 'skill_agent',
-    title: '🧩 Skill & Agent',
-    description: 'Custom skill, konfigurasi, dan alur kerja agen.',
+    title: '🧩 Skills & Agents',
+    description: 'Custom skills, configuration, and agent workflows.',
     closed: false,
   },
   {
     key: 'self_host',
     title: '⚙️ Self Host & Infra',
-    description: 'Deployment, server, Termux, dan optimasi infrastruktur.',
+    description: 'Deployment, servers, Termux, and infrastructure optimization.',
     closed: false,
   },
   {
     key: 'mcp_tools',
     title: '🛠️ MCP & Tools',
-    description: 'Integrasi Model Context Protocol dan alat eksternal.',
+    description: 'Model Context Protocol integrations and external tools.',
     closed: false,
   },
   {
     key: 'log_admin',
-    title: '🛡️ Log Admin',
-    description: 'Audit teknis, status bot, dan rekap sistem.',
+    title: '🛡️ Admin Log',
+    description: 'Technical audits, bot status, and system recaps.',
     closed: true,
   },
 ];
@@ -86,10 +86,10 @@ function escapeAttr(value) {
 }
 
 function loadTopics(file = TOPICS_FILE) {
-  if (!fs.existsSync(file)) throw new Error(`File topik tidak ditemukan: ${file}`);
+  if (!fs.existsSync(file)) throw new Error(`Topic file not found: ${file}`);
   const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('Format telegram_topics.json tidak valid.');
+    throw new Error('Invalid telegram_topics.json format.');
   }
   return parsed;
 }
@@ -123,9 +123,9 @@ function isCommunityResponseAllowed(ctx, topics, allowedKeys) {
 
 async function apiCall(method, params = {}, options = {}) {
   const token = options.token || process.env.TELEGRAM_BOT_TOKEN;
-  if (!token) throw new Error('TELEGRAM_BOT_TOKEN belum di-set.');
+  if (!token) throw new Error('TELEGRAM_BOT_TOKEN is not set.');
   const fetchImpl = options.fetchImpl || globalThis.fetch;
-  if (typeof fetchImpl !== 'function') throw new Error('Fetch API tidak tersedia.');
+  if (typeof fetchImpl !== 'function') throw new Error('Fetch API is unavailable.');
   const maxAttempts = options.maxAttempts || 3;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const response = await fetchImpl(`${API_ROOT}/bot${token}/${method}`, {
@@ -145,20 +145,20 @@ async function apiCall(method, params = {}, options = {}) {
     }
     throw error;
   }
-  throw new Error(`${method}: gagal setelah ${maxAttempts} percobaan.`);
+  throw new Error(`${method}: failed after ${maxAttempts} attempts.`);
 }
 
 async function publish(topicKey, text, options = {}) {
   const topics = options.topics || loadTopics(options.topicsFile);
   const topic = topics[topicKey];
   if (!topic || topic.message_thread_id == null) {
-    throw new Error(`Topik "${topicKey}" belum tersedia di telegram_topics.json.`);
+    throw new Error(`Topic "${topicKey}" is not available in telegram_topics.json.`);
   }
   const chatId = options.chatId || topics.chat_id || process.env.TELEGRAM_GROUP_ID || process.env.TELEGRAM_CHAT_ID;
-  if (!chatId) throw new Error('TELEGRAM_GROUP_ID belum di-set.');
+  if (!chatId) throw new Error('TELEGRAM_GROUP_ID is not set.');
   const body = options.html === true ? String(text == null ? '' : text) : escapeHtml(text);
-  if (!body.trim()) throw new Error('Isi pesan kosong.');
-  if (body.length > 4096) throw new Error(`Pesan ${body.length} karakter; batas Telegram 4096.`);
+  if (!body.trim()) throw new Error('Message body is empty.');
+  if (body.length > 4096) throw new Error(`Message is ${body.length} characters; Telegram limit is 4096.`);
   const payload = {
     chat_id: chatId,
     text: body,
@@ -171,26 +171,26 @@ async function publish(topicKey, text, options = {}) {
 }
 
 function buildWelcomeMessage(user, topics = {}) {
-  const name = escapeHtml(user?.first_name || user?.username || 'anggota baru');
+  const name = escapeHtml(user?.first_name || user?.username || 'new member');
   const available = TOPIC_DEFINITIONS
     .filter((topic) => topic.key !== 'log_admin')
     .map((topic) => `• <b>${escapeHtml(topic.title)}</b> — ${escapeHtml(topic.description)}`)
     .join('\n');
   return [
-    `👋 <b>Selamat datang, ${name}!</b>`,
+    `👋 <b>Welcome, ${name}!</b>`,
     '',
-    'Senang kamu bergabung di komunitas Exelyn Agent. Silakan perkenalkan diri dan pilih topik yang paling sesuai.',
+    'Glad to have you in the Exelyn Agent community. Introduce yourself and choose the topic that fits best.',
     '',
-    '<b>Perkenalkan diri:</b>',
-    '1. Nama atau panggilan',
-    '2. Minat: coding, riset, otomasi, atau infrastruktur',
-    '3. Pengalaman atau hal yang ingin dipelajari',
+    '<b>Introduce yourself:</b>',
+    '1. Name or nickname',
+    '2. Interests: coding, research, automation, or infrastructure',
+    '3. Experience or what you want to learn',
     '',
-    '<b>Topik komunitas:</b>',
+    '<b>Community topics:</b>',
     available,
     '',
-    `Gunakan topik <b>${escapeHtml(topics.tanya_jawab?.title || '❓ Tanya Jawab')}</b> untuk pertanyaan teknis.`,
-    'Gunakan kode dengan hati-hati.',
+    `Use the <b>${escapeHtml(topics.tanya_jawab?.title || '❓ Q&amp;A')}</b> topic for technical questions.`,
+    'Use code carefully.',
   ].join('\n');
 }
 
@@ -199,7 +199,7 @@ function buildReleaseMessage(data = {}) {
   const features = (Array.isArray(data.features) ? data.features : [])
     .map((feature) => {
       if (typeof feature === 'string') return `• ${escapeHtml(feature)}`;
-      return `• <b>${escapeHtml(feature.name || 'Fitur baru')}:</b> ${escapeHtml(feature.detail || '')}`;
+      return `• <b>${escapeHtml(feature.name || 'New feature')}:</b> ${escapeHtml(feature.detail || '')}`;
     })
     .join('\n');
   const notes = (Array.isArray(data.notes) ? data.notes : [])
@@ -207,30 +207,30 @@ function buildReleaseMessage(data = {}) {
     .join('\n');
   const code = escapeHtml(data.code || 'exelyn-babu');
   return [
-    `🚀 <b>EXELYN AGENT — RILIS BARU ${escapeHtml(version || 'Terbaru')}</b>`,
+    `🚀 <b>EXELYN AGENT — NEW RELEASE ${escapeHtml(version || 'Latest')}</b>`,
     '',
     '',
     escapeHtml(data.intro || ''),
     '',
     '',
-    '✨ <b>Apa yang Baru:</b>',
+    '✨ <b>What\'s new:</b>',
     features,
     '',
     '',
-    '⚡ <b>Cara Menggunakan:</b>',
+    '⚡ <b>How to use:</b>',
     escapeHtml(data.usage || ''),
     '',
     '',
     `<pre><code class="language-bash">${code}</code></pre>`,
     '',
     '',
-    '<blockquote expandable><b>📋 Catatan Teknis &amp; Perubahan Sistem</b>',
+    '<blockquote expandable><b>📋 Technical Notes &amp; System Changes</b>',
     notes,
     '</blockquote>',
     '',
     '',
-    '💬 Ada pertanyaan atau kendala saat mencoba fitur ini? Silakan diskusikan di topik <b>❓ Tanya Jawab</b>.',
-    'Gunakan kode dengan hati-hati.',
+    '💬 Questions or issues with this feature? Discuss them in the <b>❓ Q&amp;A</b> topic.',
+    'Use code carefully.',
   ].join('\n');
 }
 
@@ -239,20 +239,20 @@ function buildAdminLogMessage(data = {}) {
     .map((file) => `• <code>${escapeHtml(file)}</code>`)
     .join('\n');
   return [
-    '🛡️ <b>LOG ADMIN — DEPLOYMENT &amp; RELEASE AUDIT</b>',
+    '🛡️ <b>ADMIN LOG — DEPLOYMENT &amp; RELEASE AUDIT</b>',
     '',
     '',
-    `• <b>Status:</b> ${escapeHtml(data.status || '✅ Berhasil Diverifikasi & Dipublikasikan')}`,
+    `• <b>Status:</b> ${escapeHtml(data.status || '✅ Verified & Published')}`,
     `• <b>Kategori:</b> ${escapeHtml(data.category || 'Major / Significant Release')}`,
-    `• <b>Ringkasan:</b> ${escapeHtml(data.summary || '')}`,
+    `• <b>Summary:</b> ${escapeHtml(data.summary || '')}`,
     '',
     '',
-    '📂 <b>File Utama yang Diubah:</b>',
+    '📂 <b>Main files changed:</b>',
     files,
     '',
     '',
-    `⚙️ <b>Hasil Pengujian:</b> ${escapeHtml(data.tests || '')}`,
-    'Gunakan kode dengan hati-hati.',
+    `⚙️ <b>Test results:</b> ${escapeHtml(data.tests || '')}`,
+    'Use code carefully.',
   ].join('\n');
 }
 
@@ -289,7 +289,7 @@ async function readStdin() {
 async function main() {
   const options = parseCli(process.argv.slice(2));
   if (!options.topic) {
-    console.error('Usage: node gateway/telegram_publisher.js <topicKey> "<pesan>" [--html]');
+    console.error('Usage: node gateway/telegram_publisher.js <topicKey> "<message>" [--html]');
     console.error('       node gateway/telegram_publisher.js --topic <key> --file <path> [--html]');
     process.exit(1);
   }
@@ -302,7 +302,7 @@ async function main() {
 
 if (require.main === module) {
   main().catch((err) => {
-    console.error(`[telegram-publisher] ${err.message}`);
+    console.error(`[Telegram-publisher] ${err.message}`);
     process.exit(1);
   });
 }

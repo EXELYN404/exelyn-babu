@@ -50,7 +50,7 @@ function writeBundle(file, options = {}) {
 function readBundle(file) {
   const target = path.resolve(file);
   const data = JSON.parse(fs.readFileSync(target, 'utf8'));
-  if (data?.format !== FORMAT || data.version !== VERSION) throw new Error('Format bundle tidak dikenal.');
+  if (data?.format !== FORMAT || data.version !== VERSION) throw new Error('format bundle unknown.');
   return data;
 }
 
@@ -102,7 +102,7 @@ function importBundle(file, options = {}) {
         version: skill.version || '1.0.0',
         tags: skill.tags || [],
         content: skill.content || '',
-        author: 'Memory bundle',
+        author: 'memory bundle',
       });
       if (saved.ok) result.skills.push(saved.skill.slug);
     }
@@ -111,24 +111,24 @@ function importBundle(file, options = {}) {
 }
 
 function format(result) {
-  if (!result) return 'Memory bundle tidak tersedia.';
-  if (!result.ok) return `Bundle gagal: ${result.error || 'unknown'}`;
+  if (!result) return 'memory bundle not available.';
+  if (!result.ok) return `Bundle failed: ${result.error || 'unknown'}`;
   if (result.preview) {
     return [
       `File     ${result.file}`,
-      `Dibuat   ${result.preview.createdAt}`,
+      `created   ${result.preview.createdAt}`,
       `Project  ${result.preview.project || '-'}`,
-      `Memory   ${result.preview.memoryChars} karakter`,
+      `memory   ${result.preview.memoryChars} karakter`,
       `User     ${result.preview.userChars} karakter`,
       `Skills   ${result.preview.skills} (${result.preview.skillNames.join(', ') || '-'})`,
       '',
-      'Preview saja. Tambahkan --apply untuk menerapkan.',
+      'Preview saja. Tambahkan --apply for menerapkan.',
     ].join('\n');
   }
   return [
     `File     ${result.file}`,
-    `Applied  ${result.applied ? 'ya' : 'tidak'}`,
-    `Memory   ${result.memory ? 'diperbarui' : 'tetap'}`,
+    `Applied  ${result.applied ? 'yes' : 'no'}`,
+    `memory   ${result.memory ? 'diperbarui' : 'tetap'}`,
     `User     ${result.user ? 'diperbarui' : 'tetap'}`,
     `Skills   ${result.skills?.length || 0} diimpor`,
   ].join('\n');

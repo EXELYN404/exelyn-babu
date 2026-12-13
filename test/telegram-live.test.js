@@ -87,7 +87,7 @@ test('stream sends an initial status and edits only after throttled changes', as
   assert.equal(telegram.edits.length, before);
 
   await live.finish({ text: '✅ final', success: true });
-  assert.match(telegram.edits.at(-1).text, /✅ Selesai/);
+  assert.match(telegram.edits.at(-1).text, /✅ completed/);
   assert.match(telegram.edits.at(-1).text, /✅ final/);
   live.stop();
 });

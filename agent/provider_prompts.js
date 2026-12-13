@@ -9,7 +9,7 @@ function isNvidia(ctx = {}) {
 function nvidiaToolProtocol(ctx = {}) {
   if (!isNvidia(ctx)) return '';
   return [
-    '# NVIDIA NIM / NEMOTRON TOOL PROTOCOL',
+    '# NVIDIA NIM / NEMOTRON tool PROTOCOL',
     'Use native tool calls. Do not write JSON actions, markdown, or explanations inside tool arguments.',
     'Every argument MUST be one valid JSON object that matches the tool schema. Send every required field; do not empty a field whose value is known.',
     'If a tool returns an argument error, read the schema with tool_describe, fix the JSON, then call the same tool again once.',

@@ -70,7 +70,7 @@ function request(payload, onDelta, options = {}) {
       const toolCalls = [];
       const finish = () => {
         if (status < 200 || status >= 300) {
-          reject(new Error(`Local model HTTP ${status}: ${raw.slice(0, 300)}`));
+          reject(new Error(`local model HTTP ${status}: ${raw.slice(0, 300)}`));
           return;
         }
         try {
@@ -84,7 +84,7 @@ function request(payload, onDelta, options = {}) {
             usage: json.usage || null,
           });
         } catch {
-          reject(new Error(`Local model bukan JSON: ${raw.slice(0, 200)}`));
+          reject(new Error(`local model bukan JSON: ${raw.slice(0, 200)}`));
         }
       };
       res.on('data', (chunk) => {
@@ -120,7 +120,7 @@ function request(payload, onDelta, options = {}) {
       res.on('end', () => {
         if (payload.stream) {
           if (status < 200 || status >= 300) {
-            reject(new Error(`Local model HTTP ${status}: ${raw.slice(0, 300)}`));
+            reject(new Error(`local model HTTP ${status}: ${raw.slice(0, 300)}`));
             return;
           }
           resolve({ content: content || null, tool_calls: toolCalls, message: { content: content || null, tool_calls: toolCalls }, model: payload.model });
@@ -130,7 +130,7 @@ function request(payload, onDelta, options = {}) {
       });
       res.on('error', reject);
     });
-    req.on('timeout', () => req.destroy(new Error(`Local model timeout (${Math.round(timeoutMs(options) / 1000)}s)`)));
+    req.on('timeout', () => req.destroy(new Error(`local model timeout (${Math.round(timeoutMs(options) / 1000)}s)`)));
     req.on('error', reject);
     req.write(body);
     req.end();

@@ -42,7 +42,7 @@ function heuristic(state, answer) {
   const reasons = [];
   let score = 1;
   if (!text) {
-    return { score: 0, reasons: ['jawaban kosong'], missing: ['tulis jawaban final'] };
+    return { score: 0, reasons: ['empty answer'], missing: ['write the final answer'] };
   }
   const progress = progressSteps(state);
   const hasMutation = progress.some((step) => MUTATING.has(String(step.role || '')));
@@ -52,7 +52,7 @@ function heuristic(state, answer) {
   const pending = pendingTodos(state);
   if (pending.length) {
     score -= Math.min(0.5, pending.length * 0.22);
-    reasons.push(`${pending.length} todo belum selesai`);
+    reasons.push(`${pending.length} todo not complete`);
   }
   const failures = failedSteps(state);
   if (failures.length) {
@@ -61,25 +61,25 @@ function heuristic(state, answer) {
     const recovery = (state.steps || []).slice(index + 1).some((step) => step && step.status === 'done');
     if (!recovery) {
       score -= 0.38;
-      reasons.push(`tool terakhir gagal: ${last.role}`);
+      reasons.push(`tool terakhir failed: ${last.role}`);
     }
   }
   const verify = verification(state);
   if (verify && !verify.ok) {
     score -= 0.5;
-    reasons.push('verifikasi belum lulus');
+    reasons.push('verifikasi not yet lulus');
   }
   if (hasMutation && !progress.some((step) => step && step.status === 'done')) {
     score -= 0.35;
-    reasons.push('belum ada langkah yang berhasil');
+    reasons.push('none yet langkah that succeeded');
   }
   if (hasMutation && text.length < 40) {
     score -= 0.15;
-    reasons.push('laporan hasil terlalu tipis');
+    reasons.push('laporan result terlalu tipis');
   }
   if (/\b(akan|sedang|masih proses|proses berjalan|nanti saya|selanjutnya saya)\b/i.test(text) && !/\b(gagal|blocker|tidak bisa|error)\b/i.test(text)) {
     score -= 0.2;
-    reasons.push('jawaban masih berupa rencana');
+    reasons.push('jawaban still berupa rencana');
   }
   if (/\b(TODO|FIXME|placeholder|belum diimplementasikan)\b/i.test(text)) {
     score -= 0.15;
@@ -119,7 +119,7 @@ async function llmScore(state, answer, ctx, base) {
   const key = require('crypto').createHash('sha256').update(`${state.input}\n${answer}`).digest('hex');
   const cached = CACHE.get(key);
   if (cached && Date.now() - cached.at < 300000) return cached.value;
-  const prompt = `Nilai apakah jawaban agent berikut benar-benar menyelesaikan task, berdasarkan bukti tool. Jangan menilai gaya bahasa.
+  const prompt = `Evaluate whether the following agent answer actually completes the task, based on tool evidence. Do not judge writing style.
 
 TASK:
 ${String(state.input || '').slice(0, 4000)}
@@ -128,10 +128,10 @@ JAWABAN:
 ${String(answer || '').slice(0, 5000)}
 
 LANGKAH:
-${(state.steps || []).slice(-24).map((step) => `${step.role} [${step.status}] ${String(step.summary || '').slice(0, 240)}`).join('\n') || '(tidak ada)'}
+${(state.steps || []).slice(-24).map((step) => `${step.role} [${step.status}] ${String(step.summary || '').slice(0, 240)}`).join('\n') || '(none)'}
 
 OBSERVASI:
-${(state.observations || []).slice(-10).map((item) => `${item.tool}: ${String(item.result || '').slice(0, 700)}`).join('\n') || '(tidak ada)'}
+${(state.observations || []).slice(-10).map((item) => `${item.tool}: ${String(item.result || '').slice(0, 700)}`).join('\n') || '(none)'}
 
 Balas JSON: {"score":0..1,"reasons":["..."],"missing":["..."]}`;
   let timer;
@@ -143,7 +143,7 @@ Balas JSON: {"score":0..1,"reasons":["..."],"missing":["..."]}`;
     });
     const raw = await Promise.race([
       provider.call(prompt, {
-        systemPrompt: 'Kamu critic yang ketat dan faktual. Balas JSON valid saja.',
+        systemPrompt: 'You are a strict and factual critic. Reply with valid JSON only.',
         role: 'critic',
         model: process.env.EXELYN_CRITIC_MODEL || undefined,
         maxTokens: 500,
@@ -192,10 +192,10 @@ function shouldRefine(state, result, ctx = {}) {
 
 function followup(result) {
   return [
-    `Critic menilai hasil ini belum selesai (skor ${Math.round((result.score || 0) * 100)}%, ambang ${Math.round((result.threshold || 0.72) * 100)}%).`,
+    `Critic menilai result this not complete (skor ${Math.round((result.score || 0) * 100)}%, ambang ${Math.round((result.threshold || 0.72) * 100)}%).`,
     ...(result.reasons || []).map((reason) => `- ${reason}`),
     '',
-    'Perbaiki kekurangan di atas dengan bukti tool nyata. Jangan mengulang pekerjaan yang sudah selesai, jangan mengaku selesai tanpa verifikasi, lalu berikan hasil final yang ringkas.',
+    'Fix the gaps above with real tool evidence. Do not repeat completed work, do not claim completion without verification, then give a concise final result.',
   ].join('\n');
 }
 

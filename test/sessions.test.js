@@ -24,7 +24,7 @@ test('TUI startup creates a fresh session and keeps old sessions resumable', () 
   const fresh = sessions.startupSession(false);
   assert.notEqual(fresh.id, old.id);
   assert.equal(fresh.messages.length, 0);
-  assert.equal(fresh.title, 'Sesi baru');
+  assert.equal(fresh.title, 'New session');
 
   const latest = sessions.startupSession(true);
   assert.equal(latest.id, fresh.id);
@@ -87,5 +87,5 @@ test('session files stay bounded when tool output is very large', () => {
   assert.ok(raw.length < 4500000, `session file too large: ${raw.length}`);
   const loaded = sessions.loadSession(session.id);
   assert.ok(loaded.messages.length < session.messages.length);
-  assert.match(loaded.messages[0].content, /pesan lama tidak disimpan/);
+  assert.match(loaded.messages[0].content, /old messages were not saved/);
 });

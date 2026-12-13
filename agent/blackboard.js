@@ -36,7 +36,7 @@ function normalizeContract(contract = {}) {
   return {
     goal: String(value.goal || value.prompt || '').slice(0, 4000),
     input: String(value.input || '').slice(0, 4000),
-    output: String(value.output || 'Hasil kerja yang bisa diverifikasi.').slice(0, 1000),
+    output: String(value.output || 'result kerja that can diverifikasi.').slice(0, 1000),
     acceptance: Array.isArray(value.acceptance) ? value.acceptance.slice(0, 20) : (Array.isArray(value.required) ? value.required.slice(0, 20) : []),
     evidence: Array.isArray(value.evidence) ? value.evidence.slice(0, 20) : [],
   };
@@ -83,7 +83,7 @@ function list(options = {}) {
 function update(taskId, patch = {}, event = '') {
   const data = read();
   const index = data.tasks.findIndex((task) => task.id === taskId);
-  if (index === -1) return { ok: false, error: 'Task blackboard tidak ditemukan.' };
+  if (index === -1) return { ok: false, error: 'Task blackboard not found.' };
   const previous = data.tasks[index];
   const next = { ...previous, ...patch, updatedAt: now() };
   if (event) next.history = [...(previous.history || []), { at: now(), event, ...(patch.historyMeta || {}) }].slice(-100);
@@ -94,9 +94,9 @@ function update(taskId, patch = {}, event = '') {
 
 function claim(taskId, owner = `worker-${process.pid}`, ttlMs = 120000) {
   const task = get(taskId);
-  if (!task) return { ok: false, error: 'Task blackboard tidak ditemukan.' };
-  if (!['open', 'blocked'].includes(task.status)) return { ok: false, error: `Task tidak bisa diklaim dari status ${task.status}.` };
-  if (task.lease && task.lease.expiresAt > Date.now() && task.owner !== owner) return { ok: false, error: 'Task masih dipegang worker lain.' };
+  if (!task) return { ok: false, error: 'Task blackboard not found.' };
+  if (!['open', 'blocked'].includes(task.status)) return { ok: false, error: `Task cannot diklaim from status ${task.status}.` };
+  if (task.lease && task.lease.expiresAt > Date.now() && task.owner !== owner) return { ok: false, error: 'Task still dipegang worker lain.' };
   return update(taskId, {
     status: 'claimed',
     owner,
@@ -106,7 +106,7 @@ function claim(taskId, owner = `worker-${process.pid}`, ttlMs = 120000) {
 
 function release(taskId, owner, status = 'open') {
   const task = get(taskId);
-  if (!task) return { ok: false, error: 'Task blackboard tidak ditemukan.' };
+  if (!task) return { ok: false, error: 'Task blackboard not found.' };
   if (task.owner && owner && task.owner !== owner) return { ok: false, error: 'Task dipegang worker lain.' };
   return update(taskId, { status, owner: null, lease: null }, 'released');
 }
@@ -137,7 +137,7 @@ function checkAcceptance(contract, output, evidence = []) {
 
 function submit(taskId, result = {}, owner = '') {
   const task = get(taskId);
-  if (!task) return { ok: false, error: 'Task blackboard tidak ditemukan.' };
+  if (!task) return { ok: false, error: 'Task blackboard not found.' };
   if (task.owner && owner && task.owner !== owner) return { ok: false, error: 'Task dipegang worker lain.' };
   const output = redactSecrets(String(result.output || result.text || '')).slice(0, 20000);
   const evidence = (Array.isArray(result.evidence) ? result.evidence : []).map((item) => redactSecrets(String(item)).slice(0, 2000));
@@ -156,14 +156,14 @@ function submit(taskId, result = {}, owner = '') {
 
 function review(taskId, decision = 'approve', note = '') {
   const task = get(taskId);
-  if (!task) return { ok: false, error: 'Task blackboard tidak ditemukan.' };
-  if (task.status !== 'review') return { ok: false, error: `Task belum siap review (status ${task.status}).` };
+  if (!task) return { ok: false, error: 'Task blackboard not found.' };
+  if (task.status !== 'review') return { ok: false, error: `Task not yet siap review (status ${task.status}).` };
   const value = String(decision || '').toLowerCase();
   const approved = /^(approve|approved|done|ok|yes)$/.test(value);
   const changes = /^(changes|change|reject|revise|revision|no)$/.test(value);
-  if (!approved && !changes) return { ok: false, error: 'decision harus approve atau changes.' };
+  if (!approved && !changes) return { ok: false, error: 'decision must approve or changes.' };
   const failed = (task.checks || []).filter((item) => !item.ok);
-  if (approved && failed.length) return { ok: false, error: `Kontrak belum terpenuhi: ${failed.map((item) => item.value || item.type).join(', ')}` };
+  if (approved && failed.length) return { ok: false, error: `contract not yet terpenuhi: ${failed.map((item) => item.value || item.type).join(', ')}` };
   return update(taskId, {
     status: approved ? 'done' : 'open',
     review: { decision: approved ? 'approved' : 'changes', note: String(note || '').slice(0, 2000), at: now() },
@@ -175,19 +175,19 @@ function review(taskId, decision = 'approve', note = '') {
 function promptFor(task) {
   const contract = task.contract || {};
   return [
-    'KERJAKAN SATU TASK BLACKBOARD BERIKUT.',
+    'work on SATU TASK BLACKBOARD BERIKUT.',
     `Judul: ${task.title}`,
     `Tujuan: ${task.prompt}`,
-    contract.input ? `Input: ${contract.input}` : '',
-    `Output wajib: ${contract.output}`,
-    contract.acceptance.length ? `Kriteria diterima:\n${contract.acceptance.map((item) => `- ${typeof item === 'string' ? item : item.value || item.regex || item.file || JSON.stringify(item)}`).join('\n')}` : '',
-    'Sertakan bukti verifikasi (output test/command/file) di jawaban akhir. Jangan hanya mengklaim selesai.',
+    contract.input ? `input: ${contract.input}` : '',
+    `output wajib: ${contract.output}`,
+    contract.acceptance.length ? `criteria received:\n${contract.acceptance.map((item) => `- ${typeof item === 'string' ? item : item.value || item.regex || item.file || JSON.stringify(item)}`).join('\n')}` : '',
+    'Include verification evidence (test/command/file output) in the final answer. Do not merely claim completion.',
   ].filter(Boolean).join('\n\n');
 }
 
 async function run(taskId, ctx = {}) {
   const task = get(taskId);
-  if (!task) return { ok: false, error: 'Task blackboard tidak ditemukan.' };
+  if (!task) return { ok: false, error: 'Task blackboard not found.' };
   const claimed = claim(taskId, ctx.owner || `blackboard-${process.pid}`, ctx.leaseMs);
   if (!claimed.ok) return claimed;
   const delegation = require('./delegation');
@@ -241,7 +241,7 @@ function summary() {
 }
 
 function format(task) {
-  if (!task) return 'Task blackboard tidak ditemukan.';
+  if (!task) return 'Task blackboard not found.';
   const lines = [
     `${task.id} · ${task.status} · ${task.title}`,
     `owner: ${task.owner || '-'} · job: ${task.jobId || '-'}`,
@@ -256,7 +256,7 @@ function format(task) {
 }
 
 function formatList(tasks) {
-  if (!tasks.length) return 'Blackboard kosong.';
+  if (!tasks.length) return 'Blackboard is empty.';
   return tasks.map((task) => `${task.status.padEnd(8)} ${task.id}  ${task.title}${task.owner ? `  @${task.owner}` : ''}`).join('\n');
 }
 

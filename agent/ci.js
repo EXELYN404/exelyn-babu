@@ -38,7 +38,7 @@ function init(workspace, options = {}) {
   const root = path.resolve(workspace || process.cwd());
   const file = path.join(root, '.github', 'workflows', 'exelyn.yml');
   if (fs.existsSync(file) && !options.force) {
-    return { ok: true, file, created: false, message: 'Workflow sudah ada. Pakai force untuk menimpa.' };
+    return { ok: true, file, created: false, message: 'workflow already exists. Pakai force for menimpa.' };
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, WORKFLOW);

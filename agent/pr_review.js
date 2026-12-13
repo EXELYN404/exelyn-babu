@@ -70,13 +70,13 @@ function heuristicReview(diff) {
     if (file.binary) continue;
     const isTest = /(?:^|\/)(?:test|tests|__tests__)\//.test(file.path) || /\.(?:test|spec)\.[^.]+$/.test(file.path);
     if (isTest && file.added.length === 0 && file.removed.length > 0) {
-      comments.push({ path: file.path, line: 1, severity: 'high', body: 'File test dihapus tanpa pengganti. Pastikan cakupan tidak turun.' });
+      comments.push({ path: file.path, line: 1, severity: 'high', body: 'Test file deleted without a replacement. Make sure coverage does not drop.' });
     }
     for (const item of file.added) {
       for (const rule of RULES) {
         if (!rule.re.test(item.text)) continue;
         if (rule.id === 'console-log' && /(?:^|\/)(?:scripts|bin|cli)\//.test(file.path)) continue;
-        comments.push({ path: file.path, line: item.line, severity: rule.severity, body: `Temuan ${rule.id}: ${item.text.trim().slice(0, 220)}` });
+        comments.push({ path: file.path, line: item.line, severity: rule.severity, body: `finding ${rule.id}: ${item.text.trim().slice(0, 220)}` });
       }
       if (/\b(?:password|secret|token)\b\s*=\s*['"][^'"]+['"]/i.test(item.text)) {
         comments.push({ path: file.path, line: item.line, severity: 'critical', body: 'Kredensial terlihat di-hardcode. Pindahkan ke env/vault.' });
@@ -84,7 +84,7 @@ function heuristicReview(diff) {
     }
   }
   if (additions + deletions > 900) {
-    comments.push({ path: files[0]?.path || '', line: 1, severity: 'medium', body: `Diff besar (${additions} tambah, ${deletions} hapus). Pecah menjadi PR lebih kecil agar review aman.` });
+    comments.push({ path: files[0]?.path || '', line: 1, severity: 'medium', body: `large diff (${additions} add, ${deletions} delete). Split it into smaller PRs so review stays safe.` });
   }
   const seen = new Set();
   const unique = comments.filter((item) => {
@@ -114,9 +114,9 @@ async function aiReview(diff) {
   const router = require('../provider/router');
   if (!router.hasAnyProvider()) return null;
   const prompt = [
-    'Review pull request berikut. Kembalikan JSON valid saja, tanpa markdown.',
+    'Review the following pull request. Return valid JSON only, without markdown.',
     'Skema: {"summary":"...","comments":[{"path":"file","line":1,"severity":"critical|high|medium|low","body":"..."}]}',
-    'Fokus pada bug nyata, risiko keamanan, regresi, dan test yang hilang. Jangan komentar gaya kosmetik.',
+    'Focus on real bugs, security risks, regressions, and missing tests. Do not comment on cosmetic style.',
     '',
     String(diff || '').slice(0, 18000),
   ].join('\n');
@@ -144,14 +144,14 @@ function summaryBody(review, pr) {
     return acc;
   }, {});
   return [
-    `## Review otomatis${pr?.number ? ` PR #${pr.number}` : ''}`,
+    `## review automatically${pr?.number ? ` PR #${pr.number}` : ''}`,
     '',
-    review.summary || 'Tidak ada temuan besar dari pemeriksaan otomatis.',
+    review.summary || 'No major findings from the automated check.',
     '',
     `File: ${review.files.length} · +${review.additions} / -${review.deletions}`,
-    `Temuan: critical ${counts.critical || 0}, high ${counts.high || 0}, medium ${counts.medium || 0}, low ${counts.low || 0}`,
+    `finding: critical ${counts.critical || 0}, high ${counts.high || 0}, medium ${counts.medium || 0}, low ${counts.low || 0}`,
     '',
-    '_Review ini dihasilkan otomatis. Verifikasi manual tetap diperlukan._',
+    '_This review was generated automatically. Manual verification is still required._',
   ].join('\n');
 }
 
@@ -161,7 +161,7 @@ async function review(options = {}) {
   if (!number) {
     const current = require('./ci_autofix').branch(cwd);
     const pr = await github.openPullForBranch(cwd, current);
-    if (!pr) return { ok: false, error: 'PR tidak ditemukan untuk branch ini.' };
+    if (!pr) return { ok: false, error: 'No PR found for this branch.' };
     number = pr.number;
   }
   const pr = await github.pull(cwd, number);
@@ -180,7 +180,7 @@ async function review(options = {}) {
   const result = {
     ok: true,
     pr: { number: pr.number, title: pr.title, url: pr.html_url, branch: pr.head?.ref, base: pr.base?.ref, draft: pr.draft },
-    summary: ai?.summary || (unique.length ? `Ditemukan ${unique.length} temuan yang perlu diperiksa.` : 'Tidak ada temuan besar.'),
+    summary: ai?.summary || (unique.length ? `found ${unique.length} findings that need review.` : 'No major findings.'),
     files: heuristic.files.map((file) => file.path),
     additions: heuristic.additions,
     deletions: heuristic.deletions,
@@ -191,7 +191,7 @@ async function review(options = {}) {
     try {
       result.posted = await github.postReview(cwd, number, result.body, result.comments);
     } catch (err) {
-      result.posted = await github.comment(cwd, number, `${result.body}\n\n_Inline comments tidak dapat dipasang: ${err.message}_`);
+      result.posted = await github.comment(cwd, number, `${result.body}\n\n_Inline comments cannot dipasang: ${err.message}_`);
       result.postError = err.message;
     }
   }
@@ -224,19 +224,19 @@ async function fix(options = {}) {
   const committed = git(cwd, ['commit', '-m', options.message || `fix(pr): alamatkan review PR #${prepared.pr.number}`]);
   if (!committed.ok) return { ok: false, error: committed.error, pr: prepared.pr };
   const head = prepared.pr.head?.ref;
-  const pushed = head ? git(cwd, ['push', 'origin', `HEAD:${head}`], { timeoutMs: 120000 }) : { ok: false, error: 'Branch PR tidak diketahui.' };
+  const pushed = head ? git(cwd, ['push', 'origin', `HEAD:${head}`], { timeoutMs: 120000 }) : { ok: false, error: 'PR branch is unknown.' };
   return { ok: pushed.ok, changed: true, pr: prepared.pr, review: reviewed, branch: current, push: pushed.output || pushed.error };
 }
 
 function format(result) {
-  if (!result) return 'Review tidak tersedia.';
-  if (!result.ok) return `Review gagal: ${result.error || 'unknown'}`;
+  if (!result) return 'Review is not available.';
+  if (!result.ok) return `review failed: ${result.error || 'unknown'}`;
   const lines = [];
   if (result.pr) lines.push(`PR      #${result.pr.number} ${result.pr.title || ''}`);
   if (result.summary) lines.push('', result.summary);
   lines.push(`File    ${result.files?.length || 0} · +${result.additions || 0} / -${result.deletions || 0}`);
   for (const item of result.comments || []) lines.push(`[${item.severity}] ${item.path}:${item.line} ${item.body}`);
-  if (result.posted) lines.push('', `Review dipublikasikan: ${result.posted.html_url || 'ok'}`);
+  if (result.posted) lines.push('', `review dipublikasikan: ${result.posted.html_url || 'ok'}`);
   return lines.join('\n');
 }
 

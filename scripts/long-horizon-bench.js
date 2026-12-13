@@ -92,7 +92,7 @@ async function contradictionCase() {
   };
   thinking.start(state, {});
   thinking.sync(state, {});
-  const gate = evidence.gate(state, { requireEvidence: true }, 'Sudah berhasil, test lulus.');
+  const gate = evidence.gate(state, { requireEvidence: true }, 'Completed successfully, tests passed.');
   return {
     id: 'contradiction-gate',
     ok: gate.ok === false && /verifikasi terakhir gagal/.test(gate.message),
@@ -108,7 +108,7 @@ async function longLoopCase() {
     { action: 'write_file', args: { path: 'b.txt', content: 'done\n' } },
     { action: 'run_command', args: { command: "node -e \"console.log('tests pass')\"" } },
     { action: 'read_file', args: { path: 'b.txt' } },
-    { action: 'final', answer: 'Selesai: b.txt dibuat dan test lulus.' },
+    { action: 'final', answer: 'Done: b.txt was created and tests passed.' },
   ];
   const events = [];
   const started = Date.now();

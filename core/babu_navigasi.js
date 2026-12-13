@@ -3,7 +3,7 @@
 const babuMind = require('./babu_mind');
 
 // ── Profil Respons ──────────────────────────────────────────
-// 6 mode ngomong, auto-pilih sesuai mood & input user
+// Six conversation modes, auto-selected from the user's mood and input
 const PROFILES = {
   santai: {
     name: 'santai',
@@ -13,31 +13,31 @@ const PROFILES = {
   },
   serius: {
     name: 'serius',
-    style: 'Profesional tapi tetap hangat. Jelas, langsung ke poin.',
+    style: 'Profesional tapi tetap hangat. Jelas, directly to poin.',
     maxTokens: 400,
     temp: 0.5,
   },
   singkat: {
     name: 'singkat',
-    style: 'Jawab 1-2 kalimat aja. Jangan panjang lebar. User lagi ga mood.',
+    style: 'Answer in 1-2 sentences. Do not ramble. The user is not in the mood.',
     maxTokens: 120,
     temp: 0.3,
   },
   hangat: {
     name: 'hangat',
-    style: 'Lembut, suportif, kasih semangat. User lagi curhat/lelah.',
+    style: 'Lembut, suportif, kasih semangat. User more curhat/lelah.',
     maxTokens: 350,
     temp: 0.9,
   },
   teknis: {
     name: 'teknis',
-    style: 'Akurat, detail, bisa kasih kode. User lagi coding/debugging.',
+    style: 'Akurat, detail, can kasih code. User more coding/debugging.',
     maxTokens: 600,
     temp: 0.3,
   },
   penasaran: {
     name: 'penasaran',
-    style: 'Banyak nanya balik, eksploratif. User lagi eksplorasi ide.',
+    style: 'many nanya balik, eksploratif. User more eksplorasi ide.',
     maxTokens: 350,
     temp: 0.85,
   },
@@ -125,22 +125,22 @@ function injectStyle(profile) {
 
   if (profile.name === 'hangat') {
     lines.push(
-      'User lagi butuh support — jangan judge, jangan kasih solusi dulu, dengarin aja.'
+      'The user needs support — do not judge, do not jump to solutions, just listen.'
     );
   }
   if (profile.name === 'singkat') {
     lines.push(
-      'User lagi ga sabaran — jawab CEPET, jangan banyak tanya balik.'
+      'User more ga sabaran — jawab CEPET, jangan many tanya balik.'
     );
   }
   if (profile.name === 'teknis') {
     lines.push(
-      'User lagi mode teknis — kasih jawaban akurat, kode kalau perlu.'
+      'The user is in technical mode — give accurate answers and code when needed.'
     );
   }
   if (profile.name === 'penasaran') {
     lines.push(
-      'User lagi eksplorasi — bantu dia explore, tanya balik buat gali lebih dalam.'
+      'User more eksplorasi — bantu dia explore, tanya balik create gali more inside.'
     );
   }
 

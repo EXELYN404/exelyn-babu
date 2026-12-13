@@ -58,7 +58,7 @@ class AcpServer {
     if (!pending) return;
     clearTimeout(pending.timer);
     this.pending.delete(message.id);
-    if (message.error) pending.reject(new Error(message.error.message || `${pending.method} gagal`));
+    if (message.error) pending.reject(new Error(message.error.message || `${pending.method} failed`));
     else pending.resolve(message.result);
   }
 
@@ -175,7 +175,7 @@ class AcpServer {
     if (message.method === 'session/prompt') {
       const session = this.sessions.get(message.params?.sessionId);
       if (!session) {
-        this.respondError(message.id, -32000, 'Session tidak ditemukan.');
+        this.respondError(message.id, -32000, 'session not found.');
         return;
       }
       const job = this.prompt(session, message).catch((err) => {
@@ -184,7 +184,7 @@ class AcpServer {
       this.active.add(job);
       return;
     }
-    if (message.id != null) this.respondError(message.id, -32601, `Method tidak didukung: ${message.method}`);
+    if (message.id != null) this.respondError(message.id, -32601, `Unsupported method: ${message.method}`);
   }
 
   async start() {

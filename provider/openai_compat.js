@@ -40,7 +40,7 @@ function usesCompletionTokens(model) {
 
 async function chat(messages, options = {}, config = {}) {
   const apiKey = config.apiKey || (config.keyEnv ? process.env[config.keyEnv] : '');
-  if (!apiKey && !config.allowNoKey) throw new Error(`${config.keyEnv || 'API key'} belum di-set di .env`);
+  if (!apiKey && !config.allowNoKey) throw new Error(`${config.keyEnv || 'API key'} not yet in-set in .env`);
 
   const model = options.model || config.model;
   const reasoning = usesCompletionTokens(model);
@@ -75,7 +75,7 @@ async function chat(messages, options = {}, config = {}) {
   const content = message.content || message.reasoning_content || message.reasoning || null;
   if (!content && !toolCalls.length) {
     const finish = json.choices?.[0]?.finish_reason || 'unknown';
-    throw new Error(`HTTP 200: respons kosong (finish_reason=${finish})`);
+    throw new Error(`HTTP 200: empty response (finish_reason=${finish})`);
   }
   return {
     content,
@@ -88,7 +88,7 @@ async function chat(messages, options = {}, config = {}) {
 
 async function chatStream(messages, options = {}, config = {}, onDelta) {
   const apiKey = config.apiKey || (config.keyEnv ? process.env[config.keyEnv] : '');
-  if (!apiKey && !config.allowNoKey) throw new Error(`${config.keyEnv || 'API key'} belum di-set di .env`);
+  if (!apiKey && !config.allowNoKey) throw new Error(`${config.keyEnv || 'API key'} not yet in-set in .env`);
 
   const model = options.model || config.model;
   const reasoning = usesCompletionTokens(model);

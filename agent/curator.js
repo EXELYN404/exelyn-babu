@@ -100,7 +100,7 @@ function consolidate(now = Date.now()) {
     .slice(0, 40);
   if (candidates.length < 3) return { ok: true, skipped: true, reason: 'not enough agent-created skills' };
   const provider = require('../provider/router');
-  const prompt = `You are the skill curator for a coding agent. Review the agent-created skills below and decide whether any should be consolidated into a class-level umbrella skill.
+  const prompt = `You are the skill curator for a coding agent. review the agent-created skills below and decide whether any should be consolidated into a class-level umbrella skill.
 
 Rules:
 - Prefer a small number of class-level umbrella skills over many narrow task skills.

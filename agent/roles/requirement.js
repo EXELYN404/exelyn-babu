@@ -3,7 +3,7 @@
 const provider = require('../../provider/router');
 const { buildSystemPrompt } = require('../system_prompt');
 
-// Keyword yang menandakan intent sudah jelas — skip klarifikasi
+// Keywords that indicate the intent is clear — skip clarification
 const CLEAR_INTENT_PATTERNS = [
   /\b(bot\s+telegram|telegram\s+bot)\b/i,
   /\b(web\s+scraper|scraping)\b/i,
@@ -63,7 +63,7 @@ OUT_OF_SCOPE:
       systemPrompt: buildSystemPrompt({ role: 'requirement', tone }),
     });
   } catch (err) {
-    return { ok: false, error: `Provider error: ${err.message}` };
+    return { ok: false, error: `provider error: ${err.message}` };
   }
 
   if (output.trimStart().startsWith('CLARIFICATION_NEEDED')) {
@@ -76,7 +76,7 @@ OUT_OF_SCOPE:
   }
 
   if (
-    !output.includes('GOAL:') ||
+    !output.includes('goal:') ||
     !output.includes('FUNCTIONAL_REQUIREMENTS:')
   ) {
     return {

@@ -35,8 +35,8 @@ function get(name) {
 function save(name, content, meta = {}) {
   const key = String(name || '').trim().toLowerCase();
   const value = String(content || '').trim();
-  if (!key) throw new Error('Nama prompt kosong.');
-  if (!value) throw new Error('Isi prompt kosong.');
+  if (!key) throw new Error('prompt name is empty.');
+  if (!value) throw new Error('prompt value is empty.');
   const data = read();
   data.prompts = data.prompts || {};
   data.prompts[key] = {
@@ -60,7 +60,7 @@ function remove(name) {
 
 function render(name, variables = {}) {
   const prompt = get(name);
-  if (!prompt) throw new Error(`Prompt "${name}" tidak ditemukan.`);
+  if (!prompt) throw new Error(`prompt "${name}" not found.`);
   return prompt.content.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, key) => String(variables[key] ?? `{{${key}}}`));
 }
 

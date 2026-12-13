@@ -19,7 +19,7 @@ async function run(prompt, options = {}) {
   const provider = options.provider || process.env.AI_PROVIDER || 'nvidia';
   const limit = Math.max(1, Math.min(6, Number(options.limit) || 3));
   const models = options.models || await modelsFor(provider, limit);
-  if (!models.length) throw new Error(`Tidak ada model free dengan tools untuk ${provider}.`);
+  if (!models.length) throw new Error(`No model free with tools for ${provider}.`);
   const results = await Promise.all(models.map(async (model) => {
     const started = Date.now();
     try {
@@ -49,7 +49,7 @@ async function run(prompt, options = {}) {
 }
 
 function format(result) {
-  const lines = [`Provider: ${result.provider}`, `Prompt: ${truncate(result.prompt, 180)}`, ''];
+  const lines = [`provider: ${result.provider}`, `prompt: ${truncate(result.prompt, 180)}`, ''];
   for (const item of result.results) {
     lines.push(`${item.ok ? '✓' : '✗'} ${item.model} · ${item.latencyMs}ms`);
     lines.push(item.ok ? item.output : `  ${item.error}`);

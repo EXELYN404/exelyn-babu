@@ -43,7 +43,7 @@ NOTES: [or "none"]`;
       systemPrompt: buildSystemPrompt({ role: 'planner', tone }),
     });
   } catch (err) {
-    return { ok: false, error: `Provider error: ${err.message}` };
+    return { ok: false, error: `provider error: ${err.message}` };
   }
 
   if (output.trimStart().startsWith('CLARIFICATION_NEEDED')) {
@@ -54,7 +54,7 @@ NOTES: [or "none"]`;
     };
   }
 
-  if (!output.includes('GOAL:') || !output.includes('STEPS:')) {
+  if (!output.includes('goal:') || !output.includes('STEPS:')) {
     return { ok: false, error: 'Planner output does not match the format' };
   }
 

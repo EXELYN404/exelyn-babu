@@ -99,7 +99,7 @@ test('reading outside the workspace requires explicit approval', async () => {
   try {
     await assert.rejects(
       tools.execute('read_file', { path: file }, { workspace }),
-      /di luar workspace/
+      /outside workspace/
     );
     let request = null;
     const output = await tools.execute('read_file', { path: file }, {

@@ -123,24 +123,24 @@ async function execute(toolName, params = {}) {
       const filtered = unread ? sms.filter(s => s.read === false) : sms;
       if (filtered.length === 0) return 'No unread SMS.';
       return filtered.map((s, i) =>
-        `[${i+1}] Dari: ${s.address}\nWaktu: ${s.received}\nIsi: ${s.body}`
+        `[${i+1}] from: ${s.address}\nWaktu: ${s.received}\nIsi: ${s.body}`
       ).join('\n\n');
     }
 
     case 'kirim_notifikasi': {
       const ok = api.notify(params.judul || 'Exelyn Agent', params.isi || '', { sound: true });
-      return ok ? 'Notification sent.' : 'Failed to send notification.';
+      return ok ? 'Notification sent.' : 'failed to send notification.';
     }
 
     case 'cek_baterai': {
       const b = api.getBattery();
-      if (!b) return 'Failed to read the battery.';
-      return `Baterai ${b.percentage}%, status: ${b.status}`;
+      if (!b) return 'failed to read the battery.';
+      return `battery ${b.percentage}%, status: ${b.status}`;
     }
 
     case 'cek_lokasi': {
       const loc = await api.getLocation();
-      if (!loc) return 'Failed to read location. Make sure GPS is enabled.';
+      if (!loc) return 'failed to read location. Make sure GPS is enabled.';
       return `Lokasi: ${loc.latitude}, ${loc.longitude} (akurasi ${loc.accuracy}m)`;
     }
 
@@ -150,7 +150,7 @@ async function execute(toolName, params = {}) {
       fs.mkdirSync(outputDir, { recursive: true });
       const output = path.join(outputDir, `foto_${Date.now()}.jpg`);
       const ok     = api.takePicture(output, depan ? 1 : 0);
-      return ok ? `Photo saved at: ${output}` : 'Failed to take the photo.';
+      return ok ? `Photo saved at: ${output}` : 'failed to take the photo.';
     }
 
     case 'tts': {
@@ -160,13 +160,13 @@ async function execute(toolName, params = {}) {
 
     case 'cek_clipboard': {
       const content = api.getClipboard();
-      return content ? `Isi clipboard: ${content}` : 'Clipboard kosong.';
+      return content ? `Fill clipboard: ${content}` : 'Clipboard is empty.';
     }
 
     case 'cek_wifi': {
       const info = api.getDeviceInfo();
       const wifi = info.wifi ? `WiFi: ${info.wifi.ssid}` : 'Not connected to WiFi';
-      const bat  = info.battery ? `, Baterai: ${info.battery.percentage}%` : '';
+      const bat  = info.battery ? `, battery: ${info.battery.percentage}%` : '';
       return wifi + bat;
     }
 

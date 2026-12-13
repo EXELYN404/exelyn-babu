@@ -2,7 +2,7 @@
 
 const name = 'datetime';
 const description =
-  'Dapatkan waktu dan tanggal sekarang. Input: format (date/time/full)';
+  'Dapatkan time and date now. input: format (date/time/full)';
 
 function run(input = 'full') {
   const now = new Date();
