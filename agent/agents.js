@@ -5,6 +5,17 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 const DIR = path.join(ROOT, '.exelyn', 'agents');
+const EXTRA_DIRS = new Set();
+
+function registerDir(dir) {
+  if (!dir) return false;
+  EXTRA_DIRS.add(path.resolve(String(dir)));
+  return true;
+}
+
+function unregisterDir(dir) {
+  return EXTRA_DIRS.delete(path.resolve(String(dir)));
+}
 
 function parse(text, file) {
   const raw = String(text || '').replace(/\r\n/g, '\n');
@@ -49,6 +60,7 @@ function dirs(ctx = {}) {
   list.push(path.join(ROOT, '.agents', 'agents'));
   list.push(path.join(process.env.HOME || ROOT, '.config', 'exelyn', 'agents'));
   list.push(path.join(process.env.HOME || ROOT, '.agents', 'agents'));
+  for (const dir of EXTRA_DIRS) list.push(dir);
   return Array.from(new Set(list));
 }
 
@@ -90,4 +102,4 @@ function format(agent) {
   ].filter(Boolean).join('\n');
 }
 
-module.exports = { DIR, parse, list, get, format };
+module.exports = { DIR, parse, list, get, format, registerDir, unregisterDir };

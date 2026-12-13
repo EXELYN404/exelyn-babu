@@ -36,12 +36,13 @@ const FAST_TOOLS = [
   'read_file', 'write_file', 'edit_file', 'list_files', 'search_files',
   'run_command', 'shell_session', 'finish', 'todo_write', 'todo_read', 'web_search',
   'fetch_url', 'skill_list', 'skill_view', 'invoke_skill', 'tool_search', 'ask_oracle', 'capability_list', 'calculator', 'time',
+  'agent_metrics', 'plugin_manage', 'observability_status',
 ];
 
 // Fast turns still need the tools the request actually asks for. Restricting a
 // camera/Telegram/SMS turn to file tools made the model narrate an action it
 // could not call, so those domains keep the full registry.
-const ACTION_TOOL_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device|otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron|replay|undo|fork|budget|blackboard|benchmark|impact|memory doctor|policy)\b/i;
+const ACTION_TOOL_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device|otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron|replay|undo|fork|budget|blackboard|benchmark|impact|memory doctor|policy|plugin|acp|metrik|metrics|telemetry|observability)\b/i;
 
 function needsActionTools(input) {
   return ACTION_TOOL_HINTS.test(String(input || ''));
@@ -2843,6 +2844,7 @@ async function run(input, ctx = {}) {
     if (ctx.audit) ctx.audit({ type: 'safety_rail', rail: rail.rail, action: 'block', reason: rail.reason });
     return { success: false, error: rail.reason, output: null, steps: [], observations: [], blocked: true, retryable: false, rail: rail.rail };
   }
+  try { require('./plugins').loadEnabled(); } catch {}
   const hooks = require('./hooks');
   const pre = await hooks.preTurn(input, ctx);
   if (pre.block) return { success: false, error: pre.reason || 'Turn diblokir hook.', output: null, steps: [], observations: [] };

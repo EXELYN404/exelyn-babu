@@ -34,6 +34,7 @@ function createAccumulator(onDelta) {
   let content = '';
   let reasoning = '';
   let finishReason = null;
+  let usage = null;
   const toolCalls = [];
 
   const handleChoice = (choice) => {
@@ -64,6 +65,7 @@ function createAccumulator(onDelta) {
     } catch {
       return;
     }
+    if (json.usage && typeof json.usage === 'object') usage = json.usage;
     handleChoice(json.choices?.[0]);
   };
 
@@ -84,6 +86,7 @@ function createAccumulator(onDelta) {
         reasoning_content: reasoning || null,
         finish_reason: finishReason,
         tool_calls: toolCalls,
+        usage,
         message: { content: content || null, reasoning_content: reasoning || null, tool_calls: toolCalls },
       };
     },

@@ -99,3 +99,7 @@ __pycache__/
 scripts/x_auto_showcase/output/*.png
 scripts/x_auto_showcase/output/*.json
 scripts/x_auto_showcase/output/proofs/
+
+# Agent metrics and plugin state
+memory/metrics/
+.exelyn/plugins.json

@@ -927,6 +927,59 @@ async function askOracle(args, ctx = {}) {
   return `[ORACLE${configured ? '' : ' · same model'}] ${text}`;
 }
 
+function agentMetrics(args = {}) {
+  const metrics = require('./metrics');
+  if (args.reset) metrics.reset();
+  return JSON.stringify(metrics.snapshot({ limit: args.limit || 10 }), null, 2);
+}
+
+function pluginManage(args = {}) {
+  const plugins = require('./plugins');
+  const action = String(args.action || 'list').toLowerCase();
+  const name = String(args.name || args.plugin || '').trim();
+  let value;
+  if (action === 'list') value = plugins.list();
+  else if (action === 'status') value = plugins.status();
+  else if (action === 'info') value = plugins.info(name);
+  else if (action === 'enable') value = plugins.enable(name);
+  else if (action === 'disable') value = plugins.disable(name);
+  else if (action === 'load') value = plugins.load(name);
+  else if (action === 'unload') value = { unloaded: plugins.unload(name) };
+  else if (action === 'reload') value = plugins.reload(name);
+  else throw new Error(`Action plugin tidak dikenal: ${action}`);
+  return JSON.stringify(value, null, 2);
+}
+
+async function acpAgent(args = {}, ctx = {}) {
+  const prompt = String(args.prompt || args.task || '').trim();
+  if (!prompt) throw new Error('prompt is required.');
+  const acp = require('./acp');
+  const cwd = args.cwd ? safePath(args.cwd, ctx) : (ctx.workspace || process.cwd());
+  const result = await acp.run({
+    command: args.command,
+    args: args.acp_args ?? args.args,
+    cwd,
+    prompt,
+    timeoutMs: args.timeout,
+    autoApprove: args.auto_approve !== false,
+    onUpdate: (update) => {
+      if (ctx.onEvent) ctx.onEvent({ type: 'acp_update', update });
+    },
+  });
+  if (ctx.audit) ctx.audit({ type: 'acp', tool: 'acp_agent', sessionId: result.sessionId, stopReason: result.stopReason, chars: result.text.length });
+  const details = [
+    `[ACP ${result.stopReason || 'unknown'} · session ${result.sessionId}]`,
+    result.text || '(ACP tidak menghasilkan teks.)',
+  ];
+  if (result.toolCalls?.length) details.push(`tool calls: ${result.toolCalls.length}`);
+  if (result.stderr) details.push(`stderr: ${result.stderr.slice(-1000)}`);
+  return details.join('\n');
+}
+
+function observabilityStatus() {
+  return JSON.stringify(require('./telemetry').status(), null, 2);
+}
+
 async function delegateTask(args, ctx) {
   if (Array.isArray(args.tasks) && args.tasks.length > 1) {
     return delegateParallel(args, ctx);
@@ -3116,6 +3169,10 @@ function tool(name, toolset, description, args, risk, run, options = {}) {
 
 const EXTRA_TOOLS = [
   tool('ask_oracle', 'agent', 'Second opinion.', '{"question":"...","context":""}', 'read', askOracle),
+  tool('agent_metrics', 'agent', 'Metrik token, biaya, latency, dan error model.', '{"reset":false,"limit":10}', 'read', agentMetrics, { cache: false }),
+  tool('plugin_manage', 'agent', 'Kelola plugin bundle: list, info, enable, disable, load, unload, reload.', '{"action":"list","name":"..."}', 'exec', pluginManage, { cache: false, approval: true }),
+  tool('acp_agent', 'agent', 'Jalankan agent ACP eksternal lewat stdio.', '{"prompt":"...","command":"...","acp_args":[],"cwd":".","timeout":120000}', 'exec', acpAgent, { cache: false, approval: true }),
+  tool('observability_status', 'agent', 'Status ekspor OTLP dan antrean trace.', '{}', 'read', observabilityStatus, { cache: false }),
   tool('append_file', 'file', 'Tambahkan teks ke akhir file. Butuh approval.', '{"path":"...","content":"..."}', 'write', appendFile),
   tool('insert_file', 'file', 'Sisipkan teks di baris.', '{"path":"...","line":1,"content":"..."}', 'write', insertFile),
   tool('multi_edit', 'file', 'Edit banyak file atomik.', '{"edits":[]}', 'write', multiEdit),
@@ -3290,9 +3347,9 @@ async function refreshMcp(options = {}) {
     mcpRefresh = { at: Date.now(), fingerprint: 'missing', promise: null };
     return [];
   }
-  let fingerprint = 'present';
+  let fingerprint = `present:${mcp.revisionNumber()}`;
   try {
-    fingerprint = `${config.file}:${fs.statSync(config.file).mtimeMs}`;
+    fingerprint = `${config.file}:${fs.statSync(config.file).mtimeMs}:${mcp.revisionNumber()}`;
   } catch {}
   if (!force && mcpRefresh.fingerprint === fingerprint && dynamicTools.size && Date.now() - mcpRefresh.at < 60000) {
     return Array.from(dynamicTools.values());
@@ -3396,6 +3453,7 @@ const REQUIRED_ARGS = {
   kanban_add: ['prompt'],
   kanban_review: ['card_id'],
   batch_run: ['tasks'],
+  acp_agent: ['prompt'],
 };
 
 const NATIVE_PROPERTIES = {
@@ -3422,6 +3480,9 @@ const NATIVE_PROPERTIES = {
   argv: { type: 'array', items: { type: 'string' }, description: 'Argumen untuk script skill.' },
   id: { type: 'string', description: 'ID resource.' },
   task: { type: 'string', description: 'Subtask untuk subagent.' },
+  prompt: { type: 'string', description: 'Prompt untuk agent eksternal.' },
+  auto_approve: { type: 'boolean', description: 'Setujui permission ACP otomatis.' },
+  acp_args: { type: 'array', items: { type: 'string' }, description: 'Argumen ACP.' },
   question: { type: 'string', description: 'Pertanyaan klarifikasi.' },
   context: { type: 'string', description: 'Konteks tambahan.' },
   expression: { type: 'string', description: 'Ekspresi matematika.' },
@@ -3536,12 +3597,20 @@ const NATIVE_PROPERTIES = {
   profile: { type: 'string', description: 'Nama profile kapabilitas.' },
 };
 
+function compactProperty(property) {
+  if (!property || typeof property !== 'object') return { type: 'string' };
+  const next = { ...property };
+  if (next.description) next.description = String(next.description).slice(0, 12);
+  if (next.items && next.items.description) next.items = { ...next.items, description: String(next.items.description).slice(0, 12) };
+  return next;
+}
+
 function toolProperties(tool) {
   try {
     const parsed = JSON.parse(tool.args || '{}');
     const keys = parsed && typeof parsed === 'object' ? Object.keys(parsed) : [];
     if (!keys.length) return {};
-    return Object.fromEntries(keys.map((key) => [key, NATIVE_PROPERTIES[key] || { type: 'string' }]));
+    return Object.fromEntries(keys.map((key) => [key, compactProperty(NATIVE_PROPERTIES[key] || { type: 'string' })]));
   } catch {
     return {};
   }
@@ -3625,6 +3694,12 @@ function normalizeToolArgs(name, args) {
     next.name = firstText(next.name, next.skill, next.id, next.slug);
   } else if (name === 'delegate_task') {
     next.task = firstText(next.task, next.prompt, next.description, next.input);
+  } else if (name === 'acp_agent') {
+    next.prompt = firstText(next.prompt, next.task, next.input, next.text);
+    next.acp_args = next.acp_args || next.args;
+  } else if (name === 'plugin_manage') {
+    next.action = firstText(next.action, next.command, next.mode, 'list');
+    next.name = firstText(next.name, next.plugin, next.id);
   }
   return next;
 }

@@ -65,6 +65,16 @@ function record(event = {}, ctx = {}) {
     }, 0);
     pending.push(`${JSON.stringify(entry)}\n`);
     scheduleFlush();
+    try {
+      require('./telemetry').record(`exelyn.${entry.type || 'event'}`, {
+        sessionId: entry.sessionId,
+        turnId: entry.turnId,
+        tool: entry.tool,
+        ok: entry.ok,
+        model: entry.model,
+        step: entry.step,
+      });
+    } catch {}
     return entry;
   } catch {
     return null;
