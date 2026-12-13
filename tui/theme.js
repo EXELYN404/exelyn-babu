@@ -3,38 +3,115 @@
 const ESC = '\u001b[';
 const RESET = `${ESC}0m`;
 
+const TRUECOLOR = (() => {
+  const forced = String(process.env.EXELYN_TRUECOLOR || '').toLowerCase();
+  if (/^(1|true|yes|on)$/.test(forced)) return true;
+  if (/^(0|false|no|off)$/.test(forced)) return false;
+  return /truecolor|24bit/.test(String(process.env.COLORTERM || '').toLowerCase());
+})();
+
+const XTERM_LEVELS = [0, 95, 135, 175, 215, 255];
+
+function hexRgb(value) {
+  const match = String(value || '').trim().match(/^#?([0-9a-f]{6})$/i);
+  if (!match) return null;
+  const number = parseInt(match[1], 16);
+  return [(number >> 16) & 255, (number >> 8) & 255, number & 255];
+}
+
+function nearest256(rgb) {
+  let best = 232;
+  let distance = Infinity;
+  for (let index = 16; index <= 231; index += 1) {
+    const offset = index - 16;
+    const candidate = [
+      XTERM_LEVELS[Math.floor(offset / 36)],
+      XTERM_LEVELS[Math.floor((offset % 36) / 6)],
+      XTERM_LEVELS[offset % 6],
+    ];
+    const delta = rgb.reduce((sum, channel, i) => sum + (channel - candidate[i]) ** 2, 0);
+    if (delta < distance) {
+      best = index;
+      distance = delta;
+    }
+  }
+  for (let index = 232; index <= 255; index += 1) {
+    const level = 8 + (index - 232) * 10;
+    const delta = rgb.reduce((sum, channel) => sum + (channel - level) ** 2, 0);
+    if (delta < distance) {
+      best = index;
+      distance = delta;
+    }
+  }
+  return best;
+}
+
+function colorCode(color, background = false) {
+  if (typeof color === 'number') return `${ESC}${background ? 48 : 38};5;${color}m`;
+  const rgb = hexRgb(color);
+  if (!rgb) return `${ESC}${background ? 48 : 38};5;${color}m`;
+  if (TRUECOLOR) return `${ESC}${background ? 48 : 38};2;${rgb.join(';')}m`;
+  return `${ESC}${background ? 48 : 38};5;${nearest256(rgb)}m`;
+}
+
 function fg(color) {
-  return `${ESC}38;5;${color}m`;
+  return colorCode(color, false);
 }
 
 function bg(color) {
-  return `${ESC}48;5;${color}m`;
+  return colorCode(color, true);
 }
 
-// Mascot palette: Axo's teal gills, amber check badge, slate body, and the
-// red/green terminal lights. Values are xterm-256 approximations so the TUI
-// still renders correctly in Termux and older terminals.
+// OpenCode's default dark palette. Hex values are used verbatim on terminals
+// with truecolor; older Termux terminals get the nearest xterm-256 color.
 const palette = {
-  text: 252,
-  strong: 255,
-  muted: 247,
-  faint: 243,
-  border: 238,
-  borderBright: 240,
-  surface: 235,
-  surfaceAlt: 236,
-  surfaceRaised: 237,
-  brand: 80,
-  brandDeep: 23,
-  brandAlt: 208,
-  accent: 221,
-  user: 208,
-  exelyn: 80,
-  success: 41,
-  warn: 208,
-  error: 196,
-  info: 80,
-  crew: 221,
+  text: '#ffffff',
+  strong: '#ffffff',
+  muted: '#808080',
+  faint: '#606060',
+  border: '#484848',
+  borderBright: '#606060',
+  surface: '#080808',
+  surfaceAlt: '#141414',
+  surfaceRaised: '#202020',
+  brand: '#7699fe',
+  brandDeep: '#23344b',
+  brandAlt: '#fab283',
+  accent: '#56b6c2',
+  user: '#fab283',
+  exelyn: '#9d7cd8',
+  success: '#9ee77a',
+  warn: '#f5a742',
+  error: '#ef6c6c',
+  info: '#7699fe',
+  crew: '#e5c07b',
+  syntaxComment: '#808080',
+  syntaxKeyword: '#9d7cd8',
+  syntaxFunction: '#fab283',
+  syntaxVariable: '#e06c75',
+  syntaxString: '#7fd88f',
+  syntaxNumber: '#f5a742',
+  syntaxType: '#e5c07b',
+  syntaxOperator: '#56b6c2',
+  syntaxPunctuation: '#eeeeee',
+  markdownText: '#eeeeee',
+  markdownHeading: '#9d7cd8',
+  markdownLink: '#fab283',
+  markdownLinkText: '#56b6c2',
+  markdownCode: '#7fd88f',
+  markdownBlockQuote: '#e5c07b',
+  markdownEmphasis: '#e5c07b',
+  markdownStrong: '#f5a742',
+  markdownHorizontalRule: '#808080',
+  markdownListItem: '#fab283',
+  markdownListEnumeration: '#56b6c2',
+  diffAdded: '#4fd6be',
+  diffRemoved: '#c53b53',
+  diffContext: '#828bb8',
+  diffAddedBg: '#20303b',
+  diffRemovedBg: '#37222c',
+  diffHighlightAdded: '#b8db87',
+  diffHighlightRemoved: '#e26a75',
 };
 
 const glyphs = {
@@ -91,6 +168,31 @@ const c = {
   crew: (s) => style(palette.crew, s),
   border: (s) => style(palette.border, s),
   borderBright: (s) => style(palette.borderBright, s),
+  syntaxComment: (s) => style(palette.syntaxComment, s),
+  syntaxKeyword: (s) => style(palette.syntaxKeyword, s, c.bold),
+  syntaxFunction: (s) => style(palette.syntaxFunction, s),
+  syntaxVariable: (s) => style(palette.syntaxVariable, s),
+  syntaxString: (s) => style(palette.syntaxString, s),
+  syntaxNumber: (s) => style(palette.syntaxNumber, s),
+  syntaxType: (s) => style(palette.syntaxType, s),
+  syntaxOperator: (s) => style(palette.syntaxOperator, s),
+  syntaxPunctuation: (s) => style(palette.syntaxPunctuation, s),
+  markdownText: (s) => style(palette.markdownText, s),
+  markdownHeading: (s) => style(palette.markdownHeading, s, c.bold),
+  markdownLink: (s) => style(palette.markdownLink, s),
+  markdownLinkText: (s) => style(palette.markdownLinkText, s),
+  markdownCode: (s) => style(palette.markdownCode, s),
+  markdownBlockQuote: (s) => style(palette.markdownBlockQuote, s),
+  markdownEmphasis: (s) => style(palette.markdownEmphasis, s, c.italic),
+  markdownStrong: (s) => style(palette.markdownStrong, s, c.bold),
+  markdownHorizontalRule: (s) => style(palette.markdownHorizontalRule, s),
+  markdownListItem: (s) => style(palette.markdownListItem, s),
+  markdownListEnumeration: (s) => style(palette.markdownListEnumeration, s),
+  diffAdded: (s) => style(palette.diffAdded, s),
+  diffRemoved: (s) => style(palette.diffRemoved, s),
+  diffContext: (s) => style(palette.diffContext, s),
+  diffHighlightAdded: (s) => style(palette.diffHighlightAdded, s),
+  diffHighlightRemoved: (s) => style(palette.diffHighlightRemoved, s),
   italicText: (s) => `${c.italic}${s}${RESET}`,
   inverseText: (s) => `${bg(palette.brand)}${fg(0)}${c.bold}${s}${RESET}`,
   chip: (s) => `${bg(palette.surfaceRaised)}${fg(palette.muted)} ${s} ${RESET}`,

@@ -100,6 +100,8 @@ const MEMORY_GUIDANCE = `# Memory and task continuity
 Treat WORKING MEMORY as the source of truth for the active task. It lists the goal, latest request, files, commands, and recent decisions.
 If the user asks for a variation, extension, or fix ("make it...", "change", "add", "can it...", "continue"), continue the same artifact. Read the active file before editing it and preserve behavior the user did not ask to change.
 Do not start a new project, switch subject, or invent a different object when the request is a follow-up. If the target is genuinely ambiguous, state the file you are continuing and proceed.
+If the user explicitly asks for a NEW project or a NEW task, previous artifacts are not evidence for it. Create fresh files in the new target; never point at an existing project and call it done.
+If the user asks what they requested earlier, quote the recent user requests from WORKING MEMORY. Never reconstruct their request from files, folders, or a previous answer.
 Read MEMORY.md/USER.md and task memory first; never invent facts.
 Use memory_save target="memory" for durable lessons, target="user" for preferences. memory_read inspects them. Keep both files short and factual; consolidate instead of dumping transcripts.
 Record one compact entry after done/blocked: goal, status, files, verified result, next step. The runtime also records outcomes; never claim an unwritten save.`;

@@ -16,6 +16,13 @@ const PROJECT_MARKERS = [
 
 const CREATE_WORDS = /\b(?:buat|buatkan|bikin|bikinin|tulis|tuliskan|generate|scaffold|inisialisasi|init|new|baru|dari nol|from scratch|aplikasi|app|website|web app|game|cli|bot|api|library|package|project|proyek|sistem|platform|tool|script)\b/i;
 const INSPECT_WORDS = /^(?:apa|apakah|bagaimana|gimana|jelaskan|baca|lihat|list|tampilkan|cek|periksa|analisis|review|audit)\b/i;
+const NEW_PROJECT_WORDS = /\b(?:buat|buatkan|bikin|bikinin|scaffold|inisialisasi|init|generate|create)\s+(?:(?:a|an|the|sebuah|satu|new|baru|fresh)\s+)*(?:project|proyek|aplikasi|app|website|web app|game|sistem|platform|tool|bot|api|library|package)\b/i;
+const PROJECT_NAME_STOP = new Set(['baru', 'new', 'di', 'dalam', 'dengan', 'untuk', 'yang', 'sederhana', 'simple', 'pakai', 'menggunakan', 'buat', 'bikin']);
+const PROJECT_NAME_PATTERNS = [
+  /\b(?:project|proyek|aplikasi|app|website|web app|game|sistem|platform|tool|bot|api|library|package)\s+(?:baru\s+)?(?:bernama|named|dengan nama|berjudul|judul)\s*["'`]([^"'`]{2,60})["'`]/i,
+  /\b(?:project|proyek|aplikasi|app|website|web app|game|sistem|platform|tool|bot|api|library|package)\s+(?:baru\s+)?(?:bernama|named|dengan nama|berjudul)\s+([A-Za-z0-9][\w .-]{1,50})/i,
+  /\b(?:buat|buatkan|bikin)\s+(?:sebuah\s+)?(?:project|proyek|aplikasi|app|website|web app|game|sistem|platform|tool|bot|api|library|package)\s+([A-Za-z0-9][\w.-]{1,40})/i,
+];
 
 function rootFor(ctx = {}) {
   const raw = ctx.workspace || ctx.root || process.cwd();
@@ -57,8 +64,52 @@ function isCreationRequest(input) {
   return CREATE_WORDS.test(text);
 }
 
+function isNewProjectRequest(input) {
+  const text = String(input || '').trim();
+  if (!text || INSPECT_WORDS.test(text)) return false;
+  if (/\b(?:project|proyek|aplikasi|app|website|web app|game|sistem|platform|tool|bot|api|library|package)\s+(?:ini|itu|tersebut)\b/i.test(text)) return false;
+  return NEW_PROJECT_WORDS.test(text);
+}
+
+function projectName(input) {
+  const text = String(input || '').trim();
+  for (const pattern of PROJECT_NAME_PATTERNS) {
+    const match = text.match(pattern);
+    const value = String(match?.[1] || '').trim().replace(/\s+/g, ' ');
+    if (value && !PROJECT_NAME_STOP.has(value.toLowerCase())) return value;
+  }
+  return '';
+}
+
+function slugifyProject(name) {
+  const slug = String(name || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return slug || 'new-project';
+}
+
+function uniqueTarget(root, name) {
+  const base = path.join(root, slugifyProject(name));
+  if (!fs.existsSync(base)) return base;
+  for (let index = 2; index < 100; index += 1) {
+    const candidate = `${base}-${index}`;
+    if (!fs.existsSync(candidate)) return candidate;
+  }
+  return `${base}-${Date.now()}`;
+}
+
+function creationTarget(input, ctx = {}) {
+  const state = ctx.workspaceState || inspect(ctx);
+  if (!isNewProjectRequest(input)) return state.empty ? state.root : null;
+  if (state.empty) return state.root;
+  return uniqueTarget(state.root, projectName(input) || 'new-project');
+}
+
 function creationMode(input, ctx = {}) {
   const state = ctx.workspaceState || inspect(ctx);
+  if (isNewProjectRequest(input)) return true;
   if (!state.empty) return false;
   return isCreationRequest(input);
 }
@@ -90,10 +141,23 @@ function render(state, options = {}) {
   if (!compact && state.files.length) lines.push(`Root files: ${state.files.join(', ')}`);
   if (!compact && state.dirs.length) lines.push(`Root folders: ${state.dirs.join(', ')}`);
   if (!compact && state.markers.length) lines.push(`Project markers: ${state.markers.join(', ')}`);
+  if (options.creationMode) {
+    lines.push(`Mode: NEW PROJECT — create a fresh project at ${options.target || '(choose a new subfolder)'}.`);
+    lines.push('Rules:');
+    lines.push('- Existing files and folders in this root are NOT the requested project. Do not treat them as the deliverable.');
+    lines.push('- Do not read or search unrelated existing projects to copy their result; only read a file if the user explicitly names it as a reference.');
+    lines.push('- Create every file under the target folder, starting with package.json, README.md, or the entrypoint.');
+    lines.push('- The final answer may only claim completion after new files exist under the target and verification passes.');
+    return lines.join('\n');
+  }
+  if (compact) {
+    lines.push('Rules: read only relevant files; do not audit the whole repository; do not read outside the root.');
+    return lines.join('\n');
+  }
   lines.push('Rules:');
   lines.push('- Read only files relevant to the task; do not audit the whole repository.');
   lines.push('- Once 2-3 relevant files provide enough evidence, start editing; do not read more files without a reason.');
-  if (!compact) lines.push('- Do not list the root repeatedly. Use the inventory above or search_files with a specific query.');
+  lines.push('- Do not list the root repeatedly. Use the inventory above or search_files with a specific query.');
   lines.push('- Do not read or write absolute paths outside the workspace root.');
   return lines.join('\n');
 }
@@ -103,7 +167,24 @@ function liveEmpty(ctx = {}) {
 }
 
 function renderCurrent(ctx = {}, options = {}) {
-  return render(inspect(ctx), { creationMode: Boolean(ctx.creationMode), ...options });
+  return render(inspect(ctx), {
+    creationMode: Boolean(ctx.creationMode),
+    target: ctx.creationTarget || null,
+    ...options,
+  });
 }
 
-module.exports = { inspect, render, renderCurrent, isCreationRequest, creationMode, liveEmpty, rootFor, visibleEntries };
+module.exports = {
+  inspect,
+  render,
+  renderCurrent,
+  isCreationRequest,
+  isNewProjectRequest,
+  creationMode,
+  creationTarget,
+  projectName,
+  slugifyProject,
+  liveEmpty,
+  rootFor,
+  visibleEntries,
+};

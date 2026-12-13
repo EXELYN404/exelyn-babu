@@ -96,6 +96,8 @@ function analyze(input, ctx = {}) {
   const stack = webTask ? web.detectStack(ctx.workspace || process.cwd()) : null;
   return {
     kind,
+    creation: Boolean(ctx.creationMode),
+    target: ctx.creationTarget || null,
     web: webTask,
     webBuild: build,
     surface,
@@ -110,7 +112,8 @@ function analyze(input, ctx = {}) {
 function render(frame) {
   if (!frame) return '';
   const lines = ['## TASK FRAME'];
-  lines.push(`Kind: ${frame.kind}${frame.complexity ? ` · complexity ${frame.complexity}` : ''}`);
+  lines.push(`Kind: ${frame.kind}${frame.creation ? ' · NEW PROJECT' : ''}${frame.complexity ? ` · complexity ${frame.complexity}` : ''}`);
+  if (frame.target) lines.push(`Target: ${frame.target}`);
   if (frame.surface) lines.push(`Surface: ${frame.surface.label} — ${frame.surface.rule}`);
   if (frame.stack) lines.push(`Stack: ${frame.stack.frameworks.length ? frame.stack.frameworks.join(' · ') : 'not detected'}`);
   if (frame.constraints?.length) {

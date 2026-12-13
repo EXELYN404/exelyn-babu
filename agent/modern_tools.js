@@ -199,9 +199,19 @@ function searchFiles(args, ctx) {
 
 const CODE_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.py', '.pyw', '.go', '.rs', '.java', '.kt', '.kts', '.rb', '.php', '.c', '.h', '.cpp', '.hpp', '.cs', '.swift', '.sh', '.bash', '.zsh', '.sql', '.json', '.yaml', '.yml', '.toml', '.html', '.css', '.scss', '.vue', '.svelte']);
 
+function assertCreationTarget(file, ctx = {}) {
+  if (!ctx.creationMode || !ctx.creationTarget) return;
+  const target = path.resolve(String(ctx.creationTarget));
+  const absolute = path.resolve(file);
+  if (absolute !== target && !absolute.startsWith(target + path.sep)) {
+    throw new Error(`NEW PROJECT target: write files under ${target}. ${absolute} is outside the requested project.`);
+  }
+}
+
 async function writeFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
+  assertCreationTarget(file, ctx);
   const content = String(args.content == null ? '' : args.content);
   if (!content.trim() && CODE_EXTENSIONS.has(path.extname(file).toLowerCase())) {
     throw new Error(`write_file ${rel(file, ctx)}: content is empty. Code files must not be created empty; send the complete content in args.content.`);
@@ -220,6 +230,7 @@ async function writeFile(args, ctx) {
 async function editFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
+  assertCreationTarget(file, ctx);
   if (!fs.existsSync(file)) throw new Error(`File does not exist: ${args.path}. Use write_file to create a new file.`);
   if (fs.statSync(file).size === 0) throw new Error(`Empty file: ${args.path}. Use write_file to fill this file; edit_file needs existing text.`);
   const oldText = String(args.old == null ? args.old_string : args.old);
@@ -255,7 +266,11 @@ async function runCommand(args, ctx) {
     const keys = Object.keys(args || {}).join(', ') || 'kosong';
     throw new Error(`command is required (received: ${keys}). Example: {"command":"npm test"}`);
   }
-  const cwd = safePath(args.cwd || '.', ctx);
+  const creationCwd = ctx.creationMode && ctx.creationTarget ? path.resolve(String(ctx.creationTarget)) : '';
+  const cwd = args.cwd
+    ? safePath(args.cwd, ctx)
+    : (creationCwd || safePath('.', ctx));
+  if (creationCwd) assertCreationTarget(cwd, ctx);
   workspaceGuard.assertCommand(command, ctx);
   const mutating = /(^|[;&|])\s*(rm|mv|cp|install|touch|mkdir|rmdir|chmod|chown|sed\s+-i|perl\s+-i|tee|truncate|dd|git\s+(apply|checkout|restore|reset|clean|rm|mv))\b|>>?\s*\S/.test(command);
   for (const dir of require('./skill_store').lockedDirs()) {
@@ -1046,6 +1061,7 @@ function currentTime() {
 async function appendFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
+  assertCreationTarget(file, ctx);
   const content = String(args.content == null ? '' : args.content);
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const review = await reviewMutation(file, before, before + content, `append ${rel(file, ctx)}`, ctx);
@@ -1059,6 +1075,7 @@ async function appendFile(args, ctx) {
 async function prependFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
+  assertCreationTarget(file, ctx);
   const content = String(args.content == null ? '' : args.content);
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const review = await reviewMutation(file, before, content + before, `prepend ${rel(file, ctx)}`, ctx);
@@ -1100,6 +1117,7 @@ function copyFile(args, ctx) {
   const from = safePath(args.from || args.source || args.path, ctx);
   const to = safePath(args.to || args.destination, ctx);
   assertSkillWritable(to);
+  assertCreationTarget(to, ctx);
   if (!fs.existsSync(from)) throw new Error(`Source does not exist: ${args.from || args.source || args.path}`);
   checkpoints.create(to, `copy ${fs.existsSync(to) ? 'overwrite ' : ''}${rel(to, ctx)}`, { turnId: ctx.turnId });
   fs.mkdirSync(path.dirname(to), { recursive: true });
@@ -1110,6 +1128,7 @@ function copyFile(args, ctx) {
 function makeDir(args, ctx) {
   const dir = safePath(args.path, ctx);
   assertSkillWritable(dir);
+  assertCreationTarget(dir, ctx);
   fs.mkdirSync(dir, { recursive: true });
   return `Folder dibuat: ${rel(dir, ctx)}`;
 }
@@ -3214,10 +3233,16 @@ async function execute(name, args, ctx = {}) {
   });
   if (missing.length) throw new Error(`Argumen wajib belum ada untuk ${name}: ${missing.join(', ')}. Tool tidak dijalankan.`);
   const readTool = ['list_files', 'read_file', 'search_files'].includes(name);
-  const created = (Array.isArray(ctx.state?.savedFiles) && ctx.state.savedFiles.length > 0) || Boolean(ctx.state?.workspaceTouched);
+  const targetReady = Boolean(ctx.creationTarget
+    && fs.existsSync(ctx.creationTarget)
+    && fs.readdirSync(ctx.creationTarget).some((entry) => !entry.startsWith('.')));
+  const created = (Array.isArray(ctx.state?.savedFiles) && ctx.state.savedFiles.length > 0)
+    || Boolean(ctx.state?.workspaceTouched)
+    || targetReady;
   const initialWorkspace = ctx.workspaceState || workspaceState.inspect(ctx);
-  if (readTool && ctx.creationMode && initialWorkspace.empty && !created) {
-    throw new Error(`Empty workspace: ${initialWorkspace.root}. Do not ${name}; there are no files to read yet. Start a new project with write_file (package.json, README.md, or the entrypoint), then continue.`);
+  if (readTool && ctx.creationMode && !created) {
+    const target = ctx.creationTarget || initialWorkspace.root;
+    throw new Error(`New project mode: ${target} has no project files yet. Do not ${name}; existing files in the workspace are not the requested deliverable. Start with write_file under the target, then continue.`);
   }
   if (name === 'list_files' && initialWorkspace.empty && ctx.state?.emptyWorkspaceListed && !created) {
     throw new Error(`Workspace sudah dikonfirmasi kosong: ${initialWorkspace.root}. Jangan list ulang; buat file dengan write_file atau laporkan blocker.`);

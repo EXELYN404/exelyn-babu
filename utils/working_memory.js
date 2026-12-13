@@ -29,11 +29,18 @@ const EVIDENCE_TOOLS = new Set(['web_audit', 'web_verify', 'security_scan', 'run
 const CONTINUATION = /^(bisa|bisakah|dapat|boleh|tolong|mohon|ubah|ubahkan|ganti|gantikan|tambah|tambahkan|kurangi|hapus|hapuskan|jadikan|lanjut|lanjutkan|terus|teruskan|sekarang|tadi|yang tadi|itu|ini|file|program|game|aplikasi|kode|script|versi|animasi|interaktif|tampilan|ui)\b/i;
 const CONTINUATION_BUAT = /^buat(?:kan)?\b.*\b(jadi|menjadi|versi|animasi|interaktif|3d|ulang|lagi|tambahan|modifikasi)\b/i;
 const QUESTION = /^(apa|apakah|bagaimana|gimana|kenapa|mengapa|jelaskan|ceritakan|what|how|why|explain|tell me)\b/i;
+const NEW_PROJECT = /\b(?:buat|buatkan|bikin|bikinin|scaffold|inisialisasi|init|generate|create)\s+(?:(?:a|an|the|sebuah|satu|new|baru|fresh)\s+)*(?:project|proyek|aplikasi|app|website|web app|game|sistem|platform|tool|bot|api|library|package)\b/i;
 const ARTIFACT = /(?:^|[\s`"'(])([\w./-]+\.(?:py|js|mjs|cjs|ts|tsx|jsx|html|css|json|md|sh|go|rs|java|c|h|cpp|rb|php|lua|sql|yml|yaml|toml|txt))(?=$|[\s`"')])/gi;
 
 function isContinuation(text) {
   const value = String(text || '').trim();
   return Boolean(value && (CONTINUATION.test(value) || CONTINUATION_BUAT.test(value)));
+}
+
+function isNewProjectRequest(text) {
+  const value = String(text || '').trim();
+  if (/\b(?:project|proyek|aplikasi|app|website|web app|game|sistem|platform|tool|bot|api|library|package)\s+(?:ini|itu|tersebut)\b/i.test(value)) return false;
+  return NEW_PROJECT.test(value);
 }
 
 function clean(text, max = MAX_TEXT) {
@@ -126,6 +133,7 @@ function create() {
     decisions: [],
     evidence: [],
     taskKind: '',
+    newProject: false,
     constraints: [],
     acceptance: [],
     updatedAt: new Date().toISOString(),
@@ -168,7 +176,8 @@ function derive(messages = [], currentInput = '', previous = null) {
 
   const latest = clean(currentInput, 700) || requests.at(-1) || '';
   if (latest) uniquePush(requests, latest, MAX_REQUESTS);
-  const continuation = isContinuation(latest);
+  const newProject = isNewProjectRequest(latest);
+  const continuation = !newProject && isContinuation(latest);
   let goal = latest;
   if (continuation) {
     goal = [...requests].reverse().find((item) => item !== latest && !isContinuation(item) && !QUESTION.test(item))
@@ -179,8 +188,9 @@ function derive(messages = [], currentInput = '', previous = null) {
   state.goal = clean(goal, 700);
   state.latest = latest;
   state.continuation = continuation;
+  state.newProject = newProject;
   state.requests = requests.slice(-MAX_REQUESTS);
-  state.artifacts = [...artifacts.values()]
+  state.artifacts = newProject ? [] : [...artifacts.values()]
     .sort((a, b) => (a.ts || 0) - (b.ts || 0))
     .slice(-MAX_ARTIFACTS);
   state.commands = commands.slice(-MAX_COMMANDS);
@@ -242,7 +252,12 @@ function render(state) {
   const lines = ['## WORKING MEMORY — ACTIVE TASK'];
   if (state.goal) lines.push(`Goal: ${state.goal}`);
   if (state.latest && state.latest !== state.goal) lines.push(`Latest request: ${state.latest}`);
-  if (state.continuation) lines.push('Status: CONTINUATION of the previous task or artifact.');
+  if (state.newProject) lines.push('Status: NEW PROJECT — previous artifacts are not evidence for this task.');
+  else if (state.continuation) lines.push('Status: CONTINUATION of the previous task or artifact.');
+  if (state.requests?.length) {
+    lines.push('Recent user requests (verbatim, newest last):');
+    for (const request of state.requests.slice(-4)) lines.push(`- ${request}`);
+  }
   if (state.taskKind) lines.push(`Task kind: ${state.taskKind}`);
   const artifacts = (state.artifacts || []).filter((item) => item.path);
   if (artifacts.length) {
@@ -330,4 +345,5 @@ module.exports = {
   hydrate,
   save,
   isContinuation,
+  isNewProjectRequest,
 };
