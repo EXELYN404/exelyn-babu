@@ -72,6 +72,20 @@ function latest() {
   return list(1)[0] || null;
 }
 
+function undoPath(filePath, options = {}) {
+  const absolute = path.resolve(filePath);
+  const items = readIndex().filter((item) => item.path === absolute && !item.undoneAt && !String(item.label || '').startsWith('redo '));
+  if (!items.length) return { ok: false, error: `Tidak ada checkpoint untuk ${absolute}.` };
+  const target = items[items.length - 1];
+  const all = readIndex();
+  const marked = all.find((item) => item.id === target.id);
+  if (marked) marked.undoneAt = Date.now();
+  writeIndex(all);
+  const redo = create(absolute, `redo undo ${path.basename(absolute)}`, { turnId: options.turnId });
+  const result = restore(target.id);
+  return { ...result, checkpoint: target, redoId: redo.id };
+}
+
 function listTurn(turnId) {
   return readIndex().filter((item) => item.turnId === turnId);
 }
@@ -154,6 +168,6 @@ function lastRedo() {
 }
 
 module.exports = {
-  create, list, restore, latest, listTurn, lastTurn, restoreTurn,
+  create, list, restore, latest, undoPath, listTurn, lastTurn, restoreTurn,
   undoTurn, redoBatch, lastRedo, DIR,
 };

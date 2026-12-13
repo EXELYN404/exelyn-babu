@@ -1114,6 +1114,17 @@ async function prependFile(args, ctx) {
   return `File prepended: ${rel(file, ctx)} (+${content.length} characters) · checkpoint ${saved.id}`;
 }
 
+function undoEdit(args, ctx) {
+  const file = safePath(args.path, ctx);
+  assertSkillWritable(file);
+  assertCreationTarget(file, ctx);
+  const result = checkpoints.undoPath(file, { turnId: ctx.turnId });
+  if (!result.ok) throw new Error(result.error || 'Undo failed.');
+  try { require('./repo_map').updateFile(file, ctx); } catch {}
+  if (ctx.audit) ctx.audit({ type: 'file_undo', tool: 'undo_edit', path: rel(file, ctx), checkpoint: result.checkpoint.id, redo: result.redoId });
+  return `Undo: ${rel(file, ctx)} restored from checkpoint ${result.checkpoint.id} · redo ${result.redoId}`;
+}
+
 async function deleteFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
@@ -2752,6 +2763,7 @@ const EXTRA_TOOLS = [
   tool('append_file', 'file', 'Tambahkan teks ke akhir file. Butuh approval.', '{"path":"...","content":"..."}', 'write', appendFile),
   tool('prepend_file', 'file', 'Tambahkan teks ke awal file. Butuh approval.', '{"path":"...","content":"..."}', 'write', prependFile),
   tool('delete_file', 'file', 'Hapus file dengan checkpoint. Butuh approval.', '{"path":"..."}', 'write', deleteFile),
+  tool('undo_edit', 'file', 'Pulihkan file ke checkpoint terakhir. Butuh approval.', '{"path":"..."}', 'write', undoEdit),
   tool('remove_dir', 'file', 'Hapus folder. Pakai recursive=true untuk isi folder. Butuh approval.', '{"path":"...","recursive":false}', 'write', removeDir),
   tool('move_file', 'file', 'Pindahkan/rename file. Butuh approval.', '{"from":"...","to":"..."}', 'write', moveFile),
   tool('copy_file', 'file', 'Salin file. Butuh approval.', '{"from":"...","to":"..."}', 'write', copyFile),
@@ -2997,6 +3009,7 @@ const REQUIRED_ARGS = {
   search_files: ['query'],
   write_file: ['path'],
   edit_file: ['path', 'old'],
+  undo_edit: ['path'],
   run_command: ['command'],
   finish: ['message'],
   command_status: ['id'],

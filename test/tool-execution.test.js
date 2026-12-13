@@ -99,3 +99,19 @@ test('full access allows absolute paths outside the project', () => {
   assert.throws(() => tools.safePath(outside, {}));
   assert.equal(tools.safePath(outside, { fullAccess: true }), outside);
 });
+
+test('undo_edit walks back file checkpoints and can remove a newly created file', async () => {
+  const dir = workspace();
+  await tools.execute('write_file', { path: 'a.js', content: 'one\n' }, { workspace: dir, autoApprove: true });
+  await tools.execute('edit_file', { path: 'a.js', old: 'one', new: 'two' }, { workspace: dir, autoApprove: true });
+  assert.equal(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), 'two\n');
+  const first = await tools.execute('undo_edit', { path: 'a.js' }, { workspace: dir, autoApprove: true });
+  assert.match(first, /Undo/);
+  assert.equal(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), 'one\n');
+  await tools.execute('undo_edit', { path: 'a.js' }, { workspace: dir, autoApprove: true });
+  assert.equal(fs.existsSync(path.join(dir, 'a.js')), false);
+  await assert.rejects(
+    tools.execute('undo_edit', { path: 'a.js' }, { workspace: dir, autoApprove: true }),
+    /Tidak ada checkpoint/
+  );
+});
