@@ -1563,6 +1563,7 @@ async function runJson(input, ctx = {}) {
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Empty input.', steps: [], output: null };
+  await thinking.preparePlan(state, ctx);
   thinking.start(state, ctx);
   ctx = { ...ctx, thinkingBlock: thinking.promptBlock(state) };
   if (ctx.onEvent) ctx.onEvent({ type: 'plan', plan: state.plan, steps: state.plan.phases.map((phase) => phase.label) });
@@ -2141,6 +2142,7 @@ async function runNative(input, ctx = {}) {
     startedAt,
   };
   if (!state.input) return { success: false, error: 'Empty input.', steps: [], output: null };
+  await thinking.preparePlan(state, ctx);
   thinking.start(state, ctx);
   ctx = { ...ctx, thinkingBlock: thinking.promptBlock(state) };
   if (ctx.onEvent) ctx.onEvent({ type: 'plan', plan: state.plan, steps: state.plan.phases.map((phase) => phase.label) });

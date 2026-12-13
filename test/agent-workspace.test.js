@@ -22,6 +22,8 @@ test('empty workspace is reported as a new project, not a failed scan', async ()
     const state = workspaceState.inspect({ workspace: dir });
     assert.equal(state.empty, true);
     assert.equal(workspaceState.creationMode('buat project baru aplikasi catatan', { workspace: dir, workspaceState: state }), true);
+    assert.equal(workspaceState.isNewProjectRequest('kita sedang membangun project apa?'), false);
+    assert.equal(workspaceState.creationMode('kita sedang membangun project apa?', { workspace: dir, workspaceState: state }), false);
 
     const listed = await tools.execute('list_files', { path: '.' }, { workspace: dir });
     assert.match(listed, /Empty workspace/);
