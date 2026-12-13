@@ -1203,6 +1203,163 @@ async function prependFile(args, ctx) {
   return `File prepended: ${rel(file, ctx)} (+${content.length} characters) · checkpoint ${saved.id}`;
 }
 
+function parseStructuredPatch(patch) {
+  const ops = [];
+  let current = null;
+  const finish = () => { if (current) ops.push(current); current = null; };
+  for (const line of String(patch || '').split('\n')) {
+    if (/^\*\*\* (?:Begin|End) Patch\s*$/.test(line)) continue;
+    const header = line.match(/^\*\*\* (Add|Update|Delete) File: (.+)$/);
+    if (header) {
+      finish();
+      current = { kind: header[1].toLowerCase(), path: header[2].trim(), lines: [], hunks: [], moveTo: null };
+      continue;
+    }
+    const move = line.match(/^\*\*\* Move to: (.+)$/);
+    if (move) {
+      if (!current) throw new Error('Move target without a file section.');
+      current.moveTo = move[1].trim();
+      continue;
+    }
+    if (!current) continue;
+    if (line.startsWith('@@')) {
+      current.hunks.push({ header: line, lines: [] });
+      continue;
+    }
+    if (current.hunks.length) current.hunks[current.hunks.length - 1].lines.push(line);
+    else current.lines.push(line);
+  }
+  finish();
+  return ops;
+}
+
+function hunkAnchor(header) {
+  const text = String(header || '').replace(/^@@\s*/, '').replace(/\s*@@.*$/, '').trim();
+  return /^[\-\d]/.test(text) ? '' : text;
+}
+
+function applyHunksToContent(content, hunks, label) {
+  let text = content;
+  for (const hunk of hunks) {
+    const oldLines = [];
+    const newLines = [];
+    for (const raw of hunk.lines) {
+      if (raw.startsWith('\\ No newline')) continue;
+      if (!raw) { oldLines.push(''); newLines.push(''); continue; }
+      const marker = raw[0];
+      if (marker === ' ') { oldLines.push(raw.slice(1)); newLines.push(raw.slice(1)); }
+      else if (marker === '-') oldLines.push(raw.slice(1));
+      else if (marker === '+') newLines.push(raw.slice(1));
+      else throw new Error(`${label}: invalid hunk line: ${raw}`);
+    }
+    const lines = text.split('\n');
+    if (!oldLines.length) {
+      const anchor = hunkAnchor(hunk.header);
+      if (!anchor) throw new Error(`${label}: cannot locate an insertion without a context anchor.`);
+      const at = lines.findIndex((line) => line.includes(anchor));
+      if (at < 0) throw new Error(`${label}: insertion anchor not found: ${anchor}`);
+      lines.splice(at + 1, 0, ...newLines);
+      text = lines.join('\n');
+      continue;
+    }
+    const matches = [];
+    for (let i = 0; i + oldLines.length <= lines.length; i += 1) {
+      if (oldLines.every((line, offset) => lines[i + offset] === line)) matches.push(i);
+    }
+    if (!matches.length) throw new Error(`${label}: hunk context was not found.`);
+    let at = matches[0];
+    if (matches.length > 1) {
+      const anchor = hunkAnchor(hunk.header);
+      const anchored = anchor
+        ? matches.filter((index) => lines.slice(Math.max(0, index - 4), index + oldLines.length + 4).some((line) => line.includes(anchor)))
+        : [];
+      if (anchored.length !== 1) throw new Error(`${label}: hunk context is ambiguous; add a context anchor.`);
+      at = anchored[0];
+    }
+    lines.splice(at, oldLines.length, ...newLines);
+    text = lines.join('\n');
+  }
+  return text;
+}
+
+async function applyStructuredPatch(patch, args, ctx) {
+  const ops = parseStructuredPatch(patch);
+  if (!ops.length) throw new Error('Patch has no file sections.');
+  const states = new Map();
+  const targets = new Set();
+  for (const op of ops) {
+    if (op.moveTo && op.kind !== 'update') throw new Error('*** Move to is only valid for Update File.');
+    const file = safePath(op.path, ctx);
+    assertSkillWritable(file);
+    assertCreationTarget(file, ctx);
+    if (states.has(file)) throw new Error(`Duplicate file section: ${rel(file, ctx)}.`);
+    if (op.kind === 'add') {
+      if (fs.existsSync(file)) throw new Error(`Add File target already exists: ${rel(file, ctx)}.`);
+      const joined = op.lines.filter((line) => line.startsWith('+')).map((line) => line.slice(1)).join('\n');
+      const content = joined && !joined.endsWith('\n') ? `${joined}\n` : joined;
+      states.set(file, { kind: 'add', file, before: '', content });
+    } else if (op.kind === 'delete') {
+      if (!fs.existsSync(file)) throw new Error(`Delete File target does not exist: ${rel(file, ctx)}.`);
+      states.set(file, { kind: 'delete', file, before: fs.readFileSync(file, 'utf8'), content: null });
+    } else if (op.kind === 'update') {
+      if (!fs.existsSync(file)) throw new Error(`Update File target does not exist: ${rel(file, ctx)}.`);
+      const before = fs.readFileSync(file, 'utf8');
+      const content = applyHunksToContent(before, op.hunks, rel(file, ctx));
+      if (content === before) throw new Error(`Update File made no changes: ${rel(file, ctx)}.`);
+      const state = { kind: op.moveTo ? 'move' : 'update', file, before, content };
+      if (op.moveTo) {
+        state.target = safePath(op.moveTo, ctx);
+        assertSkillWritable(state.target);
+        assertCreationTarget(state.target, ctx);
+        if (fs.existsSync(state.target)) throw new Error(`Move target already exists: ${rel(state.target, ctx)}.`);
+        if (states.has(state.target) || targets.has(state.target)) throw new Error(`Duplicate move target: ${rel(state.target, ctx)}.`);
+        targets.add(state.target);
+      }
+      states.set(file, state);
+    } else {
+      throw new Error(`Unknown patch operation: ${op.kind}`);
+    }
+  }
+  for (const state of states.values()) {
+    if (state.kind !== 'delete') state.review = await reviewMutation(state.file, state.before, state.content, `apply_patch ${rel(state.file, ctx)}`, ctx);
+    state.checkpoint = checkpoints.create(state.file, `apply_patch ${rel(state.file, ctx)}`, { turnId: ctx.turnId });
+    if (state.target) state.targetCheckpoint = checkpoints.create(state.target, `apply_patch move ${rel(state.target, ctx)}`, { turnId: ctx.turnId });
+    if (state.kind !== 'delete') recordDiff(ctx, state.file, state.review, 'apply_patch');
+  }
+  const written = [];
+  try {
+    for (const state of states.values()) {
+      if (state.kind === 'delete') fs.unlinkSync(state.file);
+      else if (state.kind === 'move') {
+        fs.mkdirSync(path.dirname(state.target), { recursive: true });
+        fs.writeFileSync(state.target, state.review.content, 'utf8');
+        try { fs.unlinkSync(state.file); } catch (err) { checkpoints.restore(state.targetCheckpoint.id); throw err; }
+      } else {
+        fs.mkdirSync(path.dirname(state.file), { recursive: true });
+        fs.writeFileSync(state.file, state.review.content, 'utf8');
+      }
+      written.push(state);
+    }
+  } catch (err) {
+    for (const state of written) {
+      try { checkpoints.restore(state.checkpoint.id); } catch {}
+      if (state.targetCheckpoint) try { checkpoints.restore(state.targetCheckpoint.id); } catch {}
+    }
+    throw err;
+  }
+  for (const state of states.values()) {
+    if (state.kind === 'delete') continue;
+    try { require('./repo_map').updateFile(state.target || state.file, ctx); } catch {}
+  }
+  const files = [];
+  for (const state of states.values()) {
+    files.push(rel(state.file, ctx));
+    if (state.target) files.push(rel(state.target, ctx));
+  }
+  if (ctx.audit) ctx.audit({ type: 'file_patch', tool: 'apply_patch', files, backend: 'structured' });
+  return `Patch applied (structured): ${files.join(', ')}`;
+}
+
 function patchTargets(patch) {
   const targets = new Set();
   const add = (value) => {
@@ -1227,6 +1384,7 @@ function patchTargets(patch) {
 async function applyPatch(args, ctx) {
   const patch = String(args.patch || args.diff || '');
   if (!patch.trim()) throw new Error('patch is required.');
+  if (/^\*\*\* Begin Patch\s*$/m.test(patch)) return applyStructuredPatch(patch, args, ctx);
   if (patch.length > 250000) throw new Error('Patch is too large (max 250000 characters).');
   const targets = patchTargets(patch);
   if (!targets.length) throw new Error('Patch has no file targets.');
@@ -1538,6 +1696,24 @@ function gitLog(args, ctx) {
 
 function gitShow(args, ctx) {
   return gitCommand(args, ctx, ['show', '--stat', String(args.ref || 'HEAD')]);
+}
+
+function gitDiff(args, ctx) {
+  const extra = ['diff', '--no-ext-diff', '--no-color'];
+  if (args.staged || args.cached) extra.push('--cached');
+  if (args.stat) extra.push('--stat');
+  const ref = String(args.ref || '').trim();
+  if (ref) {
+    if (ref.startsWith('-')) throw new Error('ref must not start with a dash.');
+    extra.push(ref);
+  }
+  const cwd = safePath(args.cwd || '.', ctx);
+  if (args.path) {
+    const target = safePath(args.path, ctx);
+    const relative = path.relative(cwd, target) || '.';
+    extra.push('--', relative);
+  }
+  return gitCommand({ ...args, path: cwd }, ctx, extra);
 }
 
 function gitBranch(args, ctx) {
@@ -2289,9 +2465,9 @@ const BASE_TOOLS = [
   {
     name: 'git_diff',
     description: 'Diff git workspace.',
-    args: '{"path":".","staged":false}',
+    args: '{"path":".","staged":false,"stat":false,"ref":""}',
     risk: 'read',
-    run: (args, ctx) => gitCommand(args, ctx, args.staged ? ['diff', '--staged'] : ['diff']),
+    run: gitDiff,
   },
   {
     name: 'web_search',
@@ -2309,7 +2485,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'memory_save',
-    description: 'Simpan fakta/preferensi. target=memory untuk catatan agent, target=user untuk profil user; tanpa target masuk memory jangka panjang.',
+    description: 'Simpan fakta/preferensi ke memory.',
     args: '{"content":"...","target":"memory|user","mode":"append"}',
     risk: 'read',
     run: memorySave,
@@ -2909,7 +3085,7 @@ const EXTRA_TOOLS = [
   tool('prepend_file', 'file', 'Tambahkan teks ke awal file. Butuh approval.', '{"path":"...","content":"..."}', 'write', prependFile),
   tool('delete_file', 'file', 'Hapus file dengan checkpoint. Butuh approval.', '{"path":"..."}', 'write', deleteFile),
   tool('undo_edit', 'file', 'Pulihkan file ke checkpoint terakhir. Butuh approval.', '{"path":"..."}', 'write', undoEdit),
-  tool('apply_patch', 'file', 'Terapkan unified diff.', '{"patch":"..."}', 'write', applyPatch),
+  tool('apply_patch', 'file', 'Terapkan unified atau structured patch.', '{"patch":"..."}', 'write', applyPatch),
   tool('remove_dir', 'file', 'Hapus folder. Pakai recursive=true untuk isi folder. Butuh approval.', '{"path":"...","recursive":false}', 'write', removeDir),
   tool('move_file', 'file', 'Pindahkan/rename file. Butuh approval.', '{"from":"...","to":"..."}', 'write', moveFile),
   tool('copy_file', 'file', 'Salin file. Butuh approval.', '{"from":"...","to":"..."}', 'write', copyFile),
@@ -3197,6 +3373,7 @@ const NATIVE_PROPERTIES = {
   max_files: { type: 'number', description: 'Batas file audit.' },
   old: { type: 'string', description: 'Teks lama yang diganti.' },
   reset: { type: 'boolean', description: 'Reset sesi shell persisten.' },
+  stat: { type: 'boolean', description: 'Tampilkan diff stat.' },
   patch: { type: 'string', description: 'Unified diff untuk apply_patch.' },
   line: { type: 'number', description: 'Nomor baris untuk insert_file.' },
   edits: { type: 'array', items: { type: 'object' }, description: 'Daftar edit multi_edit.' },
