@@ -175,6 +175,14 @@ function postTurn(input, result, ctx = {}) {
   run('post_turn', { input: String(input || '').slice(0, 4000), output: String(result?.output || '').slice(0, 4000), ok: result?.success !== false, cwd: ctx.workspace || process.cwd(), sessionId: ctx.sessionId || '' }).catch(() => {});
 }
 
+function sessionStart(payload = {}, ctx = {}) {
+  return run('session_start', { ...payload, cwd: ctx.workspace || process.cwd(), sessionId: ctx.sessionId || '' });
+}
+
+function sessionEnd(payload = {}, ctx = {}) {
+  return run('session_end', { ...payload, cwd: ctx.workspace || process.cwd(), sessionId: ctx.sessionId || '' });
+}
+
 function preCompact(payload, ctx = {}) {
   return run('pre_compact', { ...payload, cwd: ctx.workspace || process.cwd(), sessionId: ctx.sessionId || '' });
 }
@@ -192,4 +200,4 @@ function status() {
 }
 
 module.exports = {
-  reset, EVENTS, DIRS, enabled, load, run, preToolUse, postToolUse, preTurn, postTurn, preCompact, postCompact, stop, status };
+  reset, EVENTS, DIRS, enabled, load, run, preToolUse, postToolUse, preTurn, postTurn, sessionStart, sessionEnd, preCompact, postCompact, stop, status };

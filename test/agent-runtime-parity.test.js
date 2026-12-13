@@ -86,6 +86,14 @@ test('hooks can block a matching tool without blocking other tools', async () =>
   hooks.reset();
   const compact = await hooks.preCompact({ chars: 1000 }, { workspace: root });
   assert.equal(compact.block, true);
+  fs.writeFileSync(path.join(root, 'session.json'), JSON.stringify({
+    name: 'session-guard',
+    events: ['session_start'],
+    command: 'exit 2',
+  }));
+  hooks.reset();
+  const session = await hooks.sessionStart({}, { workspace: root, sessionId: 's1' });
+  assert.equal(session.block, true);
   fs.rmSync(root, { recursive: true, force: true });
   delete process.env.EXELYN_HOOKS_DIR;
   hooks.reset();
