@@ -68,6 +68,7 @@ test('new project turn cannot loop on list_files before creating files', async (
         prompts.push(prompt);
         if (prompts.length === 1) return '{"action":"list_files","args":{"path":"."}}';
         if (prompts.length === 2) return '{"action":"write_file","args":{"path":"app.js","content":"console.log(1)\\n"}}';
+        if (prompts.length === 3) return '{"action":"run_command","args":{"command":"node --check app.js"}}';
         return '{"action":"final","answer":"Project dibuat."}';
       },
     });
@@ -76,7 +77,7 @@ test('new project turn cannot loop on list_files before creating files', async (
     assert.match(prompts[0], /WORKSPACE STATE/);
     assert.match(prompts[0], /NEW PROJECT/);
     assert.equal(result.steps[0].status, 'failed');
-    assert.match(result.observations[0].result, /Empty workspace/);
+    assert.match(result.observations[0].result, /New project mode/);
     assert.equal(fs.readFileSync(path.join(dir, 'app.js'), 'utf8'), 'console.log(1)\n');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -116,6 +117,46 @@ test('reviewDiff hunk selection applies the selected diff without a module/objec
     });
     assert.match(result, /File written/);
     assert.equal(fs.readFileSync(file, 'utf8'), 'const a = 1;\nconst b = 3;\n');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('new project request creates a fresh target instead of matching existing files', async () => {
+  const dir = tempWorkspace();
+  try {
+    fs.mkdirSync(path.join(dir, 'old-project'));
+    fs.writeFileSync(path.join(dir, 'old-project', 'README.md'), 'project lama\n');
+
+    const result = await loop.run('buat project baru bernama Notes App', {
+      workspace: dir,
+      autoApprove: true,
+      judge: false,
+      codingGate: false,
+      webGate: false,
+      autoSkills: false,
+      maxSteps: 12,
+      callModel: (() => {
+        const replies = [
+          '{"action":"read_file","args":{"path":"old-project/README.md"}}',
+          '{"action":"final","answer":"Project sudah selesai."}',
+          '{"action":"write_file","args":{"path":"notes-app/package.json","content":"{\\"name\\":\\"notes-app\\"}\\n"}}',
+          '{"action":"write_file","args":{"path":"notes-app/index.js","content":"console.log(\\"notes\\")\\n"}}',
+          '{"action":"run_command","args":{"command":"node --check index.js"}}',
+          '{"action":"final","answer":"Notes App dibuat dan diverifikasi."}',
+        ];
+        let index = 0;
+        return () => replies[Math.min(index++, replies.length - 1)];
+      })(),
+    });
+
+    assert.equal(result.success, true);
+    assert.equal(result.blocked, undefined);
+    assert.equal(result.steps[0].status, 'failed');
+    assert.match(result.observations[0].result, /New project mode/);
+    assert.ok(result.observations.some((item) => item.tool === 'contract_gate'));
+    assert.match(fs.readFileSync(path.join(dir, 'notes-app', 'index.js'), 'utf8'), /notes/);
+    assert.equal(fs.readFileSync(path.join(dir, 'old-project', 'README.md'), 'utf8'), 'project lama\n');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

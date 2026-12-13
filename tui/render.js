@@ -160,11 +160,11 @@ function renderSidebar(state, width, height) {
 
 function renderInline(text) {
   let out = String(text == null ? '' : text);
-  out = out.replace(/`([^`]+)`/g, (_, code) => c.accent(code));
-  out = out.replace(/\*\*([^*]+)\*\*/g, (_, bold) => c.strong(bold));
-  out = out.replace(/__([^_]+)__/g, (_, bold) => c.strong(bold));
-  out = out.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, (_, pre, italic) => pre + c.italicText(c.text(italic)));
-  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => `${c.text(label)} ${c.faint(`(${url})`)}`);
+  out = out.replace(/`([^`]+)`/g, (_, code) => c.markdownCode(code));
+  out = out.replace(/\*\*([^*]+)\*\*/g, (_, bold) => c.markdownStrong(bold));
+  out = out.replace(/__([^_]+)__/g, (_, bold) => c.markdownStrong(bold));
+  out = out.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, (_, pre, italic) => pre + c.markdownEmphasis(italic));
+  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => `${c.markdownLink(label)} ${c.markdownLinkText(`(${url})`)}`);
   return out;
 }
 
@@ -172,7 +172,7 @@ function renderCodeBlock(codeLines, lang, width) {
   const label = String(lang || 'code').trim() || 'code';
   const inner = Math.max(1, width - 4);
   const ruleWidth = Math.max(0, width - visibleWidth(`┌ ${label} `) - 1);
-  const lines = [`${c.faint('┌')} ${c.brand(label)}${ruleWidth ? ` ${c.faint('─'.repeat(ruleWidth))}` : ''}`];
+  const lines = [`${c.faint('┌')} ${c.markdownLink(label)}${ruleWidth ? ` ${c.faint('─'.repeat(ruleWidth))}` : ''}`];
   for (const raw of codeLines) {
     const chunks = wrapText(String(raw == null ? '' : raw), inner, { preserveWhitespace: true });
     for (const chunk of chunks) lines.push(`${c.faint(glyphs.bar)} ${highlightCodeLine(chunk, label)}`);
@@ -302,19 +302,19 @@ function renderMarkdown(text, width) {
     const heading = raw.match(/^\s*(#{1,6})\s+(.*)$/);
     if (heading) {
       const content = wrapText(heading[2], width);
-      for (const chunk of content) lines.push(c.strong(c.brand(chunk)));
+      for (const chunk of content) lines.push(c.markdownHeading(chunk));
       continue;
     }
 
     if (/^\s*([-*_])\1{2,}\s*$/.test(raw)) {
-      lines.push(c.faint(glyphs.line.repeat(Math.max(1, width))));
+      lines.push(c.markdownHorizontalRule(glyphs.line.repeat(Math.max(1, width))));
       continue;
     }
 
     const quote = raw.match(/^\s*>\s?(.*)$/);
     if (quote) {
       const chunks = wrapText(quote[1], Math.max(1, width - 2));
-      for (const chunk of chunks) lines.push(`${c.border(glyphs.bar)} ${c.italicText(c.muted(chunk))}`);
+      for (const chunk of chunks) lines.push(`${c.border(glyphs.bar)} ${c.markdownBlockQuote(chunk)}`);
       continue;
     }
 
@@ -333,7 +333,7 @@ function renderMarkdown(text, width) {
     if (bullet) {
       const chunks = wrapText(bullet[2], Math.max(1, width - 2));
       chunks.forEach((chunk, offset) => {
-        const marker = inChoices ? c.brandAlt('?') : c.brand(glyphs.bullet);
+        const marker = inChoices ? c.markdownListEnumeration('?') : c.markdownListItem(glyphs.bullet);
         lines.push(`${offset === 0 ? marker : ' '} ${renderInline(chunk)}`);
       });
       continue;
@@ -344,7 +344,7 @@ function renderMarkdown(text, width) {
       const prefix = numbered[1];
       const chunks = wrapText(numbered[2], Math.max(1, width - prefix.length - 1));
       chunks.forEach((chunk, offset) => {
-        const marker = inChoices ? c.brandAlt(prefix) : c.muted(prefix);
+        const marker = c.markdownListEnumeration(prefix);
         lines.push(`${offset === 0 ? marker : ' '.repeat(prefix.length)} ${renderInline(chunk)}`);
       });
       continue;
@@ -382,6 +382,8 @@ function renderThinking(message, width, state) {
     label,
     meta,
     bodyLines: body,
+    plain: true,
+    indent: 3,
   });
 }
 
@@ -419,9 +421,9 @@ function renderDiffCard(message) {
         continue;
       }
       const text = clipRenderLine(line.text, MAX_DIFF_LINE_CHARS);
-      if (line.type === '+') lines.push(c.success(`+${text}`));
-      else if (line.type === '-') lines.push(c.error(`-${text}`));
-      else lines.push(c.faint(` ${text}`));
+      if (line.type === '+') lines.push(c.diffAdded(`+${text}`));
+      else if (line.type === '-') lines.push(c.diffRemoved(`-${text}`));
+      else lines.push(c.diffContext(` ${text}`));
       shown += 1;
     }
     lines.push('');
@@ -526,11 +528,11 @@ function renderMessage(message, width, state) {
       ? renderDiffCard(message)
       : boundedLines(String(displayContent || '').split('\n'), MAX_DIFF_CARD_LINES).map((line) => {
         const text = clipRenderLine(line, MAX_DIFF_LINE_CHARS);
-        if (text.startsWith('+++') || text.startsWith('---')) return c.brand(text);
-        if (text.startsWith('@@')) return c.faint(text);
-        if (text.startsWith('+')) return c.success(text);
-        if (text.startsWith('-')) return c.error(text);
-        return c.muted(text);
+        if (text.startsWith('+++') || text.startsWith('---')) return c.diffContext(text);
+        if (text.startsWith('@@')) return c.diffContext(text);
+        if (text.startsWith('+')) return c.diffAdded(text);
+        if (text.startsWith('-')) return c.diffRemoved(text);
+        return c.syntaxPunctuation(text);
       });
   } else if (message.role === 'approval') {
     bodyLines = renderApprovalCard(message);
@@ -561,13 +563,17 @@ function renderMessage(message, width, state) {
   let label = c.exelynBold(`${glyphs.exelyn} ${message.name || status.agentName || 'Exelyn Babu'}`);
   let meta = '';
   let bottomMeta = '';
+  let plain = false;
 
   if (message.role === 'user') {
     accent = TuiRenderer.colors.userAccent;
-    bg = TuiRenderer.colors.block;
+    bg = TuiRenderer.colors.blockAlt;
     label = c.userBold(`${glyphs.user} You`);
     meta = time ? c.faint(time) : '';
   } else if (message.role === 'assistant') {
+    plain = true;
+    accent = palette.exelyn;
+    label = c.exelynBold(`${glyphs.exelyn} ${message.name || status.agentName || 'Exelyn Babu'}`);
     bottomMeta = [status.provider || 'n/a', status.model || 'default', time].filter(Boolean).join(' · ');
   } else if (message.role === 'system') {
     accent = TuiRenderer.colors.noticeAccent;
@@ -616,7 +622,7 @@ function renderMessage(message, width, state) {
     meta = message.streaming ? c.faint('live') : '';
   }
 
-  return TuiRenderer.renderBlock({ width, accent, bg, label, meta, bodyLines, bottomMeta });
+  return TuiRenderer.renderBlock({ width, accent, bg, label, meta, bodyLines, bottomMeta, plain, indent: plain ? 3 : 2 });
 }
 
 const messageCache = new WeakMap();

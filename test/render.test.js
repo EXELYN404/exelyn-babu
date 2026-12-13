@@ -208,7 +208,7 @@ test('narrow layout does not show the sidebar', () => {
   assert.doesNotMatch(plain, /SHORTCUT/);
 });
 
-test('message blocks use the TUI surface palette and left accent', () => {
+test('message blocks use the OpenCode surface palette and left accent', () => {
   const state = baseState({
     messages: [
       { role: 'user', content: 'halo', ts: Date.now() },
@@ -218,12 +218,13 @@ test('message blocks use the TUI surface palette and left accent', () => {
   const frame = renderFrame(state, { cols: 100, rows: 32 });
   assertFrame(frame, 100, 32);
   const raw = frame.lines.join('\n');
-  assert.match(raw, /48;5;235/);
-  assert.match(raw, /48;5;236/);
+  assert.match(raw, /48;5;232/);
+  assert.match(raw, /48;5;233/);
   assert.match(raw, /┃/);
   const plain = stripAnsi(raw);
   assert.match(plain, /› You/);
   assert.match(plain, /◆ Exelyn Babu/);
+  assert.match(plain, /^ {3}◆ Exelyn Babu$/m);
 });
 
 test('tool cards show a short result preview and expand to the full output', () => {

@@ -27,6 +27,7 @@ const projects = require('../utils/projects');
 const { redactSecrets } = require('../utils/redact');
 const { stripSystemPromptLeak } = require('../utils/prompt_leak');
 const timeouts = require('../utils/timeouts');
+const taskContract = require('./task_contract');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_MAX_STEPS = 32;
@@ -731,6 +732,8 @@ async function completionGate(state, ctx, step, answer = '') {
   const verification = await runVerification(state, ctx, step);
   if (!verification.ok) return verification;
   thinking.sync(state, ctx);
+  const contract = taskContract.gate(state, ctx);
+  if (!contract.ok) return contract;
   const failure = failureGate(state, ctx);
   if (!failure.ok) return failure;
   const coding = await codingGuard.codingGateAsync(state, ctx, effectiveRequest(state));
@@ -772,8 +775,12 @@ function recordGate(state, ctx, step, gate) {
     state.observations.push({ step, tool: 'evidence_gate', args: {}, result: gate.message });
     state.mustAct = true;
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'evidence', message: gate.message, step });
+  } else if (gate.kind === 'contract') {
+    state.observations.push({ step, tool: 'contract_gate', args: {}, result: gate.message });
+    state.mustAct = true;
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'contract', message: gate.message, step });
   }
-  if (gate.kind === 'action' || gate.kind === 'todo' || gate.kind === 'lsp' || gate.kind === 'verify' || gate.kind === 'coding' || gate.kind === 'web' || gate.kind === 'evidence') {
+  if (gate.kind === 'action' || gate.kind === 'todo' || gate.kind === 'lsp' || gate.kind === 'verify' || gate.kind === 'coding' || gate.kind === 'web' || gate.kind === 'evidence' || gate.kind === 'contract') {
     state.mustAct = true;
   }
 }
@@ -871,15 +878,17 @@ ${tools.describe(allowed, ctx)}
 PROJECT
 ${project ? `${project.id} · ${project.name}\n${(project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n')}` : '(default)'}
 
-${ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : ''}
+${ctx.fast && !ctx.creationMode ? '' : (ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : '')}
 
-${ctx.fast ? '' : `## TASK CONTRACT
+${ctx.fast && !ctx.creationMode ? '' : `## TASK CONTRACT
 Goal: ${(state.workingMemory && state.workingMemory.goal) || state.input}
 Current request: ${state.input}
-Mode: ${ctx.creationMode ? 'NEW PROJECT — create files; do not scan outside the workspace' : 'EXISTING PROJECT — read only relevant files'}
+Mode: ${ctx.creationMode ? `NEW PROJECT — create files under ${ctx.creationTarget || 'the workspace target'}; existing files are not evidence` : 'EXISTING PROJECT — read only relevant files'}
 Complete only this task; do not switch object or topic.`}
 
-${ctx.fast ? '' : require('./workspace_state').renderCurrent(ctx)}
+${taskContract.render(ctx.taskContract)}
+
+${ctx.fast && !ctx.creationMode ? '' : require('./workspace_state').renderCurrent(ctx, { compact: Boolean(ctx.fast) })}
 
 ${ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : ''}
 ${ctx.tradingMode ? require('../extensions/trading_agent/prompt').TRADING_ENGINE : ''}
@@ -1185,6 +1194,10 @@ async function finalAnswer(state, ctx, answer, options = {}) {
     todos: state.todos,
     savedFiles: state.savedFiles || [],
     workingMemory: state.workingMemory || null,
+    taskContract: state.taskContract || null,
+    createdFiles: state.createdFiles || [],
+    creationMode: Boolean(state.creationMode),
+    creationTarget: state.creationTarget || null,
     observations: state.observations,
     loadedSkills: Array.from(state.loadedSkills || []),
     scratch: scratchInfo,
@@ -1287,6 +1300,10 @@ async function finishBlocked(state, ctx, reason) {
     todos: state.todos,
     savedFiles: state.savedFiles || [],
     workingMemory: state.workingMemory || null,
+    taskContract: state.taskContract || null,
+    createdFiles: state.createdFiles || [],
+    creationMode: Boolean(state.creationMode),
+    creationTarget: state.creationTarget || null,
     observations: state.observations,
     diagnostics: state.diagnostics || [],
     judge: state.judgeVerdict || null,
@@ -1337,8 +1354,21 @@ async function executeWithTimeout(name, args, ctx) {
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`Tool ${name} timed out after ${toolTimeoutMs(ctx)} ms.`)), toolTimeoutMs(ctx));
   });
+  const target = taskContract.targetFromArgs(name, args);
+  let absolute = null;
+  let existed = true;
+  if (target) {
+    try {
+      absolute = tools.safePath(target, ctx);
+      existed = fs.existsSync(absolute);
+    } catch {}
+  }
   try {
-    return await Promise.race([tools.execute(name, args, ctx), timeout]);
+    const result = await Promise.race([tools.execute(name, args, ctx), timeout]);
+    if (absolute && !existed && ctx.state && !/^ERROR:/i.test(String(result || '')) && fs.existsSync(absolute)) {
+      ctx.state.createdFiles = [...new Set([...(ctx.state.createdFiles || []), absolute])];
+    }
+    return result;
   } finally {
     clearTimeout(timer);
   }
@@ -1431,6 +1461,9 @@ async function runJson(input, ctx = {}) {
     taskFrame: ctx.taskFrame || null,
     workspaceState: ctx.workspaceState || null,
     creationMode: Boolean(ctx.creationMode),
+    creationTarget: ctx.creationTarget || null,
+    taskContract: ctx.taskContract || null,
+    createdFiles: taskContract.createdFromDisk(ctx.taskContract),
     mustAct: false,
     lastFailure: null,
     recoveryRounds: 0,
@@ -1453,6 +1486,8 @@ async function runJson(input, ctx = {}) {
     if (Array.isArray(resume.todos)) state.todos = resume.todos;
     if (resume.plan && typeof resume.plan === 'object') state.plan = resume.plan;
     if (resume.evidenceLedger && typeof resume.evidenceLedger === 'object') state.evidenceLedger = resume.evidenceLedger;
+    if (resume.taskContract && typeof resume.taskContract === 'object') state.taskContract = resume.taskContract;
+    if (Array.isArray(resume.createdFiles)) state.createdFiles = resume.createdFiles;
     if (resume.reflection) state.reflection = resume.reflection;
     if (resume.observationSummary) state.observationSummary = resume.observationSummary;
     if (typeof resume.evidenceCursor === 'number') state.evidenceCursor = resume.evidenceCursor;
@@ -1796,9 +1831,10 @@ function nativeSystemPrompt(ctx) {
   const context = [
     `PROJECT: ${project ? `${project.id} · ${project.name}` : '(default)'}`,
     project ? (project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n') : '',
-    ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : '',
-    compact ? '' : `TASK CONTRACT\nGoal: ${(ctx.workingMemory && ctx.workingMemory.goal) || ctx.input || ''}\nCurrent request: ${ctx.input || ''}\nMode: ${ctx.creationMode ? 'NEW PROJECT — create files; do not scan outside the workspace' : 'EXISTING PROJECT — read only relevant files'}`,
-    compact ? '' : require('./workspace_state').renderCurrent(ctx),
+    compact && !ctx.creationMode ? '' : (ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : ''),
+    compact && !ctx.creationMode ? '' : `TASK CONTRACT\nGoal: ${(ctx.workingMemory && ctx.workingMemory.goal) || ctx.input || ''}\nCurrent request: ${ctx.input || ''}\nMode: ${ctx.creationMode ? `NEW PROJECT — create files under ${ctx.creationTarget || 'the workspace target'}; existing files are not evidence` : 'EXISTING PROJECT — read only relevant files'}`,
+    taskContract.render(ctx.taskContract),
+    compact && !ctx.creationMode ? '' : require('./workspace_state').renderCurrent(ctx, { compact }),
     ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : '',
     ctx.tradingMode ? require('../extensions/trading_agent/prompt').TRADING_ENGINE : '',
     ctx.thinkingBlock || '',
@@ -1929,6 +1965,8 @@ function persistCheckpoint(state, ctx, step, messages) {
     todos: state.todos,
     plan: state.plan || null,
     evidenceLedger: state.evidenceLedger || null,
+    taskContract: state.taskContract || null,
+    createdFiles: state.createdFiles || [],
     evidenceCursor: state.evidenceCursor || 0,
     reflection: state.reflection || '',
     observationSummary: state.observationSummary || '',
@@ -1997,6 +2035,9 @@ async function runNative(input, ctx = {}) {
     taskFrame: ctx.taskFrame || null,
     workspaceState: ctx.workspaceState || null,
     creationMode: Boolean(ctx.creationMode),
+    creationTarget: ctx.creationTarget || null,
+    taskContract: ctx.taskContract || null,
+    createdFiles: taskContract.createdFromDisk(ctx.taskContract),
     mustAct: false,
     lastFailure: null,
     recoveryRounds: 0,
@@ -2028,6 +2069,8 @@ async function runNative(input, ctx = {}) {
     if (Array.isArray(resume.todos)) state.todos = resume.todos;
     if (resume.plan && typeof resume.plan === 'object') state.plan = resume.plan;
     if (resume.evidenceLedger && typeof resume.evidenceLedger === 'object') state.evidenceLedger = resume.evidenceLedger;
+    if (resume.taskContract && typeof resume.taskContract === 'object') state.taskContract = resume.taskContract;
+    if (Array.isArray(resume.createdFiles)) state.createdFiles = resume.createdFiles;
     if (resume.reflection) state.reflection = resume.reflection;
     if (resume.observationSummary) state.observationSummary = resume.observationSummary;
     if (typeof resume.evidenceCursor === 'number') state.evidenceCursor = resume.evidenceCursor;
@@ -2788,7 +2831,9 @@ async function runInner(input, ctx = {}) {
   } catch (err) {
     if (ctx.onEvent) ctx.onEvent({ type: 'context_refs', ok: false, error: redactSecrets(err.message) });
   }
-  if (!contextRefs) {
+  let newProjectRequest = false;
+  try { newProjectRequest = require('./workspace_state').isNewProjectRequest(preparedInput); } catch {}
+  if (!contextRefs && !newProjectRequest) {
     try {
       const auto = await require('./auto_context').discoverAsync(preparedInput, {
         ...ctx,
@@ -2806,8 +2851,19 @@ async function runInner(input, ctx = {}) {
     const workspaceState = require('./workspace_state');
     const state = workspaceState.inspect({ workspace: ctx.workspace });
     const creationMode = workspaceState.creationMode(preparedInput, { ...ctx, workspaceState: state });
-    ctx = { ...ctx, workspaceState: state, creationMode };
-    if (ctx.onEvent) ctx.onEvent({ type: 'workspace_state', ...state, creationMode });
+    const reusable = ctx.taskContract && ctx.taskContract.goal === String(preparedInput || '').trim()
+      ? ctx.taskContract
+      : null;
+    const creationTarget = reusable?.target || (creationMode
+      ? workspaceState.creationTarget(preparedInput, { ...ctx, workspaceState: state })
+      : null);
+    const contract = reusable || taskContract.create({
+      input: preparedInput,
+      ctx: { ...ctx, creationMode, creationTarget },
+      workspaceState: state,
+    });
+    ctx = { ...ctx, workspaceState: state, creationMode, creationTarget, taskContract: contract };
+    if (ctx.onEvent) ctx.onEvent({ type: 'workspace_state', ...state, creationMode, creationTarget });
   } catch (err) {
     if (ctx.onEvent) ctx.onEvent({ type: 'workspace_state', ok: false, error: redactSecrets(err.message) });
   }
@@ -2823,7 +2879,7 @@ async function runInner(input, ctx = {}) {
   }
   ctx = { ...ctx, input: preparedInput };
   const simpleChat = isSimpleChat(preparedInput, { ...ctx, contextRefs: contextRefs?.refs });
-  if (!simpleChat && !ctx.fast) {
+  if (!simpleChat && !ctx.fast && !ctx.creationMode) {
     try {
       await require('./repo_map').ensureAsync({ workspace: ctx.workspace, project: ctx.project });
     } catch {}

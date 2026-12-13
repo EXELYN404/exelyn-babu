@@ -135,6 +135,10 @@ async function run(input, ctx = {}) {
         project,
         workspace,
         workingMemory: result.workingMemory || working,
+        taskContract: result.taskContract || ctx.taskContract,
+        createdFiles: result.createdFiles || ctx.createdFiles,
+        creationMode: result.creationMode ?? ctx.creationMode,
+        creationTarget: result.creationTarget || ctx.creationTarget,
         autoSkills: ctx.autoSkills === true,
         costRoute,
       });

@@ -83,3 +83,13 @@ test('agent prompt injects working memory before the conversation history', () =
   assert.match(prompt, /switch topics/);
   assert.ok(prompt.indexOf('## WORKING MEMORY — ACTIVE TASK') < prompt.indexOf('\nCONVERSATION HISTORY\n'));
 });
+
+test('new project request clears old artifacts and keeps verbatim user requests', () => {
+  const state = workingMemory.derive(history, 'buat project baru bernama Notes App');
+  assert.equal(state.newProject, true);
+  assert.equal(state.artifacts.length, 0);
+  const rendered = workingMemory.render(state);
+  assert.match(rendered, /NEW PROJECT/);
+  assert.match(rendered, /Recent user requests/);
+  assert.match(rendered, /buat project baru bernama Notes App/);
+});

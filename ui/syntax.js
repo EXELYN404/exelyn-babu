@@ -18,7 +18,16 @@ const CODE_KEYWORDS = new Set([
 
 const KEYWORD_PATTERN = [...CODE_KEYWORDS].sort((a, b) => b.length - a.length).join('|');
 const TOKEN_PATTERN = new RegExp(
-  `(\\/\\/[^\\n]*|#[^\\n]*|--[^\\n]*|"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|\`(?:\\\\.|[^\`\\\\])*\`|\\b(?:${KEYWORD_PATTERN})\\b|\\b\\d+(?:\\.\\d+)?\\b|[{}()\\[\\];,])`,
+  [
+    '(?<comment>\\/\\/[^\\n]*|#[^\\n]*|--[^\\n]*)',
+    '(?<string>"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|`(?:\\\\.|[^`\\\\])*`)',
+    `(?<keyword>\\b(?:${KEYWORD_PATTERN})\\b)`,
+    '(?<func>\\b[A-Za-z_$][\\w$]*(?=\\s*\\())',
+    '(?<number>\\b\\d+(?:\\.\\d+)?\\b)',
+    '(?<type>\\b[A-Z][A-Za-z0-9_]*\\b)',
+    '(?<operator>[+\\-*/%=<>!&|^~?:]+)',
+    '(?<punctuation>[{}()\\[\\];,])',
+  ].join('|'),
   'g'
 );
 
@@ -58,29 +67,40 @@ function detectLanguage(file) {
   return LANGUAGES[path.extname(String(file || '')).toLowerCase()] || '';
 }
 
-function codeTokenStyle(token) {
-  if (/^\/\/|^#|^--/.test(token)) return c.faint(token);
-  if (/^["'`]/.test(token)) return c.success(token);
-  if (/^\d/.test(token)) return c.brandAlt(token);
-  if (CODE_KEYWORDS.has(token)) return c.brand(token);
-  return c.muted(token);
+function tokenStyle(token, group) {
+  if (group === 'comment') return c.syntaxComment(token);
+  if (group === 'string') return c.syntaxString(token);
+  if (group === 'keyword') return c.syntaxKeyword(token);
+  if (group === 'func') return c.syntaxFunction(token);
+  if (group === 'number') return c.syntaxNumber(token);
+  if (group === 'type') return c.syntaxType(token);
+  if (group === 'operator') return c.syntaxOperator(token);
+  if (group === 'punctuation') return c.syntaxPunctuation(token);
+  return c.syntaxPunctuation(token);
 }
 
 function highlightCodeLine(line, lang) {
   const source = String(line == null ? '' : line);
   if (lang === 'diff') {
-    if (source.startsWith('+')) return c.success(source);
-    if (source.startsWith('-')) return c.error(source);
-    if (source.startsWith('@@')) return c.brandAlt(source);
-    return c.muted(source);
+    if (source.startsWith('+++') || source.startsWith('---')) return c.diffContext(source);
+    if (source.startsWith('+')) return c.diffAdded(source);
+    if (source.startsWith('-')) return c.diffRemoved(source);
+    if (source.startsWith('@@')) return c.diffContext(source);
+    return c.syntaxPunctuation(source);
   }
-  return source
-    .split(TOKEN_PATTERN)
-    .map((part, index) => {
-      if (!part) return '';
-      return index % 2 === 0 ? c.accent(part) : codeTokenStyle(part);
-    })
-    .join('');
+  let output = '';
+  let cursor = 0;
+  TOKEN_PATTERN.lastIndex = 0;
+  let match;
+  while ((match = TOKEN_PATTERN.exec(source))) {
+    if (match.index > cursor) output += c.syntaxPunctuation(source.slice(cursor, match.index));
+    const groups = match.groups || {};
+    const kind = Object.keys(groups).find((key) => groups[key] !== undefined);
+    output += tokenStyle(match[0], kind);
+    cursor = TOKEN_PATTERN.lastIndex;
+  }
+  if (cursor < source.length) output += c.syntaxPunctuation(source.slice(cursor));
+  return output || c.syntaxPunctuation(source);
 }
 
 module.exports = { highlightCodeLine, detectLanguage, CODE_KEYWORDS };

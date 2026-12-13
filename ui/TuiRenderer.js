@@ -59,6 +59,36 @@ function wrapStyled(line, width) {
   return wrapText(stripAnsi(line), width);
 }
 
+function renderPlainBlock(options) {
+  const {
+    width,
+    indent = 3,
+    label = '',
+    meta = '',
+    bodyLines = [],
+    bottomMeta = '',
+  } = options;
+  const inner = Math.max(1, width - indent);
+  const prefix = ' '.repeat(Math.max(0, indent));
+  const lines = [];
+  if (label || meta) lines.push(`${prefix}${meta ? compose(label, meta, inner) : label}`);
+  const body = Array.isArray(bodyLines) ? bodyLines : [];
+  for (let index = 0; index < body.length; index += 1) {
+    if (lines.length >= MAX_BLOCK_LINES) {
+      lines.push(`${prefix}${c.faint(`… ${body.length - index} baris lagi`)}`);
+      break;
+    }
+    const raw = String(body[index] == null ? '' : body[index]);
+    const bounded = raw.length > MAX_BLOCK_LINE_CHARS ? truncateAnsi(raw, MAX_BLOCK_LINE_CHARS, '…') : raw;
+    for (const line of wrapStyled(bounded, inner)) {
+      if (lines.length >= MAX_BLOCK_LINES) break;
+      lines.push(`${prefix}${line}`);
+    }
+  }
+  if (bottomMeta) lines.push(`${prefix}${c.faint(String(bottomMeta).slice(0, MAX_BLOCK_LINE_CHARS))}`);
+  return lines;
+}
+
 function renderBlock(options) {
   const {
     width,
@@ -68,7 +98,10 @@ function renderBlock(options) {
     meta = '',
     bodyLines = [],
     bottomMeta = '',
+    plain = false,
+    indent = 3,
   } = options;
+  if (plain) return renderPlainBlock({ width, indent, label, meta, bodyLines, bottomMeta });
   const inner = blockInnerWidth(width);
   const lines = [];
   if (label || meta) lines.push(blockLine(meta ? compose(label, meta, inner) : label, width, bg, accent));
@@ -219,8 +252,8 @@ function previewBody(message, width, expanded) {
     if (oldText || newText) {
       lines.push(c.faint('─── diff ───'));
       const lang = detectLanguage(file);
-      if (oldText) pushDiffLines(lines, oldText, '-', width, Math.max(4, Math.floor(max / 2)), c.error, lang);
-      if (newText) pushDiffLines(lines, newText, '+', width, Math.max(4, Math.floor(max / 2)), c.success, lang);
+      if (oldText) pushDiffLines(lines, oldText, '-', width, Math.max(4, Math.floor(max / 2)), c.diffRemoved, lang);
+      if (newText) pushDiffLines(lines, newText, '+', width, Math.max(4, Math.floor(max / 2)), c.diffAdded, lang);
     }
     return lines;
   }
@@ -249,9 +282,9 @@ function previewBody(message, width, expanded) {
     const { rows, truncated } = firstLines(result, max);
     for (const row of rows) {
       const text = row.length > MAX_BLOCK_LINE_CHARS ? `${row.slice(0, MAX_BLOCK_LINE_CHARS)}…` : row;
-      const color = text.startsWith('+') && !text.startsWith('+++') ? c.success
-        : text.startsWith('-') && !text.startsWith('---') ? c.error
-          : text.startsWith('@@') ? c.brand : c.muted;
+      const color = text.startsWith('+') && !text.startsWith('+++') ? c.diffAdded
+        : text.startsWith('-') && !text.startsWith('---') ? c.diffRemoved
+          : text.startsWith('@@') ? c.diffContext : c.syntaxPunctuation;
       const wrapped = wrapText(stripAnsi(text), width, { preserveWhitespace: true });
       for (const chunk of wrapped) lines.push(color(chunk));
     }

@@ -421,6 +421,7 @@ test('small tasks use a compact prompt and a reduced tool list', async () => {
   let systemPrompt = '';
   const result = await loop.run('buat file otomiklab.py yaitu program pengecekan project otomatis berbasis termux-api', {
     maxSteps: 1,
+    autoResume: false,
     codingGate: false,
     callModel: async (request) => {
       if (!prompt) prompt = request.prompt;
@@ -704,6 +705,7 @@ test('modern loop recovers after a blocked repeated write and finishes with a ne
       repeated,
       repeated,
       '{"action":"write_file","args":{"path":"landing.html","content":"<html><body>baru</body></html>"}}',
+      '{"action":"run_command","args":{"command":"test -s landing.html"}}',
       '{"action":"final","answer":"Landing page selesai dibuat dengan pendekatan baru."}',
     ]),
   });

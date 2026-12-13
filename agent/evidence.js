@@ -16,6 +16,7 @@ const READ = new Set([
   'repo_map', 'symbol_search', 'semantic_search', 'find_references', 'impact',
 ]);
 const VERIFY_COMMAND = /\b(?:test|tests|spec|lint|typecheck|tsc|build|compile|check|audit|verify|verifikasi)\b/i;
+const SCRIPT_RUN = /(?:^|[\s;&|])(?:node|python3?|ruby|php|bash|sh|deno|bun)\s+(?:--check\s+)?[^\s]+\.(?:js|mjs|cjs|py|rb|php|sh)\b/i;
 const SUCCESS_CLAIM = /\b(?:lulus|passed?|passing|verified|terverifikasi|berhasil|sukses|success|selesai|done|fixed|siap)\b/i;
 const FAILURE_CLAIM = /\b(?:gagal|failed?|error|blocked|tidak bisa|belum|bukan)\b/i;
 
@@ -47,7 +48,7 @@ function classify(tool, args = {}) {
   if (VERIFY.has(name)) return name.startsWith('web_') ? 'web' : 'verify';
   if (name === 'run_command' || name === 'run_script' || name === 'bash' || name === 'terminal') {
     const command = String(args.command || args.cmd || args.script || args.shell || '');
-    return VERIFY_COMMAND.test(command) ? 'verify' : 'execute';
+    return (VERIFY_COMMAND.test(command) || SCRIPT_RUN.test(command)) ? 'verify' : 'execute';
   }
   if (SOURCE.has(name)) return 'source';
   if (READ.has(name)) return 'read';
@@ -113,11 +114,15 @@ function required(state, ctx = {}) {
   const missing = [];
   const requireVerification = ctx.requireEvidence === true
     || Boolean(ctx.verifyCommand)
+    || Boolean(ctx.creationMode || frame.creation)
     || (frame.kind === 'web-build' && ctx.webGate !== false)
     || (frame.kind === 'coding' && frame.complexity === 'high' && ctx.codingGate !== false);
   if (requireVerification) {
     const mutation = ledger.lastMutation;
     const verification = ledger.lastVerification;
+    if (!mutation && (ctx.creationMode || frame.creation)) {
+      missing.push('file changes for the requested creation task (write_file/edit_file)');
+    }
     if (mutation && mutation.ok && (!verification || (verification.seq || 0) < (mutation.seq || 0) || !verification.ok)) {
       missing.push('verifikasi setelah perubahan terakhir (test/build/audit)');
     }

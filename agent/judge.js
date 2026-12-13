@@ -42,10 +42,22 @@ function buildPrompt(state, answer) {
     .slice(-8)
     .map((item) => `- ${item.tool}: ${String(item.result || '').slice(0, 900)}`)
     .join('\n');
+  const contract = state.taskContract || {};
+  const memory = state.workingMemory || {};
   return `You are an independent judge for a software agent task.
 
-TASK USER:
+TASK USER (verbatim):
 ${state.input}
+
+ACTIVE GOAL:
+${memory.goal || '(none)'}
+
+RECENT USER REQUESTS:
+${(memory.requests || []).slice(-4).map((item) => `- ${item}`).join('\n') || '(none)'}
+
+TASK CONTRACT:
+${contract.newProject ? `NEW PROJECT at ${contract.target || '(target unknown)'}. Existing files do not count; new files under the target and a passing verification are required.` : '(not a new project)'}
+Created files this turn: ${(state.createdFiles || []).join(', ') || '(none)'}
 
 JAWABAN FINAL:
 ${answer}
@@ -84,6 +96,14 @@ function parseVerdict(raw) {
 
 async function evaluate(state, answer, ctx = {}) {
   if (!shouldEvaluate(state, ctx)) return { ok: true, skipped: true };
+  if (state.taskContract?.newProject && !(state.createdFiles || []).length) {
+    return {
+      ok: false,
+      verdict: 'fail',
+      reason: 'New project request has no newly created files; existing workspace files are not the deliverable.',
+      missing: ['create new project files under the target', 'run verification after the last change'],
+    };
+  }
   const prompt = buildPrompt(state, answer);
   const cacheKey = crypto.createHash('sha256').update(`${state.input}\n${answer}`).digest('hex');
   const cached = cache.get(cacheKey);
