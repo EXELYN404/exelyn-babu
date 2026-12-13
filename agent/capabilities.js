@@ -282,6 +282,7 @@ const ESSENTIAL_TOOLS = [
   'read_file',
   'write_file',
   'edit_file',
+  'apply_patch',
   'list_files',
   'search_files',
   'run_command',
