@@ -298,3 +298,10 @@ test('apply_patch structured Move to renames an updated file', async () => {
   assert.equal(fs.existsSync(path.join(dir, 'old.js')), false);
   assert.equal(fs.readFileSync(path.join(dir, 'nested', 'new.js'), 'utf8'), 'const value = 2;\n');
 });
+
+test('insert_file appends past the end without adding a blank line', async () => {
+  const dir = workspace();
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'one\ntwo\n');
+  await tools.execute('insert_file', { path: 'a.txt', line: 99, content: 'three' }, { workspace: dir, autoApprove: true });
+  assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'one\ntwo\nthree\n');
+});
