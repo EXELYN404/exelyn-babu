@@ -1424,7 +1424,7 @@ function toolContext(ctx, state, id, tool, step) {
 }
 
 const EDIT_TOOLS = new Set(['write_file', 'edit_file', 'insert_file', 'append_file', 'prepend_file', 'write_json', 'replace_in_files']);
-const RECOVERY_PROGRESS_TOOLS = new Set([...EDIT_TOOLS, 'apply_patch', 'run_command', 'run_script', 'shell_session', 'git_commit', 'git_push', 'delete_file']);
+const RECOVERY_PROGRESS_TOOLS = new Set([...EDIT_TOOLS, 'apply_patch', 'multi_edit', 'run_command', 'run_script', 'shell_session', 'git_commit', 'git_push', 'delete_file']);
 
 function diagnosticText(diagnostics) {
   return diagnostics
@@ -1752,7 +1752,7 @@ async function runJson(input, ctx = {}) {
     if (ok && spec.name === 'shell_session' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(args.command || ''))) {
       state.workspaceTouched = true;
     }
-    if (ok && spec.name === 'apply_patch') state.workspaceTouched = true;
+    if (ok && (spec.name === 'apply_patch' || spec.name === 'multi_edit')) state.workspaceTouched = true;
     if (ok && (EDIT_TOOLS.has(spec.name) || wroteViaCommand) && args.path) {
       state.savedFiles.push(String(args.path));
       refreshWorkspaceState(state, ctx);
@@ -2644,7 +2644,7 @@ async function runNative(input, ctx = {}) {
       if (ok && spec.name === 'shell_session' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(args.command || ''))) {
         state.workspaceTouched = true;
       }
-      if (ok && spec.name === 'apply_patch') state.workspaceTouched = true;
+      if (ok && (spec.name === 'apply_patch' || spec.name === 'multi_edit')) state.workspaceTouched = true;
       if (ok && (EDIT_TOOLS.has(spec.name) || wroteViaCommand) && args.path) {
         state.savedFiles.push(String(args.path));
         injectPathTriggeredSkills(state, ctx, messages);

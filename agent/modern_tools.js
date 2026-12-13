@@ -267,6 +267,58 @@ async function insertFile(args, ctx) {
   return `Inserted ${block.split('\n').length} line(s) at line ${line + 1}: ${rel(file, ctx)} · checkpoint ${checkpoint.id}.`;
 }
 
+async function multiEdit(args, ctx) {
+  let edits = Array.isArray(args.edits) ? args.edits : Array.isArray(args.changes) ? args.changes : [];
+  if (typeof edits === 'string') {
+    try { edits = JSON.parse(edits); } catch { throw new Error('edits must be a JSON array.'); }
+  }
+  if (!Array.isArray(edits)) throw new Error('edits must be an array.');
+  if (!edits.length) throw new Error('edits must be a non-empty array.');
+  const states = new Map();
+  for (const [index, edit] of edits.entries()) {
+    const file = safePath(edit.path || edit.file, ctx);
+    assertSkillWritable(file);
+    assertCreationTarget(file, ctx);
+    if (!fs.existsSync(file)) throw new Error(`Edit ${index + 1}: file does not exist: ${edit.path || edit.file}.`);
+    const oldText = String(edit.old == null ? edit.old_string : edit.old);
+    const newText = String(edit.new == null ? edit.new_string : edit.new);
+    if (!oldText) throw new Error(`Edit ${index + 1}: old/old_string is required.`);
+    let state = states.get(file);
+    if (!state) {
+      state = { file, before: fs.readFileSync(file, 'utf8'), content: null };
+      state.content = state.before;
+      states.set(file, state);
+    }
+    const count = state.content.split(oldText).length - 1;
+    if (!count) throw new Error(`Edit ${index + 1}: old text was not found in ${rel(file, ctx)}.`);
+    if (count > 1 && !edit.replace_all) throw new Error(`Edit ${index + 1}: old text appears ${count} times in ${rel(file, ctx)}; add context or set replace_all=true.`);
+    state.content = edit.replace_all ? state.content.split(oldText).join(newText) : state.content.replace(oldText, newText);
+  }
+  for (const state of states.values()) {
+    state.review = await reviewMutation(state.file, state.before, state.content, `multi_edit ${rel(state.file, ctx)}`, ctx);
+  }
+  for (const state of states.values()) {
+    state.checkpoint = checkpoints.create(state.file, `multi_edit ${rel(state.file, ctx)}`, { turnId: ctx.turnId });
+    recordDiff(ctx, state.file, state.review, 'multi_edit');
+  }
+  const written = [];
+  try {
+    for (const state of states.values()) {
+      fs.writeFileSync(state.file, state.review.content, 'utf8');
+      written.push(state);
+    }
+  } catch (err) {
+    for (const state of written) {
+      try { checkpoints.restore(state.checkpoint.id); } catch {}
+    }
+    throw err;
+  }
+  for (const state of states.values()) {
+    try { require('./repo_map').updateFile(state.file, ctx); } catch {}
+  }
+  return `Applied ${edits.length} edit(s) to ${states.size} file(s): ${[...states.keys()].map((file) => rel(file, ctx)).join(', ')}`;
+}
+
 async function editFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
@@ -2258,7 +2310,7 @@ const BASE_TOOLS = [
   {
     name: 'memory_save',
     description: 'Simpan fakta/preferensi. target=memory untuk catatan agent, target=user untuk profil user; tanpa target masuk memory jangka panjang.',
-    args: '{"content":"...","target":"memory|user","mode":"append|replace|patch|remove","old_text":"...","type":"fact","tags":["..."],"source":"...","confidence":0.8,"expires_at":"2027-01-01"}',
+    args: '{"content":"...","target":"memory|user","mode":"append"}',
     risk: 'read',
     run: memorySave,
   },
@@ -2852,11 +2904,12 @@ function tool(name, toolset, description, args, risk, run, options = {}) {
 
 const EXTRA_TOOLS = [
   tool('append_file', 'file', 'Tambahkan teks ke akhir file. Butuh approval.', '{"path":"...","content":"..."}', 'write', appendFile),
-  tool('insert_file', 'file', 'Sisipkan teks pada nomor baris tertentu. Butuh approval.', '{"path":"...","line":10,"content":"..."}', 'write', insertFile),
+  tool('insert_file', 'file', 'Sisipkan teks di baris.', '{"path":"...","line":1,"content":"..."}', 'write', insertFile),
+  tool('multi_edit', 'file', 'Edit banyak file atomik.', '{"edits":[]}', 'write', multiEdit),
   tool('prepend_file', 'file', 'Tambahkan teks ke awal file. Butuh approval.', '{"path":"...","content":"..."}', 'write', prependFile),
   tool('delete_file', 'file', 'Hapus file dengan checkpoint. Butuh approval.', '{"path":"..."}', 'write', deleteFile),
   tool('undo_edit', 'file', 'Pulihkan file ke checkpoint terakhir. Butuh approval.', '{"path":"..."}', 'write', undoEdit),
-  tool('apply_patch', 'file', 'Terapkan unified diff ke file project. Butuh approval.', '{"patch":"--- a/file.js\\n+++ b/file.js\\n@@ ..."}', 'write', applyPatch),
+  tool('apply_patch', 'file', 'Terapkan unified diff.', '{"patch":"..."}', 'write', applyPatch),
   tool('remove_dir', 'file', 'Hapus folder. Pakai recursive=true untuk isi folder. Butuh approval.', '{"path":"...","recursive":false}', 'write', removeDir),
   tool('move_file', 'file', 'Pindahkan/rename file. Butuh approval.', '{"from":"...","to":"..."}', 'write', moveFile),
   tool('copy_file', 'file', 'Salin file. Butuh approval.', '{"from":"...","to":"..."}', 'write', copyFile),
@@ -3106,6 +3159,7 @@ const REQUIRED_ARGS = {
   undo_edit: ['path'],
   apply_patch: ['patch'],
   insert_file: ['path', 'content', 'line'],
+  multi_edit: ['edits'],
   run_command: ['command'],
   finish: ['message'],
   command_status: ['id'],
@@ -3145,6 +3199,7 @@ const NATIVE_PROPERTIES = {
   reset: { type: 'boolean', description: 'Reset sesi shell persisten.' },
   patch: { type: 'string', description: 'Unified diff untuk apply_patch.' },
   line: { type: 'number', description: 'Nomor baris untuk insert_file.' },
+  edits: { type: 'array', items: { type: 'object' }, description: 'Daftar edit multi_edit.' },
   new: { type: 'string', description: 'Teks pengganti.' },
   name: { type: 'string', description: 'Nama tool/skill/project.' },
   schema: { type: 'object', description: 'Skema JSON output subagent (subset JSON Schema).' },
@@ -3332,6 +3387,8 @@ function normalizeToolArgs(name, args) {
     next.path = firstText(next.path, next.file, next.filename);
     next.old = firstText(next.old, next.old_string, next.search, next.find);
     next.new = firstText(next.new, next.new_string, next.replacement, next.replace);
+  } else if (name === 'multi_edit') {
+    next.edits = next.edits || next.changes || next.replacements;
   } else if (name === 'read_file' || name === 'read_json' || name === 'head_file' || name === 'tail_file' || name === 'image_info') {
     next.path = firstText(next.path, next.file, next.filename);
   } else if (name === 'list_files') {
