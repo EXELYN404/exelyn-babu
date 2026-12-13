@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const tools = require('../agent/modern_tools');
 
@@ -211,4 +212,89 @@ test('multi_edit leaves every file unchanged when one edit fails', async () => {
   }, { workspace: dir, autoApprove: true }), /not found/);
   assert.equal(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), 'const a = 1;\n');
   assert.equal(fs.readFileSync(path.join(dir, 'b.js'), 'utf8'), 'const b = 1;\n');
+});
+
+test('apply_patch supports structured add, update, and delete sections', async () => {
+  const dir = workspace();
+  fs.writeFileSync(path.join(dir, 'a.js'), 'one\n');
+  fs.writeFileSync(path.join(dir, 'b.js'), 'old\n');
+  const patch = [
+    '*** Begin Patch',
+    '*** Add File: c.js',
+    '+const c = 3;',
+    '*** Update File: a.js',
+    '@@',
+    '-one',
+    '+two',
+    '*** Delete File: b.js',
+    '*** End Patch',
+  ].join('\n');
+  const result = await tools.execute('apply_patch', { patch }, { workspace: dir, autoApprove: true });
+  assert.match(result, /structured/);
+  assert.equal(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), 'two\n');
+  assert.equal(fs.existsSync(path.join(dir, 'b.js')), false);
+  assert.equal(fs.readFileSync(path.join(dir, 'c.js'), 'utf8'), 'const c = 3;\n');
+});
+
+test('apply_patch structured updates are atomic when a hunk fails', async () => {
+  const dir = workspace();
+  fs.writeFileSync(path.join(dir, 'a.js'), 'one\n');
+  const patch = [
+    '*** Begin Patch',
+    '*** Add File: c.js',
+    '+new file',
+    '*** Update File: a.js',
+    '@@',
+    '-missing',
+    '+two',
+    '*** End Patch',
+  ].join('\n');
+  await assert.rejects(
+    tools.execute('apply_patch', { patch }, { workspace: dir, autoApprove: true }),
+    /not found/
+  );
+  assert.equal(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), 'one\n');
+  assert.equal(fs.existsSync(path.join(dir, 'c.js')), false);
+});
+
+test('git_diff returns unstaged changes for a path', async () => {
+  const dir = workspace();
+  execFileSync('git', ['init', '-q'], { cwd: dir });
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n');
+  execFileSync('git', ['add', 'a.txt'], { cwd: dir });
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'two\n');
+  const diff = await tools.execute('git_diff', { path: 'a.txt' }, { workspace: dir });
+  assert.match(diff, /-one/);
+  assert.match(diff, /\+two/);
+});
+
+test('apply_patch structured Add File preserves a trailing blank line', async () => {
+  const dir = workspace();
+  const patch = [
+    '*** Begin Patch',
+    '*** Add File: d.js',
+    '+line',
+    '+',
+    '*** End Patch',
+  ].join('\n');
+  await tools.execute('apply_patch', { patch }, { workspace: dir, autoApprove: true });
+  assert.equal(fs.readFileSync(path.join(dir, 'd.js'), 'utf8'), 'line\n');
+});
+
+test('apply_patch structured Move to renames an updated file', async () => {
+  const dir = workspace();
+  fs.writeFileSync(path.join(dir, 'old.js'), 'const value = 1;\n');
+  const patch = [
+    '*** Begin Patch',
+    '*** Update File: old.js',
+    '*** Move to: nested/new.js',
+    '@@',
+    '-const value = 1;',
+    '+const value = 2;',
+    '*** End Patch',
+  ].join('\n');
+  const result = await tools.execute('apply_patch', { patch }, { workspace: dir, autoApprove: true });
+  assert.match(result, /nested\/new\.js/);
+  assert.equal(fs.existsSync(path.join(dir, 'old.js')), false);
+  assert.equal(fs.readFileSync(path.join(dir, 'nested', 'new.js'), 'utf8'), 'const value = 2;\n');
 });
