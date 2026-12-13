@@ -305,3 +305,29 @@ test('insert_file appends past the end without adding a blank line', async () =>
   await tools.execute('insert_file', { path: 'a.txt', line: 99, content: 'three' }, { workspace: dir, autoApprove: true });
   assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'one\ntwo\nthree\n');
 });
+
+test('ask_oracle sends a stateless second-opinion prompt', async () => {
+  const provider = require('../provider/router');
+  const original = provider.call;
+  let captured = null;
+  provider.call = async (prompt, options) => {
+    captured = { prompt, options };
+    return 'Pendekatan B lebih aman.';
+  };
+  try {
+    const result = await tools.execute('ask_oracle', { question: 'A atau B?', context: 'waktu ketat' }, { workspace: workspace() });
+    assert.match(result, /Pendekatan B lebih aman/);
+    assert.equal(captured.options.role, 'oracle');
+    assert.match(captured.prompt, /A atau B\?/);
+    assert.match(captured.prompt, /waktu ketat/);
+  } finally {
+    provider.call = original;
+  }
+});
+
+test('ask_oracle requires a question', async () => {
+  await assert.rejects(
+    tools.execute('ask_oracle', {}, { workspace: workspace() }),
+    /question is required/
+  );
+});

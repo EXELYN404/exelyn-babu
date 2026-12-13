@@ -278,6 +278,7 @@ const ESSENTIAL_TOOLS = [
   'tool_search',
   'tool_describe',
   'tool_call',
+  'ask_oracle',
   'capability_list',
   'read_file',
   'write_file',

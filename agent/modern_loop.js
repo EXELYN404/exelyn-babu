@@ -35,7 +35,7 @@ const SMALL_TASK_MAX_STEPS = 16;
 const FAST_TOOLS = [
   'read_file', 'write_file', 'edit_file', 'list_files', 'search_files',
   'run_command', 'shell_session', 'finish', 'todo_write', 'todo_read', 'web_search',
-  'fetch_url', 'skill_list', 'skill_view', 'invoke_skill', 'tool_search', 'capability_list', 'calculator', 'time',
+  'fetch_url', 'skill_list', 'skill_view', 'invoke_skill', 'tool_search', 'ask_oracle', 'capability_list', 'calculator', 'time',
 ];
 
 // Fast turns still need the tools the request actually asks for. Restricting a
