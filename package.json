@@ -1,6 +1,6 @@
 {
   "name": "exelyn-babu",
-  "version": "2.20.1",
+  "version": "2.21.0",
   "description": "EXELYN BABU — terminal intelligence agent (TUI)",
   "main": "main.js",
   "scripts": {
@@ -71,7 +71,10 @@
       "mcp.json.example",
       "package.json",
       "extensions/**/*",
-      "main.py"
+      "main.py",
+      "README.md",
+      "AGENTS.md",
+      "docs/**/*"
     ],
     "scripts": [
       "provider/*.js",

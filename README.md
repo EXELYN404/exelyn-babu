@@ -33,6 +33,7 @@ Most agents stop when a command exits. Exelyn is built for the parts that are ha
 - **Verified web work.** Web tasks use a task frame, source audit, and Chromium render checks at 390/768/1440 px. A gate holds the final answer until high-severity findings are fixed.
 - **Live Telegram telemetry.** Telegram replies stream thinking, tool activity, terminal output, and the final answer with throttled HTML edits, collapsible reasoning, and automatic pagination under the 4,096-character limit.
 - **Bounded speed and recovery.** Prompt cache, first-token watchdog, provider fallback, output pruning, and a deterministic critic keep normal turns fast. Recovery is capped, requires new evidence, and reports a blocker instead of looping.
+- **Live self-model.** The agent reads its own package metadata, source tree, tool registry, toolsets, profiles, docs, git state, and runtime, then answers identity, capability, architecture, and version questions from that live snapshot instead of a stale template or a web search.
 - **Provider-agnostic, local-first.** Hosted providers, local Ollama, and any OpenAI-compatible server share one workflow. Keys stay in a local vault; Docker sandboxing is optional.
 
 ## Install
@@ -48,7 +49,7 @@ exelyn-babu           # TUI
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.20.1/install-v2.20.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.21.0/install-v2.21.0.sh | bash
 ```
 
 From source:
@@ -73,7 +74,7 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/ins
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.20.1/install-v2.20.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.21.0/install-v2.21.0.sh | bash
 ```
 
 For a source checkout:

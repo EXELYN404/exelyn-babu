@@ -75,7 +75,11 @@ function getCrewAgents() {
 }
 
 function answer(question) {
-  const q = question.toLowerCase();
+  try {
+    const live = require('../agent/self_model').answer(question);
+    if (live) return live;
+  } catch {}
+  const q = String(question || '').toLowerCase();
   const info = {
     version: getVersion(),
     provider: getProvider(),

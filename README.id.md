@@ -33,6 +33,7 @@ Sebagian besar agent berhenti saat command selesai. Exelyn dibangun untuk bagian
 - **Pekerjaan web terverifikasi.** Task web memakai task frame, audit sumber, dan pengecekan render Chromium di 390/768/1440 px. Gate menahan jawaban final sampai temuan high diperbaiki.
 - **Telemetri Telegram live.** Balasan Telegram menampilkan thinking, aktivitas tool, output terminal, dan jawaban final secara streaming dengan edit HTML ter-throttle, reasoning yang bisa dilipat, dan pagination otomatis di bawah batas 4.096 karakter.
 - **Cepat dan pulih dengan batas.** Prompt cache, watchdog token pertama, fallback provider, pemangkasan output, dan critic deterministik menjaga turn normal tetap cepat. Recovery dibatasi, butuh bukti baru, dan melaporkan blocker alih-alih looping.
+- **Self-model live.** Agen membaca metadata package, struktur source, registry tool, toolset, profile, dokumentasi, state git, dan runtime-nya sendiri, lalu menjawab pertanyaan identitas, kemampuan, arsitektur, dan versi dari snapshot live itu, bukan dari template usang atau pencarian web.
 - **Provider-agnostic, local-first.** Provider hosted, Ollama lokal, dan server OpenAI-compatible memakai alur yang sama. Kunci disimpan di vault lokal; sandbox Docker opsional.
 
 ## Instalasi
@@ -48,7 +49,7 @@ exelyn-babu           # TUI
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.20.1/install-v2.20.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.21.0/install-v2.21.0.sh | bash
 ```
 
 Dari source:
@@ -73,7 +74,7 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/ins
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.20.1/install-v2.20.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.21.0/install-v2.21.0.sh | bash
 ```
 
 Untuk checkout source:

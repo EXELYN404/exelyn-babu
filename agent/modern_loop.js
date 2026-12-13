@@ -207,6 +207,24 @@ function loadContextFiles(root = ROOT) {
   });
 }
 
+function selfModelPrompt(ctx = {}, compact = true, input = '') {
+  const text = String(input || ctx.input || '');
+  if (compact) {
+    const self = /\b(?:kamu|lu|kau|anda|exelyn|agent|sistem ini|you|yourself|your)\b/i.test(text);
+    const topic = /\b(?:fitur|kemampuan|kapabilitas|capabilit|tool|tools|skill|skills|arsitektur|architecture|struktur|versi|version|model|provider|runtime|status|bisa|deploy|install|browser|telegram|kamera|camera|memory|dokumentasi|readme)\b/i.test(text);
+    if (!self || !topic) return '';
+  }
+  try {
+    return require('./self_model').render({
+      workspace: ctx.workspace,
+      compact,
+      includeSkills: true,
+    });
+  } catch {
+    return '';
+  }
+}
+
 function scopeHistory(history, input, workingMemoryState = null) {
   return workingMemory.scopeHistory(history, input, workingMemoryState);
 }
@@ -994,6 +1012,8 @@ Mode: ${ctx.creationMode ? `NEW PROJECT — create files under ${ctx.creationTar
 Complete only this task; do not switch object or topic.`}
 
 ${taskContract.render(ctx.taskContract)}
+
+${selfModelPrompt(ctx, Boolean(ctx.fast), state.input)}
 
 ${ctx.fast && !ctx.creationMode ? '' : require('./workspace_state').renderCurrent(ctx, { compact: Boolean(ctx.fast) })}
 
@@ -2007,6 +2027,7 @@ function nativeSystemPrompt(ctx) {
     compact && !ctx.creationMode ? '' : (ctx.taskFrame ? require('./task_frame').render(ctx.taskFrame) : ''),
     compact && !ctx.creationMode ? '' : `TASK CONTRACT\nGoal: ${(ctx.workingMemory && ctx.workingMemory.goal) || ctx.input || ''}\nCurrent request: ${ctx.input || ''}\nMode: ${ctx.creationMode ? `NEW PROJECT — create files under ${ctx.creationTarget || 'the workspace target'}; existing files are not evidence` : 'EXISTING PROJECT — read only relevant files'}`,
     taskContract.render(ctx.taskContract),
+    selfModelPrompt(ctx, compact, ctx.input),
     compact && !ctx.creationMode ? '' : require('./workspace_state').renderCurrent(ctx, { compact }),
     ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : '',
     ctx.tradingMode ? require('../extensions/trading_agent/prompt').TRADING_ENGINE : '',
@@ -2902,6 +2923,13 @@ function isSimpleChat(input, ctx = {}) {
 
 async function runSimpleChat(input, ctx = {}) {
   ctx = audit.attach(ctx);
+  try {
+    const live = require('./self_model').answer(input, { workspace: ctx.workspace });
+    if (live) {
+      if (ctx.onEvent) ctx.onEvent({ type: 'self_model', source: 'runtime', chars: live.length });
+      return { success: true, output: live, steps: [], observations: [], selfModel: true };
+    }
+  } catch {}
   const startedAt = Date.now();
   const state = {
     input: String(input || '').trim(),
@@ -2928,6 +2956,7 @@ async function runSimpleChat(input, ctx = {}) {
       'Answer the user directly, warmly and concisely.',
       'Do NOT call tools, do NOT create todos, do NOT audit the project, and do NOT mention the JSON protocol.',
       'If the user is only greeting you, return the greeting and offer help. Do not do work that was not requested.',
+      selfModelPrompt(ctx, true, state.input),
       workingMemoryText(state, ctx),
     ].filter(Boolean).join('\n'),
   });
@@ -3020,6 +3049,13 @@ async function runInner(input, ctx = {}) {
     if (ctx.audit) ctx.audit({ type: 'safety_rail', rail: rail.rail, action: 'block', reason: rail.reason });
     return { success: false, error: rail.reason, output: null, steps: [], observations: [], blocked: true, retryable: false, rail: rail.rail };
   }
+  try {
+    const live = require('./self_model').answer(input, { workspace: ctx.workspace });
+    if (live) {
+      if (ctx.onEvent) ctx.onEvent({ type: 'self_model', source: 'runtime', chars: live.length });
+      return { success: true, output: live, steps: [], observations: [], selfModel: true };
+    }
+  } catch {}
   let preparedInput = input;
   let contextRefs = null;
   try {

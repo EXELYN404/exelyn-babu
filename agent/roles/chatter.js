@@ -38,6 +38,10 @@ function ragContext(input) {
 }
 
 async function run(ctx) {
+  try {
+    const live = require('../self_model').answer(ctx.input, { workspace: ctx.workspace });
+    if (live) return { ok: true, role: 'chatter', output: live, selfModel: true };
+  } catch {}
   const now = new Date();
   const waktu = now.toLocaleString('id-ID', { dateStyle: 'full', timeStyle: 'short' });
   const needsBrowse = ctx.shouldBrowse === true ? true : !isOpinionQuery(ctx.input) && shouldBrowse(ctx.input);
