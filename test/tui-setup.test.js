@@ -221,3 +221,48 @@ test('setup model list does not truncate provider models', () => {
   assert.match(plain, /45 model/);
   assert.match(plain, /model-44/);
 });
+
+test('OAuth setup offers one-click connect and starts it on Enter', () => {
+  const app = setupApp({
+    step: 'connect',
+    provider: 'openrouter',
+    keyName: 'OPENROUTER_API_KEY',
+    oauth: true,
+    existing: false,
+    connected: false,
+    models: [],
+    index: 0,
+    error: '',
+  });
+  const plain = stripAnsi(app.setupBody().join('\n'));
+  assert.match(plain, /Connect with openrouter/);
+  assert.match(plain, /Paste API key manual/);
+  let connected = false;
+  app.connectSetupOAuth = () => { connected = true; };
+  app.handleSetupData('\r');
+  assert.equal(connected, true);
+});
+
+test('model picker search filters by model name and selects the match', () => {
+  const app = Object.create(App.prototype);
+  app.overlay = {
+    type: 'model-picker',
+    items: [
+      { label: 'free/llama', free: true, provider: 'openrouter', description: 'tools' },
+      { label: 'paid/qwen', free: false, provider: 'openrouter', description: 'PAID · $1 in / $2 out per 1M' },
+    ],
+    index: 0,
+    query: '',
+    searchMode: false,
+  };
+  app.dirty = false;
+  app.closeOverlay = () => { app.overlay = null; };
+  let chosen = null;
+  app.applyModel = (model, role, options) => { chosen = { model, role, options }; };
+  app.handleOverlayData('/qwen');
+  assert.equal(app.overlay.searchMode, true);
+  assert.equal(app.overlay.query, 'qwen');
+  assert.deepEqual(app.filteredModelItems().map((item) => item.label), ['paid/qwen']);
+  app.handleOverlayData('\r');
+  assert.deepEqual(chosen, { model: 'paid/qwen', role: 'default', options: { provider: 'openrouter' } });
+});

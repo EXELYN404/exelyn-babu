@@ -116,3 +116,71 @@ test('NVIDIA catalog marks chat and embedding capabilities', () => {
   assert.equal(embed.chat, false);
   assert.equal(embed.tools, false);
 });
+
+test('sortModelsFreeFirst keeps free models above paid and exposes per-million prices', () => {
+  const free = catalog.normalizeOpenRouter({
+    id: 'deepseek/deepseek-r1:free',
+    pricing: { prompt: '0', completion: '0' },
+    supported_parameters: ['tools'],
+    context_length: 128000,
+  });
+  const cheapPaid = catalog.normalizeOpenRouter({
+    id: 'cheap/paid',
+    pricing: { prompt: '0.000001', completion: '0.000002' },
+    supported_parameters: ['tools'],
+  });
+  const expensivePaid = catalog.normalizeOpenRouter({
+    id: 'expensive/paid',
+    pricing: { prompt: '0.00001', completion: '0.00002' },
+    supported_parameters: ['tools'],
+  });
+  assert.equal(free.pricing.inputPerM, 0);
+  assert.equal(cheapPaid.pricing.inputPerM, 1);
+  assert.equal(catalog.priceLabel(cheapPaid), 'PAID · $1 in / $2 out per 1M');
+  const sorted = catalog.sortModelsFreeFirst([expensivePaid, cheapPaid, free]);
+  assert.deepEqual(sorted.map((model) => model.id), [
+    'deepseek/deepseek-r1:free',
+    'cheap/paid',
+    'expensive/paid',
+  ]);
+  const variable = catalog.normalizeOpenRouter({ id: 'openrouter/auto', pricing: { prompt: '-1', completion: '-1' } });
+  assert.equal(variable.pricing.inputPerM, null);
+  assert.equal(catalog.priceLabel(variable), 'PAID');
+});
+
+test('Hugging Face normalization uses live provider pricing and free flags', () => {
+  const free = catalog.normalizeHuggingface({
+    id: 'org/free-model',
+    providers: [
+      { provider: 'a', status: 'live', is_free: true, supports_tools: true, context_length: 64000, pricing: { input: 0, output: 0 } },
+      { provider: 'b', status: 'live', is_free: false, supports_tools: false, context_length: 128000, pricing: { input: 0.2, output: 0.8 } },
+    ],
+  });
+  assert.equal(free.free, true);
+  assert.equal(free.tools, true);
+  assert.equal(free.context, 128000);
+  assert.equal(free.pricing.inputPerM, 0);
+  assert.equal(free.pricing.outputPerM, 0);
+  assert.equal(free.providers, 2);
+
+  const paid = catalog.normalizeHuggingface({
+    id: 'org/paid-model',
+    providers: [
+      { provider: 'a', status: 'live', is_free: false, supports_tools: true, context_length: 32000, pricing: { input: 0.06, output: 0.36 } },
+    ],
+  });
+  assert.equal(paid.free, false);
+  assert.equal(paid.pricing.inputPerM, 0.06);
+  assert.equal(paid.pricing.outputPerM, 0.36);
+});
+
+test('groupModels and filterModels support the free/paid picker sections', () => {
+  const grouped = catalog.groupModels([
+    { id: 'paid/qwen', free: false, tools: true },
+    { id: 'free/llama', free: true, tools: true },
+    { id: 'free/deepseek', free: true, tools: true },
+  ]);
+  assert.deepEqual(grouped.free.map((model) => model.id), ['free/deepseek', 'free/llama']);
+  assert.deepEqual(grouped.paid.map((model) => model.id), ['paid/qwen']);
+  assert.deepEqual(catalog.filterModels(grouped.all, 'qwen').map((model) => model.id), ['paid/qwen']);
+});

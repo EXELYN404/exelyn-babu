@@ -183,7 +183,7 @@ for (const provider of registry.list()) {
 
 function hasKey(provider) {
   const record = registry.get(provider);
-  if (!record) return false;
+  if (!record || record.retired) return false;
   if (record.auth.includes('none')) return true;
   return Boolean(vault.getKey(provider));
 }

@@ -43,7 +43,7 @@ function keyFor(id) {
 
 function hasKey(id) {
   const provider = registry.get(id);
-  if (!provider) return false;
+  if (!provider || provider.retired) return false;
   if (provider.auth.includes('none')) return true;
   return Boolean(keyFor(id));
 }
@@ -82,6 +82,7 @@ function activate(providerId, model) {
   const id = String(providerId || '').toLowerCase();
   if (!registry.isKnown(id)) throw new Error(`Provider tidak dikenal: ${id}`);
   const provider = registry.get(id);
+  if (provider.retired) throw new Error(provider.retiredMessage || `${provider.name} sudah tidak tersedia.`);
   const selected = model || provider.defaultModel;
   writeEnv({ AI_PROVIDER: id, EXELYN_MODEL: selected });
   if (id === 'ollama') writeEnv({ OLLAMA_MODEL: selected });
@@ -92,6 +93,7 @@ async function models(providerId, options = {}) {
   const id = String(providerId || process.env.AI_PROVIDER || 'nvidia').toLowerCase();
   const provider = registry.get(id);
   if (!provider) throw new Error(`Provider tidak dikenal: ${id}`);
+  if (provider.retired) throw new Error(provider.retiredMessage || `${provider.name} sudah tidak tersedia.`);
   const key = options.apiKey || keyFor(id) || (id === 'ollama' ? process.env.OLLAMA_HOST || 'localhost' : '');
   const fetched = await catalog.fetchModels(id, key, {
     refresh: options.refresh,
@@ -133,6 +135,7 @@ async function detectLocal() {
 
 function availableProviders() {
   return registry.list().filter((provider) => {
+    if (provider.retired) return false;
     if (provider.id === 'openai') return hasKey(provider.id);
     return provider.auth.includes('none') || hasKey(provider.id);
   });
@@ -157,7 +160,7 @@ async function autoConfigure() {
   const order = ['nvidia', 'openrouter', 'groq', 'gemini', 'github', 'mistral', 'cerebras', 'huggingface', 'ollama', 'local'];
   for (const id of order) {
     const provider = registry.get(id);
-    if (!provider) continue;
+    if (!provider || provider.retired) continue;
     if (provider.auth.includes('none') && !localIds.has(id) && id !== 'custom') continue;
     if (!provider.auth.includes('none') && !hasKey(id)) continue;
     if (id === 'local') {
@@ -183,6 +186,7 @@ async function connect(providerId, apiKey) {
   const id = String(providerId || '').toLowerCase();
   const provider = registry.get(id);
   if (!provider) throw new Error(`Provider tidak dikenal: ${id}`);
+  if (provider.retired) throw new Error(provider.retiredMessage || `${provider.name} sudah tidak tersedia.`);
   if (apiKey) vault.setKey(id, apiKey);
   const list = await models(id, { refresh: true, freeOnly: false, allowPaid: true });
   if (!list.length) throw new Error(`${provider.name} tidak mengembalikan model.`);
@@ -194,15 +198,34 @@ async function connect(providerId, apiKey) {
 }
 
 async function authorize(providerId, options = {}) {
+  const provider = registry.get(providerId);
+  if (provider?.retired) throw new Error(provider.retiredMessage || `${provider.name} sudah tidak tersedia.`);
   const result = await oauth.authorize(providerId, options);
   if (result.ok) {
-    const provider = registry.get(providerId);
     const list = await models(providerId, { refresh: true, freeOnly: false, allowPaid: true }).catch(() => []);
-    const chosen = policy.choose(list, { freeOnly: false, allowPaid: true, requireTools: true }) || list[0];
+    const ranked = catalog.sortModels(list);
+    const chosen = ranked.find((model) => model.free && model.tools !== false)
+      || ranked.find((model) => model.free)
+      || policy.choose(list, { freeOnly: false, allowPaid: true, requireTools: true })
+      || list[0];
     activate(providerId, chosen?.id || provider.defaultModel);
     return { ...result, model: chosen?.id || provider.defaultModel, models: list.length };
   }
   return result;
+}
+
+async function allModels(options = {}) {
+  const ids = options.providers || registry.list()
+    .filter((provider) => !provider.retired && (provider.auth.includes('none') || hasKey(provider.id)))
+    .map((provider) => provider.id);
+  const lists = await Promise.all(ids.map(async (id) => {
+    try {
+      return await models(id, { refresh: options.refresh, freeOnly: false, allowPaid: true });
+    } catch {
+      return [];
+    }
+  }));
+  return catalog.sortModels(lists.flat());
 }
 
 function status() {
@@ -214,6 +237,9 @@ function status() {
       name: provider.name,
       auth: record?.auth || (provider.auth.includes('none') ? (vault.getKey(provider.id) ? 'apiKey' : 'none') : (hasKey(provider.id) ? 'apiKey' : provider.auth[0])),
       hasKey: provider.id === 'custom' ? Boolean(process.env.EXELYN_CUSTOM_BASE_URL) : hasKey(provider.id),
+      oauth: Boolean(record?.oauth),
+      retired: Boolean(provider.retired),
+      retiredMessage: provider.retiredMessage || null,
       local: Boolean(provider.local),
       freeTier: Boolean(provider.freeTier),
       baseUrl: registry.baseUrl(provider.id),
@@ -223,7 +249,11 @@ function status() {
 }
 
 function formatStatus() {
-  return status().map((item) => `${item.hasKey || item.local ? '✓' : '—'} ${item.id.padEnd(12)} ${item.auth.padEnd(10)} ${item.freeTier ? 'free-tier' : 'paid'}`).join('\n');
+  return status().map((item) => {
+    const mark = item.retired ? '×' : item.hasKey || item.local ? '✓' : '—';
+    const state = item.retired ? 'retired' : item.freeTier ? 'free-tier' : 'paid';
+    return `${mark} ${item.id.padEnd(12)} ${item.auth.padEnd(10)} ${state}`;
+  }).join('\n');
 }
 
 module.exports = {
@@ -240,6 +270,7 @@ module.exports = {
   autoConfigure,
   connect,
   authorize,
+  allModels,
   status,
   formatStatus,
 };
