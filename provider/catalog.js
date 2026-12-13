@@ -17,6 +17,40 @@ function hasTools(params) {
   return Array.isArray(params) && params.some((item) => String(item).toLowerCase() === 'tools');
 }
 
+function finiteNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function roundPrice(value) {
+  const number = finiteNumber(value);
+  if (number == null || number < 0) return null;
+  if (number === 0) return 0;
+  return Number(number.toPrecision(4));
+}
+
+function perMillion(value) {
+  const number = finiteNumber(value);
+  return number == null ? null : roundPrice(number * 1000000);
+}
+
+function normalizePricing(pricing = {}) {
+  const input = perMillion(pricing.prompt ?? pricing.input ?? pricing.inputPerM);
+  const output = perMillion(pricing.completion ?? pricing.output ?? pricing.outputPerM);
+  if (input == null && output == null) return null;
+  return { inputPerM: input, outputPerM: output, currency: 'USD' };
+}
+
+function priceLabel(model = {}) {
+  if (model.free) return 'GRATIS';
+  const pricing = model.pricing || {};
+  const fmt = (value) => (value == null ? '?' : String(roundPrice(value)));
+  if (pricing.inputPerM != null || pricing.outputPerM != null) {
+    return `PAID · $${fmt(pricing.inputPerM)} in / $${fmt(pricing.outputPerM)} out per 1M`;
+  }
+  return 'PAID';
+}
+
 function normalizeOpenRouter(raw = {}) {
   const pricing = raw.pricing || {};
   const prompt = Number(pricing.prompt || 0);
@@ -29,6 +63,7 @@ function normalizeOpenRouter(raw = {}) {
     free,
     tools: hasTools(raw.supported_parameters),
     context: Number(raw.context_length || raw.top_provider?.context_length || 0),
+    pricing: { inputPerM: perMillion(pricing.prompt), outputPerM: perMillion(pricing.completion), currency: 'USD' },
     active: true,
   };
 }
@@ -127,16 +162,46 @@ function normalizeGeneric(raw = {}, provider = 'custom', free = false) {
     vision: Boolean(raw.vision || raw.supports_vision),
     reasoning: Boolean(raw.reasoning || raw.supports_reasoning),
     context: Number(raw.context_length || raw.context_window || raw.max_context_length || raw.max_input_tokens || 0),
+    pricing: raw.pricing && (raw.pricing.inputPerM != null || raw.pricing.outputPerM != null)
+      ? { inputPerM: roundPrice(raw.pricing.inputPerM), outputPerM: roundPrice(raw.pricing.outputPerM), currency: 'USD' }
+      : null,
     active: raw.active !== false,
   };
 }
 
 function normalizeGithub(raw = {}) {
-  return normalizeGeneric(raw, 'github', true);
+  const tier = String(raw.rate_limit_tier || raw.tier || '').toLowerCase();
+  const paid = /enterprise|paid|premium/.test(tier) || raw.free === false;
+  const model = normalizeGeneric(raw, 'github', !paid);
+  return { ...model, pricing: normalizePricing(raw.pricing) };
 }
 
 function normalizeHuggingface(raw = {}) {
-  return normalizeGeneric(raw, 'huggingface', false);
+  const providers = (Array.isArray(raw.providers) ? raw.providers : [])
+    .filter((provider) => !provider.status || provider.status === 'live');
+  const prices = providers.map((provider) => provider.pricing).filter(Boolean);
+  const inputs = prices.map((price) => finiteNumber(price.input)).filter((value) => value != null);
+  const outputs = prices.map((price) => finiteNumber(price.output)).filter((value) => value != null);
+  const inputPerM = inputs.length ? roundPrice(Math.min(...inputs)) : null;
+  const outputPerM = outputs.length ? roundPrice(Math.min(...outputs)) : null;
+  const free = providers.some((provider) => provider.is_free === true)
+    || (inputPerM === 0 && outputPerM === 0);
+  const tools = providers.some((provider) => provider.supports_tools === true)
+    || raw.tools === true
+    || raw.supports_tools === true;
+  const contexts = providers.map((provider) => finiteNumber(provider.context_length)).filter((value) => value != null);
+  const model = normalizeGeneric(raw, 'huggingface', free);
+  return {
+    ...model,
+    free,
+    tools,
+    context: contexts.length ? Math.max(...contexts) : model.context,
+    pricing: inputPerM == null && outputPerM == null
+      ? null
+      : { inputPerM, outputPerM, currency: 'USD' },
+    providers: providers.length,
+    providerNames: providers.map((provider) => provider.provider_name || provider.provider).filter(Boolean).slice(0, 6),
+  };
 }
 
 const PINNED_MODELS = {
@@ -154,6 +219,18 @@ function pinnedRank(model) {
   return index === -1 ? Number.MAX_SAFE_INTEGER : index;
 }
 
+const POPULAR_FREE = /(?:deepseek|qwen|llama|gemma|gpt-oss|nemotron|mistral|phi|command|yi|glm)/i;
+
+function popularityRank(model) {
+  if (!model.free) return 0;
+  return POPULAR_FREE.test(`${model.id} ${model.name || ''}`) ? 0 : 1;
+}
+
+function inputPrice(model) {
+  const value = model.pricing?.inputPerM;
+  return value == null ? Number.MAX_SAFE_INTEGER : Number(value);
+}
+
 function sortModels(models = []) {
   return [...models].sort((a, b) => {
     if (a.free !== b.free) return a.free ? -1 : 1;
@@ -161,9 +238,36 @@ function sortModels(models = []) {
     if (a.active !== b.active) return a.active ? -1 : 1;
     const pinned = pinnedRank(a) - pinnedRank(b);
     if (pinned !== 0) return pinned;
+    if (a.free && b.free) {
+      const popular = popularityRank(a) - popularityRank(b);
+      if (popular !== 0) return popular;
+    }
+    if (!a.free && !b.free) {
+      const price = inputPrice(a) - inputPrice(b);
+      if (price !== 0) return price;
+    }
     if (a.context !== b.context) return b.context - a.context;
     return String(a.id).localeCompare(String(b.id));
   });
+}
+
+const sortModelsFreeFirst = sortModels;
+
+function filterModels(models = [], query = '') {
+  const needle = String(query || '').trim().toLowerCase();
+  if (!needle) return [...models];
+  return models.filter((model) => `${model.id || ''} ${model.name || ''} ${model.provider || ''}`
+    .toLowerCase()
+    .includes(needle));
+}
+
+function groupModels(models = []) {
+  const sorted = sortModels(models);
+  return {
+    free: sorted.filter((model) => model.free),
+    paid: sorted.filter((model) => !model.free),
+    all: sorted,
+  };
 }
 
 function requestJson(url, headers = {}) {
@@ -177,6 +281,10 @@ function requestJson(url, headers = {}) {
         const status = res.statusCode || 0;
         if (status < 200 || status >= 300) {
           reject(new Error(`HTTP ${status}: ${body.slice(0, 160)}`));
+          return;
+        }
+        if (body.trim() === 'OK') {
+          reject(new Error('GitHub Models telah dihentikan. Katalog tidak lagi tersedia.'));
           return;
         }
         try {
@@ -233,6 +341,9 @@ async function fetchModels(provider, apiKey, options = {}) {
     });
     models = (json.data || []).map((raw) => normalizeGeneric(raw, 'cerebras', false));
   } else if (name === 'github') {
+    const provider = require('./registry').get('github');
+    const legacy = /^(1|true|on|yes)$/i.test(String(process.env.EXELYN_GITHUB_MODELS_LEGACY || ''));
+    if (provider?.retired && !legacy) throw new Error(provider.retiredMessage || 'GitHub Models telah dihentikan.');
     const json = await requestJson('https://models.github.ai/catalog/models', {
       Authorization: `Bearer ${apiKey}`,
       Accept: 'application/vnd.github+json',
@@ -299,7 +410,12 @@ module.exports = {
   normalizeGeneric,
   normalizeGithub,
   normalizeHuggingface,
+  normalizePricing,
+  priceLabel,
   sortModels,
+  sortModelsFreeFirst,
+  filterModels,
+  groupModels,
   fetchModels,
   findModel,
   modelCapability,

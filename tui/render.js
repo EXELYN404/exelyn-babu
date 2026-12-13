@@ -855,6 +855,7 @@ function overlayBox(state, width, height) {
   const innerWidth = Math.max(1, boxWidth - 4);
   const maxHeight = Math.max(8, height - 2);
   const content = [];
+  let selectedContentIndex = -1;
 
   if (overlay.type === 'palette') {
     content.push(`${c.user(glyphs.user)} ${c.strong(overlay.query || '')}`);
@@ -868,6 +869,35 @@ function overlayBox(state, width, height) {
       content.push(`${selected ? c.brand('▸') : ' '} ${label} ${c.muted(description)}`);
     });
     if (items.length > MAX_OVERLAY_LINES) content.push(c.faint(`… ${items.length - MAX_OVERLAY_LINES} item lagi`));
+  } else if (overlay.type === 'model-picker') {
+    const items = overlay.items || [];
+    const query = String(overlay.query || '').trim().toLowerCase();
+    const filtered = query
+      ? items.filter((item) => `${item.label || ''} ${item.provider || ''} ${item.description || ''}`.toLowerCase().includes(query))
+      : items;
+    content.push(`${c.faint('search')} ${overlay.searchMode ? c.text(overlay.query || '') : c.faint('tekan / untuk mencari')}`);
+    content.push('');
+    const pushModel = (item, index) => {
+      const selected = index === overlay.index;
+      const badge = item.free ? c.success('GRATIS') : c.warn('PAID');
+      const label = selected ? c.inverseText(` ${item.label} `) : c.text(item.label);
+      const description = item.description
+        ? c.muted(`  ${truncateAnsi(item.description, Math.max(1, innerWidth - visibleWidth(item.label) - 8))}`)
+        : '';
+      content.push(`${selected ? c.brand(glyphs.arrow) : ' '} ${label} ${badge}${description}`);
+      if (selected) selectedContentIndex = content.length - 1;
+    };
+    const free = filtered.filter((item) => item.free);
+    const paid = filtered.filter((item) => !item.free);
+    if (free.length) {
+      content.push(c.success('FREE MODELS (GRATIS)'));
+      filtered.forEach((item, index) => { if (item.free) pushModel(item, index); });
+    }
+    if (paid.length) {
+      content.push(c.warn('PAID MODELS (BERBAYAR)'));
+      filtered.forEach((item, index) => { if (!item.free) pushModel(item, index); });
+    }
+    if (!filtered.length) content.push(c.faint('  tidak ada model yang cocok'));
   } else if (overlay.body) {
     const body = Array.isArray(overlay.body) ? overlay.body : [];
     let index = 0;
@@ -894,7 +924,10 @@ function overlayBox(state, width, height) {
   const footer = overlay.footer || 'esc tutup';
   const innerHeight = Math.min(maxHeight - 4, Math.max(1, content.length));
   let scroll = clamp(overlay.scroll || 0, 0, Math.max(0, content.length - innerHeight));
-  if (overlay.items && overlay.items.length > 0) {
+  if (overlay.type === 'model-picker' && selectedContentIndex >= 0) {
+    if (selectedContentIndex < scroll) scroll = selectedContentIndex;
+    if (selectedContentIndex >= scroll + innerHeight) scroll = selectedContentIndex - innerHeight + 1;
+  } else if (overlay.items && overlay.items.length > 0) {
     if (overlay.index < scroll) scroll = overlay.index;
     if (overlay.index >= scroll + innerHeight) scroll = overlay.index - innerHeight + 1;
   }

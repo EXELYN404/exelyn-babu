@@ -33,7 +33,7 @@ function providerKeyName(id = currentProvider()) {
 
 function hasProviderKey(id = currentProvider()) {
   const provider = registry.get(id);
-  if (!provider) return false;
+  if (!provider || provider.retired) return false;
   if (provider.auth.includes('none')) return true;
   return Boolean(vault.getKey(id));
 }
@@ -63,6 +63,19 @@ async function autoConfigureProviders() {
 
 async function providerModels(id, options = {}) {
   return hub.models(id, options);
+}
+
+async function allProviderModels(options = {}) {
+  return hub.allModels(options);
+}
+
+function activateProvider(id, model) {
+  return hub.activate(id, model);
+}
+
+function oauthProviders() {
+  return registry.list().filter((provider) => !provider.retired
+    && provider.auth.some((auth) => auth.startsWith('oauth')));
 }
 
 async function connectProvider(id, key, options = {}) {
@@ -668,6 +681,9 @@ module.exports = {
   hydrateProviderKeys,
   autoConfigureProviders,
   providerModels,
+  allProviderModels,
+  activateProvider,
+  oauthProviders,
   connectProvider,
   authorizeProvider,
   providerStatus,

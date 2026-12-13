@@ -119,3 +119,22 @@ test('compare formatter reports latency and model names', () => {
   assert.match(text, /other\/model · 30ms/);
   assert.match(text, /timeout/);
 });
+
+test('vault encrypts secrets at rest while keeping them readable through getKey', () => {
+  vault.setKey('cerebras', 'csk_encrypted_test_123');
+  const raw = fs.readFileSync(vault.FILE, 'utf8');
+  assert.doesNotMatch(raw, /csk_encrypted_test_123/);
+  assert.match(raw, /enc:v1:/);
+  assert.equal(vault.getKey('cerebras'), 'csk_encrypted_test_123');
+  assert.equal(vault.get('cerebras').auth, 'apiKey');
+  vault.setOAuth('huggingface', { access_token: 'hf_at_secret', refresh_token: 'hf_rt_secret' });
+  const oauthRaw = fs.readFileSync(vault.FILE, 'utf8');
+  assert.doesNotMatch(oauthRaw, /hf_at_secret|hf_rt_secret/);
+  assert.equal(vault.getKey('huggingface'), 'hf_at_secret');
+  assert.equal(vault.get('huggingface').oauth.refreshToken, 'hf_rt_secret');
+});
+
+test('GitHub Models is marked retired and cannot be authorized', async () => {
+  assert.equal(registry.get('github').retired, true);
+  await assert.rejects(() => oauth.authorize('github'), /dihentikan|retired/i);
+});

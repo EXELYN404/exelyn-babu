@@ -90,9 +90,11 @@ Inside the TUI, use `/setup` to switch providers, `/model` to change models, and
 
 ## Providers
 
-NVIDIA NIM, Groq, OpenRouter, Google Gemini, GitHub Models, Mistral, Cerebras, Hugging Face, OpenAI, Ollama, and any OpenAI-compatible server share the same loop. Free models are selected first; paid models require an explicit opt-in.
+NVIDIA NIM, Groq, OpenRouter, Google Gemini, Mistral, Cerebras, Hugging Face, OpenAI, Ollama, and any OpenAI-compatible server share the same loop. Free models are selected first; paid models require an explicit opt-in.
 
-See [`.env.example`](./.env.example) for every provider and variable.
+OpenRouter and Hugging Face support one-click OAuth: `/auth openrouter` or `/auth huggingface` opens the provider consent page, returns to a local callback, and activates the best free model automatically. Tokens and API keys are encrypted at rest in the local vault.
+
+GitHub Models was retired on 30 July 2026, so it is shown as unavailable. See [`docs/oauth-providers.md`](./docs/oauth-providers.md) for exact callback URLs and OAuth app setup. See [`.env.example`](./.env.example) for every provider and variable.
 
 ## Commands that matter
 

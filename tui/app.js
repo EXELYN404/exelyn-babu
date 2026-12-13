@@ -3146,9 +3146,21 @@ class App {
     for (const key of overlayKeys(data)) {
       if (!this.overlay) return;
       if (key === 'escape' || key === 'ctrl-c' || key === 'ctrl-k') {
+        if (this.overlay.type === 'model-picker' && this.overlay.searchMode) {
+          this.overlay.searchMode = false;
+          this.overlay.query = '';
+          this.overlay.index = 0;
+          this.dirty = true;
+          return;
+        }
         if (this.overlay.title === 'Setup · pilih provider') this.setupOnboarding = false;
         this.closeOverlay();
         return;
+      }
+      if (this.overlay.type === 'model-picker') {
+        this.handleModelPickerKey(key);
+        this.dirty = true;
+        continue;
       }
 
       const items = this.overlay.items || [];
@@ -3176,6 +3188,49 @@ class App {
         return;
       }
       this.dirty = true;
+    }
+  }
+
+  filteredModelItems() {
+    const overlay = this.overlay;
+    if (!overlay) return [];
+    const query = String(overlay.query || '').trim().toLowerCase();
+    if (!query) return overlay.items || [];
+    return (overlay.items || []).filter((item) => `${item.label || ''} ${item.provider || ''} ${item.description || ''}`
+      .toLowerCase()
+      .includes(query));
+  }
+
+  handleModelPickerKey(key) {
+    const overlay = this.overlay;
+    if (!overlay) return;
+    if (!overlay.searchMode && key.startsWith('char:/')) {
+      overlay.searchMode = true;
+      overlay.query = key.slice(6);
+      overlay.index = 0;
+      return;
+    }
+    if (overlay.searchMode && key === 'backspace') {
+      overlay.query = String(overlay.query || '').slice(0, -1);
+      overlay.index = 0;
+      return;
+    }
+    if (overlay.searchMode && key.startsWith('char:')) {
+      overlay.query = `${overlay.query || ''}${key.slice(5)}`;
+      overlay.index = 0;
+      return;
+    }
+    const items = this.filteredModelItems();
+    if (key === 'up') overlay.index = Math.max(0, overlay.index - 1);
+    else if (key === 'down') overlay.index = Math.min(Math.max(0, items.length - 1), overlay.index + 1);
+    else if (key === 'page-up') overlay.index = Math.max(0, overlay.index - 8);
+    else if (key === 'page-down') overlay.index = Math.min(Math.max(0, items.length - 1), overlay.index + 8);
+    else if (key === 'enter') {
+      const item = items[overlay.index];
+      if (item) {
+        this.closeOverlay();
+        this.applyModel(item.value || item.label, item.role || 'default', { provider: item.provider });
+      }
     }
   }
 
@@ -3220,7 +3275,7 @@ class App {
     }
     if (item.action === 'set-model' || item.action === 'set-model-all') {
       this.closeOverlay();
-      this.applyModel(item.value, item.role || 'default');
+      this.applyModel(item.value, item.role || 'default', { provider: item.provider });
       return;
     }
     if (item.action === 'set-mode') {
@@ -4758,8 +4813,10 @@ class App {
       const items = [
         { label: 'Daftar provider', description: 'status semua provider', action: 'open-command', value: 'provider', args: 'list' },
         { label: 'Uji provider', description: 'cek koneksi dan model', action: 'open-command', value: 'provider', args: 'test' },
-        { label: 'OAuth provider', description: 'login resmi', action: 'open-command', value: 'auth', args: '' },
-        { label: 'Semua model', description: 'pilih model dari provider aktif', action: 'open-command', value: 'models', args: '' },
+        { label: 'Connect 1-click', description: 'OpenRouter / Hugging Face OAuth', action: 'open-command', value: 'auth', args: '' },
+        { label: 'Semua model', description: 'gabungan semua provider terhubung', action: 'open-command', value: 'models', args: 'all' },
+        { label: 'Refresh model', description: 'ambil ulang katalog provider aktif', action: 'open-command', value: 'models', args: '' },
+        { label: 'Disconnect provider', description: 'hapus key/OAuth dari vault', action: 'open-command', value: 'provider', args: 'remove' },
         { label: 'Buka Settings', description: 'provider, model, approval', action: 'open-command', value: 'settings', args: '' },
         ...this.providerSetupItems(),
       ];
@@ -4772,9 +4829,10 @@ class App {
         `${c.faint('policy')} ${c.muted(features.providerPolicy())}`,
         '',
         ...status.map((item) => {
-          const mark = item.hasKey || item.local ? c.success('✓') : c.faint('—');
-          const auth = item.auth === 'oauth' ? c.info('oauth') : item.auth;
-          return `${mark} ${c.text(item.id.padEnd(12))} ${c.faint(auth.padEnd(10))} ${item.freeTier ? c.success('free-tier') : c.warn('paid')}`;
+          const mark = item.retired ? c.error('×') : item.hasKey || item.local ? c.success('✓') : c.faint('—');
+          const auth = item.retired ? c.error('retired') : item.auth === 'oauth' ? c.info('oauth') : item.auth;
+          const tier = item.retired ? c.error('unavailable') : item.freeTier ? c.success('free-tier') : c.warn('paid');
+          return `${mark} ${c.text(item.id.padEnd(12))} ${c.faint(auth.padEnd(10))} ${tier}`;
         }),
       ];
       return this.openBody('Provider Hub', lines, 'esc tutup');
@@ -4795,10 +4853,21 @@ class App {
 
     if (action === 'remove' || action === 'delete') {
       const id = (parts.shift() || '').toLowerCase();
-      if (!id) return this.showToast('Pakai: /provider remove <id>', 'warn');
+      if (!id) {
+        const connected = features.providerStatus().filter((item) => item.hasKey || item.oauth);
+        if (!connected.length) return this.showToast('Belum ada provider terhubung.', 'warn');
+        return this.openItems('Disconnect provider', connected.map((item) => ({
+          label: item.id,
+          description: `${item.oauth ? 'OAuth' : 'API key'} · ${item.name}`,
+          action: 'open-command',
+          value: 'provider',
+          args: `remove ${item.id}`,
+        })), '↑↓ pilih · ⏎ disconnect · esc tutup');
+      }
       features.removeProviderKey(id);
+      this.reloadEnv();
       this.refreshStatus();
-      this.showToast(`Key ${id} dihapus dari vault`, 'success');
+      this.showToast(`Key/OAuth ${id} dihapus dari vault`, 'success');
       return;
     }
 
@@ -4861,12 +4930,14 @@ class App {
     const registry = require('../provider/registry');
     const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
     let provider = features.currentProvider();
-    if (parts.length && registry.isKnown(parts[0])) provider = parts.shift().toLowerCase();
-    const list = await this.withBusy(`mengambil model ${provider}`, () => features.providerModels(provider, {
-      refresh: true,
-      freeOnly: false,
-      allowPaid: true,
-    }));
+    if (parts.length && (parts[0].toLowerCase() === 'all' || registry.isKnown(parts[0]))) {
+      provider = parts.shift().toLowerCase();
+    }
+    const list = await this.withBusy(`mengambil model ${provider}`, () => (
+      provider === 'all'
+        ? features.allProviderModels({ refresh: true })
+        : features.providerModels(provider, { refresh: true, freeOnly: false, allowPaid: true })
+    ));
     if (!list) return;
     return this.openModelPicker('default', provider, { models: list });
   }
@@ -4878,6 +4949,7 @@ class App {
       this.showToast('Model tidak boleh kosong.', 'warn');
       return false;
     }
+    if (options.provider && target === 'default') features.activateProvider(options.provider, value);
     const result = target === 'default'
       ? features.setGlobalModel(value)
       : features.setModel(target, value);
@@ -4898,39 +4970,43 @@ class App {
   async openModelPicker(role = 'default', provider = features.currentProvider(), options = {}) {
     const targetRole = String(role || 'default').toLowerCase();
     const id = String(provider || features.currentProvider()).toLowerCase();
-    if (!features.hasProviderKey(id) && !['ollama', 'local', 'custom'].includes(id)) {
+    if (id !== 'all' && !features.hasProviderKey(id) && !['ollama', 'local', 'custom'].includes(id)) {
       this.openSetup(id);
       return;
     }
     let models = options.models;
     if (!models) {
-      models = await this.withBusy(`mengambil model ${id}`, () => features.providerModels(id, {
-        refresh: true,
-        freeOnly: false,
-        allowPaid: true,
-      }));
+      models = await this.withBusy(`mengambil model ${id}`, () => (
+        id === 'all'
+          ? features.allProviderModels({ refresh: true })
+          : features.providerModels(id, { refresh: true, freeOnly: false, allowPaid: true })
+      ));
     }
     if (!models) return;
     if (!models.length) {
       this.showToast(`Tidak ada model dari ${id}.`, 'warn');
       return;
     }
+    const catalog = require('../provider/catalog');
     const current = targetRole === 'default'
       ? (this.session?.model || features.resolveModel('default'))
       : (process.env[`MODEL_${targetRole.toUpperCase()}`] || '');
-    const usable = require('../provider/catalog').sortModels(models);
+    const usable = catalog.sortModels(models);
     const items = [];
     for (const model of usable) {
       const badges = [
-        model.free ? 'gratis' : 'berbayar',
         model.chat === false ? 'tanpa chat' : '',
         model.tools === false ? 'tanpa tools' : 'tools',
         model.vision ? 'vision' : '',
         model.context ? `${Math.round(model.context / 1000)}k ctx` : '',
+        model.free ? '' : catalog.priceLabel(model).replace(/^PAID · /, ''),
+        id === 'all' ? model.provider : '',
       ].filter(Boolean).join(' · ');
       items.push({
         label: model.id,
         description: badges,
+        free: Boolean(model.free),
+        provider: model.provider || (id === 'all' ? '' : id),
         action: 'set-model',
         role: targetRole,
         value: model.id,
@@ -4938,9 +5014,16 @@ class App {
       });
     }
     const title = targetRole === 'default' ? `Pilih model · ${id}` : `Pilih model ${targetRole} · ${id}`;
-    this.openItems(title, items, '↑↓ pilih · page up/down · ⏎ pakai · esc tutup');
+    this.openOverlay({
+      type: 'model-picker',
+      title,
+      items,
+      query: '',
+      searchMode: false,
+      footer: '↑↓ pilih · / cari · ⏎ pakai · esc tutup',
+    });
     const active = items.findIndex((item) => item.active);
-    if (active >= 0) this.overlay.index = active;
+    this.overlay.index = active >= 0 ? active : 0;
   }
 
   async runModel(args = '') {
@@ -4982,16 +5065,18 @@ class App {
     const registry = require('../provider/registry');
     const id = String(args || '').trim().split(/\s+/)[0].toLowerCase();
     if (!id) {
-      const providers = registry.list().filter((provider) => provider.auth.some((auth) => auth.startsWith('oauth')));
-      return this.openItems('OAuth provider', providers.map((provider) => ({
-        label: provider.id,
-        description: `${provider.name} · ${provider.auth.join(', ')}`,
+      const providers = features.oauthProviders();
+      return this.openItems('Connect provider · OAuth', providers.map((provider) => ({
+        label: `Connect with ${provider.name}`,
+        description: `${provider.id} · ${provider.auth.filter((auth) => auth.startsWith('oauth')).join(', ')}`,
         action: 'open-command',
         value: 'auth',
         args: provider.id,
-      })), '↑↓ pilih · ⏎ login · esc tutup');
+      })), '↑↓ pilih · ⏎ connect · esc tutup');
     }
     if (!registry.isKnown(id)) return this.showToast(`Provider tidak dikenal: ${id}`, 'warn');
+    const meta = registry.get(id);
+    if (meta?.retired) return this.showToast(meta.retiredMessage || `${id} sudah retired.`, 'warn', 7000);
     const result = await this.withBusy(`OAuth ${id}`, () => features.authorizeProvider(id, {
       onCode: (info) => {
         const code = info.user_code || info.code || '';
@@ -5003,6 +5088,7 @@ class App {
     this.reloadEnv();
     this.refreshStatus();
     if (result.ok) {
+      if (result.model) this.applyModel(result.model, 'default', { silent: true, provider: id });
       this.showToast(`OAuth ${id} berhasil · ${result.model || 'model siap'}`, 'success', 6000);
     } else {
       this.addMessage({ role: 'error', content: result.error || `OAuth ${id} gagal.` });
@@ -5810,21 +5896,30 @@ class App {
 
   providerSetupItems() {
     const current = features.currentProvider();
+    const registry = require('../provider/registry');
+    const status = new Map(features.providerStatus().map((item) => [item.id, item]));
     return features.PROVIDER_IDS.map((id) => {
+      const meta = registry.get(id);
       const key = features.PROVIDER_KEYS[id];
       const connection = features.providerConnection(id);
-      const state = id === 'ollama'
-        ? (connection.connected ? '✓ terhubung' : 'lokal')
-        : !connection.hasKey
-          ? '— belum'
-          : connection.connected
-            ? '✓ terhubung'
-            : connection.error
-              ? '✗ gagal'
-              : '✓ tersimpan';
+      const saved = status.get(id);
+      const state = meta?.retired
+        ? '× retired'
+        : id === 'ollama'
+          ? (connection.connected ? '✓ terhubung' : 'lokal')
+          : !connection.hasKey
+            ? '— belum'
+            : connection.connected
+              ? '✓ terhubung'
+              : saved?.oauth
+                ? '✓ OAuth'
+                : connection.error
+                  ? '✗ gagal'
+                  : '✓ tersimpan';
+      const auth = meta?.oauth ? 'oauth' : (key || 'lokal');
       return {
         label: id,
-        description: `${key || 'lokal'} ${state}${connection.hasKey && connection.error ? ` · ${connection.error}` : ''}`,
+        description: `${auth} ${state}${connection.hasKey && connection.error ? ` · ${connection.error}` : ''}`,
         active: id === current,
         action: 'setup-provider',
         value: id,
@@ -5862,13 +5957,24 @@ class App {
     this.setupOnboarding = false;
     const provider = String(providerId).toLowerCase();
     const meta = require('../provider/registry').get(provider);
+    if (meta?.retired) {
+      return this.openBody(`Provider · ${provider}`, [
+        `${c.faint('status')} ${c.error('retired')}`,
+        '',
+        c.warn(meta.retiredMessage || `${meta.name} sudah tidak tersedia.`),
+        '',
+        c.faint('Gunakan provider lain seperti OpenRouter atau Hugging Face.'),
+      ], 'esc tutup');
+    }
     const keyName = meta?.auth.includes('none') ? null : (features.PROVIDER_KEYS[provider] || null);
     const existing = features.hasProviderKey(provider);
     const connection = features.providerConnection(provider);
+    const oauth = Boolean(meta?.oauth && meta.auth.some((auth) => auth.startsWith('oauth')));
     this.setup = {
-      step: keyName && !existing ? 'key' : 'loading',
+      step: keyName && !existing ? (oauth ? 'connect' : 'key') : 'loading',
       provider,
       keyName,
+      oauth,
       value: '',
       existing,
       connected: connection.connected,
@@ -5881,7 +5987,9 @@ class App {
       type: 'setup',
       title: `Setup · ${provider}`,
       body: this.setupBody(),
-      footer: keyName && !existing ? 'paste API key · Enter lanjut · Esc batal' : 'memeriksa koneksi · Esc batal',
+      footer: keyName && !existing
+        ? (oauth ? 'Enter connect 1-click · K paste key · Esc batal' : 'paste API key · Enter lanjut · Esc batal')
+        : 'memeriksa koneksi · Esc batal',
     });
     if (!keyName || existing) this.loadSetupModels();
   }
@@ -5899,13 +6007,26 @@ class App {
       `${c.faint('status')} ${connection}${s.existing ? c.faint(' · key tersimpan') : ''}`,
       '',
     ];
+    if (s.step === 'connect') {
+      lines.push(
+        `${c.faint('1')} ${c.success(`Connect with ${s.provider}`)} ${c.faint('(1-click OAuth, tanpa copy-paste API key)')}`,
+        `${c.brand('›')} ${c.text('Enter')} ${c.faint('untuk membuka browser dan menyetujui akses')}`,
+        '',
+        `${c.faint('2')} ${c.text('Paste API key manual')} ${c.faint('tekan K')}`,
+        '',
+        c.faint('Browser akan terbuka otomatis. Setelah Approve, kembali ke terminal.'),
+        c.faint('Token disimpan terenkripsi di vault lokal ~/.exelyn/providers.json.'),
+      );
+      if (s.error) lines.push('', c.error(s.error));
+      return lines;
+    }
     if (s.step === 'key') {
       const masked = s.value ? '•'.repeat(Math.min(24, Math.max(8, s.value.length))) : '';
       lines.push(
         `${c.faint('1')} ${c.text('API key')} ${s.existing ? c.success('(sudah tersimpan)') : c.warn('(belum ada)')}`,
         `${c.brand(glyphs.user)} ${masked || c.faint('paste API key di sini, lalu Enter')}`,
         '',
-        c.faint('Key disimpan di vault lokal ~/.exelyn/providers.json (mode 0600).'),
+        c.faint('Key disimpan terenkripsi di vault lokal ~/.exelyn/providers.json (mode 0600).'),
         c.faint('Setelah key valid, daftar model muncul otomatis. Model gratis di urutan atas.')
       );
       return lines;
@@ -5969,6 +6090,48 @@ class App {
     this.dirty = true;
   }
 
+  async connectSetupOAuth() {
+    const s = this.setup;
+    if (!s) return;
+    s.step = 'loading';
+    s.error = '';
+    if (this.overlay) this.overlay.body = this.setupBody();
+    this.dirty = true;
+    const result = await this.withBusy(`OAuth ${s.provider}`, () => features.authorizeProvider(s.provider, {
+      onCode: (info) => {
+        const code = info.user_code || info.code || '';
+        const url = info.verification_uri || info.verification_url || info.authorization_url || '';
+        if (code || url) this.showToast(`OAuth ${s.provider}: ${code} ${url}`.trim(), 'info', 20000);
+      },
+    }));
+    if (!this.setup || this.setup !== s) return;
+    if (!result || !result.ok) {
+      s.step = 'connect';
+      s.error = result?.error || 'OAuth gagal. Cek browser atau toast error.';
+      if (this.overlay) this.overlay.body = this.setupBody();
+      this.dirty = true;
+      return;
+    }
+    this.reloadEnv();
+    s.existing = true;
+    s.connected = true;
+    await this.loadSetupModels();
+    if (!this.setup || this.setup !== s) return;
+    if (result.model) {
+      const index = s.models.findIndex((model) => model.id === result.model);
+      if (index >= 0) s.index = index;
+    }
+    if (s.models.length) {
+      this.showToast(`OAuth ${s.provider} berhasil · model default ${result.model || s.models[s.index].id}`, 'success', 6000);
+      this.chooseSetupModel();
+    } else {
+      s.step = 'connect';
+      s.error = s.error || 'OAuth berhasil, tetapi katalog model belum bisa dimuat. Coba Refresh Model.';
+      if (this.overlay) this.overlay.body = this.setupBody();
+      this.dirty = true;
+    }
+  }
+
   visibleSetupModels(s = this.setup) {
     return s && Array.isArray(s.models) ? s.models : [];
   }
@@ -6003,6 +6166,19 @@ class App {
       }
       const s = this.setup;
       if (!s) return;
+      if (s.step === 'connect') {
+        if (key === 'enter' || key === 'char:o') {
+          this.connectSetupOAuth();
+          return;
+        }
+        if (key === 'char:k') {
+          s.step = 'key';
+          if (this.overlay) this.overlay.footer = 'paste API key · Enter lanjut · Esc batal';
+          if (this.overlay) this.overlay.body = this.setupBody();
+          this.dirty = true;
+        }
+        continue;
+      }
       if (s.step === 'key') {
         if (key === 'enter') {
           const value = s.value.trim();
