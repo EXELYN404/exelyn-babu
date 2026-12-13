@@ -248,6 +248,25 @@ async function writeFile(args, ctx) {
   return `File written: ${rel(file, ctx)} (${review.content.length} characters) · checkpoint ${checkpoint.id}.${emptyNote}`;
 }
 
+async function insertFile(args, ctx) {
+  const file = safePath(args.path, ctx);
+  assertSkillWritable(file);
+  assertCreationTarget(file, ctx);
+  if (!fs.existsSync(file)) throw new Error(`File does not exist: ${args.path}. Use write_file to create a new file.`);
+  const before = fs.readFileSync(file, 'utf8');
+  const line = Math.max(0, Math.min(before.split('\n').length, Number(args.line) || 0));
+  const block = String(args.content == null ? '' : args.content).replace(/\n$/, '');
+  const lines = before.split('\n');
+  lines.splice(line, 0, ...block.split('\n'));
+  const after = lines.join('\n');
+  const review = await reviewMutation(file, before, after, `insert ${rel(file, ctx)}`, ctx);
+  recordDiff(ctx, file, review, 'insert_file');
+  const checkpoint = checkpoints.create(file, `insert ${rel(file, ctx)}`, { turnId: ctx.turnId });
+  fs.writeFileSync(file, review.content, 'utf8');
+  try { require('./repo_map').updateFile(file, ctx); } catch {}
+  return `Inserted ${block.split('\n').length} line(s) at line ${line + 1}: ${rel(file, ctx)} · checkpoint ${checkpoint.id}.`;
+}
+
 async function editFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
@@ -2833,6 +2852,7 @@ function tool(name, toolset, description, args, risk, run, options = {}) {
 
 const EXTRA_TOOLS = [
   tool('append_file', 'file', 'Tambahkan teks ke akhir file. Butuh approval.', '{"path":"...","content":"..."}', 'write', appendFile),
+  tool('insert_file', 'file', 'Sisipkan teks pada nomor baris tertentu. Butuh approval.', '{"path":"...","line":10,"content":"..."}', 'write', insertFile),
   tool('prepend_file', 'file', 'Tambahkan teks ke awal file. Butuh approval.', '{"path":"...","content":"..."}', 'write', prependFile),
   tool('delete_file', 'file', 'Hapus file dengan checkpoint. Butuh approval.', '{"path":"..."}', 'write', deleteFile),
   tool('undo_edit', 'file', 'Pulihkan file ke checkpoint terakhir. Butuh approval.', '{"path":"..."}', 'write', undoEdit),
@@ -3085,6 +3105,7 @@ const REQUIRED_ARGS = {
   edit_file: ['path', 'old'],
   undo_edit: ['path'],
   apply_patch: ['patch'],
+  insert_file: ['path', 'content', 'line'],
   run_command: ['command'],
   finish: ['message'],
   command_status: ['id'],
@@ -3123,6 +3144,7 @@ const NATIVE_PROPERTIES = {
   old: { type: 'string', description: 'Teks lama yang diganti.' },
   reset: { type: 'boolean', description: 'Reset sesi shell persisten.' },
   patch: { type: 'string', description: 'Unified diff untuk apply_patch.' },
+  line: { type: 'number', description: 'Nomor baris untuk insert_file.' },
   new: { type: 'string', description: 'Teks pengganti.' },
   name: { type: 'string', description: 'Nama tool/skill/project.' },
   schema: { type: 'object', description: 'Skema JSON output subagent (subset JSON Schema).' },

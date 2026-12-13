@@ -1423,7 +1423,7 @@ function toolContext(ctx, state, id, tool, step) {
   };
 }
 
-const EDIT_TOOLS = new Set(['write_file', 'edit_file', 'append_file', 'prepend_file', 'write_json', 'replace_in_files']);
+const EDIT_TOOLS = new Set(['write_file', 'edit_file', 'insert_file', 'append_file', 'prepend_file', 'write_json', 'replace_in_files']);
 const RECOVERY_PROGRESS_TOOLS = new Set([...EDIT_TOOLS, 'apply_patch', 'run_command', 'run_script', 'shell_session', 'git_commit', 'git_push', 'delete_file']);
 
 function diagnosticText(diagnostics) {
