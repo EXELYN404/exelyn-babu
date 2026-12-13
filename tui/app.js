@@ -1487,10 +1487,16 @@ class App {
     const file = (split < 0 ? value : value.slice(0, split)).replace(/^['"]|['"]$/g, '');
     const prompt = split < 0 ? '' : value.slice(split + 1).trim();
     if (!file) return this.showToast('Path gambar tidak valid', 'warn');
+    let target;
+    try {
+      target = features.resolvePath(file, this.pathOptions());
+    } catch (err) {
+      return this.showToast(err.message, 'error');
+    }
     this.addMessage({ role: 'user', content: `/image ${file}${prompt ? ` ${prompt}` : ''}` });
     await this.withBusy('menganalisis gambar', async () => {
       try {
-        const result = await require('../agent/vision').analyze(file, prompt || undefined);
+        const result = await require('../agent/vision').analyze(target, prompt || undefined);
         this.addMessage({ role: 'assistant', content: require('../agent/vision').format(result) });
       } catch (err) {
         this.addMessage({ role: 'error', content: `Vision gagal: ${err.message}` });
@@ -2232,8 +2238,11 @@ class App {
   runCommit(args = '') {
     const git = require('../agent/git_workflow');
     const all = !/--no-all\b/.test(args);
-    const message = String(args).replace(/--no-all\b/g, '').trim()
-      || git.suggestCommitMessage({ workspace: this.workspace || process.cwd() });
+    const message = String(args).replace(/--no-all\b|--all\b/g, '').trim();
+    if (!message) {
+      this.showToast('Pakai: /commit [--all] <message>', 'warn', 5000);
+      return;
+    }
     const result = git.commit({ message, all, workspace: this.workspace || process.cwd() });
     if (!result.ok) {
       this.addMessage({ role: 'error', content: result.error });
@@ -4245,9 +4254,18 @@ class App {
     if (active >= 0 && this.overlay) this.overlay.index = active;
   }
 
+  pathOptions() {
+    return { workspace: this.currentWorkspace(), project: this.currentProject() };
+  }
+
   openRead(target) {
     if (!target) return this.showToast('Pakai: /read <file>', 'warn');
-    const result = features.readFile(target);
+    let result;
+    try {
+      result = features.readFile(target, this.pathOptions());
+    } catch (err) {
+      return this.showToast(err.message, 'error');
+    }
     if (!result.ok) return this.showToast(result.error, 'error');
     const lines = result.content.split('\n');
     const capped = lines.length > 800 ? [...lines.slice(0, 800), c.faint(`… ${lines.length - 800} baris lagi`)] : lines;
@@ -4255,7 +4273,12 @@ class App {
   }
 
   openList(target) {
-    const result = features.listDir(target || '.');
+    let result;
+    try {
+      result = features.listDir(target || '.', this.pathOptions());
+    } catch (err) {
+      return this.showToast(err.message, 'error');
+    }
     if (!result.ok) return this.showToast(result.error, 'error');
     const items = result.items.map((item) => ({
       label: item.type === 'dir' ? `${item.name}/` : item.name,
@@ -4635,8 +4658,14 @@ class App {
 
   async runLearn(target) {
     if (!target) return this.showToast('Pakai: /learn <file>', 'warn');
+    let resolved;
+    try {
+      resolved = features.resolvePath(target, this.pathOptions());
+    } catch (err) {
+      return this.showToast(err.message, 'error');
+    }
     await this.withBusy(`membaca ${path.basename(target)}`, async () => {
-      const result = await features.ingestDocument(target);
+      const result = await features.ingestDocument(resolved);
       if (result.ok) {
         this.addMessage({
           role: 'system',

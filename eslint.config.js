@@ -62,6 +62,7 @@ module.exports = [
       "dist/**",
       "output/**",
       "memory/**",
+      ".agents/**",
       "skills/packs/**",
       "coverage/**",
       "*.json",
