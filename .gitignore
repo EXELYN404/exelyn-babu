@@ -103,3 +103,7 @@ scripts/x_auto_showcase/output/proofs/
 # Agent metrics and plugin state
 memory/metrics/
 .exelyn/plugins.json
+
+# Runtime evidence and causal memory
+memory/attest/
+memory/causal/
