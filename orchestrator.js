@@ -9,6 +9,52 @@ const legacy = require('./agent/legacy_orchestrator');
 const projects = require('./utils/projects');
 const workingMemory = require('./utils/working_memory');
 
+const TRANSIENT_AGENT_ERROR = /timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|overloaded|rate.?limit|429|50[234]|respons stream kosong|response kosong|empty response/i;
+
+function isTransientAgentError(error) {
+  return TRANSIENT_AGENT_ERROR.test(String(error?.message || error || ''));
+}
+
+function nextRecoveryModel(ctx = {}) {
+  if (typeof ctx.callModel === 'function') return ctx.model;
+  try {
+    const router = require('./provider/router');
+    return router.nextModel(ctx.model || router.getModel('default'), {
+      provider: router.currentProvider(),
+    }) || ctx.model;
+  } catch {
+    return ctx.model;
+  }
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function runLoop(input, ctx = {}, label = 'initial') {
+  const attempts = ctx.autoContinue === false ? 1 : Math.max(1, Math.min(4, Number(ctx.loopRetries) || 3));
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return await modernLoop.run(input, ctx);
+    } catch (error) {
+      lastError = error;
+      if (attempt >= attempts || !isTransientAgentError(error)) throw error;
+      if (ctx.onEvent) {
+        ctx.onEvent({
+          type: 'guardrail',
+          kind: 'transient_error',
+          message: `Error sementara pada ${label}; mencoba lagi (${attempt}/${attempts}).`,
+          error: String(error.message || error).slice(0, 500),
+        });
+      }
+      await delay(250 * attempt);
+      ctx = { ...ctx, model: nextRecoveryModel(ctx) };
+    }
+  }
+  throw lastError;
+}
+
 async function run(input, ctx = {}) {
   const tradingRequested = ctx.tradingMode === true
     || (ctx.tradingMode == null && /^(1|true|yes|on)$/i.test(String(process.env.ENABLE_TRADING_AGENT || '')));
@@ -61,7 +107,7 @@ async function run(input, ctx = {}) {
     if (costRoute.enabled && !ctx.model) ctx.model = costRoute.model;
     const priorWorking = ctx.workingMemory || workingMemory.load(workspace);
     const working = workingMemory.derive(ctx.sessionMessages || history, input, priorWorking);
-    let result = await modernLoop.run(input, {
+    let result = await runLoop(input, {
       ...ctx,
       history,
       memoryRelevant: relevant,
@@ -71,14 +117,18 @@ async function run(input, ctx = {}) {
       workingMemory: working,
       autoSkills: ctx.autoSkills === true,
       costRoute,
-    });
+    }, 'turn utama');
 
     const configuredAutoRounds = ctx.autoContinueRounds ?? process.env.EXELYN_AUTO_CONTINUE_ROUNDS;
-    const autoRounds = Number.isFinite(Number(configuredAutoRounds)) ? Math.max(0, Number(configuredAutoRounds)) : 6;
+    const autoRounds = Number.isFinite(Number(configuredAutoRounds)) ? Math.max(0, Number(configuredAutoRounds)) : Infinity;
     let lastProgressKey = '';
     let stagnantRounds = 0;
     const progressKey = (value) => JSON.stringify({
-      steps: Array.isArray(value?.steps) ? value.steps.filter((item) => item?.status === 'done').length : 0,
+      // Do not use the cumulative step count: it grows on every recovery round
+      // even when the agent repeats the same blocked work.
+      steps: Array.isArray(value?.steps)
+        ? value.steps.slice(-1).map((item) => [item?.role, item?.status, String(item?.summary || '').slice(0, 160)])
+        : [],
       observations: Array.isArray(value?.observations) ? value.observations.slice(-3).map((item) => [item?.tool, String(item?.result || '').slice(0, 240)]) : [],
       files: Array.isArray(value?.savedFiles) ? value.savedFiles : [],
       output: String(value?.output || '').slice(0, 300),
@@ -124,7 +174,7 @@ async function run(input, ctx = {}) {
         : require('./provider/router').nextModel(ctx.model || require('./provider/router').getModel('default'), {
           provider: require('./provider/router').currentProvider(),
         });
-      result = await modernLoop.run(input, {
+      result = await runLoop(input, {
         ...ctx,
         model: recoveryModel || ctx.model,
         recoveryRound: round,
@@ -141,7 +191,7 @@ async function run(input, ctx = {}) {
         creationTarget: result.creationTarget || ctx.creationTarget,
         autoSkills: ctx.autoSkills === true,
         costRoute,
-      });
+      }, `recovery ${round}`);
     }
 
     if (ctx.goalActive && result?.success) {

@@ -364,7 +364,7 @@ async function runVerification(state, ctx, step) {
   return { ok, message, kind: 'verify' };
 }
 
-const NON_PROGRESS_TOOLS = new Set(['todo_write', 'todo_read', 'todo_update', 'todo_clear', 'clarify', 'plan', 'reflection', 'protocol', 'judge', 'lsp', 'todo_gate', 'action_gate', 'evidence_gate', 'web_gate', 'coding_gate', 'failure_gate', 'verify']);
+const NON_PROGRESS_TOOLS = new Set(['todo_write', 'todo_read', 'todo_update', 'todo_clear', 'clarify', 'plan', 'reflection', 'protocol', 'judge', 'lsp', 'todo_gate', 'action_gate', 'evidence_gate', 'web_gate', 'coding_gate', 'failure_gate', 'stop_gate', 'verify']);
 const FOLLOW_UP = /^(ya|iya|yup|lanjut|terus|teruskan|gimana|bagaimana|mana|hasilnya|udah|sudah|selesai|kok|kenapa|masih|bisa|bisakah|dapat|boleh|tolong|mohon|ubah|ubahkan|ganti|gantikan|tambah|tambahkan|kurangi|hapus|hapuskan|jadikan|sekarang|tadi|yang tadi|itu|ini|file|program|game|aplikasi|kode|script|versi|animasi|interaktif|tampilan|ui)\b/i;
 const FOLLOW_UP_BUAT = /^buat(?:kan)?\b.*\b(jadi|menjadi|versi|animasi|interaktif|3d|ulang|lagi|tambahan|modifikasi)\b/i;
 
@@ -565,10 +565,10 @@ function canRecover(state, ctx) {
   const hard = hardMaxSteps(ctx);
   if (hard && hard <= Number(ctx.maxSteps || 0)) return false;
   if (!isActionRequest(state)) return false;
-  const recent = (state.observations || []).slice(-4).map((item) => String(item.tool || ''));
-  const repeatedGate = recent.filter((tool) => ['action_gate', 'protocol', 'guardrail', 'verify', 'todo_gate', 'failure_gate', 'coding_gate', 'web_gate', 'evidence_gate', 'lsp_gate'].includes(tool)).length;
-  if (repeatedGate >= 2) return false;
   if (pendingTodos(state).length) return true;
+  const recent = (state.observations || []).slice(-4).map((item) => String(item.tool || ''));
+  const repeatedGate = recent.filter((tool) => ['action_gate', 'protocol', 'guardrail', 'verify', 'todo_gate', 'failure_gate', 'coding_gate', 'web_gate', 'evidence_gate', 'lsp_gate', 'stop_gate'].includes(tool)).length;
+  if (repeatedGate >= 2) return false;
   if (state.mustAct || lastToolFailure(state)) return true;
   // A task that has already produced tool work is not finished just because the
   // first budget ran out. Continue it instead of asking the user to type "lanjut".
@@ -577,7 +577,7 @@ function canRecover(state, ctx) {
 
 function extendBudget(state, ctx, maxSteps) {
   const configuredRounds = ctx.autoContinueRounds ?? process.env.EXELYN_RECOVERY_ROUNDS;
-  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : 8;
+  const rounds = Number.isFinite(Number(configuredRounds)) ? Math.max(0, Number(configuredRounds)) : Infinity;
   if (rounds === 0 || (state.recoveryRounds || 0) >= rounds) return maxSteps;
   if (hardMaxSteps(ctx) && maxSteps >= hardMaxSteps(ctx)) return maxSteps;
   if (!canRecover(state, ctx)) return maxSteps;
@@ -586,9 +586,9 @@ function extendBudget(state, ctx, maxSteps) {
   state.lastRecoveryObservationCount = observations;
   state.recoveryRounds = (state.recoveryRounds || 0) + 1;
   const configuredSteps = ctx.autoContinueSteps ?? process.env.EXELYN_RECOVERY_STEPS;
-  const extra = Number.isFinite(Number(configuredSteps)) ? Math.max(1, Number(configuredSteps)) : 8;
+  const extra = Number.isFinite(Number(configuredSteps)) ? Math.max(1, Number(configuredSteps)) : 12;
   const configuredMax = Number(ctx.recoveryMaxTotal ?? process.env.EXELYN_RECOVERY_MAX_TOTAL);
-  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 120;
+  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 500;
   const hardCap = hardMaxSteps(ctx) || Infinity;
   const next = Math.min(maxTotal, hardCap, maxSteps + extra);
   if (next <= maxSteps) return maxSteps;
@@ -617,7 +617,7 @@ function isTerminalModelError(message) {
 function recoveryLimit(ctx = {}) {
   const configured = ctx.recoveryAttempts ?? process.env.EXELYN_RECOVERY_ATTEMPTS;
   const value = Number(configured);
-  return Number.isFinite(value) && value > 0 ? Math.min(20, value) : 6;
+  return Number.isFinite(value) && value > 0 ? Math.min(20, value) : 12;
 }
 
 function recoveryDirectiveText(details, attempt, max) {
@@ -696,9 +696,9 @@ function ensureRecoveryBudget(state, ctx, step, maxSteps) {
   const minRemaining = Number.isFinite(configuredMin) && configuredMin > 0 ? configuredMin : 6;
   if (maxSteps - step >= minRemaining) return maxSteps;
   const configuredExtra = Number(ctx.autoContinueSteps ?? process.env.EXELYN_RECOVERY_STEPS);
-  const extra = Number.isFinite(configuredExtra) && configuredExtra > 0 ? configuredExtra : 8;
+  const extra = Number.isFinite(configuredExtra) && configuredExtra > 0 ? configuredExtra : 12;
   const configuredMax = Number(ctx.recoveryMaxTotal ?? process.env.EXELYN_RECOVERY_MAX_TOTAL);
-  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 120;
+  const maxTotal = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 500;
   const hardCap = hardMaxSteps(ctx) || Infinity;
   const next = Math.min(maxTotal, hardCap, maxSteps + extra);
   if (next > maxSteps && ctx.onEvent) {
@@ -720,6 +720,26 @@ function resetRecovery(state) {
 
 async function completionGate(state, ctx, step, answer = '') {
   if (ctx.planOnly) return { ok: true };
+  if (answer && ctx.stopHook !== false) {
+    try {
+      const hook = await require('./hooks').stop({
+        input: effectiveRequest(state),
+        output: String(answer).slice(0, 4000),
+        files: (state.savedFiles || []).slice(-12),
+        observations: (state.observations || []).slice(-10).map((item) => ({
+          tool: item.tool,
+          result: String(item.result || '').slice(0, 500),
+        })),
+      }, ctx);
+      if (hook.block) {
+        return {
+          ok: false,
+          kind: 'stop',
+          message: `STOP HOOK: ${hook.reason || 'completion was denied; continue the task.'}`,
+        };
+      }
+    } catch {}
+  }
   await flushDiagnostics(state, ctx, step);
   const pending = pendingTodos(state);
   if (pending.length && ctx.todoGate !== false) {
@@ -779,8 +799,12 @@ function recordGate(state, ctx, step, gate) {
     state.observations.push({ step, tool: 'contract_gate', args: {}, result: gate.message });
     state.mustAct = true;
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'contract', message: gate.message, step });
+  } else if (gate.kind === 'stop') {
+    state.observations.push({ step, tool: 'stop_gate', args: {}, result: gate.message });
+    state.mustAct = true;
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'stop', message: gate.message, step });
   }
-  if (gate.kind === 'action' || gate.kind === 'todo' || gate.kind === 'lsp' || gate.kind === 'verify' || gate.kind === 'coding' || gate.kind === 'web' || gate.kind === 'evidence' || gate.kind === 'contract') {
+  if (gate.kind === 'action' || gate.kind === 'todo' || gate.kind === 'lsp' || gate.kind === 'verify' || gate.kind === 'coding' || gate.kind === 'web' || gate.kind === 'evidence' || gate.kind === 'contract' || gate.kind === 'stop') {
     state.mustAct = true;
   }
 }

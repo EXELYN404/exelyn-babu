@@ -6,13 +6,14 @@ const IGNORED_TOOLS = new Set([
 ]);
 const MONOLOGUE_TOOLS = new Set([
   'plan', 'protocol', 'reflection', 'judge', 'critic', 'todo_gate', 'action_gate',
-  'evidence_gate', 'web_gate', 'coding_gate', 'failure_gate', 'lsp_gate', 'verify',
+  'evidence_gate', 'web_gate', 'coding_gate', 'failure_gate', 'lsp_gate', 'stop_gate', 'verify',
 ]);
 const PROGRESS_TOOLS = new Set([
   'write_file', 'write_json', 'edit_file', 'append_file', 'prepend_file',
   'replace_in_files', 'delete_file', 'move_file', 'copy_file', 'git_commit', 'git_push',
 ]);
 const ERROR_RESULT = /^(?:ERROR|REJECTED|Error|Traceback|fatal:|command not found|No such file|permission denied|exit [1-9])/i;
+const CONTEXT_ERROR = /(?:context (?:window|length)|maximum context|prompt is too long|reduce the length of|too many tokens|token limit|input length.*exceed)/i;
 
 function normalizedResult(value) {
   return String(value == null ? '' : value)
@@ -76,6 +77,20 @@ function detect(observations, options = {}) {
     if (progressed) lastProgress = index;
   }
   const recent = all.slice(lastProgress + 1).slice(-window);
+
+  const contextErrors = all.slice(-10).filter((item) => CONTEXT_ERROR.test(String(item.result || '')));
+  if (contextErrors.length >= 3) {
+    return {
+      stuck: true,
+      kind: 'context',
+      tool: contextErrors.at(-1).tool,
+      args: contextErrors.at(-1).args,
+      count: contextErrors.length,
+      result: normalizedResult(contextErrors.at(-1).result),
+      reason: 'The model hit the context limit repeatedly without reducing the conversation.',
+      hint: 'Condense or prune old tool output, keep the goal and latest evidence, then retry with a smaller context.',
+    };
+  }
 
   const tail = all.slice(-12);
   if (tail.length === 12) {

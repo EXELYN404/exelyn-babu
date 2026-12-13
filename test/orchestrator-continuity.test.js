@@ -132,6 +132,73 @@ test('orchestrator keeps going beyond the legacy two-round limit by default', as
   }
 });
 
+test('orchestrator has no small default recovery-round cap', async () => {
+  let calls = 0;
+  modernLoop.run = async () => {
+    calls += 1;
+    if (calls <= 8) {
+      return {
+        success: true,
+        blocked: true,
+        retryable: true,
+        output: `Ronde ${calls} belum selesai.`,
+        error: 'batas langkah sementara',
+        steps: [{ role: 'run_command', status: 'done' }],
+        workingMemory: { goal: 'selesaikan task panjang', artifacts: [] },
+      };
+    }
+    return {
+      success: true,
+      blocked: false,
+      output: 'Task panjang selesai.',
+      steps: [{ role: 'run_command', status: 'done' }],
+      workingMemory: { goal: 'selesaikan task panjang', artifacts: [] },
+    };
+  };
+  try {
+    const result = await orchestrator.run('selesaikan task panjang', {
+      history: [{ role: 'user', content: 'selesaikan task panjang' }],
+      workspace: process.cwd(),
+      autoSkills: false,
+    });
+    assert.equal(calls, 9);
+    assert.equal(result.blocked, false);
+    assert.match(result.output, /Task panjang selesai/);
+  } finally {
+    modernLoop.run = originalRun;
+  }
+});
+
+test('orchestrator retries a transient runtime exception before reporting it', async () => {
+  let calls = 0;
+  const events = [];
+  modernLoop.run = async () => {
+    calls += 1;
+    if (calls === 1) throw new Error('ECONNRESET: socket hang up');
+    return {
+      success: true,
+      blocked: false,
+      output: 'Pulih setelah error sementara.',
+      steps: [],
+      workingMemory: { goal: 'pulihkan koneksi', artifacts: [] },
+    };
+  };
+  try {
+    const result = await orchestrator.run('pulihkan koneksi', {
+      history: [{ role: 'user', content: 'pulihkan koneksi' }],
+      workspace: process.cwd(),
+      autoSkills: false,
+      onEvent: (event) => events.push(event),
+    });
+    assert.equal(calls, 2);
+    assert.equal(result.blocked, false);
+    assert.match(result.output, /Pulih/);
+    assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'transient_error'));
+  } finally {
+    modernLoop.run = originalRun;
+  }
+});
+
 test('orchestrator resumes checkpoint progress instead of repeating the same tool', async () => {
   const previousRounds = process.env.EXELYN_RECOVERY_ROUNDS;
   const previousAuto = process.env.EXELYN_AUTO_CONTINUE_ROUNDS;
@@ -201,6 +268,30 @@ test('orchestrator stops retrying when consecutive rounds make no progress', asy
   };
   try {
     const result = await orchestrator.run('task yang macet', { autoSkills: false });
+    assert.equal(result.blocked, true);
+    assert.equal(calls, 3);
+  } finally {
+    modernLoop.run = originalRun;
+  }
+});
+
+test('stagnation ignores a growing cumulative step count', async () => {
+  let calls = 0;
+  modernLoop.run = async () => {
+    calls += 1;
+    return {
+      success: true,
+      blocked: true,
+      retryable: true,
+      error: 'blocker yang sama',
+      output: 'output yang sama',
+      steps: Array.from({ length: calls }, () => ({ role: 'run_command', status: 'done', summary: 'same' })),
+      observations: [{ tool: 'run_command', result: 'same' }],
+      savedFiles: [],
+    };
+  };
+  try {
+    const result = await orchestrator.run('task yang macet dengan langkah bertambah', { autoSkills: false });
     assert.equal(result.blocked, true);
     assert.equal(calls, 3);
   } finally {
