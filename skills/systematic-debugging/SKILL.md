@@ -6,12 +6,12 @@ version: 1.0.0
 author: obra/superpowers
 source: "https://github.com/obra/superpowers/blob/main/skills/systematic-debugging/SKILL.md"
 license: MIT
-uses: 7
+uses: 16
 successes: 0
 failures: 0
 quality: 1
-last_used: "2026-12-11T21:36:28.798Z"
-updated: "2026-12-11T21:36:28.798Z"
+last_used: "2026-12-13T06:21:30.233Z"
+updated: "2026-12-13T06:21:30.233Z"
 ---
 > Imported from obra/superpowers (MIT) for Exelyn Babu. Source: https://github.com/obra/superpowers/blob/main/skills/systematic-debugging/SKILL.md
 

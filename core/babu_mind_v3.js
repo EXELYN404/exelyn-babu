@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const MIND_DIR = path.join(__dirname, '..', 'memory');
 const DIARY_FILE = path.join(MIND_DIR, 'babu_diary.jsonl');
 
-// ─── BABU_DIARY: Buku Harian Super Efisien ala Hermes ─────────────────
+// ─── BABU_DIARY: Buku Harian Super Efisien ala Exelyn ─────────────────
 class BabuDiary {
   constructor() {
     if (!fs.existsSync(MIND_DIR)) fs.mkdirSync(MIND_DIR, { recursive: true });
@@ -43,7 +43,7 @@ class BabuDiary {
 
     this.entries.push(entry);
 
-    // Kalau udah > 150 baris, lakukan "kurasi" ala Hermes
+    // Kalau udah > 150 baris, lakukan "kurasi" ala Exelyn
     if (this.entries.length > 150) {
       console.log('[BABU_MIND] Nudge Engine: Kurasi memori...');
       // Prioritaskan yang sering diakses & penting
@@ -118,7 +118,7 @@ module.exports = {
   describeEmotion: require('./babu_mind').describeEmotion,
   predictNextAction: require('./babu_mind').predictNextAction,
 
-  // API baru ala Hermes
+  // API baru ala Exelyn
   addDiaryEntry,
   searchDiary,
 };

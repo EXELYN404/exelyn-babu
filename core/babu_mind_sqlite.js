@@ -172,7 +172,7 @@ function recallMemory(query, limit) {
   return query(sql);
 }
 
-// Diary (Hermes-style)
+// Diary (Exelyn-style)
 function addDiaryEntry(text, importance) {
   importance = importance || 0.5;
   var id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);

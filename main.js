@@ -152,22 +152,14 @@ function stopLoader() {
 
 async function handleCommand(input) {
   const cmd = input.toLowerCase().trim();
-  if (cmd === '/mode coding' || cmd === '/mode trading') {
-    const mode = cmd.endsWith('trading') ? 'trading' : 'coding';
-    if (mode === 'trading') {
-      process.env.ENABLE_TRADING_AGENT = 'true';
-      require('./extensions/trading_agent').mode.enable();
-      agentSay('Mode TRADING aktif. Tools MT5 dan SKILL.md dimuat.');
-    } else {
-      process.env.ENABLE_TRADING_AGENT = 'false';
-      try { require('./extensions/trading_agent').unload(); } catch {}
-      agentSay('Mode CODING aktif. Tool dan prompt trading dilepas.');
-    }
+  if (cmd === '/mode coding') {
+    process.env.ENABLE_TRADING_AGENT = 'false';
+    try { require('./extensions/trading_agent').unload(); } catch {}
+    agentSay('Mode CODING aktif.');
     return true;
   }
-  if (cmd === '/trading' || cmd.startsWith('/trading ')) {
-    const result = await require('./extensions/trading_agent').command.handle(input.replace(/^\/trading\s*/i, '').trim(), {});
-    agentSay(result.message);
+  if (cmd === '/mode trading' || cmd === '/trading' || cmd.startsWith('/trading ')) {
+    agentSay('Fitur trading sudah dihapus dari Exelyn.');
     return true;
   }
   if (cmd === 'help') {
@@ -453,13 +445,7 @@ async function plainMain() {
         }
 
         startLoader();
-        const tradingOn = /^(1|true|yes|on)$/i.test(String(process.env.ENABLE_TRADING_AGENT || ''));
-        let tradingCtx = { tradingMode: false };
-        if (tradingOn) {
-          const trading = require('./extensions/trading_agent').mode;
-          tradingCtx = { tradingMode: true, profile: 'trading', toolsets: trading.toolsetsFor({ tradingMode: true }) };
-        }
-        result = await orchestrator.run(input, tradingCtx);
+        result = await orchestrator.run(input, { tradingMode: false });
       } catch (err) {
         stopLoader();
         agentSay(`Agent error: ${redactSecrets(err.message)}`);
@@ -529,12 +515,9 @@ Usage:
   node main.js replay <id>  Replay event trace
   node main.js capabilities [stats|search <q>|profile <name>]
   node main.js toolsearch <q>  Cari tool dari katalog kapabilitas
-  node main.js --agent trading  Jalankan Trading Agent MT5 untuk sesi ini
-  node main.js --enable-trading  Alias --agent trading
   node main.js --mode coding   Kembali ke Agentic Coding murni
   node main.js --plain      Mode CLI sederhana (legacy)
   node main.js --setup      Buka setup di TUI (default)
-  node main.js --setup-trading  Setup Trading AI/Local interaktif
   node main.js --project <id>  Pakai project multi-folder tertentu
   node main.js --resume      Lanjutkan sesi TUI terakhir (default: sesi baru)
   node main.js --check      Cek semua modul bisa dimuat
@@ -609,13 +592,11 @@ async function bootstrap() {
     const index = args.findIndex((arg) => arg === '--agent' || arg === '--mode');
     return index >= 0 ? String(args[index + 1] || '').toLowerCase() : '';
   })();
-  const tradingFlag = args.includes('--trading') || args.includes('--enable-trading') || agentArg === 'trading';
-  if (tradingFlag) {
-    process.env.ENABLE_TRADING_AGENT = 'true';
-    require('./extensions/trading_agent').mode.enable();
-  } else if (agentArg === 'coding') {
-    process.env.ENABLE_TRADING_AGENT = 'false';
+  if (args.includes('--trading') || args.includes('--enable-trading') || agentArg === 'trading') {
+    console.log('Fitur trading sudah dihapus dari Exelyn.');
+    process.exit(0);
   }
+  if (agentArg === 'coding') process.env.ENABLE_TRADING_AGENT = 'false';
   if (args[0] === 'run') {
     const code = await require('./agent/run_headless').run(args.slice(1));
     process.exit(code);
@@ -729,38 +710,8 @@ async function bootstrap() {
     return;
   }
   if (args.includes('--setup-trading') || args.includes('--trading-setup')) {
-    const { spawnSync } = require('child_process');
-    const python = process.env.MT5_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-    const forwarded = [];
-    const valueFlags = new Set(['--setup-mode', '--data-path', '--metaeditor', '--env-file']);
-    for (let index = 0; index < args.length; index += 1) {
-      const arg = args[index];
-      if (arg === '--setup-trading' || arg === '--trading-setup') continue;
-      if (arg === '--yes' || arg === '--no-compile' || arg === '--dry-run') {
-        forwarded.push(arg);
-        continue;
-      }
-      if (valueFlags.has(arg) && args[index + 1] != null) {
-        forwarded.push(arg, args[index + 1]);
-        index += 1;
-        continue;
-      }
-      if (arg === '--mode' && ['ai', 'local'].includes(String(args[index + 1] || '').toLowerCase())) {
-        forwarded.push('--setup-mode', String(args[index + 1]).toLowerCase());
-        index += 1;
-        continue;
-      }
-      if ([...valueFlags].some((flag) => arg.startsWith(`${flag}=`))) forwarded.push(arg);
-    }
-    const result = spawnSync(python, [require('path').join(__dirname, 'main.py'), '--setup-trading', ...forwarded], {
-      stdio: 'inherit',
-      cwd: __dirname,
-    });
-    if (result.error) {
-      console.error(`${c.red}Trading setup membutuhkan Python 3: ${result.error.message}${c.reset}`);
-      process.exit(1);
-    }
-    process.exit(result.status == null ? 1 : result.status);
+    console.log('Fitur trading sudah dihapus dari Exelyn.');
+    return;
   }
 
   const resume = args.includes('--resume') || args.includes('-r');

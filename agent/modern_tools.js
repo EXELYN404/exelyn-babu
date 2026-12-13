@@ -614,8 +614,12 @@ function skillView(args, ctx = {}) {
   const key = args.name || args.id || args.slug;
   const skill = skills.find(key);
   if (!skill) return `Skill not found: ${key}`;
-  if (ctx.state?.loadedSkills) ctx.state.loadedSkills.add(skill.slug);
-  skills.recordOutcome(skill.slug, 'view');
+  if (ctx.state) {
+    if (!ctx.state.loadedSkills) ctx.state.loadedSkills = new Set();
+    if (!ctx.state.readFiles) ctx.state.readFiles = new Set();
+    ctx.state.loadedSkills.add(skill.slug);
+  }
+  try { require('./skill_store').bump(skill.slug, 'view'); } catch {}
   if (args.file_path) {
     const relative = String(args.file_path).replace(/\\/g, '/').replace(/^\/+/, '');
     const parts = relative.split('/').filter(Boolean);
@@ -624,6 +628,7 @@ function skillView(args, ctx = {}) {
     }
     const file = path.join(path.dirname(skill.file), ...parts);
     if (!fs.existsSync(file)) return `Skill file not found: ${args.file_path}`;
+    if (ctx.state?.readFiles) ctx.state.readFiles.add(`${skill.slug}:${relative}`);
     return cap(fs.readFileSync(file, 'utf8'), 12000);
   }
   return `${cap(`# ${skill.name}\n${skill.description}\n\n${skill.body}`, 11800)}${skills.locationFooter(skill)}`;
@@ -634,8 +639,12 @@ function invokeSkill(args, ctx = {}) {
 }
 
 function skillManage(args, ctx = {}) {
+  if (ctx.state && !ctx.state.readFiles) ctx.state.readFiles = new Set();
   const result = require('./skill_store').manage(args, { ...ctx, actor: ctx.actor || 'agent' });
   if (!result.ok) throw new Error(result.error || 'Skill manage failed.');
+  if (!ctx.backgroundReview) {
+    try { require('./background_review').noteSkillManage(); } catch {}
+  }
   const lines = (result.results || []).map((item) => `${item.action} ${item.name || item.slug || ''}${item.file ? ` -> ${item.file}` : ''}`);
   return lines.join('\n');
 }

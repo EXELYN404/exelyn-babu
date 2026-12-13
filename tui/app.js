@@ -218,7 +218,7 @@ class App {
       ? 900000
       : timeoutValue;
     this.planMode = false;
-    this.tradingMode = /^(1|true|yes|on)$/i.test(String(process.env.ENABLE_TRADING_AGENT || ''));
+    this.tradingMode = false;
     this.traceId = null;
     this.pendingPlan = null;
     this.lastUsage = null;
@@ -884,16 +884,8 @@ class App {
         tools: customAgent?.tools || undefined,
         project,
         workspace,
-        ...(this.tradingMode ? (() => {
-          const tradingMode = require('../extensions/trading_agent').mode;
-          return {
-            tradingMode: true,
-            profile: 'trading',
-            toolsets: tradingMode.toolsetsFor({ tradingMode: true }),
-            tools: customAgent?.tools ? [...new Set([...customAgent.tools, ...tradingMode.toolNames()])] : undefined,
-          };
-        })() : { tradingMode: false }),
-        autoSkills: true,
+        tradingMode: false,
+        autoSkills: false,
         isCancelled: () => this.cancelRequested || this.turnId !== turnId || !budgetCheck(),
         budget: turnBudget,
         approve: (request) => this.requestApproval(request),
@@ -1255,8 +1247,8 @@ class App {
       this.todos = Array.isArray(event.todos) ? event.todos : [];
       this.refreshStatus();
     } else if (event.type === 'background_review') {
-      const memory = (event.memory || []).filter((item) => item.ok).length;
-      const skills = (event.skills || []).filter((item) => item.ok).length;
+      const memory = Number(event.memory) || 0;
+      const skills = Number(event.skills) || 0;
       const summary = event.staged
         ? `Review menunggu approval (${event.id})`
         : `Review: ${memory} memory · ${skills} skill`;
@@ -2865,23 +2857,19 @@ class App {
       process.env.ENABLE_TRADING_AGENT = 'false';
       this.tradingMode = false;
       try { require('../extensions/trading_agent').unload(); } catch {}
-      this.showToast('Mode CODING aktif · modul trading dilepas dari konteks', 'success', 5000);
+      this.showToast('Mode CODING aktif', 'success', 5000);
       return;
     }
     if (value === 'trading') {
-      const extension = require('../extensions/trading_agent');
-      extension.mode.enable();
-      process.env.ENABLE_TRADING_AGENT = 'true';
-      this.tradingMode = true;
-      this.showToast('Mode TRADING aktif · tools MT5 dan SKILL.md dimuat', 'success', 5000);
+      this.showToast('Fitur trading sudah dihapus dari Exelyn.', 'warn', 5000);
       return;
     }
     if (!value || value === 'status') {
       return this.openBody('Agent Mode', [
-        `Agent: ${this.tradingMode ? 'TRADING' : 'CODING'}`,
+        `Agent: CODING`,
         `Approval: ${this.approvalLabel(this.approvalMode)}`,
         '',
-        'Pakai /mode coding atau /mode trading untuk berpindah mode.',
+        'Pakai /mode coding untuk mode coding.',
         'Pakai /mode auto|full|manual untuk mode persetujuan.',
       ], 'esc tutup');
     }
@@ -3301,7 +3289,7 @@ class App {
       case 'mode':
         return this.runAgentMode(args);
       case 'trading':
-        return this.runTrading(args);
+        return this.showToast('Fitur trading sudah dihapus dari Exelyn.', 'warn', 5000);
       case 'chat':
         if (!args) return this.showToast('Pakai: /chat <pesan>', 'warn');
         return this.runAgent(args, { forceIntent: 'chat', recordUser: true });
@@ -3887,55 +3875,6 @@ class App {
     return lines;
   }
 
-  async runTrading(args) {
-    const text = String(args || '').trim();
-    if (/^setup(\s|$)/i.test(text)) return this.runTradingSetup(text.replace(/^setup\s*/i, '').trim());
-    const result = await require('../extensions/trading_agent').command.handle(text || 'status', {});
-    this.tradingMode = Boolean(result.status?.enabled);
-    if (result.ok) this.showToast(result.message.split('\n')[0], 'success', 5000);
-    else this.showToast(result.message.split('\n')[0], 'warn', 6000);
-    return this.openBody('Trading Agent · MetaTrader 5', result.message, 'esc tutup · /trading setup ai|local · /trading on|off|mode analysis|mode live confirm');
-  }
-
-  runTradingSetup(mode = '') {
-    if (this.busy) return this.showToast('Selesaikan task dulu sebelum setup', 'warn');
-    const { spawnSync } = require('child_process');
-    const python = process.env.MT5_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-    const args = ['-m', 'extensions.trading_agent.setup_wizard'];
-    if (['ai', 'local'].includes(mode)) args.push('--mode', mode);
-    this.term.suspend();
-    let result;
-    try {
-      result = spawnSync(python, args, { cwd: ROOT, stdio: 'inherit' });
-    } finally {
-      this.term.resume();
-      this.reloadEnv();
-      this.dirty = true;
-    }
-    if (result.error) {
-      return this.openBody('Trading Setup', [
-        c.brandBold('TRADING SETUP'),
-        '',
-        c.warn(`Python 3 tidak bisa dijalankan: ${result.error.message}`),
-        c.faint('Set MT5_PYTHON ke path python3, lalu ulangi /trading setup.'),
-      ]);
-    }
-    const ok = result.status === 0;
-    return this.openBody('Trading Setup', [
-      c.brandBold('TRADING SETUP'),
-      '',
-      ok ? c.success('Setup selesai.') : c.warn(`Setup berhenti dengan kode ${result.status ?? 'unknown'}.`),
-      '',
-      c.faint('Langkah berikutnya:'),
-      c.text('1. Buka MT5 dan attach EA dari Navigator > Expert Advisors > Exelyn.'),
-      c.text('2. Aktifkan Algo Trading dan izinkan WebRequest http://127.0.0.1:8765.'),
-      c.text('3. Untuk mode AI jalankan python3 main.py --agent trading.'),
-      c.text('4. Kembali ke sini dan pakai /trading on atau /trading status.'),
-      '',
-      c.faint('Ulangi kapan saja: /trading setup ai atau /trading setup local'),
-    ], 'esc tutup · /trading setup ai|local');
-  }
-
   runToolset(args) {
     const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
     let action = (parts.shift() || '').toLowerCase();
@@ -4239,13 +4178,6 @@ class App {
       description: `sekarang: ${this.approvalLabel(this.approvalMode)} · pilih mode`,
       action: 'open-command',
       value: 'mode',
-    });
-    items.push({
-      label: 'trading setup',
-      description: 'Trading AI atau EA offline di MT5',
-      action: 'open-command',
-      value: 'trading',
-      args: 'setup',
     });
     items.push({
       label: 'setup wizard',

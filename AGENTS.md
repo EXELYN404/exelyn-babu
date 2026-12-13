@@ -85,3 +85,52 @@ Gunakan kode dengan hati-hati.
 ⚙️ <b>Hasil Pengujian:</b> [Status unit test / verifikasi runtime]
 Gunakan kode dengan hati-hati.
 ```
+
+# Aturan Engineering Skills, Tools, dan MCP
+
+Aturan ini berlaku untuk semua tugas pengembangan di repositori ini.
+
+## 1. Progressive Disclosure (Anti-Context Overflow)
+
+- DILARANG memuat seluruh isi `SKILL.md` sekaligus ke dalam konteks.
+- Saat menerima tugas, cari kata kunci yang relevan di `.agents/skills_index.json`, lalu baca hanya **1 sampai 3 file `SKILL.md`** yang paling relevan sebelum menulis kode.
+- Query indeks dengan `jq` atau Python; jangan mencetak seluruh isi indeks.
+- `.agents/skill-catalogs/` hanya katalog referensi. Jangan memuatnya otomatis ke prompt.
+
+Contoh query:
+
+```bash
+jq -r '.skills[] | select(.priority == 1) | select((.name + " " + .description) | test("refactor"; "i")) | [.name, .path] | @tsv' .agents/skills_index.json
+```
+
+## 2. Hierarki Resolusi Konflik
+
+Jika ada nama skill yang sama (misalnya `test-driven-development`):
+
+1. `obra/superpowers` (`priority: 1`) adalah kerangka proses utama.
+2. `addyosmani/agent-skills` (`priority: 2`) adalah standar verifikasi kualitas, keamanan, dan rilis.
+3. `ciembor/agent-rules-books` (`priority: 3`) adalah standar arsitektur dan desain.
+4. Entri katalog (`priority: 9`) hanya fallback jika tidak ada skill kurasi yang cocok.
+
+## 3. Protokol Pemakaian Engineering Tools Wajib
+
+- **Tugas baru / fitur kompleks:** baca dan terapkan `brainstorming` -> `writing-plans` -> `test-driven-development`.
+- **Refactoring besar & pemahaman arsitektur:** jalankan `Egonex-AI/Understand-Anything` bersama MCP `git`, `filesystem`, dan `sequential-thinking` untuk memetakan knowledge graph dependensi sebelum mengubah struktur modul, lalu terapkan `clean-code`, `refactoring`, dan `clean-architecture`.
+- **Eksekusi & CI/CD:** gunakan lingkungan terisolasi OpenHands (runtime saat ini) untuk menjalankan terminal, menguji build, dan melakukan PR review otomatis.
+- **Audit keamanan & pentesting:** sebelum merilis fitur web/API, terapkan `security-and-hardening` dan jalankan `Strix` di lingkungan terisolasi untuk menguji kerentanan dan memvalidasi PoC. Hanya uji target yang diizinkan.
+- **Database, GitHub & UI testing:** gunakan MCP `sqlite` (atau `postgres` jika proyek memakainya) untuk inspeksi skema, MCP `github` untuk issue/PR, dan MCP `playwright-browser` untuk verifikasi UI nyata.
+- **Penyelesaian tugas:** wajib jalankan verifikasi akhir (`finishing-a-development-branch` dan `code-review-and-quality`), lalu pastikan seluruh unit test dan linter lulus dengan 0 error.
+
+## 4. Lokasi Aset
+
+- `.agents/skills/` - 34 skill kurasi dari tiga repositori utama.
+- `.agents/skill-catalogs/` - katalog referensi (jangan dimuat otomatis).
+- `.agents/tools/` - `Understand-Anything`, `strix`, `mcp-ext-apps`, `mcp-servers`; runtime OpenHands adalah lingkungan host saat ini.
+- `.agents/mcp_config.json` - konfigurasi MCP dengan path absolut.
+- `.agents/skills_index.json` - indeks skill; regenerasi dengan `python3 .agents/build_index.py`.
+
+## 5. Keamanan
+
+- Jangan pernah menulis token, API key, atau isi `.env` ke dalam repositori, commit, atau konten publik.
+- Gunakan placeholder di `.env.example`; isi nilai sebenarnya hanya di environment.
+- Strix dan tool pentest lain hanya boleh dijalankan terhadap target yang memiliki izin eksplisit.

@@ -54,11 +54,15 @@ async function run(argv = [], io = {}) {
   const write = io.write || ((line) => process.stdout.write(line));
   const writeErr = io.writeErr || ((line) => process.stderr.write(line));
   if (argv.includes('--help') || argv.includes('-h')) {
-    write('Usage: exelyn run "task" [--json] [--trading] [--approval auto|full|manual] [--max-steps 32] [--budget tokens] [--budget-cost usd] [--budget-ms ms] [--budget-commands n] [--cwd path] [--remote url]\n');
+    write('Usage: exelyn run "task" [--json] [--approval auto|full|manual] [--max-steps 32] [--budget tokens] [--budget-cost usd] [--budget-ms ms] [--budget-commands n] [--cwd path] [--remote url]\n');
     return 0;
   }
+  if (args.trading) {
+    writeErr('Fitur trading sudah dihapus dari Exelyn.\n');
+    return 1;
+  }
   if (!input) {
-    writeErr('Usage: exelyn run "task" [--json] [--trading] [--approval auto|full|manual] [--max-steps 32] [--budget tokens] [--budget-cost usd] [--budget-ms ms] [--budget-commands n] [--cwd path] [--remote url]\n');
+    writeErr('Usage: exelyn run "task" [--json] [--approval auto|full|manual] [--max-steps 32] [--budget tokens] [--budget-cost usd] [--budget-ms ms] [--budget-commands n] [--cwd path] [--remote url]\n');
     return 2;
   }
   if (args.cwd) {
@@ -116,17 +120,10 @@ async function run(argv = [], io = {}) {
   emit({ type: 'start', input, approval: args.approval, maxSteps: args.maxSteps, model: args.model || null });
 
   const orchestrator = require('../orchestrator');
-  let tradingCtx = {};
-  if (args.trading) {
-    const trading = require('../extensions/trading_agent').mode;
-    trading.enable();
-    tradingCtx = { tradingMode: true, profile: 'trading', toolsets: trading.toolsetsFor({ tradingMode: true }) };
-  }
   let result;
   try {
     result = await orchestrator.run(input, {
       stream: true,
-      ...tradingCtx,
       approvalMode: args.approval,
       autoApprove: args.approval === 'auto' || args.approval === 'full',
       fullAccess: args.approval === 'full',

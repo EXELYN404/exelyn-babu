@@ -50,7 +50,9 @@ function writeSettings(settings) {
 }
 
 function all() {
-  return Object.entries(TOOLSETS).map(([id, meta]) => ({ id, ...meta, enabled: readSettings().enabled.includes(id) }));
+  return Object.entries(TOOLSETS)
+    .filter(([id]) => id !== 'trading')
+    .map(([id, meta]) => ({ id, ...meta, enabled: readSettings().enabled.includes(id) }));
 }
 
 function enabled(ctx = {}) {

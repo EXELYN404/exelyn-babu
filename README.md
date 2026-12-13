@@ -126,35 +126,6 @@ New members are welcomed in **👋 Kenalan**, and the bot only answers group mes
 npm run telegram:publish -- tanya_jawab "Halo komunitas"
 ```
 
-## Trading Agent (MetaTrader 5)
-
-Mode trading adalah sesi terisolasi: tool, skill, dan prompt MT5 tidak dimuat saat mode mati. Aktifkan dengan `--agent trading`, `/mode trading`, atau `/trading on`, lalu gunakan panel chart MQL5 dan server lokal FastAPI. Setup lengkap ada di [`docs/trading-agent.md`](./docs/trading-agent.md).
-
-Setup interaktif (disarankan):
-
-```bash
-node main.js --setup-trading
-# atau
-npm run setup:trading
-# atau di TUI: /trading setup
-```
-
-Wizard menawarkan **Trading AI** (panel + server lokal) atau **Trading Local** (EA offline di MT5), mendeteksi folder MT5, menulis konfigurasi, dan memasang EA tanpa edit `.env` manual. Jika MT5 belum terdeteksi, buka MT5 lalu tekan Enter; wizard memindai ulang otomatis.
-
-Setup manual:
-
-```bash
-python -m pip install -r extensions/trading_agent/requirements-mt5.txt
-python -m extensions.trading_agent.setup_mt5_panel
-node main.js --agent trading
-# Windows: install + compile EA otomatis
-python -m extensions.trading_agent.install_mt5 --panel
-# Cross-device (Windows / Chromebook Linux Wine / macOS)
-python -m extensions.trading_agent.setup_mt5_universal
-# EA offline 5-pilar tanpa AI/internet
-python -m extensions.trading_agent.install_mt5
-```
-
 ## Security
 
 - Keys live in `~/.exelyn/providers.json` with mode `0600`; environment variables remain a fallback.
