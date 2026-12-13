@@ -366,10 +366,10 @@ function renderThinking(message, width, state) {
   const content = titleMatch ? raw.slice(titleMatch[0].length).trim() : raw;
   const duration = message.durationMs != null ? `${(message.durationMs / 1000).toFixed(1)}s` : '';
   const spinner = glyphs.spinner[(state.spinner || 0) % glyphs.spinner.length];
-  const marker = message.streaming ? spinner : '✦';
-  const name = message.streaming ? 'Thinking' : 'Thought';
+  const marker = message.streaming ? spinner : (message.draft ? '✎' : '✦');
+  const name = message.streaming ? 'Thinking' : (message.draft ? 'Draft' : 'Thought');
   const label = `${c.accent(marker)} ${c.accent(name)}${title ? c.muted(` · ${title}`) : ''}`;
-  const meta = duration ? c.faint(duration) : (message.streaming ? c.faint('live') : '');
+  const meta = message.draft ? c.faint('discarded stream') : (duration ? c.faint(duration) : (message.streaming ? c.faint('live') : ''));
   const inner = TuiRenderer.blockInnerWidth(width);
   const body = content
     ? renderMarkdown(content, Math.max(1, inner)).map((line) => c.muted(stripAnsi(line)))
@@ -512,7 +512,7 @@ function renderMessage(message, width, state) {
   let bodyLines;
 
   if (message.role === 'thinking') {
-    if (state.showThinking === false) return [];
+    if (state.showThinking === false && !message.draft) return [];
     return renderThinking(message, width, state);
   }
 
@@ -637,6 +637,7 @@ function messageCacheKey(message, width, state) {
     animated ? state.spinner % 2 : 0,
     message.role,
     message.name || '',
+    message.draft ? 1 : 0,
     message.ts || 0,
     state.status?.provider || '',
     state.status?.model || '',

@@ -76,13 +76,17 @@ test('runAgent passes the launch workspace to the agent', async () => {
   assert.equal(captured.project.folders[0].path, path.resolve(dir));
 });
 
-test('assistant_reset clears streamed partial content', () => {
+test('assistant_reset preserves streamed partial content as a draft', () => {
   const app = makeApp();
   app.assistantMessage = { role: 'assistant', content: 'preamble', streaming: true };
   app.promptLeakBlocked = true;
   app.handleAgentEvent({ type: 'assistant_reset', step: 2 });
   assert.equal(app.assistantMessage.content, '');
   assert.equal(app.promptLeakBlocked, false);
+  const draft = app.session.messages.find((message) => message.role === 'thinking' && message.draft);
+  assert.ok(draft);
+  assert.equal(draft.content, 'preamble');
+  assert.equal(draft.streaming, false);
 });
 
 test('tool_output events update a running tool card before it finishes', () => {
