@@ -140,15 +140,44 @@ function create() {
   };
 }
 
+function lastUserIndex(messages, text) {
+  const target = String(text || '').trim();
+  if (!target) return -1;
+  return [...messages].reverse().findIndex((message) => message && message.role === 'user' && String(message.content || '').trim() === target);
+}
+
+function lastTaskUserIndex(messages) {
+  return [...messages].reverse().findIndex((message) => message && message.role === 'user' && String(message.content || '').trim() && !QUESTION.test(String(message.content || '').trim()));
+}
+
+function scopeMessages(messages, current, continuation, previous = null) {
+  const all = Array.isArray(messages) ? messages.filter(Boolean) : [];
+  if (!all.length) return all;
+  const anchor = continuation ? String(previous?.goal || previous?.latest || '').trim() : current;
+  let index = anchor ? lastUserIndex(all, anchor) : -1;
+  if (index === -1 && continuation) index = lastTaskUserIndex(all);
+  if (index === -1) return continuation ? all : [];
+  return all.slice(all.length - index - 1);
+}
+
+function scopeHistory(messages, currentInput, state = null) {
+  const continuation = Boolean(state && state.continuation && !state.newProject);
+  if (!continuation) return [];
+  return scopeMessages(messages, clean(currentInput, 700), true, state);
+}
+
 function derive(messages = [], currentInput = '', previous = null) {
   const state = previous && typeof previous === 'object'
     ? { ...create(), ...previous }
     : create();
-  const artifacts = new Map((state.artifacts || []).map((item) => [item.path, item]));
-  const requests = Array.isArray(state.requests) ? [...state.requests] : [];
-  const commands = Array.isArray(state.commands) ? [...state.commands] : [];
-  const decisions = Array.isArray(state.decisions) ? [...state.decisions] : [];
-  const list = (Array.isArray(messages) ? messages : []).filter(Boolean).slice(-MAX_MESSAGES);
+  const all = (Array.isArray(messages) ? messages : []).filter(Boolean).slice(-MAX_MESSAGES);
+  const current = clean(currentInput, 700);
+  const continuationHint = Boolean(current && !isNewProjectRequest(current) && isContinuation(current));
+  const artifacts = new Map((continuationHint ? (state.artifacts || []) : []).map((item) => [item.path, item]));
+  const requests = continuationHint && Array.isArray(state.requests) ? [...state.requests] : [];
+  const commands = continuationHint && Array.isArray(state.commands) ? [...state.commands] : [];
+  const decisions = continuationHint && Array.isArray(state.decisions) ? [...state.decisions] : [];
+  const list = current || continuationHint ? scopeMessages(all, current, continuationHint, state) : all;
 
   for (const message of list) {
     const role = message.role;
@@ -174,7 +203,7 @@ function derive(messages = [], currentInput = '', previous = null) {
     }
   }
 
-  const latest = clean(currentInput, 700) || requests.at(-1) || '';
+  const latest = current || requests.at(-1) || '';
   if (latest) uniquePush(requests, latest, MAX_REQUESTS);
   const newProject = isNewProjectRequest(latest);
   const continuation = !newProject && isContinuation(latest);
@@ -185,16 +214,18 @@ function derive(messages = [], currentInput = '', previous = null) {
       || latest;
   }
 
+  const freshTask = newProject || !continuation;
   state.goal = clean(goal, 700);
   state.latest = latest;
   state.continuation = continuation;
   state.newProject = newProject;
   state.requests = requests.slice(-MAX_REQUESTS);
-  state.artifacts = newProject ? [] : [...artifacts.values()]
+  state.artifacts = [...artifacts.values()]
     .sort((a, b) => (a.ts || 0) - (b.ts || 0))
     .slice(-MAX_ARTIFACTS);
   state.commands = commands.slice(-MAX_COMMANDS);
   state.decisions = decisions.slice(-MAX_DECISIONS);
+  if (freshTask) state.evidence = [];
   state.updatedAt = new Date().toISOString();
   return state;
 }
@@ -346,4 +377,5 @@ module.exports = {
   save,
   isContinuation,
   isNewProjectRequest,
+  scopeHistory,
 };

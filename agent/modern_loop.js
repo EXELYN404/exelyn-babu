@@ -206,6 +206,10 @@ function loadContextFiles(root = ROOT) {
   });
 }
 
+function scopeHistory(history, input, workingMemoryState = null) {
+  return workingMemory.scopeHistory(history, input, workingMemoryState);
+}
+
 function historyText(history) {
   if (!Array.isArray(history) || !history.length) return '(empty)';
   return history
@@ -1003,7 +1007,7 @@ ${relevant.length ? relevant.map((item) => `- ${cap(item.content, 400)}`).join('
 ${workingMemoryText(state, ctx) || '## WORKING MEMORY\n(no active task)'}
 
 CONVERSATION HISTORY
-${historyText(state.history)}
+${historyText(scopeHistory(state.history, state.input, state.workingMemory))}
 
 TODO
 ${todoText(state.todos)}
@@ -2169,7 +2173,7 @@ async function runNative(input, ctx = {}) {
     ? [...resume.messages]
     : [
         { role: 'system', content: systemPrompt },
-        ...state.history
+        ...scopeHistory(state.history, state.input, state.workingMemory)
           .filter((message) => message && ['user', 'assistant'].includes(message.role) && String(message.content || '').trim())
           .slice(-12)
           .map((message) => ({ role: message.role, content: String(message.content) })),
@@ -3037,7 +3041,7 @@ module.exports = {
   run, runJson, runNative, runSimpleChat,
   isSimpleChat, isSmallTask, maxStepsFor, fastContext, needsActionTools,
   effectiveRequest, isActionRequest, actionGate, isFollowUpText,
-  buildPrompt, trimNativeMessages, capPreserveTail, olderObservationText, normalizeDecision, estimateTokens, reasoningText,
+  buildPrompt, trimNativeMessages, capPreserveTail, olderObservationText, normalizeDecision, estimateTokens, reasoningText, scopeHistory,
   autoResumeState, clearTurnState,
   freeProfileEnabled, freeContext, isHardStopReason, isRetryableModelError, isTerminalModelError, isTransientModelError,
 };
