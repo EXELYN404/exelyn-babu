@@ -17,6 +17,7 @@ const READ = new Set([
 ]);
 const VERIFY_COMMAND = /\b(?:test|tests|spec|lint|typecheck|tsc|build|compile|check|audit|verify|verifikasi)\b/i;
 const SCRIPT_RUN = /(?:^|[\s;&|])(?:node|python3?|ruby|php|bash|sh|deno|bun)\s+(?:--check\s+)?[^\s]+\.(?:js|mjs|cjs|py|rb|php|sh)\b/i;
+const MUTATING_COMMAND = /(^|[;&|])\s*(rm|mv|cp|install|touch|mkdir|rmdir|chmod|chown|sed\s+-i|perl\s+-i|tee|truncate|dd|git\s+(add|commit|push|apply|checkout|restore|reset|clean|rm|mv))\b|>>?\s*\S/;
 const SUCCESS_CLAIM = /\b(?:lulus|passed?|passing|verified|terverifikasi|berhasil|sukses|success|selesai|done|fixed|siap)\b/i;
 const FAILURE_CLAIM = /\b(?:gagal|failed?|error|blocked|tidak bisa|belum|bukan)\b/i;
 
@@ -48,7 +49,8 @@ function classify(tool, args = {}) {
   if (VERIFY.has(name)) return name.startsWith('web_') ? 'web' : 'verify';
   if (name === 'run_command' || name === 'run_script' || name === 'bash' || name === 'terminal') {
     const command = String(args.command || args.cmd || args.script || args.shell || '');
-    return (VERIFY_COMMAND.test(command) || SCRIPT_RUN.test(command)) ? 'verify' : 'execute';
+    if (VERIFY_COMMAND.test(command) || SCRIPT_RUN.test(command)) return 'verify';
+    return MUTATING_COMMAND.test(command) ? 'mutation' : 'execute';
   }
   if (SOURCE.has(name)) return 'source';
   if (READ.has(name)) return 'read';
@@ -59,6 +61,15 @@ function failed(result) {
   return /^(?:ERROR|REJECTED|FAIL|FAILED|Verification failed):/i.test(String(result || '').trim());
 }
 
+function mutates(tool, args = {}) {
+  if (MUTATION.has(String(tool || ''))) return true;
+  const name = String(tool || '');
+  if (name === 'run_command' || name === 'run_script' || name === 'bash' || name === 'terminal') {
+    return MUTATING_COMMAND.test(String(args.command || args.cmd || args.script || args.shell || ''));
+  }
+  return false;
+}
+
 function entryFor(observation, kind) {
   const args = observation.args && typeof observation.args === 'object' ? observation.args : {};
   const result = String(observation.result || '');
@@ -66,6 +77,7 @@ function entryFor(observation, kind) {
   return {
     tool: String(observation.tool || ''),
     kind,
+    mutation: mutates(observation.tool, args),
     ok,
     step: Number(observation.step) || 0,
     at: Date.now(),
@@ -85,7 +97,7 @@ function record(ledger, observation) {
   entry.seq = next.seq;
   next.entries.push(entry);
   while (next.entries.length > MAX_ENTRIES) next.entries.shift();
-  if (kind === 'mutation') next.lastMutation = entry;
+  if (kind === 'mutation' || entry.mutation) next.lastMutation = entry;
   if (kind === 'verify' || (kind === 'web' && (entry.tool === 'web_audit' || entry.tool === 'web_verify'))) next.lastVerification = entry;
   if (kind === 'source') next.lastSource = entry;
   if (kind === 'web' && entry.tool === 'web_audit') next.lastWebAudit = entry;
@@ -200,6 +212,7 @@ function render(ledger, limit = 8) {
 module.exports = {
   create,
   classify,
+  mutates,
   record,
   derive,
   latest,

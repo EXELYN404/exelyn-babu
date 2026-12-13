@@ -60,8 +60,37 @@ test('git_commit rejects when git itself fails', async () => {
 test('run_command timeout is capped for hanging Termux API commands', () => {
   const tools = require('../agent/modern_tools');
   assert.equal(tools.commandTimeoutMs('termux-battery-status', 120000), 8000);
-  assert.equal(tools.commandTimeoutMs('python app.py', 120000), 30000);
+  assert.equal(tools.commandTimeoutMs('python app.py', 120000), 120000);
   assert.equal(tools.commandTimeoutMs('npm run build', 120000), 120000);
+});
+
+test('edit_file rejects an ambiguous match unless replace_all is set', async () => {
+  const dir = workspace();
+  fs.writeFileSync(path.join(dir, 'a.js'), 'x\nx\n');
+  await assert.rejects(
+    tools.execute('edit_file', { path: 'a.js', old: 'x', new: 'y' }, { workspace: dir, autoApprove: true }),
+    /appears 2 times/
+  );
+  assert.equal(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), 'x\nx\n');
+  await tools.execute('edit_file', { path: 'a.js', old: 'x', new: 'y', replace_all: true }, { workspace: dir, autoApprove: true });
+  assert.equal(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), 'y\ny\n');
+});
+
+test('run_command forwards stdin and temporary environment variables', async () => {
+  const previous = process.env.EXELYN_SANDBOX;
+  process.env.EXELYN_SANDBOX = 'process';
+  try {
+    const result = await tools.execute('run_command', {
+      command: 'cat && node -e "console.log(process.env.EXELYN_TEST_ENV)"',
+      stdin: 'stdin-ok\n',
+      env: { EXELYN_TEST_ENV: 'env-ok' },
+    }, { workspace: workspace() });
+    assert.match(result, /stdin-ok/);
+    assert.match(result, /env-ok/);
+  } finally {
+    if (previous == null) delete process.env.EXELYN_SANDBOX;
+    else process.env.EXELYN_SANDBOX = previous;
+  }
 });
 
 test('full access allows absolute paths outside the project', () => {

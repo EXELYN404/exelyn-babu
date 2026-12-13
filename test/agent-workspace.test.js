@@ -87,7 +87,7 @@ test('new project turn cannot loop on list_files before creating files', async (
 test('shell commands cannot list or change paths outside the workspace', async () => {
   const dir = tempWorkspace();
   try {
-    for (const command of ['ls /', 'find / -maxdepth 2', 'cat /etc/passwd', 'cd .. && ls', 'echo x > /tmp/exelyn-outside']) {
+    for (const command of ['ls /', 'find / -maxdepth 2', 'cat /etc/passwd', 'cd .. && ls', 'echo x > /tmp/exelyn-outside', 'echo ok\ncd .. && ls', 'echo ok\ncat /etc/passwd', 'cd $HOME && ls', 'cd ".." && ls']) {
       await assert.rejects(
         tools.execute('run_command', { command }, { workspace: dir }),
         /outside the workspace/,
@@ -99,6 +99,31 @@ test('shell commands cannot list or change paths outside the workspace', async (
     assert.doesNotThrow(() => workspaceGuard.assertCommand('node --check app.js', { workspace: dir }));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('symlinks cannot escape the workspace for file tools', async () => {
+  const dir = tempWorkspace();
+  const outside = tempWorkspace();
+  try {
+    fs.writeFileSync(path.join(outside, 'data.txt'), 'outside-data');
+    fs.symlinkSync(outside, path.join(dir, 'link'), 'dir');
+    await assert.rejects(
+      tools.execute('read_file', { path: 'link/data.txt' }, { workspace: dir }),
+      /keluar dari workspace lewat symlink/
+    );
+    await assert.rejects(
+      tools.execute('write_file', { path: 'link/new.txt', content: 'x' }, { workspace: dir, autoApprove: true }),
+      /keluar dari workspace lewat symlink/
+    );
+    assert.throws(() => workspaceGuard.assertCommand('cat link/data.txt', { workspace: dir }), /outside the workspace/);
+    await assert.rejects(
+      tools.execute('run_command', { command: 'cat link/data.txt' }, { workspace: dir }),
+      /outside the workspace/
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
   }
 });
 
@@ -157,6 +182,45 @@ test('new project request creates a fresh target instead of matching existing fi
     assert.ok(result.observations.some((item) => item.tool === 'contract_gate'));
     assert.match(fs.readFileSync(path.join(dir, 'notes-app', 'index.js'), 'utf8'), /notes/);
     assert.equal(fs.readFileSync(path.join(dir, 'old-project', 'README.md'), 'utf8'), 'project lama\n');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('bulk replace cannot mutate files outside the new-project target', async () => {
+  const dir = tempWorkspace();
+  const target = path.join(dir, 'notes');
+  try {
+    fs.writeFileSync(path.join(dir, 'old.js'), 'const value = "old";\n');
+    fs.mkdirSync(target, { recursive: true });
+    await assert.rejects(
+      tools.execute('replace_in_files', { query: 'old', replacement: 'new', path: '.' }, {
+        workspace: dir,
+        creationMode: true,
+        creationTarget: target,
+        autoApprove: true,
+      }),
+      /NEW PROJECT target/
+    );
+    assert.match(fs.readFileSync(path.join(dir, 'old.js'), 'utf8'), /old/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('file mutations cannot touch files outside the new-project target', async () => {
+  const dir = tempWorkspace();
+  const target = path.join(dir, 'notes');
+  try {
+    fs.mkdirSync(target, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'old.js'), 'old\n');
+    fs.mkdirSync(path.join(dir, 'old-dir'));
+    const ctx = { workspace: dir, creationMode: true, creationTarget: target, autoApprove: true };
+    await assert.rejects(tools.execute('delete_file', { path: 'old.js' }, ctx), /NEW PROJECT target/);
+    await assert.rejects(tools.execute('move_file', { from: 'old.js', to: 'notes/old.js' }, ctx), /NEW PROJECT target/);
+    await assert.rejects(tools.execute('remove_dir', { path: 'old-dir', recursive: true }, ctx), /NEW PROJECT target/);
+    assert.equal(fs.existsSync(path.join(dir, 'old.js')), true);
+    assert.equal(fs.existsSync(path.join(dir, 'old-dir')), true);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

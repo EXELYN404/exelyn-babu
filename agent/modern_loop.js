@@ -2128,11 +2128,25 @@ async function runNative(input, ctx = {}) {
     try {
       const condenser = require('./condenser');
       if (condenser.shouldCondense(messages, ctx)) {
+        const hooks = require('./hooks');
+        const before = condenser.totalChars(messages);
+        const recent = messages.slice(-4).map((message) => ({
+          role: message.role,
+          content: String(message.content || '').slice(0, 500),
+        }));
+        const preCompact = await hooks.preCompact({ messages: recent, chars: before }, ctx);
+        if (preCompact.block) throw new Error(`Context condensation blocked by hook: ${preCompact.reason || 'no reason'}`);
         const condensed = await condenser.condense(messages, { ...ctx, state });
         if (condensed.changed) {
           messages.splice(0, messages.length, ...condensed.messages);
           state.condensed = true;
           state.condensationFailures = 0;
+          hooks.postCompact({
+            beforeChars: before,
+            afterChars: condensed.afterChars,
+            dropped: condensed.dropped,
+            source: condensed.source,
+          }, ctx);
         } else {
           state.condensationFailures = (state.condensationFailures || 0) + 1;
         }

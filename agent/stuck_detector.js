@@ -12,7 +12,7 @@ const PROGRESS_TOOLS = new Set([
   'write_file', 'write_json', 'edit_file', 'append_file', 'prepend_file',
   'replace_in_files', 'delete_file', 'move_file', 'copy_file', 'git_commit', 'git_push',
 ]);
-const ERROR_RESULT = /^(?:ERROR|REJECTED|Error|Traceback|fatal:|command not found|No such file|permission denied|exit [1-9])/i;
+const ERROR_RESULT = /^(?:ERROR|REJECTED|Error|Traceback|fatal:|command not found|No such file|File does not exist|Old text was not found|Empty file|Path is a directory|permission denied|exit [1-9])/i;
 const CONTEXT_ERROR = /(?:context (?:window|length)|maximum context|prompt is too long|reduce the length of|too many tokens|token limit|input length.*exceed)/i;
 
 function normalizedResult(value) {
@@ -89,6 +89,21 @@ function detect(observations, options = {}) {
       result: normalizedResult(contextErrors.at(-1).result),
       reason: 'The model hit the context limit repeatedly without reducing the conversation.',
       hint: 'Condense or prune old tool output, keep the goal and latest evidence, then retry with a smaller context.',
+    };
+  }
+
+  const lastThree = all.slice(-3);
+  const failedTools = new Set(lastThree.map((item) => item.tool));
+  if (lastThree.length === 3 && failedTools.size >= 2 && lastThree.every((item) => isError(item.result))) {
+    return {
+      stuck: true,
+      kind: 'action-error',
+      tool: lastThree.at(-1).tool,
+      args: lastThree.at(-1).args,
+      count: lastThree.length,
+      result: normalizedResult(lastThree.at(-1).result),
+      reason: 'Three consecutive actions failed with no successful observation.',
+      hint: 'Read the earliest error instead of trying another variation. Fix the root cause, then verify with a different tool.',
     };
   }
 

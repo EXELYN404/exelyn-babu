@@ -251,3 +251,21 @@ test('native loop exposes the active plan and evidence to the model', async () =
     fs.rmSync(workspace, { recursive: true, force: true });
   }
 });
+
+test('evidence ledger treats shell writes as mutations that need verification', () => {
+  assert.equal(evidence.classify('run_command', { command: 'sed -i s/old/new/ app.js' }), 'mutation');
+  assert.equal(evidence.mutates('run_command', { command: 'echo x > app.js' }), true);
+  const state = {
+    input: 'Perbaiki app.js',
+    taskFrame: frame.analyze('Perbaiki app.js'),
+    observations: [
+      { step: 1, tool: 'run_command', args: { command: 'sed -i s/old/new/ app.js' }, result: 'exit=0', ok: true },
+    ],
+  };
+  thinking.start(state, {});
+  thinking.sync(state, {});
+  assert.equal(state.evidenceLedger.lastMutation.tool, 'run_command');
+  const gate = evidence.gate(state, { requireEvidence: true }, 'Selesai.');
+  assert.equal(gate.ok, false);
+  assert.ok(gate.missing.some((item) => /verifikasi/.test(item)));
+});

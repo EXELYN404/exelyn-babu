@@ -78,6 +78,14 @@ test('hooks can block a matching tool without blocking other tools', async () =>
   const allowed = await hooks.preToolUse('read_file', { path: 'x' }, { workspace: root });
   assert.equal(blocked.block, true);
   assert.equal(Boolean(allowed.block), false);
+  fs.writeFileSync(path.join(root, 'compact.json'), JSON.stringify({
+    name: 'compact-guard',
+    events: ['pre_compact'],
+    command: 'exit 2',
+  }));
+  hooks.reset();
+  const compact = await hooks.preCompact({ chars: 1000 }, { workspace: root });
+  assert.equal(compact.block, true);
   fs.rmSync(root, { recursive: true, force: true });
   delete process.env.EXELYN_HOOKS_DIR;
   hooks.reset();
