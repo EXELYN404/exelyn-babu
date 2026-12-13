@@ -138,6 +138,7 @@ const PROVIDERS = [
       tokenUrl: 'https://huggingface.co/oauth/token',
       deviceCodeUrl: 'https://huggingface.co/oauth/device',
       clientIdEnv: 'HF_CLIENT_ID',
+      defaultClientId: 'c192a5b9-741f-4be3-8395-e0346d86dcbb',
       clientSecretEnv: 'HF_CLIENT_SECRET',
       callbackPath: '/oauth/callback',
       scopes: 'openid profile inference-api',

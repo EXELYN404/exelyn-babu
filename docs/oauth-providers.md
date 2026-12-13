@@ -23,9 +23,9 @@ paid models below it, with per-1M-token prices when the provider exposes them.
 
 ```dotenv
 # OpenRouter: no client ID or secret is required.
-# Hugging Face public OAuth app
-HF_CLIENT_ID=
-# HF_CLIENT_SECRET=           # optional; leave empty for a public app
+# Hugging Face: a public client ID is bundled; set this only to override it.
+# HF_CLIENT_ID=
+# HF_CLIENT_SECRET is not used for a public app.
 
 # GitHub OAuth app for device flow. GitHub Models itself is retired.
 GITHUB_OAUTH_CLIENT_ID=
@@ -48,6 +48,12 @@ OpenRouter uses OAuth 2.0 PKCE. There is no OAuth app to create.
    returned key is stored as the OpenRouter credential.
 
 ## Hugging Face
+
+End users do not need to create an OAuth app. The CLI ships a public client
+ID for the EXELYN AGENT app, so the only step is `/auth huggingface` and
+Approve. Set `HF_CLIENT_ID` only if you want to use your own OAuth app.
+
+For a custom app:
 
 1. Open <https://huggingface.co/settings/applications/new>.
 2. Create a **public** OAuth app (no client secret) for a CLI.

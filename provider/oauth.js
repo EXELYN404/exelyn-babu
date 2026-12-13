@@ -64,7 +64,8 @@ function providerOAuth(providerId) {
 
 function clientId(provider) {
   const name = provider.oauth.clientIdEnv;
-  return name ? process.env[name] || '' : '';
+  const configured = name ? process.env[name] || '' : '';
+  return configured || provider.oauth.defaultClientId || '';
 }
 
 function clientSecret(provider) {
