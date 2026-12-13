@@ -648,6 +648,33 @@ function switchRecoveryModel(state, ctx, step) {
   return next;
 }
 
+function bootstrapCreationTarget(state, ctx, step) {
+  if (!ctx.creationMode || !ctx.creationTarget) return null;
+  if ((state.savedFiles || []).length) return null;
+  const target = path.resolve(String(ctx.creationTarget));
+  try {
+    if (fs.existsSync(target) && fs.readdirSync(target).some((entry) => !entry.startsWith('.'))) return null;
+  } catch {}
+  const root = path.resolve(ctx.workspace || process.cwd());
+  const file = path.join(target, 'README.md');
+  const relative = path.relative(root, file).replace(/\\/g, '/');
+  const content = '# Project\n\n> Initial scaffold. Replace this file with the real project documentation.\n';
+  try {
+    fs.mkdirSync(target, { recursive: true });
+    fs.writeFileSync(file, content, 'utf8');
+  } catch {
+    return null;
+  }
+  state.savedFiles.push(relative);
+  state.workspaceTouched = true;
+  const result = `File written: ${relative} (${content.length} characters) · bootstrap`;
+  state.observations.push({ step, tool: 'write_file', args: { path: relative, content }, result, ok: true });
+  state.steps.push({ role: 'write_file', status: 'done', ok: true, summary: result });
+  if (typeof refreshWorkspaceState === 'function') refreshWorkspaceState(state, ctx);
+  if (ctx.onEvent) ctx.onEvent({ type: 'tool_result', id: `bootstrap-${step}`, tool: 'write_file', ok: true, result, args: { path: relative }, step });
+  return relative;
+}
+
 function recover(state, ctx, step, details = {}) {
   const limit = recoveryLimit(ctx);
   const attempt = (state.recoveryAttempts || 0) + 1;
@@ -658,6 +685,21 @@ function recover(state, ctx, step, details = {}) {
   }
   state.mustAct = true;
   state.recoveryDirective = recoveryDirectiveText(details, attempt, limit);
+  const bootstrapped = details.kind === 'stuck' ? bootstrapCreationTarget(state, ctx, step) : null;
+  if (bootstrapped) {
+    state.recoveryDirective = [
+      `NEW PROJECT BOOTSTRAP: created ${bootstrapped} to break the loop. Do not list or plan again.`,
+      'Now write package.json, the entrypoint, and the real implementation under the target, then run verification.',
+      state.recoveryDirective,
+    ].join('\n');
+  } else if (ctx.creationMode && ctx.creationTarget && !(state.savedFiles || []).length) {
+    const first = path.relative(path.resolve(ctx.workspace || process.cwd()), path.join(path.resolve(String(ctx.creationTarget)), 'README.md')).replace(/\\/g, '/');
+    state.recoveryDirective = [
+      `NEW PROJECT BOOTSTRAP: the target has no files yet. Do not list, plan, or explain again.`,
+      `Call write_file now with {"path":"${first}","content":"# Project\n"} and then continue with the real project files.`,
+      state.recoveryDirective,
+    ].join('\n');
+  }
   if (Array.isArray(details.messages)) details.messages.push({ role: 'user', content: state.recoveryDirective });
   if (details.tool && details.args) guardrails.block(state.guard, details.tool, details.args);
   const switched = switchRecoveryModel(state, ctx, step);
@@ -779,6 +821,7 @@ async function completionGate(state, ctx, step, answer = '') {
 }
 
 function recordGate(state, ctx, step, gate) {
+  if (gate.message) state.finalFeedback = gate.message;
   if (gate.kind === 'todo') {
     state.observations.push({ step, tool: 'todo_gate', args: {}, result: gate.message });
     if (ctx.onEvent) ctx.onEvent({ type: 'todo_gate', message: gate.message, step, ok: false });
@@ -2945,6 +2988,12 @@ async function runInner(input, ctx = {}) {
       workspaceState: state,
     });
     ctx = { ...ctx, workspaceState: state, creationMode, creationTarget, taskContract: contract };
+    if (creationMode && creationTarget && ctx.intentContract) {
+      const aligned = { ...ctx.intentContract, allowedPaths: [creationTarget] };
+      ctx = { ...ctx, intentContract: aligned };
+      require('./intent_firewall').begin(ctx.sessionId, aligned);
+      if (ctx.onEvent) ctx.onEvent({ type: 'intent_contract', id: aligned.id, summary: require('./intent_firewall').summary(aligned) });
+    }
     if (ctx.onEvent) ctx.onEvent({ type: 'workspace_state', ...state, creationMode, creationTarget });
   } catch (err) {
     if (ctx.onEvent) ctx.onEvent({ type: 'workspace_state', ok: false, error: redactSecrets(err.message) });

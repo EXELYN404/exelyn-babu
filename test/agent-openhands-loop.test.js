@@ -425,3 +425,53 @@ test('stuck detector treats three consecutive failed actions as a stuck loop', (
   assert.equal(result?.kind, 'action-error');
   assert.match(result.hint, /earliest error|root cause/i);
 });
+
+test('native loop writes to an explicit new-project target without guard conflicts', async () => {
+  const originalChat = provider.chat;
+  const originalSupports = provider.supportsNativeTools;
+  const workspace = tempWorkspace();
+  const calls = [
+    { name: 'list_files', arguments: { path: 'sandbox/project-board' } },
+    { name: 'write_file', arguments: { path: 'sandbox/project-board/package.json', content: '{"name":"project-board"}\n' } },
+    { name: 'write_file', arguments: { path: 'sandbox/project-board/index.js', content: 'console.log("ok")\n' } },
+    { name: 'run_command', arguments: { command: 'node --check index.js' } },
+    { name: 'finish', arguments: { message: 'Project dibuat dan diverifikasi.' } },
+  ];
+  let index = 0;
+  provider.supportsNativeTools = () => true;
+  provider.chat = async () => {
+    const call = calls[Math.min(index++, calls.length - 1)];
+    return {
+      content: null,
+      tool_calls: [{
+        id: `call-${index}`,
+        type: 'function',
+        function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+      }],
+      message: {},
+    };
+  };
+  try {
+    const result = await loop.run(
+      'Bangun aplikasi manajemen proyek tim dari nol di folder sandbox/project-board.',
+      {
+        workspace,
+        autoApprove: true,
+        judge: false,
+        codingGate: false,
+        webGate: false,
+        autoSkills: false,
+        maxSteps: 12,
+        stream: false,
+      }
+    );
+    assert.equal(result.success, true);
+    assert.equal(result.blocked, undefined);
+    assert.match(result.observations[0].result, /Target is empty/);
+    assert.match(fs.readFileSync(path.join(workspace, 'sandbox', 'project-board', 'index.js'), 'utf8'), /ok/);
+  } finally {
+    provider.chat = originalChat;
+    provider.supportsNativeTools = originalSupports;
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});

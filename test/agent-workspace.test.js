@@ -10,6 +10,7 @@ const loop = require('../agent/modern_loop');
 const tools = require('../agent/modern_tools');
 const workspaceState = require('../agent/workspace_state');
 const workspaceGuard = require('../agent/workspace_guard');
+const intentFirewall = require('../agent/intent_firewall');
 
 function tempWorkspace() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-workspace-'));
@@ -76,8 +77,9 @@ test('new project turn cannot loop on list_files before creating files', async (
     assert.equal(result.success, true);
     assert.match(prompts[0], /WORKSPACE STATE/);
     assert.match(prompts[0], /NEW PROJECT/);
-    assert.equal(result.steps[0].status, 'failed');
-    assert.match(result.observations[0].result, /New project mode/);
+    assert.equal(result.steps[0].status, 'done');
+    assert.match(result.observations[0].result, /Target is empty/);
+    assert.match(result.observations[0].result, /NEXT REQUIRED ACTION/);
     assert.equal(fs.readFileSync(path.join(dir, 'app.js'), 'utf8'), 'console.log(1)\n');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -221,6 +223,80 @@ test('file mutations cannot touch files outside the new-project target', async (
     await assert.rejects(tools.execute('remove_dir', { path: 'old-dir', recursive: true }, ctx), /NEW PROJECT target/);
     assert.equal(fs.existsSync(path.join(dir, 'old.js')), true);
     assert.equal(fs.existsSync(path.join(dir, 'old-dir')), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('explicit target folder is used for a new project request', () => {
+  const dir = tempWorkspace();
+  try {
+    const prompt = 'Bangun aplikasi manajemen proyek tim dari nol di folder sandbox/project-board.';
+    const state = workspaceState.inspect({ workspace: dir });
+    assert.equal(workspaceState.isNewProjectRequest(prompt), true);
+    assert.equal(workspaceState.isNewProjectRequest('Buatkan saya aplikasi web fullstack di sandbox/project-board'), true);
+    assert.equal(workspaceState.creationMode(prompt, { workspace: dir, workspaceState: state }), true);
+    assert.equal(
+      workspaceState.creationTarget(prompt, { workspace: dir, workspaceState: state }),
+      path.join(dir, 'sandbox', 'project-board')
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('intent firewall ignores route-like fragments and keeps real paths', () => {
+  const paths = intentFirewall.extractPaths(
+    'Bangun aplikasi di folder sandbox/project-board. Auth register/login/logout, role admin/member.'
+  );
+  assert.deepEqual(paths, ['sandbox/project-board']);
+});
+
+test('new project target can be listed once before the first write', async () => {
+  const dir = tempWorkspace();
+  const target = path.join(dir, 'sandbox', 'project-board');
+  try {
+    const result = await tools.execute('list_files', { path: 'sandbox/project-board' }, {
+      workspace: dir,
+      creationMode: true,
+      creationTarget: target,
+    });
+    assert.match(result, /Target is empty/);
+    assert.match(result, /NEXT REQUIRED ACTION/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('new project turn writes to an explicit target without guard conflicts', async () => {
+  const dir = tempWorkspace();
+  const replies = [
+    '{"action":"list_files","args":{"path":"sandbox/project-board"}}',
+    '{"action":"write_file","args":{"path":"sandbox/project-board/package.json","content":"{\\"name\\":\\"project-board\\"}\\n"}}',
+    '{"action":"write_file","args":{"path":"sandbox/project-board/index.js","content":"console.log(\\"ok\\")\\n"}}',
+    '{"action":"run_command","args":{"command":"node --check index.js"}}',
+    '{"action":"final","answer":"Project dibuat dan diverifikasi."}',
+  ];
+  let index = 0;
+  try {
+    const result = await loop.run(
+      'Bangun aplikasi manajemen proyek tim dari nol di folder sandbox/project-board. Auth register/login/logout, role admin/member.',
+      {
+        workspace: dir,
+        autoApprove: true,
+        judge: false,
+        codingGate: false,
+        webGate: false,
+        autoSkills: false,
+        maxSteps: 12,
+        callModel: async () => replies[Math.min(index++, replies.length - 1)],
+      }
+    );
+
+    assert.equal(result.success, true);
+    assert.equal(result.blocked, undefined);
+    assert.match(result.observations[0].result, /Target is empty/);
+    assert.match(fs.readFileSync(path.join(dir, 'sandbox', 'project-board', 'index.js'), 'utf8'), /ok/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

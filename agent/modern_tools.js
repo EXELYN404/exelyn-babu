@@ -173,6 +173,12 @@ function listFiles(args, ctx) {
     if (lines.length >= 200) return false;
   }, ctx);
   if (!lines.length) {
+    const creationTarget = ctx.creationMode && ctx.creationTarget ? path.resolve(String(ctx.creationTarget)) : '';
+    if (creationTarget && path.resolve(dir) === creationTarget) {
+      if (ctx.state) ctx.state.creationTargetListed = true;
+      const first = path.relative(path.resolve(ctx.workspace || process.cwd()), path.join(creationTarget, 'README.md')).replace(/\\/g, '/');
+      return `Target is empty: ${rel(dir, ctx)} (0 files, 0 folders). This is expected for a new project. NEXT REQUIRED ACTION: call write_file with path "${first}" now; do not list this target again.`;
+    }
     const state = workspaceState.inspect(ctx);
     if (state.empty) {
       if (ctx.state) ctx.state.emptyWorkspaceListed = true;
@@ -3883,9 +3889,15 @@ async function execute(name, args, ctx = {}) {
     || Boolean(ctx.state?.workspaceTouched)
     || targetReady;
   const initialWorkspace = ctx.workspaceState || workspaceState.inspect(ctx);
-  if (readTool && ctx.creationMode && !created) {
-    const target = ctx.creationTarget || initialWorkspace.root;
-    throw new Error(`New project mode: ${target} has no project files yet. Do not ${name}; existing files in the workspace are not the requested deliverable. Start with write_file under the target, then continue.`);
+  const creationTarget = ctx.creationTarget ? path.resolve(String(ctx.creationTarget)) : '';
+  const requestedPath = normalized.path || normalized.file || '.';
+  const requestedAbsolute = path.resolve(String(ctx.workspace || process.cwd()), String(requestedPath));
+  const listsTarget = name === 'list_files' && Boolean(creationTarget)
+    && (requestedAbsolute === creationTarget || requestedAbsolute.startsWith(creationTarget + path.sep));
+  if (readTool && ctx.creationMode && !created && !listsTarget) {
+    const target = creationTarget || initialWorkspace.root;
+    const first = path.relative(path.resolve(ctx.workspace || process.cwd()), path.join(target, 'README.md')).replace(/\\/g, '/');
+    throw new Error(`New project mode: ${target} has no project files yet. Do not ${name}; existing files in the workspace are not the requested deliverable. NEXT REQUIRED ACTION: call write_file with {"path":"${first}","content":"# Project\n"} now, then continue with the next file.`);
   }
   if (name === 'list_files' && initialWorkspace.empty && ctx.state?.emptyWorkspaceListed && !created) {
     throw new Error(`Workspace is already confirmed empty: ${initialWorkspace.root}. Do not list again; create a file with write_file or report the blocker.`);
