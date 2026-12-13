@@ -34,7 +34,7 @@ function failedSteps(state) {
 function verification(state) {
   const item = [...(state.observations || [])].reverse().find((entry) => entry && entry.tool === 'verify');
   if (!item) return null;
-  return { ok: /^Verifikasi lulus/i.test(String(item.result || '')), result: String(item.result || '') };
+  return { ok: /^(?:Verification passed|Verifikasi lulus)/i.test(String(item.result || '')), result: String(item.result || '') };
 }
 
 function heuristic(state, answer) {

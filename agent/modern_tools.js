@@ -3540,6 +3540,11 @@ const REQUIRED_ARGS = {
   edit_file: ['path', 'old'],
   undo_edit: ['path'],
   apply_patch: ['patch'],
+  delete_file: ['path'],
+  move_file: ['from', 'to'],
+  copy_file: ['from', 'to'],
+  make_dir: ['path'],
+  remove_dir: ['path'],
   insert_file: ['path', 'content', 'line'],
   multi_edit: ['edits'],
   run_command: ['command'],
@@ -3803,6 +3808,17 @@ function normalizeToolArgs(name, args) {
     next.new = firstText(next.new, next.new_string, next.replacement, next.replace);
   } else if (name === 'multi_edit') {
     next.edits = next.edits || next.changes || next.replacements;
+  } else if (name === 'apply_patch') {
+    next.patch = firstText(next.patch, next.diff, next.patch_text, next.patchText);
+  } else if (name === 'delete_file' || name === 'make_dir' || name === 'remove_dir') {
+    next.path = firstText(next.path, next.file, next.filename, next.target);
+  } else if (name === 'move_file' || name === 'copy_file') {
+    next.from = firstText(next.from, next.source, next.path, next.file);
+    next.to = firstText(next.to, next.destination, next.target, next.dest);
+  } else if (name === 'shell_session') {
+    next.command = firstText(next.command, next.cmd, next.script, next.shell, next.input);
+  } else if (name === 'finish') {
+    next.message = firstText(next.message, next.answer, next.summary, next.result);
   } else if (name === 'read_file' || name === 'read_json' || name === 'head_file' || name === 'tail_file' || name === 'image_info') {
     next.path = firstText(next.path, next.file, next.filename);
   } else if (name === 'list_files') {

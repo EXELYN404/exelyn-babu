@@ -23,6 +23,7 @@ const thinking = require('./thinking');
 const lsp = require('./lsp');
 const skills = require('./skills');
 const toolRouter = require('./tool_router');
+const workspaceState = require('./workspace_state');
 const projects = require('../utils/projects');
 const { redactSecrets } = require('../utils/redact');
 const { stripSystemPromptLeak } = require('../utils/prompt_leak');
@@ -369,7 +370,7 @@ async function runVerification(state, ctx, step) {
   return { ok, message, kind: 'verify' };
 }
 
-const NON_PROGRESS_TOOLS = new Set(['todo_write', 'todo_read', 'todo_update', 'todo_clear', 'clarify', 'plan', 'reflection', 'protocol', 'judge', 'lsp', 'todo_gate', 'action_gate', 'evidence_gate', 'web_gate', 'coding_gate', 'failure_gate', 'stop_gate', 'verify']);
+const NON_PROGRESS_TOOLS = new Set(['todo_write', 'todo_read', 'todo_update', 'todo_clear', 'clarify', 'plan', 'reflection', 'protocol', 'judge', 'finish', 'lsp', 'tool_search', 'skill_list', 'capability_list', 'todo_gate', 'action_gate', 'evidence_gate', 'web_gate', 'coding_gate', 'failure_gate', 'stop_gate', 'verify']);
 const FOLLOW_UP = /^(ya|iya|yup|lanjut|terus|teruskan|gimana|bagaimana|mana|hasilnya|udah|sudah|selesai|kok|kenapa|masih|bisa|bisakah|dapat|boleh|tolong|mohon|ubah|ubahkan|ganti|gantikan|tambah|tambahkan|kurangi|hapus|hapuskan|jadikan|sekarang|tadi|yang tadi|itu|ini|file|program|game|aplikasi|kode|script|versi|animasi|interaktif|tampilan|ui)\b/i;
 const FOLLOW_UP_BUAT = /^buat(?:kan)?\b.*\b(jadi|menjadi|versi|animasi|interaktif|3d|ulang|lagi|tambahan|modifikasi)\b/i;
 
@@ -392,9 +393,13 @@ function lastActionRequest(history = [], workingMemoryState = null) {
   return goal && !isFollowUpText(goal) ? goal : '';
 }
 
+const QUESTION_REFERENCE = /\b(?:hasil|hasilnya|tadi|sebelumnya|di atas|tersebut|file|kode|program|aplikasi|project|proyek)\b/i;
+const QUESTION_NEW_TOPIC = /\b(?:cara|contoh|langkah|tutorial|bedanya|perbedaan|pengertian|definisi|how to)\b/i;
+
 function effectiveInput(input, history = [], workingMemoryState = null) {
   const current = String(input || '').trim();
   if (current.length > 180 || !isFollowUpText(current)) return current;
+  if (workspaceState.isQuestionRequest(current) && (!QUESTION_REFERENCE.test(current) || QUESTION_NEW_TOPIC.test(current))) return current;
   const previous = lastActionRequest(history, workingMemoryState);
   return previous ? `${previous}\n${current}` : current;
 }
@@ -410,6 +415,7 @@ function historyHasAction(history = [], workingMemoryState = null) {
 function isActionRequest(state) {
   const text = effectiveRequest(state);
   if (!text) return false;
+  if (state.taskFrame?.question || workspaceState.isQuestionRequest(text)) return false;
   if (/^(apa|apakah|bagaimana|gimana|kenapa|mengapa|jelaskan|ceritakan|what|how|why|explain|tell me)\b/i.test(text)) return false;
   if (/^(bisa|bisakah|dapat|boleh)\b[^?]*\?/i.test(text)) return false;
   return TASK_WORDS.test(text);
@@ -462,6 +468,16 @@ function actionGateMessage(state, missing, pending = false) {
   ].join('\n');
 }
 
+const EXECUTION_MUTATION = /\b(?:perbaiki|fix|ubah|ganti|tambah|hapus|jalankan|run|build|test|uji|install|pasang|deploy|commit|push|refactor|migrate|implement|debug|kirim|upload|download|eksekusi)\b/i;
+
+const READ_ONLY_TOOLS = new Set([
+  'read_file', 'read_json', 'list_files', 'list_dir', 'search_files', 'search_symbols', 'find_references',
+  'repo_map', 'root', 'git_status', 'git_diff', 'image_info', 'browser_snapshot', 'browser_console', 'browser_network',
+  'web_search', 'fetch_url', 'skill_view', 'memory_read', 'memory_search', 'session_search', 'semantic_search',
+  'recall', 'time', 'calculator', 'tool_search', 'skill_list', 'capability_list', 'observability_status', 'agent_metrics',
+  'engine_status', 'ci_status',
+]);
+
 function actionGate(state, ctx, answer = '') {
   if (ctx.planOnly || ctx.actionGate === false) return { ok: true };
   if (!isActionRequest(state)) return { ok: true };
@@ -472,6 +488,9 @@ function actionGate(state, ctx, answer = '') {
   const missing = missingRequiredActions(state);
   if (missing.length) {
     return { ok: false, kind: 'action', message: actionGateMessage(state, missing) };
+  }
+  if (attempts.every((step) => READ_ONLY_TOOLS.has(step.role)) && EXECUTION_MUTATION.test(effectiveRequest(state))) {
+    return { ok: false, kind: 'action', message: actionGateMessage(state, ['a state-changing action, not only read/search']) };
   }
   if (answer && PENDING_CLAIM.test(answer) && !BLOCKER_CLAIM.test(answer)) {
     return { ok: false, kind: 'action', message: actionGateMessage(state, [], true) };
@@ -1487,8 +1506,69 @@ function toolContext(ctx, state, id, tool, step) {
   };
 }
 
-const EDIT_TOOLS = new Set(['write_file', 'edit_file', 'insert_file', 'append_file', 'prepend_file', 'write_json', 'replace_in_files']);
+const EDIT_TOOLS = new Set(['write_file', 'edit_file', 'insert_file', 'append_file', 'prepend_file', 'write_json', 'replace_in_files', 'apply_patch', 'multi_edit', 'delete_file', 'move_file', 'copy_file', 'undo_edit']);
+const MUTATION_TOOLS = new Set([...EDIT_TOOLS, 'shell_session']);
 const RECOVERY_PROGRESS_TOOLS = new Set([...EDIT_TOOLS, 'apply_patch', 'multi_edit', 'run_command', 'run_script', 'shell_session', 'git_commit', 'git_push', 'delete_file']);
+
+function resultMutationPaths(name, result) {
+  if (!['apply_patch', 'multi_edit'].includes(name)) return [];
+  const text = String(result || '');
+  const tail = text.slice(text.lastIndexOf(':') + 1).trim();
+  return tail.split(',')
+    .map((item) => item.trim().replace(/^["']|["']$/g, ''))
+    .filter((item) => item && !item.includes('·'));
+}
+
+async function recordMutation(state, ctx, name, args, result, messages = null) {
+  const ok = !/^(?:ERROR|Error|error:)/.test(String(result || '').trim());
+  if (!ok) return false;
+  const added = [];
+  const removed = [];
+  const source = args?.from || args?.source || args?.path;
+  const destination = args?.to || args?.destination;
+  if (name === 'delete_file' && source) removed.push(String(source));
+  else if (name === 'move_file') {
+    if (source) removed.push(String(source));
+    if (destination) added.push(String(destination));
+  } else if (name === 'copy_file') {
+    if (destination) added.push(String(destination));
+  } else if (name === 'apply_patch' || name === 'multi_edit') {
+    added.push(...resultMutationPaths(name, result));
+  } else if (MUTATION_TOOLS.has(name) && args?.path) {
+    added.push(String(args.path));
+  }
+  if (name === 'run_command' && /^File written:/i.test(String(result || '')) && args?.path) added.push(String(args.path));
+  const commandMutation = name === 'run_script'
+    || name === 'shell_session'
+    || (name === 'run_command' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(args?.command || '')));
+  if (!MUTATION_TOOLS.has(name) && !commandMutation && !added.length && !removed.length) return false;
+  const root = path.resolve(ctx.workspace || process.cwd());
+  for (const file of removed) {
+    const index = state.savedFiles.indexOf(file);
+    if (index !== -1) state.savedFiles.splice(index, 1);
+  }
+  for (const file of added) {
+    let exists = true;
+    try { exists = fs.existsSync(path.resolve(root, file)); } catch {}
+    if (exists) {
+      if (!state.savedFiles.includes(file)) state.savedFiles.push(file);
+    } else {
+      const index = state.savedFiles.indexOf(file);
+      if (index !== -1) state.savedFiles.splice(index, 1);
+    }
+  }
+  if (commandMutation || MUTATION_TOOLS.has(name) || added.length || removed.length) state.workspaceTouched = true;
+  guardrails.clearAfterEdit(state.guard);
+  if (messages) injectPathTriggeredSkills(state, ctx, messages);
+  for (const file of added) {
+    try {
+      const absolute = tools.safePath(file, ctx);
+      if (fs.existsSync(absolute)) await diagnoseEdits(state, ctx, state.steps.length || 1, absolute, file);
+    } catch {}
+  }
+  refreshWorkspaceState(state, ctx, messages);
+  return true;
+}
 
 function diagnosticText(diagnostics) {
   return diagnostics
@@ -1753,7 +1833,22 @@ async function runJson(input, ctx = {}) {
       continue;
     }
 
-    const args = tools.normalizeToolArgs(spec.name, decision.args && typeof decision.args === 'object' ? decision.args : {});
+    const checkedArgs = toolCallArgs.validate(spec.name, decisionToolArgs(decision.args), tools);
+    if (!checkedArgs.ok) {
+      const message = toolCallArgs.repairMessage(spec.name, checkedArgs.error);
+      state.observations.push({ step, tool: spec.name, args: checkedArgs.args, result: message, ok: false });
+      state.steps.push({ role: spec.name, status: 'failed', ok: false, summary: cap(checkedArgs.error, 160) });
+      state.lastFailure = { tool: spec.name, args: checkedArgs.args, result: message, step };
+      state.mustAct = true;
+      if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'invalid_arguments', message, tool: spec.name, step });
+      const stuckAfterInvalidArgs = recoverIfStuck(state, ctx, step);
+      if (stuckAfterInvalidArgs.stuck) {
+        if (!stuckAfterInvalidArgs.recovered) return finishBlocked(state, ctx, stuckAfterInvalidArgs.stuck.reason);
+        maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
+      }
+      continue;
+    }
+    const args = checkedArgs.args;
     const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
     if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
       const previous = guardrails.previous(state.guard, spec.name, args);
@@ -1810,22 +1905,7 @@ async function runJson(input, ctx = {}) {
     if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(result);
     state.callResults.set(signature, result);
     const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
-    const wroteViaCommand = ok && spec.name === 'run_command' && args.path && /^File written:/i.test(String(result));
-    if (ok && (spec.name === 'run_script' || (spec.name === 'run_command' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(args.command || ''))))) {
-      state.workspaceTouched = true;
-    }
-    if (ok && spec.name === 'shell_session' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(args.command || ''))) {
-      state.workspaceTouched = true;
-    }
-    if (ok && (spec.name === 'apply_patch' || spec.name === 'multi_edit')) state.workspaceTouched = true;
-    if (ok && (EDIT_TOOLS.has(spec.name) || wroteViaCommand) && args.path) {
-      state.savedFiles.push(String(args.path));
-      refreshWorkspaceState(state, ctx);
-      guardrails.clearAfterEdit(state.guard);
-      let absolute = null;
-      try { absolute = tools.safePath(args.path, ctx); } catch {}
-      await diagnoseEdits(state, ctx, step, absolute, String(args.path));
-    }
+    if (ok) await recordMutation(state, ctx, spec.name, args, result);
     state.steps.push({
       role: spec.name,
       status: ok ? 'done' : 'failed',
@@ -1993,6 +2073,14 @@ function reasoningText(response) {
 function parseToolArguments(raw) {
   const parsed = toolCallArgs.parse(raw);
   return parsed.ok ? parsed.args : {};
+}
+
+function decisionToolArgs(value) {
+  if (typeof value === 'string') {
+    const parsed = toolCallArgs.parse(value);
+    return parsed.ok ? parsed.args : {};
+  }
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
 function nativeContextChars() {
@@ -2422,8 +2510,9 @@ async function runNative(input, ctx = {}) {
     });
 
     const nativeCalls = messages.at(-1).tool_calls;
-    const finishCall = nativeCalls.find((call) => call.function?.name === 'finish');
-    if (finishCall) {
+    const finishCalls = nativeCalls.filter((call) => call.function?.name === 'finish');
+    const finishCall = finishCalls[0];
+    if (finishCall && nativeCalls.length === 1) {
       const args = parseToolArguments(finishCall.function.arguments);
       const message = String(args.message || args.answer || args.summary || '').trim();
       const toolId = finishCall.id || `call-finish-${step}`;
@@ -2471,8 +2560,20 @@ async function runNative(input, ctx = {}) {
       }
       continue;
     }
+    if (finishCalls.length && nativeCalls.length > 1) {
+      for (const call of finishCalls) {
+        const toolId = call.id || `call-finish-${step}`;
+        const message = 'finish must be called alone. The other tool calls in this response are handled separately; inspect their results, then call finish again with the final answer.';
+        messages.push({ role: 'tool', tool_call_id: toolId, name: 'finish', tool_name: 'finish', content: message });
+        state.observations.push({ step, tool: 'finish', args: {}, result: message, ok: false });
+        state.steps.push({ role: 'finish', status: 'blocked', ok: false, summary: message });
+        state.lastFailure = { tool: 'finish', args: {}, result: message, step };
+        state.mustAct = true;
+        if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'invalid_arguments', message, tool: 'finish', step });
+      }
+    }
     const runnableCalls = [];
-    for (const call of nativeCalls) {
+    for (const call of nativeCalls.filter((item) => item.function?.name !== 'finish')) {
       const checked = toolCallArgs.parseAndValidate(call.function.arguments, call.function.name, tools);
       if (checked.ok) {
         runnableCalls.push(call);
@@ -2548,7 +2649,7 @@ async function runNative(input, ctx = {}) {
             const reason = permission.reason || 'Ditolak user.';
             messages.push({ role: 'tool', tool_call_id: item.call.id, name: item.spec.name, tool_name: item.spec.name, content: `rejected: ${reason}` });
             state.steps.push({ role: item.spec.name, status: 'failed', ok: false, summary: reason });
-            state.observations.push({ step, tool: item.spec.name, args: item.args, result: `rejected: ${reason}` });
+            state.observations.push({ step, tool: item.spec.name, args: item.args, result: `rejected: ${reason}`, ok: false });
             continue;
           }
         }
@@ -2574,18 +2675,8 @@ async function runNative(input, ctx = {}) {
         const failure = guardrails.recordResult(state.guard, item.spec.name, item.args, item.ok, item.result);
         const recovery = item.ok ? '' : `\n\n${failureRecoveryHint(item.spec.name, item.result)}`;
         state.steps.push({ role: item.spec.name, status: item.ok ? 'done' : 'failed', ok: item.ok, summary: cap(item.result, 160), durationMs: item.durationMs });
-        if (item.ok && (item.spec.name === 'run_script' || (item.spec.name === 'run_command' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(item.args.command || ''))))) {
-          state.workspaceTouched = true;
-        }
-        if (item.ok && item.spec.name === 'shell_session' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(item.args.command || ''))) {
-          state.workspaceTouched = true;
-        }
-        if (item.ok && EDIT_TOOLS.has(item.spec.name) && item.args.path) {
-          state.savedFiles.push(String(item.args.path));
-        }
-        state.observations.push({ step, tool: item.spec.name, args: item.args, result: `${cap(item.result, 5000)}${recovery}` });
+        state.observations.push({ step, tool: item.spec.name, args: item.args, result: `${cap(item.result, 5000)}${recovery}`, ok: item.ok });
         messages.push({ role: 'tool', tool_call_id: item.call.id, name: item.spec.name, tool_name: item.spec.name, content: `${cap(item.result, 10000)}${recovery}` });
-        if (item.ok && EDIT_TOOLS.has(item.spec.name) && item.args.path) refreshWorkspaceState(state, ctx);
         if (item.ok) {
           state.lastFailure = null;
           if (!NON_PROGRESS_TOOLS.has(item.spec.name)) {
@@ -2601,6 +2692,9 @@ async function runNative(input, ctx = {}) {
           if (failure.hardStop) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: failure.message, tool: item.spec.name, step });
         }
         if (failure.hardStop) hardStop = { reason: failure.message, tool: item.spec.name, args: item.args };
+      }
+      for (const item of executed) {
+        if (item.ok) await recordMutation(state, ctx, item.spec.name, item.args, item.result, messages);
       }
       injectPathTriggeredSkills(state, ctx, messages);
       mergeDiscovered(state, ctx);
@@ -2703,28 +2797,12 @@ async function runNative(input, ctx = {}) {
       if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(result);
       state.callResults.set(signature, result);
       const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
-      const wroteViaCommand = ok && spec.name === 'run_command' && args.path && /^File written:/i.test(String(result));
-      if (ok && (spec.name === 'run_script' || (spec.name === 'run_command' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(args.command || ''))))) {
-        state.workspaceTouched = true;
-      }
-      if (ok && spec.name === 'shell_session' && /(?:>|mkdir|touch|tee|\bcp\b|\bmv\b|install)/.test(String(args.command || ''))) {
-        state.workspaceTouched = true;
-      }
-      if (ok && (spec.name === 'apply_patch' || spec.name === 'multi_edit')) state.workspaceTouched = true;
-      if (ok && (EDIT_TOOLS.has(spec.name) || wroteViaCommand) && args.path) {
-        state.savedFiles.push(String(args.path));
-        injectPathTriggeredSkills(state, ctx, messages);
-        guardrails.clearAfterEdit(state.guard);
-        let absolute = null;
-        try { absolute = tools.safePath(args.path, ctx); } catch {}
-        await diagnoseEdits(state, ctx, step, absolute, String(args.path));
-      }
       const recovery = ok ? '' : `\n\n${failureRecoveryHint(spec.name, result)}`;
       state.steps.push({ role: spec.name, status: ok ? 'done' : 'failed', ok, summary: cap(result, 160), durationMs });
-      state.observations.push({ step, tool: spec.name, args, result: `${cap(result, 5000)}${recovery}` });
-      mergeDiscovered(state, ctx);
+      state.observations.push({ step, tool: spec.name, args, result: `${cap(result, 5000)}${recovery}`, ok });
       messages.push({ role: 'tool', tool_call_id: toolId, name: spec.name, tool_name: spec.name, content: `${cap(result, 10000)}${recovery}` });
-      if (ok && (EDIT_TOOLS.has(spec.name) || wroteViaCommand) && args.path) refreshWorkspaceState(state, ctx, messages);
+      if (ok) await recordMutation(state, ctx, spec.name, args, result, messages);
+      mergeDiscovered(state, ctx);
       if (ok) {
         state.lastFailure = null;
         if (!NON_PROGRESS_TOOLS.has(spec.name)) {
@@ -2854,7 +2932,7 @@ async function runSimpleChat(input, ctx = {}) {
     ].filter(Boolean).join('\n'),
   });
   if (ctx.onEvent) ctx.onEvent({ type: 'start', input: state.input, maxSteps: 1, direct: true });
-  const prompt = `Normal conversation. answer directly without tools, todos, or a project audit.\n\nHISTORY:\n${historyText(state.history)}\n\nUSER:\n${state.input}\n\nANSWER:`;
+  const prompt = `Normal conversation. answer directly without tools, todos, or a project audit.\n\nHISTORY:\n${historyText(scopeHistory(state.history, state.input, state.workingMemory))}\n\nUSER:\n${state.input}\n\nANSWER:`;
   let raw;
   let streamed = false;
   const resetStream = () => {
@@ -2891,9 +2969,10 @@ async function runSimpleChat(input, ctx = {}) {
     return { success: false, error: reason, steps: [], output: null };
   }
   const decision = normalizeDecision(raw);
+  const fallback = String(raw || '').trim();
   const answer = decision.action === 'final'
     ? decision.answer
-    : (String(raw || '').includes('{') ? 'Hello! How can I help?' : String(raw || '').trim());
+    : (fallback.startsWith('{') ? 'Hello! How can I help?' : fallback);
   if (!answer) {
     resetStream();
     return { success: false, error: 'The model produced no answer.', steps: [], output: null };
@@ -2962,13 +3041,14 @@ async function runInner(input, ctx = {}) {
   } catch (err) {
     if (ctx.onEvent) ctx.onEvent({ type: 'context_refs', ok: false, error: redactSecrets(err.message) });
   }
+  const autoContextText = workspaceState.isQuestionRequest(input) ? input : preparedInput;
   let newProjectRequest = false;
-  try { newProjectRequest = require('./workspace_state').isNewProjectRequest(preparedInput); } catch {}
+  try { newProjectRequest = workspaceState.isNewProjectRequest(autoContextText); } catch {}
   if (!contextRefs && !newProjectRequest) {
     try {
-      const auto = await require('./auto_context').discoverAsync(preparedInput, {
+      const auto = await require('./auto_context').discoverAsync(autoContextText, {
         ...ctx,
-        autoContextCompact: Boolean(ctx.fast || isSmallTask(preparedInput, ctx)),
+        autoContextCompact: Boolean(ctx.fast || isSmallTask(autoContextText, ctx)),
       });
       if (auto.changed) {
         ctx = { ...ctx, autoContext: auto.text, autoContextFiles: auto.files };
@@ -2979,17 +3059,17 @@ async function runInner(input, ctx = {}) {
     }
   }
   try {
-    const workspaceState = require('./workspace_state');
     const state = workspaceState.inspect({ workspace: ctx.workspace });
-    const creationMode = workspaceState.creationMode(preparedInput, { ...ctx, workspaceState: state });
-    const reusable = ctx.taskContract && ctx.taskContract.goal === String(preparedInput || '').trim()
+    const creationText = workspaceState.isQuestionRequest(input) ? input : preparedInput;
+    const creationMode = workspaceState.creationMode(creationText, { ...ctx, workspaceState: state });
+    const reusable = ctx.taskContract && ctx.taskContract.goal === String(creationText || '').trim()
       ? ctx.taskContract
       : null;
     const creationTarget = reusable?.target || (creationMode
-      ? workspaceState.creationTarget(preparedInput, { ...ctx, workspaceState: state })
+      ? workspaceState.creationTarget(creationText, { ...ctx, workspaceState: state })
       : null);
     const contract = reusable || taskContract.create({
-      input: preparedInput,
+      input: creationText,
       ctx: { ...ctx, creationMode, creationTarget },
       workspaceState: state,
     });
@@ -3005,11 +3085,14 @@ async function runInner(input, ctx = {}) {
     if (ctx.onEvent) ctx.onEvent({ type: 'workspace_state', ok: false, error: redactSecrets(err.message) });
   }
   try {
+    const previousMemory = ctx.workingMemory || workingMemory.load(ctx.workspace);
+    const scopedMemory = workingMemory.derive(ctx.sessionMessages || ctx.history || [], preparedInput, previousMemory);
     const frame = require('./task_frame').analyze(preparedInput, {
       ...ctx,
-      workingMemory: ctx.workingMemory || workingMemory.load(ctx.workspace),
+      workingMemory: scopedMemory,
+      questionInput: input,
     });
-    ctx = { ...ctx, taskFrame: frame };
+    ctx = { ...ctx, workingMemory: scopedMemory, taskFrame: frame };
     if (ctx.onEvent) ctx.onEvent({ type: 'task_frame', frame });
   } catch (err) {
     if (ctx.onEvent) ctx.onEvent({ type: 'task_frame', ok: false, error: redactSecrets(err.message) });

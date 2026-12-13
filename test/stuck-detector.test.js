@@ -28,6 +28,16 @@ test('stuck detector flags alternating action-observation ping-pong', () => {
   assert.match(stuck.hint, /ping-pong/i);
 });
 
+test('stuck detector recognizes lowercase tool errors', () => {
+  const observations = [
+    { step: 1, tool: 'read_file', args: { path: 'missing.txt' }, result: 'error: File does not exist: missing.txt' },
+    { step: 2, tool: 'run_command', args: { command: 'npm test' }, result: 'error: exit=1' },
+    { step: 3, tool: 'edit_file', args: { path: 'missing.txt' }, result: 'error: old text was not found.' },
+  ];
+  const result = detector.detect(observations);
+  assert.equal(result?.kind, 'action-error');
+});
+
 test('stuck detector does not flag genuine progress', () => {
   const stuck = detector.detect([
     observation('run_command', 'test failed: 1 failing'),

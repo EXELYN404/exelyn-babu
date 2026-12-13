@@ -30,6 +30,14 @@ test('working memory keeps the active artifact and original goal on a follow-up'
   assert.match(workingMemory.render(state), /Do not create a new file/);
 });
 
+test('a new question does not continue an old artifact', () => {
+  const previous = workingMemory.derive(history, 'buat program python kasino mahjong.py');
+  const next = workingMemory.derive(history, 'bisa jelaskan apa itu closure?', previous);
+  assert.equal(next.continuation, false);
+  assert.equal(next.artifacts.length, 0);
+  assert.match(next.goal, /closure/i);
+});
+
 test('working memory does not treat a new build request as a continuation', () => {
   const state = workingMemory.derive(history, 'buat program python kasino baru');
   assert.equal(state.continuation, false);

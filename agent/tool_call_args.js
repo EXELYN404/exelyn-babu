@@ -56,7 +56,7 @@ function parse(raw) {
       try {
         const parsed = JSON.parse(value);
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          lastError = new Error('arguments tool must berupa object JSON.');
+          lastError = new Error('tool arguments must be a JSON object.');
           continue;
         }
         return { ok: true, args: parsed, repaired: value !== candidate };
@@ -77,7 +77,7 @@ function validate(name, args, tools) {
     return normalized[key] === undefined || normalized[key] === null || normalized[key] === '';
   });
   if (missing.length) {
-    return { ok: false, args: normalized, error: `arguments wajib none yet for ${name}: ${missing.join(', ')}.` };
+    return { ok: false, args: normalized, error: `missing required arguments for ${name}: ${missing.join(', ')}.` };
   }
   return { ok: true, args: normalized, error: '' };
 }
