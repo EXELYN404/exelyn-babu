@@ -260,6 +260,12 @@ class App {
     if (!this.term.isTTY) return false;
     this.loadSession();
     this.ensureWorkspaceProject();
+    try {
+      await require('../agent/hooks').sessionStart(
+        { workspace: this.currentWorkspace() },
+        { workspace: this.currentWorkspace(), sessionId: this.session?.id || '' }
+      );
+    } catch {}
     features.hydrateProviderKeys();
     this.refreshStatus();
     this.term.onData((data) => this.handleData(data));
