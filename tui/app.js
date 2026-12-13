@@ -2970,7 +2970,7 @@ class App {
     this.dirty = true;
   }
 
-  quit() {
+  async quit() {
     if (this._quitting) return;
     this._quitting = true;
     try {
@@ -2987,6 +2987,16 @@ class App {
       sessions.flushSessions();
       if (this.session) sessions.saveSession(this.session, { index: false });
       saveHistory(this.editor.history);
+    } catch {}
+    try { require('../agent/shell_session').closeAll(); } catch {}
+    try {
+      await Promise.race([
+        require('../agent/hooks').sessionEnd(
+          { workspace: this.currentWorkspace() },
+          { workspace: this.currentWorkspace(), sessionId: this.session?.id || '' }
+        ),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]);
     } catch {}
     this.term.leave();
     process.exit(0);
