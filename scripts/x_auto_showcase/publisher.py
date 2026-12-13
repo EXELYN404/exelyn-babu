@@ -280,6 +280,8 @@ def main() -> int:
     try:
         if not args.proof:
             captured = capture(feature, output_path=proof_path)
+            if int(captured.get("exit_code", 0)) != 0:
+                raise RuntimeError(f"demo exited with {captured.get('exit_code')}")
         else:
             captured = {"ok": True, "proof": str(proof_path), "reused": True}
         copy = generate_copy(feature)
