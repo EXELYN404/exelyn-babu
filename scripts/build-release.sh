@@ -15,6 +15,8 @@ tar -cf - -C "$ROOT" \
   --exclude='.git' \
   --exclude='.github' \
   --exclude='.openhands' \
+  --exclude='.agents' \
+  --exclude='.tmp_skills' \
   --exclude='.exelyn' \
   --exclude='.exelyn-agent' \
   --exclude='node_modules' \
@@ -31,6 +33,9 @@ tar -cf - -C "$ROOT" \
   --exclude='mcp.json' \
   --exclude='bin' \
   --exclude='test' \
+  --exclude='skills/packs' \
+  --exclude='__pycache__' \
+  --exclude='*.pyc' \
   --exclude='tests' \
   --exclude='android' \
   --exclude='*.apk' \
