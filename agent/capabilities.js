@@ -95,7 +95,9 @@ function profile(name = readProfile()) {
 }
 
 function profiles() {
-  return Object.entries(PROFILES).map(([id, value]) => ({ id, ...value }));
+  return Object.entries(PROFILES)
+    .filter(([id]) => id !== 'trading')
+    .map(([id, value]) => ({ id, ...value }));
 }
 
 const WEB_QUERY = /\b(website|web app|webapp|frontend|front-end|landing page|dashboard|antarmuka|tampilan|tailwind|react|next\.?js|vue|svelte|astro|html|css|scss|komponen|component|responsive|a11y|aksesibilitas|accessibility|anti.slop|hallmark|impeccable)\b/i;

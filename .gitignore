@@ -87,3 +87,10 @@ memory/audit/
 # Python cache
 __pycache__/
 *.pyc
+
+# Engineering skills ecosystem (local install)
+.tmp_skills/
+.agents/skill-catalogs/
+.agents/tools/
+.agents/data/*.db
+.agents/skills_index.json

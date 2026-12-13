@@ -10,8 +10,8 @@ const MEMORY_DIR = process.env.EXELYN_MEMORY_DIR
   : path.join(ROOT, 'memory');
 
 const TARGETS = {
-  memory: { file: path.join(MEMORY_DIR, 'MEMORY.md'), limit: 4000, title: 'MEMORY', hint: 'catatan agent: lingkungan, konvensi project, pitfall, keputusan' },
-  user: { file: path.join(MEMORY_DIR, 'USER.md'), limit: 2000, title: 'USER', hint: 'profil user: nama, peran, preferensi, tujuan' },
+  memory: { file: path.join(MEMORY_DIR, 'MEMORY.md'), limit: 2200, title: 'MEMORY', hint: 'catatan agent: lingkungan, konvensi project, pitfall, keputusan' },
+  user: { file: path.join(MEMORY_DIR, 'USER.md'), limit: 1375, title: 'USER', hint: 'profil user: nama, peran, preferensi, tujuan' },
 };
 
 function target(name) {

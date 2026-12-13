@@ -17,9 +17,9 @@ function settings() {
     enabled: process.env.EXELYN_CURATOR !== '0',
     intervalDays: num('EXELYN_CURATOR_INTERVAL_DAYS', 7),
     idleHours: num('EXELYN_CURATOR_IDLE_HOURS', 2),
-    staleDays: num('EXELYN_CURATOR_STALE_DAYS', 14),
-    archiveDays: num('EXELYN_CURATOR_ARCHIVE_DAYS', 30),
-    consolidate: process.env.EXELYN_CURATOR_CONSOLIDATE === '1',
+    staleDays: num('EXELYN_CURATOR_STALE_DAYS', 30),
+    archiveDays: num('EXELYN_CURATOR_ARCHIVE_DAYS', 90),
+    consolidate: process.env.EXELYN_CURATOR_CONSOLIDATE !== '0',
     max: num('EXELYN_CURATOR_MAX', 20),
   };
 }
@@ -35,7 +35,9 @@ function readState() {
 function writeState(patch) {
   const next = { ...readState(), ...patch };
   fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
-  fs.writeFileSync(STATE_FILE, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  const tmp = `${STATE_FILE}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  fs.renameSync(tmp, STATE_FILE);
   return next;
 }
 
@@ -141,13 +143,18 @@ ${candidates.map((skill) => `## ${skill.slug}\n${String(skill.body || '').slice(
   }).catch((err) => ({ ok: false, error: err.message }));
 }
 
+function touch(now = Date.now()) {
+  writeState({ lastActivityAt: now });
+  return now;
+}
+
 async function run(options = {}) {
   const cfg = settings();
   if (!cfg.enabled) return { ok: true, skipped: true, reason: 'disabled' };
   const now = Number(options.now) || Date.now();
   const state = readState();
   if (!state.lastRunAt) {
-    writeState({ lastRunAt: now, lastStatus: 'seeded' });
+    writeState({ lastRunAt: now, lastActivityAt: now, lastStatus: 'seeded' });
     return { ok: true, skipped: true, reason: 'seeded first run' };
   }
   const sinceLast = (now - Number(state.lastRunAt)) / 86400000;
@@ -238,6 +245,7 @@ module.exports = {
   STATE_FILE,
   settings,
   status,
+  touch,
   run,
   consolidate,
   pin,

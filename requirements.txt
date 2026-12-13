@@ -1,1 +1,0 @@
--r extensions/trading_agent/requirements-mt5.txt

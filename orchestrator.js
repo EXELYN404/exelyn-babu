@@ -69,7 +69,7 @@ async function run(input, ctx = {}) {
       project,
       workspace,
       workingMemory: working,
-      autoSkills: ctx.autoSkills !== false,
+      autoSkills: ctx.autoSkills === true,
       costRoute,
     });
 
@@ -135,7 +135,7 @@ async function run(input, ctx = {}) {
         project,
         workspace,
         workingMemory: result.workingMemory || working,
-        autoSkills: ctx.autoSkills !== false,
+        autoSkills: ctx.autoSkills === true,
         costRoute,
       });
     }
@@ -183,10 +183,9 @@ async function run(input, ctx = {}) {
     }
 
     if (result?.workingMemory) workingMemory.save(result.workingMemory, workspace);
-    if (result?.success && !ctx.isSubagent) {
-      try {
-        require('./agent/background_review').schedule({ input, result, ctx });
-      } catch {}
+    if (!ctx.isSubagent) {
+      try { require('./agent/curator').touch(); } catch {}
+      try { require('./agent/background_review').schedule({ input, result, ctx }); } catch {}
     }
     return result;
   } catch (err) {

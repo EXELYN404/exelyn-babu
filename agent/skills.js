@@ -889,6 +889,15 @@ function manageOne(op = {}, ctx = {}) {
   if (existing && ['patch', 'edit'].includes(action) && ctx.readSkills && !ctx.readSkills.has(existing.slug) && !ctx.forceSkillWrite) {
     return { ok: false, error: `Read-before-write: panggil skill_view(${existing.slug}) sebelum ${action}.` };
   }
+  if (existing && ['patch', 'write_file', 'remove_file'].includes(action) && op.file_path && ctx.readFiles && !ctx.forceSkillWrite) {
+    const relative = String(op.file_path).replace(/\\/g, '/').replace(/^\/+/, '');
+    let target;
+    try { target = safeSupportPath(existing, relative); } catch { target = null; }
+    const key = `${existing.slug}:${relative}`;
+    if (target && fs.existsSync(target) && !ctx.readFiles.has(key)) {
+      return { ok: false, error: `Read-before-write: panggil skill_view(${existing.slug}, file_path="${relative}") sebelum ${action}.` };
+    }
+  }
   if (action === 'create' || action === 'edit') {
     const content = String(op.content || '').trim();
     if (!content) return { ok: false, error: 'content wajib diisi.' };
@@ -947,7 +956,7 @@ function manage(args = {}, ctx = {}) {
   const operations = Array.isArray(args.operations) ? args.operations : [args];
   const snapshots = [];
   const results = [];
-  const scoped = { ...ctx, readSkills: ctx.readSkills || ctx.state?.loadedSkills };
+  const scoped = { ...ctx, readSkills: ctx.readSkills || ctx.state?.loadedSkills, readFiles: ctx.readFiles || ctx.state?.readFiles };
   for (const op of operations) {
     const skill = find(op.name);
     snapshots.push({

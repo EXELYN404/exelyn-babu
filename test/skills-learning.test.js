@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const skills = require('../agent/skills');
+const store = require('../agent/skill_store');
 const tools = require('../agent/modern_tools');
 const { buildSystemPrompt } = require('../agent/system_prompt');
 
@@ -14,7 +15,7 @@ function cleanup(name) {
   if (skill?.file) fs.rmSync(path.dirname(skill.file), { recursive: true, force: true });
 }
 
-test('system prompt carries Hermes-level skills guidance', () => {
+test('system prompt carries class-level skills guidance', () => {
   const prompt = buildSystemPrompt({ role: 'agent' });
   assert.match(prompt, /# Skills/);
   assert.match(prompt, /skill_view\(name\)/);
@@ -24,7 +25,7 @@ test('system prompt carries Hermes-level skills guidance', () => {
 });
 
 test('skill_manage creates, patches, supports files, and deletes', () => {
-  const name = `hermes-manage-${Date.now()}`;
+  const name = `learning-manage-${Date.now()}`;
   try {
     const created = skills.manage({
       action: 'create',
@@ -54,7 +55,7 @@ test('skill_manage creates, patches, supports files, and deletes', () => {
 });
 
 test('skill list is cached but reflects new writes immediately', () => {
-  const name = `hermes-cache-${Date.now()}`;
+  const name = `learning-cache-${Date.now()}`;
   try {
     skills.list();
     skills.manage({
@@ -72,7 +73,7 @@ test('skill list is cached but reflects new writes immediately', () => {
 });
 
 test('skill usage and quality are tracked', () => {
-  const name = `hermes-usage-${Date.now()}`;
+  const name = `learning-usage-${Date.now()}`;
   try {
     assert.equal(skills.manage({ action: 'create', name, content: `---\nname: ${name}\ndescription: Use when tracking usage.\n---\n# Usage\n` }).ok, true);
     skills.recordOutcome(name, 'view');
@@ -90,7 +91,7 @@ test('skill usage and quality are tracked', () => {
 });
 
 test('autoCreate generalizes a workflow and updates pitfalls after a failed attempt', () => {
-  const title = `hermes-auto-${Date.now()}`;
+  const title = `learning-auto-${Date.now()}`;
   const input = `Debug workflow ${title}`;
   const first = skills.autoCreate({
     input,
@@ -128,7 +129,7 @@ test('autoCreate generalizes a workflow and updates pitfalls after a failed atte
 });
 
 test('recommend ranks a skill for a matching task and skill_view marks it loaded', async () => {
-  const name = `hermes-recommend-${Date.now()}`;
+  const name = `learning-recommend-${Date.now()}`;
   try {
     assert.equal(skills.manage({ action: 'create', name, content: `---\nname: ${name}\ndescription: Use when debugging a broken pipeline.\n---\n# Pipeline debugging\n` }).ok, true);
     const ranked = skills.recommend('debug broken pipeline', 5);
@@ -142,8 +143,8 @@ test('recommend ranks a skill for a matching task and skill_view marks it loaded
   }
 });
 
-test('agent loop loads a skill, records success, and auto-creates a skill', async () => {
-  const loadedName = `hermes-loaded-${Date.now()}`;
+test('agent loop loads a skill, records usage, and auto-creates a skill', async () => {
+  const loadedName = `learning-loaded-${Date.now()}`;
   const task = `Integration workflow ${Date.now()}`;
   const events = [];
   try {
@@ -163,7 +164,7 @@ test('agent loop loads a skill, records success, and auto-creates a skill', asyn
     });
     assert.equal(result.success, true, JSON.stringify(result));
     assert.ok(result.skill?.created, JSON.stringify(result.skill));
-    assert.equal(skills.find(loadedName).successes, 1);
+    assert.ok(store.entry(skills.find(loadedName).slug).use_count >= 1);
     assert.ok(events.some((event) => event.type === 'skill_created'));
   } finally {
     cleanup(loadedName);
@@ -173,8 +174,8 @@ test('agent loop loads a skill, records success, and auto-creates a skill', asyn
 });
 
 test('skills support categories, linked files, and batch operations', async () => {
-  const name = `hermes-category-${Date.now()}`;
-  const category = `hermes-cat-${Date.now()}`;
+  const name = `learning-category-${Date.now()}`;
+  const category = `learning-cat-${Date.now()}`;
   try {
     const created = skills.manage({
       operations: [

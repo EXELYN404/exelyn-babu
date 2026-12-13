@@ -1158,11 +1158,7 @@ async function finalAnswer(state, ctx, answer, options = {}) {
     }
   } catch {}
   for (const key of state.loadedSkills || []) {
-    skills.recordOutcome(
-      key,
-      'success',
-      failed.length ? `Task selesai setelah ${failed.length} tool gagal; cek pitfall dan verifikasi sebelum mengulang.` : ''
-    );
+    try { require('./skill_store').bump(key, 'use'); } catch {}
   }
   let createdSkill = null;
   if (ctx.autoSkills && !ctx.isSubagent) {
