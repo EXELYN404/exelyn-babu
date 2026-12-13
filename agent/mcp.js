@@ -10,20 +10,56 @@ const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_CONFIG = path.join(ROOT, 'mcp.json');
 const clients = new Map();
 const healthCache = new Map();
+const EXTRA_SERVERS = new Map();
+let revision = 0;
 
 function configPath() {
   return process.env.EXELYN_MCP_CONFIG || DEFAULT_CONFIG;
 }
 
+function registerServers(owner, servers = {}) {
+  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return false;
+  EXTRA_SERVERS.set(String(owner || 'plugin'), { ...servers });
+  revision += 1;
+  return true;
+}
+
+function closeServer(name) {
+  const client = clients.get(String(name || ''));
+  if (client) {
+    try { client.close(); } catch {}
+    clients.delete(String(name || ''));
+  }
+  healthCache.delete(String(name || ''));
+}
+
+function unregisterServers(owner) {
+  const key = String(owner || 'plugin');
+  const servers = EXTRA_SERVERS.get(key);
+  if (servers) for (const name of Object.keys(servers)) closeServer(name);
+  const removed = EXTRA_SERVERS.delete(key);
+  if (removed) revision += 1;
+  return removed;
+}
+
+function revisionNumber() {
+  return revision;
+}
+
 function loadConfig() {
   const file = configPath();
-  if (!fs.existsSync(file)) return { servers: {}, file, missing: true };
-  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const servers = data.mcpServers || data.servers || data;
-  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) {
-    throw new Error('mcp.json harus berisi objek "mcpServers" atau "servers".');
+  const exists = fs.existsSync(file);
+  let servers = {};
+  if (exists) {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    servers = data.mcpServers || data.servers || data;
+    if (!servers || typeof servers !== 'object' || Array.isArray(servers)) {
+      throw new Error('mcp.json harus berisi objek "mcpServers" atau "servers".');
+    }
   }
-  return { servers, file, missing: false };
+  for (const extra of EXTRA_SERVERS.values()) servers = { ...servers, ...extra };
+  const empty = Object.keys(servers).length === 0;
+  return { servers, file, missing: !exists && empty, revision };
 }
 
 function expandEnv(value) {
@@ -476,6 +512,10 @@ module.exports = {
   DEFAULT_CONFIG,
   configPath,
   loadConfig,
+  registerServers,
+  unregisterServers,
+  closeServer,
+  revisionNumber,
   transportOf,
   listTools,
   callTool,

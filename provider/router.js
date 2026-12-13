@@ -6,6 +6,8 @@ const policy = require('./policy');
 const registry = require('./registry');
 const vault = require('./vault');
 const promptCache = require('./prompt_cache');
+const metrics = require('../agent/metrics');
+const { estimateTokens } = require('../utils/context');
 const { redactSecrets, safeErrorMessage } = require('../utils/redact');
 const { debugEnabled } = require('../utils/debug');
 const timeouts = require('../utils/timeouts');
@@ -232,6 +234,41 @@ function failureSummary(failures) {
     .join(' | ');
 }
 
+function metricNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : 0;
+}
+
+function usageTokens(result, prompt, completion) {
+  const usage = result && typeof result === 'object' ? result.usage : null;
+  const promptTokens = metricNumber(usage?.prompt_tokens ?? usage?.input_tokens) || estimateTokens(prompt);
+  const completionTokens = metricNumber(usage?.completion_tokens ?? usage?.output_tokens) || estimateTokens(completion);
+  return {
+    promptTokens,
+    completionTokens,
+    cacheReadTokens: metricNumber(usage?.prompt_tokens_details?.cached_tokens ?? usage?.cache_read_input_tokens ?? usage?.cached_tokens),
+    cacheWriteTokens: metricNumber(usage?.cache_creation_input_tokens ?? usage?.cache_write_tokens),
+    reasoningTokens: metricNumber(usage?.completion_tokens_details?.reasoning_tokens ?? usage?.reasoning_tokens),
+  };
+}
+
+function recordMetric({ operation, provider, model, role, prompt, result, completion, started, ok = true, error = '', cached = false }) {
+  try {
+    const tokens = usageTokens(result, prompt, completion);
+    metrics.record({
+      operation,
+      provider,
+      model,
+      role,
+      ...tokens,
+      latencyMs: Date.now() - started,
+      ok,
+      cached,
+      error: error ? safeErrorMessage(error) : '',
+    });
+  } catch {}
+}
+
 async function call(prompt, options = {}) {
   const provider = options.provider || currentProvider();
   if (!SUPPORTED.includes(provider)) {
@@ -248,18 +285,24 @@ async function call(prompt, options = {}) {
     let lastError;
 
     for (const model of models) {
+      const started = Date.now();
       const opts = { ...options, model, timeoutMs: timeoutMs || requestTimeout(options), totalTimeoutMs: options.totalTimeoutMs || timeoutMs || requestTimeout(options) };
       const cachePayload = { prompt, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature };
       const cached = promptCache.get('call', providerName, model, cachePayload, opts);
-      if (cached != null) return cached;
+      if (cached != null) {
+        recordMetric({ operation: 'call', provider: providerName, model, role: options.role, prompt, completion: cached, started, cached: true });
+        return cached;
+      }
       if (debugEnabled()) {
         console.log(`[router] Attempt ${attempt}/6 via ${providerName}, model: ${redactSecrets(model)}`);
       }
       try {
         const result = await retryTransient(() => p.call(prompt, opts), opts);
         promptCache.set('call', providerName, model, cachePayload, result, opts);
+        recordMetric({ operation: 'call', provider: providerName, model, role: options.role, prompt, completion: result, started });
         return result;
       } catch (err) {
+        recordMetric({ operation: 'call', provider: providerName, model, role: options.role, prompt, started, ok: false, error: err });
         lastError = err;
         if (!isModelFallbackError(err)) throw err;
         if (debugEnabled()) console.log(`[router] ${providerName}/${model} gagal: ${safeErrorMessage(err).slice(0, 60)}, coba model lain...`);
@@ -346,11 +389,13 @@ async function stream(prompt, options = {}, onToken) {
     quota.record(candidate);
     for (const model of models) {
       if (emitted) break;
+      const started = Date.now();
       const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)), deadlineAt: deadline };
       const cachePayload = { prompt, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature };
       const cached = promptCache.get('stream', candidate, model, cachePayload, opts);
       if (cached != null) {
         emit(cached);
+        recordMetric({ operation: 'stream', provider: candidate, model, role: options.role, prompt, completion: cached, started, cached: true });
         return cached;
       }
       try {
@@ -361,12 +406,15 @@ async function stream(prompt, options = {}, onToken) {
             await new Promise((resolve) => setTimeout(resolve, 20));
           }
           promptCache.set('stream', candidate, model, cachePayload, result, opts);
+          recordMetric({ operation: 'stream', provider: candidate, model, role: options.role, prompt, completion: result, started });
           return result;
         }
         const result = await p.stream(prompt, opts, emit);
         promptCache.set('stream', candidate, model, cachePayload, result, opts);
+        recordMetric({ operation: 'stream', provider: candidate, model, role: options.role, prompt, completion: result, started });
         return result;
       } catch (err) {
+        recordMetric({ operation: 'stream', provider: candidate, model, role: options.role, prompt, started, ok: false, error: err });
         lastError = err;
         if (!isModelFallbackError(err)) break;
         if (debugEnabled()) console.log(`[router] stream ${candidate}/${model} gagal: ${safeErrorMessage(err).slice(0, 60)}, coba model lain...`);
@@ -439,19 +487,26 @@ async function chat(messages, options = {}) {
     let lastError;
     quota.record(candidate);
     for (const model of models) {
+      const started = Date.now();
+      const promptText = JSON.stringify(messages);
       const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)) };
       const cachePayload = { messages, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature, toolChoice: options.toolChoice, tools: options.tools || null };
       const cacheOptions = { ...opts, cacheTools: true };
       const cached = promptCache.get('chat', candidate, model, cachePayload, cacheOptions);
-      if (cached != null) return cached;
+      if (cached != null) {
+        recordMetric({ operation: 'chat', provider: candidate, model, role: options.role, prompt: promptText, result: cached, completion: cached?.content, started, cached: true });
+        return cached;
+      }
       try {
         const result = await withDeadline(
           retryTransient(() => module.chat(messages, opts), opts),
           Math.min(remaining, requestTimeout(options))
         );
         promptCache.set('chat', candidate, model, cachePayload, result, cacheOptions);
+        recordMetric({ operation: 'chat', provider: candidate, model, role: options.role, prompt: promptText, result, completion: result?.content, started });
         return result;
       } catch (err) {
+        recordMetric({ operation: 'chat', provider: candidate, model, role: options.role, prompt: promptText, started, ok: false, error: err });
         lastError = err;
         if (!isModelFallbackError(err)) break;
         if (debugEnabled()) console.log(`[router] chat ${candidate}/${model} gagal: ${safeErrorMessage(err).slice(0, 60)}, coba model lain...`);
@@ -499,6 +554,8 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
     let lastError;
     quota.record(candidate);
     for (const model of models) {
+      const started = Date.now();
+      const promptText = JSON.stringify(messages);
       try {
         const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)), deadlineAt: deadline };
         const cachePayload = { messages, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature, toolChoice: options.toolChoice, tools: options.tools || null };
@@ -508,6 +565,7 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
           if (cached.content && typeof onDelta === 'function') {
             try { onDelta(cached.content); } catch {}
           }
+          recordMetric({ operation: 'chatStream', provider: candidate, model, role: options.role, prompt: promptText, result: cached, completion: cached?.content, started, cached: true });
           return cached;
         }
         let result;
@@ -531,8 +589,10 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
           }
         }
         promptCache.set('chatStream', candidate, model, cachePayload, result, cacheOptions);
+        recordMetric({ operation: 'chatStream', provider: candidate, model, role: options.role, prompt: promptText, result, completion: result?.content, started });
         return result;
       } catch (err) {
+        recordMetric({ operation: 'chatStream', provider: candidate, model, role: options.role, prompt: promptText, started, ok: false, error: err });
         lastError = err;
         if (typeof onReset === 'function') {
           try {

@@ -12,6 +12,8 @@ const DIRS = [
   path.join(os.homedir(), '.exelyn', 'hooks'),
   process.env.EXELYN_HOOKS_DIR ? path.resolve(process.env.EXELYN_HOOKS_DIR) : '',
 ].filter(Boolean);
+const EXTRA_DIRS = new Set();
+const REGISTERED = new Map();
 
 const EVENTS = ['pre_turn', 'post_turn', 'pre_tool_use', 'post_tool_use', 'pre_compact', 'post_compact', 'session_start', 'session_end', 'stop'];
 let cache = null;
@@ -25,18 +27,48 @@ function reset() {
   cacheAt = 0;
 }
 
+function registerDir(dir) {
+  if (!dir) return false;
+  const resolved = path.resolve(String(dir));
+  EXTRA_DIRS.add(resolved);
+  reset();
+  return true;
+}
+
+function unregisterDir(dir) {
+  const removed = EXTRA_DIRS.delete(path.resolve(String(dir)));
+  if (removed) reset();
+  return removed;
+}
+
+function register(hook = {}) {
+  const normalized = normalize(`plugin:${hook.name || 'hook'}`, hook);
+  if (!normalized) return false;
+  REGISTERED.set(normalized.name, normalized);
+  reset();
+  return true;
+}
+
+function unregister(name) {
+  const removed = REGISTERED.delete(String(name || ''));
+  if (removed) reset();
+  return removed;
+}
+
 function enabled() {
   return process.env.EXELYN_HOOKS !== '0';
 }
 
 function fingerprint() {
-  return DIRS.map((dir) => {
+  const dirs = [...DIRS, ...EXTRA_DIRS];
+  const registered = [...REGISTERED.entries()].map(([name, hook]) => `${name}:${hook.events.join(',')}:${hook.command}`).join(';');
+  return `${dirs.map((dir) => {
     try {
       return fs.readdirSync(dir).map((name) => `${name}:${fs.statSync(path.join(dir, name)).mtimeMs}`).sort().join(',');
     } catch {
       return '';
     }
-  }).join('|');
+  }).join('|')}|${registered}`;
 }
 
 function normalize(file, value) {
@@ -65,8 +97,8 @@ function load() {
     cacheAt = now;
     return cache;
   }
-  const hooks = [];
-  for (const dir of DIRS) {
+  const hooks = [...REGISTERED.values()];
+  for (const dir of [...DIRS, ...EXTRA_DIRS]) {
     let files;
     try { files = fs.readdirSync(dir); } catch { continue; }
     for (const file of files) {
@@ -196,8 +228,9 @@ function stop(payload, ctx = {}) {
 }
 
 function status() {
-  return { enabled: enabled(), dirs: DIRS, hooks: load().map((hook) => ({ name: hook.name, events: hook.events, matcher: hook.matcher ? String(hook.matcher) : null, command: Boolean(hook.command) })) };
+  return { enabled: enabled(), dirs: [...DIRS, ...EXTRA_DIRS], hooks: load().map((hook) => ({ name: hook.name, events: hook.events, matcher: hook.matcher ? String(hook.matcher) : null, command: Boolean(hook.command) })) };
 }
 
 module.exports = {
-  reset, EVENTS, DIRS, enabled, load, run, preToolUse, postToolUse, preTurn, postTurn, sessionStart, sessionEnd, preCompact, postCompact, stop, status };
+  reset, EVENTS, DIRS, enabled, load, run, preToolUse, postToolUse, preTurn, postTurn, sessionStart, sessionEnd, preCompact, postCompact, stop, status,
+  registerDir, unregisterDir, register, unregister };

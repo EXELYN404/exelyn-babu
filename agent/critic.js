@@ -11,7 +11,7 @@ function settings(ctx = {}) {
   return {
     enabled: ctx.critic !== false && process.env.EXELYN_CRITIC !== '0',
     threshold: Math.min(1, Math.max(0.1, Number(process.env.EXELYN_CRITIC_THRESHOLD) || 0.72)),
-    maxIterations: num('EXELYN_CRITIC_ITERATIONS', 1),
+    maxIterations: num('EXELYN_CRITIC_ITERATIONS', 3),
     timeoutMs: num('EXELYN_CRITIC_TIMEOUT_MS', 8000),
   };
 }
