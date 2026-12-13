@@ -10,12 +10,16 @@ const IGNORED = new Set([
 
 const QUESTION_START = /^(?:apa|apakah|bagaimana|gimana|kenapa|mengapa|siapa|mana|kapan|berapa|jelaskan|ceritakan|what|how|why|who|when|where|which|explain|tell me)\b/i;
 const QUESTION_ANY = /\b(?:apa|apakah|siapa|mana|kapan|kenapa|mengapa|bagaimana|gimana|berapa)\b[^.?!]*\?\s*$/i;
+const QUESTION_EMBEDDED = /^(?:kita|kami|saya|aku|we|i)\b[^.!?]*\b(?:apa|apakah|siapa|mana|kapan|kenapa|mengapa|bagaimana|gimana|berapa)\b/i;
+const QUESTION_TAIL = /\b(?:apa|apakah|siapa|mana|kapan|kenapa|mengapa|bagaimana|gimana|berapa)\b\s*\??$/i;
+const QUESTION_POLITE = /^(?:bisa|bisakah|dapat|boleh|tolong|mohon)\b[^?]*\b(?:jelaskan|jelasin|terangkan|uraikan|explain|describe|tell me|contoh|contohnya|arti|maksud|perbedaan|bedanya)\b[^?]*\??/i;
 const IMPERATIVE = /^(?:buat|buatkan|bikin|bikinin|bangun|membangun|scaffold|inisialisasi|init|generate|create|develop|build|start|tulis|tuliskan|perbaiki|fix|ubah|tambahkan|hapus|jalankan|run|write|add|remove|refactor|migrate)\b/i;
 
 function isQuestionRequest(input) {
   const text = String(input || '').trim();
-  if (!text || IMPERATIVE.test(text)) return false;
-  return QUESTION_START.test(text) || QUESTION_ANY.test(text);
+  if (!text) return false;
+  if (QUESTION_START.test(text) || QUESTION_ANY.test(text) || QUESTION_EMBEDDED.test(text) || QUESTION_TAIL.test(text) || QUESTION_POLITE.test(text)) return true;
+  return false;
 }
 
 const PROJECT_MARKERS = [

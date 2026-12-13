@@ -380,6 +380,152 @@ test('a command timeout blocks the hanging call without ending the turn', () => 
   assert.equal(Boolean(guardrails.checkRepeat(guard, 'run_command', args).blocked), false);
 });
 
+test('native loop runs real tools before finish when both arrive in one response', async () => {
+  const provider = require('../provider/router');
+  const original = {
+    chat: provider.chat,
+    currentProvider: provider.currentProvider,
+  };
+  const workspace = tempWorkspace();
+  let calls = 0;
+  provider.currentProvider = () => 'nvidia';
+  provider.chat = async () => {
+    calls += 1;
+    if (calls === 1) {
+      return {
+        content: null,
+        tool_calls: [
+          { id: 'w1', type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ path: 'a.txt', content: 'hello' }) } },
+          { id: 'f1', type: 'function', function: { name: 'finish', arguments: JSON.stringify({ message: 'Selesai, a.txt dibuat.' }) } },
+        ],
+      };
+    }
+    return { content: 'Selesai, a.txt dibuat.', tool_calls: [] };
+  };
+  try {
+    const result = await loop.runNative('buat a.txt', {
+      workspace,
+      maxSteps: 3,
+      autoApprove: true,
+      judge: false,
+      codingGate: false,
+      webGate: false,
+      lsp: false,
+      autoSkills: false,
+    });
+    assert.equal(result.success, true);
+    assert.equal(fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8'), 'hello');
+  } finally {
+    provider.chat = original.chat;
+    provider.currentProvider = original.currentProvider;
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('a project question is answered without forcing a build action', async () => {
+  const events = [];
+  let calls = 0;
+  const result = await loop.run('kita sedang membangun project apa?', {
+    workspace: process.cwd(),
+    maxSteps: 2,
+    judge: false,
+    autoSkills: false,
+    lsp: false,
+    onEvent: (event) => events.push(event.type),
+    callModel: async () => {
+      calls += 1;
+      return JSON.stringify({ action: 'final', answer: 'Kita sedang membangun Exelyn Agent, asisten coding berbasis terminal.' });
+    },
+  });
+  assert.equal(result.success, true);
+  assert.equal(calls, 1);
+  assert.ok(!events.includes('tool_start'));
+});
+
+test('a new question after a coding task does not inherit the old task', async () => {
+  const events = [];
+  const result = await loop.run('gimana cara pakai git?', {
+    workspace: process.cwd(),
+    history: [
+      { role: 'user', content: 'perbaiki bug hitung.py' },
+      { role: 'assistant', content: 'Bug sudah diperbaiki.' },
+    ],
+    maxSteps: 2,
+    judge: false,
+    autoSkills: false,
+    lsp: false,
+    onEvent: (event) => events.push(event.type),
+    callModel: async () => JSON.stringify({ action: 'final', answer: 'Jalankan git status, lalu git add dan git commit.' }),
+  });
+  assert.equal(result.success, true);
+  assert.ok(!events.includes('tool_start'));
+});
+
+test('a polite question does not inherit the old coding task either', async () => {
+  const events = [];
+  const result = await loop.run('bisa jelaskan apa itu closure?', {
+    workspace: process.cwd(),
+    history: [{ role: 'user', content: 'perbaiki bug hitung.py' }],
+    maxSteps: 2,
+    judge: false,
+    autoSkills: false,
+    lsp: false,
+    onEvent: (event) => events.push(event.type),
+    callModel: async () => JSON.stringify({ action: 'final', answer: 'Closure adalah fungsi yang mengingat scope tempat ia dibuat.' }),
+  });
+  assert.equal(result.success, true);
+  assert.ok(!events.includes('tool_start'));
+});
+
+test('json protocol accepts tool arguments encoded as a JSON string', async () => {
+  const workspace = tempWorkspace();
+  const result = await loop.run('buat hasil.txt', {
+    workspace,
+    maxSteps: 3,
+    autoApprove: true,
+    judge: false,
+    actionGate: false,
+    failureGate: false,
+    evidenceGate: false,
+    todoGate: false,
+    callModel: fakeModel([
+      JSON.stringify({ action: 'write_file', args: JSON.stringify({ path: 'hasil.txt', content: 'ok' }) }),
+      '{"action":"final","answer":"File hasil.txt dibuat."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(fs.readFileSync(path.join(workspace, 'hasil.txt'), 'utf8'), 'ok');
+  fs.rmSync(workspace, { recursive: true, force: true });
+});
+
+test('apply_patch refreshes the mutation list so a later read is not stale', async () => {
+  const workspace = tempWorkspace();
+  fs.writeFileSync(path.join(workspace, 'a.txt'), 'old\n');
+  const patch = '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n';
+  const result = await loop.run('baca a.txt lalu patch', {
+    workspace,
+    maxSteps: 6,
+    autoApprove: true,
+    judge: false,
+    actionGate: false,
+    failureGate: false,
+    evidenceGate: false,
+    todoGate: false,
+    tools: ['read_file', 'apply_patch', 'write_file', 'run_command', 'finish'],
+    callModel: fakeModel([
+      '{"action":"read_file","args":{"path":"a.txt"}}',
+      JSON.stringify({ action: 'apply_patch', args: { patch } }),
+      '{"action":"read_file","args":{"path":"a.txt"}}',
+      '{"action":"final","answer":"File a.txt sudah diperbarui."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  const reads = result.observations.filter((item) => item.tool === 'read_file');
+  assert.equal(reads.length, 2);
+  assert.match(String(reads[1].result), /new/);
+  fs.rmSync(workspace, { recursive: true, force: true });
+});
+
 test('native loop executes independent read tool calls in parallel', async () => {
   const provider = require('../provider/router');
   const originalChat = provider.chat;
@@ -680,6 +826,36 @@ test('simple chat streams its answer without duplicating the final text', async 
   } finally {
     provider.supportsNativeTools = original.supportsNativeTools;
     provider.chatStream = original.chatStream;
+  }
+});
+
+test('simple chat does not replay an unrelated earlier topic', async () => {
+  const provider = require('../provider/router');
+  const original = {
+    supportsNativeTools: provider.supportsNativeTools,
+    chat: provider.chat,
+  };
+  let prompt = '';
+  provider.supportsNativeTools = () => true;
+  provider.chat = async (messages) => {
+    prompt = messages.map((message) => String(message.content || '')).join('\n');
+    return { content: 'Halo! Ada yang bisa saya bantu?', tool_calls: [] };
+  };
+  try {
+    const result = await loop.runSimpleChat('halo', {
+      judge: false,
+      autoSkills: false,
+      history: [
+        { role: 'user', content: 'anda tahu hermes agent dan open code?' },
+        { role: 'assistant', content: 'Ya, saya tahu Hermes Agent.' },
+      ],
+    });
+    assert.equal(result.success, true);
+    assert.match(prompt, /halo/i);
+    assert.doesNotMatch(prompt, /hermes/i);
+  } finally {
+    provider.supportsNativeTools = original.supportsNativeTools;
+    provider.chat = original.chat;
   }
 });
 

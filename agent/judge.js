@@ -18,7 +18,7 @@ function hasMutation(state = {}) {
 
 function hasPassingVerification(state = {}) {
   const latest = [...(state.observations || [])].reverse().find((item) => item.tool === 'verify');
-  return Boolean(latest && /^Verifikasi lulus/i.test(String(latest.result || '')));
+  return Boolean(latest && /^(?:Verification passed|Verifikasi lulus)/i.test(String(latest.result || '')));
 }
 
 function shouldEvaluate(state, ctx = {}) {

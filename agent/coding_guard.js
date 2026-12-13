@@ -7,12 +7,14 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const workspaceState = require('./workspace_state');
 
-const EDIT_TOOLS = new Set(['write_file', 'edit_file', 'append_file', 'prepend_file', 'write_json', 'replace_in_files']);
+const EDIT_TOOLS = new Set(['write_file', 'edit_file', 'insert_file', 'append_file', 'prepend_file', 'write_json', 'replace_in_files', 'apply_patch', 'multi_edit', 'delete_file', 'move_file', 'copy_file', 'undo_edit']);
 const CODE_FILE = /\.(?:py|pyw|js|mjs|cjs|jsx|ts|tsx|sh|bash|zsh|json|go|rs|java|kt|kts|rb|php|c|h|cpp|hpp|cs|swift|sql)$/i;
 const CODE_HINT = /(?:\b(?:kode|code|script|skrip|program|source|repo|project|proyek|aplikasi|app|module|modul|fungsi|function|class|kelas|api|traceback|syntax|compile|lint|typecheck|refactor|implement|migrate|deploy)\b|\.(?:py|js|mjs|cjs|ts|tsx|jsx|sh|go|rs|java|rb|php|c|cpp|cs|swift)\b)/i;
 const MUTATION = /\b(?:buat|buatkan|bikin|tulis|tuliskan|perbaiki|fix|ubah|ganti|tambah|hapus|refactor|implement|selesaikan|debug|jalankan|run|build|test|uji|install|pasang|migrate|deploy|patch|lanjut|lanjutkan|teruskan)\b/i;
 const VERIFY_WORDS = /\b(?:test|uji|lint|typecheck|build|verifikasi|verify|pastikan|bersih|error|bug|fix|perbaiki|jalankan|run)\b/i;
+const CHANGE_WORDS = /\b(?:buat|buatkan|bikin|tulis|tuliskan|perbaiki|fix|ubah|ganti|tambah|hapus|refactor|implement|patch|migrate|debug|selesaikan)\b/i;
 
 function workspaceOf(ctx = {}) {
   return path.resolve(ctx.workspace || process.cwd());
@@ -58,13 +60,19 @@ function hasVerificationAfterEdit(state = {}) {
 function isCodingMutation(request, state = {}, ctx = {}) {
   if (ctx.codingGate === false || ctx.planOnly) return false;
   if (changedCodeFiles(state).length) return true;
+  if (state.taskFrame?.question || workspaceState.isQuestionRequest(request || state.input)) return false;
+  const continuation = !state.workingMemory || state.workingMemory.continuation === true;
+  const history = continuation
+    ? (state.history || []).slice(-6).filter((item) => item && item.role === 'user').map((item) => item.content)
+    : [];
   const text = [
     request,
     state.input,
     state.workingMemory && state.workingMemory.goal,
-    ...(state.history || []).slice(-6).filter((item) => item && item.role === 'user').map((item) => item.content),
+    ...history,
   ].filter(Boolean).join('\n');
   if (!text || !MUTATION.test(text) || !CODE_HINT.test(text)) return false;
+  if (!CHANGE_WORDS.test(text) && /\b(?:jalankan|run|build|test|uji|install|pasang|deploy|execute)\b/i.test(text)) return false;
   return true;
 }
 
@@ -273,7 +281,8 @@ function codingGatePrecheck(state, ctx, request) {
   if (ctx.planOnly || ctx.codingGate === false) return { done: true, result: { ok: true } };
   if (!isCodingMutation(request, state, ctx)) return { done: true, result: { ok: true } };
   const files = changedCodeFiles(state);
-  if (!files.length) {
+  const editStep = lastEditStep(state);
+  if (!files.length && editStep < 0) {
     return {
       done: true,
       result: {
@@ -287,7 +296,7 @@ function codingGatePrecheck(state, ctx, request) {
       },
     };
   }
-  if (lastEditStep(state) < 0) {
+  if (editStep < 0) {
     return {
       done: true,
       result: {
@@ -304,7 +313,7 @@ function codingGatePrecheck(state, ctx, request) {
         ok: false,
         kind: 'coding',
         message: [
-          `CODE WAS EDITED (${files.join(', ')}) BUT NOT VERIFIED.`,
+          `CODE WAS EDITED (${files.join(', ') || 'file removed'}) BUT NOT VERIFIED.`,
           'Run verification now: syntax check, test, or run the changed script. Do not answer final before the verification command succeeds.',
           'If verification fails, read the traceback, fix the file, then rerun.',
         ].join('\n'),

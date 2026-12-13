@@ -1,6 +1,7 @@
 'use strict';
 
 const web = require('./web_quality');
+const workspaceState = require('./workspace_state');
 
 const CODING = /\b(?:kode|code|implement|implementasi|fitur|feature|bug|error|refactor|test|tes|repo|project|proyek|file|fungsi|function|class|api|database|migrasi|migrate|build|compile|deploy)\b/i;
 const RESEARCH = /\b(?:riset|research|cari|cari tahu|bandingkan|compare|analisis|analysis|sumber|source|berita|news|paper|jurnal)\b/i;
@@ -43,12 +44,15 @@ function constraintsFor(input, ctx = {}) {
     out.push('Anti-slop: no default purple/blue gradients, emoji icons, placeholders, fake metrics, or card-in-card.');
   }
   if (/\b(?:jangan|tanpa|without|no)\b/i.test(text)) out.push('Honor explicit user prohibitions; do not add features the user did not request.');
-  if (ctx.workingMemory?.goal) out.push(`Continue the artifact: ${String(ctx.workingMemory.goal).slice(0, 220)}`);
+  if (ctx.workingMemory?.goal && ctx.workingMemory.continuation) out.push(`Continue the artifact: ${String(ctx.workingMemory.goal).slice(0, 220)}`);
   return out;
 }
 
 function acceptanceFor(input, ctx = {}) {
   const text = String(input || '');
+  if (workspaceState.isQuestionRequest(ctx.questionInput || text)) {
+    return ['The answer is direct, evidence-based, and does not invent tool results.', 'No files are changed unless the user explicitly asks for a change.'];
+  }
   if (ctx.creationMode) {
     const creation = [
       'The new project structure is created at the requested target, not in an unrelated folder.',
@@ -92,7 +96,8 @@ function analyze(input, ctx = {}) {
   const webTask = web.isWebTask(text);
   const build = web.isWebBuildTask(text);
   const surface = webTask ? surfaceFor(text) : null;
-  const kind = webTask ? (build ? 'web-build' : 'web-question') : CODING.test(text) ? 'coding' : RESEARCH.test(text) ? 'research' : SIMPLE.test(text) ? 'chat' : 'general';
+  const questionOnly = web.isQuestionOnly(text) || workspaceState.isQuestionRequest(ctx.questionInput || text);
+  const kind = questionOnly ? (webTask ? 'web-question' : 'question') : webTask ? 'web-build' : CODING.test(text) ? 'coding' : RESEARCH.test(text) ? 'research' : SIMPLE.test(text) ? 'chat' : 'general';
   const stack = webTask ? web.detectStack(ctx.workspace || process.cwd()) : null;
   return {
     kind,
@@ -105,7 +110,7 @@ function analyze(input, ctx = {}) {
     complexity: complexityFor(text),
     constraints: constraintsFor(text, ctx),
     acceptance: acceptanceFor(text, ctx),
-    question: web.isQuestionOnly(text),
+    question: questionOnly,
   };
 }
 

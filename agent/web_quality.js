@@ -541,6 +541,7 @@ function latestEvidence(state, tools) {
 
 function gate(state, ctx = {}) {
   if (ctx.planOnly || ctx.webGate === false) return { ok: true };
+  if (state?.taskFrame?.question || ctx.taskFrame?.question) return { ok: true };
   if (!isWebBuildTask(state?.input || ctx.input || '')) return { ok: true };
   const audit = state?.webAudit;
   const verify = state?.webVerify;

@@ -60,6 +60,60 @@ test('an edited code file needs verification before final', () => {
   }
 });
 
+test('running or testing a script does not require a code edit', () => {
+  const state = { input: 'jalankan script python', history: [], savedFiles: [], steps: [], workingMemory: { continuation: false } };
+  assert.equal(coding.isCodingMutation('jalankan script python', state), false);
+  assert.equal(coding.isCodingMutation('buat script python', state), true);
+});
+
+test('a question turn ignores coding history from a different task', () => {
+  const state = {
+    input: 'apa itu closure?',
+    history: [{ role: 'user', content: 'perbaiki bug hitung.py' }],
+    workingMemory: { goal: 'apa itu closure?', continuation: false },
+    savedFiles: [],
+    steps: [],
+    observations: [],
+  };
+  assert.equal(coding.isCodingMutation(state.input, state, {}), false);
+});
+
+test('apply_patch counts as an edit and needs verification', () => {
+  const workspace = tempWorkspace();
+  try {
+    fs.writeFileSync(path.join(workspace, 'app.js'), 'console.log(1)\n');
+    const state = {
+      input: 'patch app.js',
+      history: [],
+      savedFiles: ['app.js'],
+      steps: [{ role: 'apply_patch', status: 'done' }],
+      observations: [],
+    };
+    const blocked = coding.codingGate(state, { workspace }, state.input);
+    assert.equal(blocked.ok, false);
+    assert.match(blocked.message, /NOT VERIFIED/);
+    state.steps.push({ role: 'run_command', status: 'done' });
+    assert.equal(coding.codingGate(state, { workspace }, state.input).ok, true);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('a deleted code file still needs verification', () => {
+  const state = {
+    input: 'hapus file.py',
+    history: [],
+    savedFiles: [],
+    steps: [{ role: 'delete_file', status: 'done' }],
+    observations: [],
+  };
+  const blocked = coding.codingGate(state, { workspace: process.cwd() }, state.input);
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.message, /NOT VERIFIED/);
+  state.steps.push({ role: 'run_command', status: 'done' });
+  assert.equal(coding.codingGate(state, { workspace: process.cwd() }, state.input).ok, true);
+});
+
 test('a write performed through run_command counts as an edit and can be verified', () => {
   const workspace = tempWorkspace();
   try {

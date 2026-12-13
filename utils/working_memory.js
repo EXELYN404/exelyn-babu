@@ -29,12 +29,20 @@ const EVIDENCE_TOOLS = new Set(['web_audit', 'web_verify', 'security_scan', 'run
 const CONTINUATION = /^(bisa|bisakah|dapat|boleh|tolong|mohon|ubah|ubahkan|ganti|gantikan|tambah|tambahkan|kurangi|hapus|hapuskan|jadikan|lanjut|lanjutkan|terus|teruskan|sekarang|tadi|yang tadi|itu|ini|file|program|game|aplikasi|kode|script|versi|animasi|interaktif|tampilan|ui)\b/i;
 const CONTINUATION_BUAT = /^buat(?:kan)?\b.*\b(jadi|menjadi|versi|animasi|interaktif|3d|ulang|lagi|tambahan|modifikasi)\b/i;
 const QUESTION = /^(apa|apakah|bagaimana|gimana|kenapa|mengapa|jelaskan|ceritakan|what|how|why|explain|tell me)\b/i;
+const QUESTION_WORD = /\b(?:apa|apakah|bagaimana|gimana|kenapa|mengapa|siapa|mana|kapan|berapa|what|how|why|who|when|where|which)\b/i;
+const QUESTION_REFERENCE = /\b(?:tadi|sebelumnya|di atas|tersebut|file|kode|program|aplikasi|project|proyek|hasil|hasilnya)\b/i;
+const QUESTION_NEW_TOPIC = /\b(?:cara|contoh|langkah|tutorial|bedanya|perbedaan|pengertian|definisi|how to)\b/i;
 const NEW_PROJECT = /\b(?:buat|buatkan|bikin|bikinin|scaffold|inisialisasi|init|generate|create)\s+(?:(?:a|an|the|sebuah|satu|new|baru|fresh)\s+)*(?:project|proyek|aplikasi|app|website|web app|game|sistem|platform|tool|bot|api|library|package)\b/i;
 const ARTIFACT = /(?:^|[\s`"'(])([\w./-]+\.(?:py|js|mjs|cjs|ts|tsx|jsx|html|css|json|md|sh|go|rs|java|c|h|cpp|rb|php|lua|sql|yml|yaml|toml|txt))(?=$|[\s`"')])/gi;
 
 function isContinuation(text) {
   const value = String(text || '').trim();
   return Boolean(value && (CONTINUATION.test(value) || CONTINUATION_BUAT.test(value)));
+}
+
+function isQuestionOnly(text) {
+  const value = String(text || '').trim();
+  return Boolean(value && QUESTION_WORD.test(value) && (!QUESTION_REFERENCE.test(value) || QUESTION_NEW_TOPIC.test(value)));
 }
 
 function isNewProjectRequest(text) {
@@ -172,7 +180,8 @@ function derive(messages = [], currentInput = '', previous = null) {
     : create();
   const all = (Array.isArray(messages) ? messages : []).filter(Boolean).slice(-MAX_MESSAGES);
   const current = clean(currentInput, 700);
-  const continuationHint = Boolean(current && !isNewProjectRequest(current) && isContinuation(current));
+  const questionOnly = isQuestionOnly(current);
+  const continuationHint = Boolean(current && !isNewProjectRequest(current) && isContinuation(current) && !questionOnly);
   const artifacts = new Map((continuationHint ? (state.artifacts || []) : []).map((item) => [item.path, item]));
   const requests = continuationHint && Array.isArray(state.requests) ? [...state.requests] : [];
   const commands = continuationHint && Array.isArray(state.commands) ? [...state.commands] : [];
@@ -206,7 +215,7 @@ function derive(messages = [], currentInput = '', previous = null) {
   const latest = current || requests.at(-1) || '';
   if (latest) uniquePush(requests, latest, MAX_REQUESTS);
   const newProject = isNewProjectRequest(latest);
-  const continuation = !newProject && isContinuation(latest);
+  const continuation = !newProject && isContinuation(latest) && !isQuestionOnly(latest);
   let goal = latest;
   if (continuation) {
     goal = [...requests].reverse().find((item) => item !== latest && !isContinuation(item) && !QUESTION.test(item))
@@ -376,6 +385,7 @@ module.exports = {
   hydrate,
   save,
   isContinuation,
+  isQuestionOnly,
   isNewProjectRequest,
   scopeHistory,
 };

@@ -84,6 +84,20 @@ test('task frame carries surface, constraints, and acceptance criteria', () => {
   assert.match(frame.render(result), /TASK FRAME/);
 });
 
+test('task frame treats a general question as a question, not a coding task', () => {
+  const task = frame.analyze('kita sedang membangun project apa?');
+  assert.equal(task.question, true);
+  assert.equal(task.kind, 'question');
+  assert.match(task.acceptance[0], /answer/i);
+});
+
+test('task frame does not continue an old goal for a new task', () => {
+  const task = frame.analyze('buat project baru aplikasi catatan', {
+    workingMemory: { goal: 'kasino mahjong.py', continuation: false },
+  });
+  assert.ok(!task.constraints.some((item) => /kasino mahjong/.test(item)));
+});
+
 test('task frame persists into working memory', () => {
   const result = frame.analyze('buat landing page SaaS');
   const state = workingMemory.applyTaskFrame(workingMemory.derive([], 'buat landing page SaaS', null), result);
