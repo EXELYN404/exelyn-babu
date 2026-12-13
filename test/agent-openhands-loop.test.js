@@ -9,6 +9,7 @@ const path = require('path');
 const loop = require('../agent/modern_loop');
 const provider = require('../provider/router');
 const commandJobs = require('../agent/command_jobs');
+const stuckDetector = require('../agent/stuck_detector');
 const timeouts = require('../utils/timeouts');
 
 function tempWorkspace() {
@@ -380,4 +381,36 @@ test('json loop repairs a failed verification instead of accepting the first fin
   } finally {
     fs.rmSync(workspace, { recursive: true, force: true });
   }
+});
+
+test('stuck detector recognizes a repeated context-window failure', () => {
+  const observations = Array.from({ length: 3 }, (_, index) => ({
+    step: index + 1,
+    tool: 'run_command',
+    args: { command: 'npm test' },
+    result: 'Error: context window exceeded; reduce the length of the prompt',
+  }));
+  const result = stuckDetector.detect(observations);
+  assert.equal(result?.kind, 'context');
+  assert.match(result.hint, /Condense|prune/i);
+});
+
+test('json loop keeps extending past the old 120-step ceiling', async () => {
+  let calls = 0;
+  const result = await loop.run('buat file hitung.py', {
+    fast: true,
+    autoSkills: false,
+    lsp: false,
+    codingGate: false,
+    workspace: process.cwd(),
+    callModel: async () => {
+      calls += 1;
+      if (calls <= 130) return JSON.stringify({ action: 'time', args: { tick: calls } });
+      return JSON.stringify({ action: 'final', answer: 'Selesai setelah 130 langkah.' });
+    },
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.blocked, undefined);
+  assert.equal(calls, 131);
+  assert.match(result.output, /130 langkah/);
 });

@@ -126,6 +126,30 @@ test('failed turns still reach the review cadence', async () => {
   }
 });
 
+test('review applies a durable memory lesson instead of only reporting it', async () => {
+  resetState();
+  const restore = setEnv({ EXELYN_MEMORY_NUDGE_INTERVAL: 1, EXELYN_SKILL_NUDGE_INTERVAL: 0, EXELYN_REVIEW_NATIVE: 0 });
+  const original = provider.call;
+  provider.call = async () => JSON.stringify({
+    memory: [{ action: 'add', target: 'memory', content: 'Use node --check before running a generated script.' }],
+    skills: [],
+    notes: '',
+  });
+  try {
+    const result = await review.reviewTurn({
+      input: 'fix the generated script',
+      result: { success: true, output: 'done', observations: [] },
+      ctx: {},
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const saved = fs.readFileSync(path.join(process.env.EXELYN_MEMORY_DIR, 'MEMORY.md'), 'utf8');
+    assert.match(saved, /node --check/);
+  } finally {
+    provider.call = original;
+    restore();
+  }
+});
+
 test('skill_manage resets the skill nudge counter', () => {
   resetState();
   review.readState();

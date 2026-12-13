@@ -13,7 +13,7 @@ const DIRS = [
   process.env.EXELYN_HOOKS_DIR ? path.resolve(process.env.EXELYN_HOOKS_DIR) : '',
 ].filter(Boolean);
 
-const EVENTS = ['pre_turn', 'post_turn', 'pre_tool_use', 'post_tool_use', 'pre_compact', 'post_compact', 'session_start', 'session_end'];
+const EVENTS = ['pre_turn', 'post_turn', 'pre_tool_use', 'post_tool_use', 'pre_compact', 'post_compact', 'session_start', 'session_end', 'stop'];
 let cache = null;
 let cacheKey = '';
 let cacheAt = 0;
@@ -183,9 +183,13 @@ function postCompact(payload, ctx = {}) {
   run('post_compact', { ...payload, cwd: ctx.workspace || process.cwd(), sessionId: ctx.sessionId || '' }).catch(() => {});
 }
 
+function stop(payload, ctx = {}) {
+  return run('stop', { ...payload, cwd: ctx.workspace || process.cwd(), sessionId: ctx.sessionId || '' });
+}
+
 function status() {
   return { enabled: enabled(), dirs: DIRS, hooks: load().map((hook) => ({ name: hook.name, events: hook.events, matcher: hook.matcher ? String(hook.matcher) : null, command: Boolean(hook.command) })) };
 }
 
 module.exports = {
-  reset, EVENTS, DIRS, enabled, load, run, preToolUse, postToolUse, preTurn, postTurn, preCompact, postCompact, status };
+  reset, EVENTS, DIRS, enabled, load, run, preToolUse, postToolUse, preTurn, postTurn, preCompact, postCompact, stop, status };
