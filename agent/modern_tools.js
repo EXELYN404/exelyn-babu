@@ -254,9 +254,10 @@ async function insertFile(args, ctx) {
   assertCreationTarget(file, ctx);
   if (!fs.existsSync(file)) throw new Error(`File does not exist: ${args.path}. Use write_file to create a new file.`);
   const before = fs.readFileSync(file, 'utf8');
-  const line = Math.max(0, Math.min(before.split('\n').length, Number(args.line) || 0));
-  const block = String(args.content == null ? '' : args.content).replace(/\n$/, '');
   const lines = before.split('\n');
+  const lineCount = lines.length - (before.endsWith('\n') ? 1 : 0);
+  const line = Math.max(0, Math.min(lineCount, Number(args.line) || 0));
+  const block = String(args.content == null ? '' : args.content).replace(/\n$/, '');
   lines.splice(line, 0, ...block.split('\n'));
   const after = lines.join('\n');
   const review = await reviewMutation(file, before, after, `insert ${rel(file, ctx)}`, ctx);
@@ -276,6 +277,7 @@ async function multiEdit(args, ctx) {
   if (!edits.length) throw new Error('edits must be a non-empty array.');
   const states = new Map();
   for (const [index, edit] of edits.entries()) {
+    if (!edit || typeof edit !== 'object') throw new Error(`Edit ${index + 1} must be an object.`);
     const file = safePath(edit.path || edit.file, ctx);
     assertSkillWritable(file);
     assertCreationTarget(file, ctx);
