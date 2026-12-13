@@ -93,3 +93,69 @@ test('new project request clears old artifacts and keeps verbatim user requests'
   assert.match(rendered, /Recent user requests/);
   assert.match(rendered, /buat project baru bernama Notes App/);
 });
+
+test('a new task drops old questions and answers from working memory', () => {
+  const mixed = [
+    { role: 'user', content: 'kamu tahu hermes agent tidak?' },
+    { role: 'assistant', content: 'Ya, saya tahu Hermes Agent dan fitur-fiturnya.' },
+    { role: 'user', content: 'buatkan aplikasi fullstack manajemen proyek dengan auth dan dashboard' },
+  ];
+  const current = 'buatkan aplikasi fullstack manajemen proyek dengan auth dan dashboard';
+  const state = workingMemory.derive(mixed, current);
+  const rendered = workingMemory.render(state);
+
+  assert.equal(state.continuation, false);
+  assert.equal(state.goal, current);
+  assert.deepEqual(state.requests, [current]);
+  assert.deepEqual(state.decisions, []);
+  assert.doesNotMatch(rendered, /hermes/i);
+  assert.match(rendered, /aplikasi fullstack/);
+});
+
+test('prompt for a new task does not replay the previous chat topic', () => {
+  const mixed = [
+    { role: 'user', content: 'kamu tahu hermes agent tidak?' },
+    { role: 'assistant', content: 'Ya, saya tahu Hermes Agent dan fitur-fiturnya.' },
+    { role: 'user', content: 'buatkan aplikasi fullstack manajemen proyek dengan auth dan dashboard' },
+  ];
+  const current = 'buatkan aplikasi fullstack manajemen proyek dengan auth dan dashboard';
+  const state = workingMemory.derive(mixed, current);
+  const prompt = loop.buildPrompt({
+    input: current,
+    history: mixed,
+    todos: [],
+    observations: [],
+    workingMemory: state,
+  }, {
+    fast: true,
+    tools: [],
+    workingMemory: state,
+    memoryRelevant: [],
+  });
+
+  assert.deepEqual(loop.scopeHistory(mixed, current, state), []);
+  assert.doesNotMatch(prompt, /hermes/i);
+  assert.match(prompt, /aplikasi fullstack/);
+});
+
+test('a follow-up keeps the active task and drops an earlier unrelated topic', () => {
+  const current = 'buatkan aplikasi fullstack manajemen proyek dengan auth dan dashboard';
+  const followUp = 'tambahkan halaman login dan role admin';
+  const mixed = [
+    { role: 'user', content: 'kamu tahu hermes agent tidak?' },
+    { role: 'assistant', content: 'Ya, saya tahu Hermes Agent dan fitur-fiturnya.' },
+    { role: 'user', content: current },
+    { role: 'assistant', content: 'Saya mulai membuat aplikasi fullstack.' },
+    { role: 'user', content: followUp },
+  ];
+  const base = workingMemory.derive(mixed.slice(0, 4), current);
+  const state = workingMemory.derive(mixed, followUp, base);
+  const rendered = workingMemory.render(state);
+  const scoped = loop.scopeHistory(mixed, followUp, state);
+
+  assert.equal(state.continuation, true);
+  assert.equal(state.goal, current);
+  assert.doesNotMatch(rendered, /hermes/i);
+  assert.ok(scoped.some((message) => String(message.content).includes(current)));
+  assert.ok(!scoped.some((message) => /hermes/i.test(String(message.content))));
+});
