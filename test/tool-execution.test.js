@@ -174,3 +174,12 @@ test('apply_patch falls back to patch outside a git repository', async () => {
   assert.match(result, /Patch applied/);
   assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'new\n');
 });
+
+test('insert_file inserts content at the requested line', async () => {
+  const dir = workspace();
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'one\ntwo\n');
+  await tools.execute('insert_file', { path: 'a.txt', line: 1, content: 'middle' }, { workspace: dir, autoApprove: true });
+  assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'one\nmiddle\ntwo\n');
+  await tools.execute('insert_file', { path: 'a.txt', line: 0, content: 'first' }, { workspace: dir, autoApprove: true });
+  assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'first\none\nmiddle\ntwo\n');
+});
