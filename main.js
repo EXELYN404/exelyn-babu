@@ -504,6 +504,7 @@ EXELYN BABU — terminal intelligence
 Usage:
   node main.js              Buka TUI (default di terminal interaktif)
   node main.js run "task"    Mode headless (CI/automation), NDJSON dengan --json
+  node main.js acp           Jalankan agent sebagai ACP server (stdio)
   node main.js serve         Jalankan server remote (HTTP + NDJSON stream)
   node main.js share <id>    Cetak URL share trace sesi
   node main.js trace [list|show <id>]  Lihat trace agent
@@ -600,6 +601,10 @@ async function bootstrap() {
   if (args[0] === 'run') {
     const code = await require('./agent/run_headless').run(args.slice(1));
     process.exit(code);
+  }
+  if (args[0] === 'acp') {
+    await require('./agent/acp_server').serve();
+    return;
   }
   if (args[0] === 'serve') {
     if (args.includes('--help') || args.includes('-h')) {
