@@ -96,7 +96,7 @@ const COMMANDS = [
   { name: 'check-update', aliases: [], group: 'Operasional', usage: '/check-update', description: 'Cek update tanpa memasang' },
   { name: 'changelog', aliases: [], group: 'Operasional', usage: '/changelog', description: 'Lihat commit terakhir' },
   { name: 'build-binary', aliases: ['pkg'], group: 'Operasional', usage: '/build-binary', description: 'Compile single binary lewat build.sh' },
-  { name: 'clean', aliases: [], group: 'Operasional', usage: '/clean [confirm]', description: 'Hapus memory, logs, dan .env (butuh konfirmasi)' },
+  { name: 'clean', aliases: [], group: 'Operasional', usage: '/clean [confirm]', description: 'Hapus memory, logs, dan .env (token Telegram dipertahankan; butuh konfirmasi)' },
   { name: 'provider', aliases: ['providers'], group: 'Operasional', usage: '/provider [list|add|remove|test|status] [id]', description: 'Provider Hub: OAuth 1-click, key, model, disconnect' },
   { name: 'models', aliases: ['catalog-models'], group: 'Operasional', usage: '/models [provider|all]', description: 'Pilih model; free di atas, paid di bawah, /models all untuk gabungan' },
   { name: 'auth', aliases: ['oauth'], group: 'Operasional', usage: '/auth [provider]', description: 'Connect 1-click OpenRouter/Hugging Face atau token GitHub CLI' },

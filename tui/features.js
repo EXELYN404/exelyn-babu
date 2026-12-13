@@ -359,9 +359,9 @@ async function fetchProviderModels(provider, apiKey) {
   return result.models || [];
 }
 
-async function ingestDocument(filePath) {
+async function ingestDocument(filePath, options = {}) {
   const rag = require('../tools/rag');
-  return rag.ingestDocument(filePath);
+  return rag.ingestDocument(resolvePath(filePath, options));
 }
 
 function listDocuments() {
@@ -380,19 +380,21 @@ function listDocuments() {
   }
 }
 
-function resolvePath(input) {
+function resolvePath(input, options = {}) {
   let target = String(input || '').trim();
-  if (!target) return ROOT;
+  if (!target) return options.workspace ? path.resolve(options.workspace) : ROOT;
   if (target === '~') target = process.env.HOME || ROOT;
   if (target.startsWith('~/')) target = path.join(process.env.HOME || ROOT, target.slice(2));
+  if (target.startsWith('@')) return projects.resolvePath(target, options.project || projects.active());
   if (path.isAbsolute(target)) return target;
+  if (options.workspace) return path.resolve(options.workspace, target);
   const fromRoot = path.resolve(ROOT, target);
   if (fs.existsSync(fromRoot)) return fromRoot;
   return path.resolve(process.cwd(), target);
 }
 
-function readFile(input) {
-  const target = resolvePath(input);
+function readFile(input, options = {}) {
+  const target = resolvePath(input, options);
   try {
     const stat = fs.statSync(target);
     if (stat.isDirectory()) return { ok: false, error: 'Itu direktori. Pakai /ls untuk melihat isinya.' };
@@ -403,8 +405,8 @@ function readFile(input) {
   }
 }
 
-function listDir(input) {
-  const target = resolvePath(input || '.');
+function listDir(input, options = {}) {
+  const target = resolvePath(input || '.', options);
   try {
     const items = fs.readdirSync(target, { withFileTypes: true }).map((entry) => {
       let size = 0;

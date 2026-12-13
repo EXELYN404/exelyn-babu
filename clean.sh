@@ -9,8 +9,17 @@ touch memory/.gitkeep
 rm -rf logs/* 2>/dev/null
 touch logs/.gitkeep
 
-# Hapus .env (user bikin sendiri)
+# Hapus .env, tetapi token Telegram pengembangan harus tetap tersedia.
+TELEGRAM_TOKEN_LINE=""
+if [ -f .env ]; then
+  TELEGRAM_TOKEN_LINE="$(grep -E '^TELEGRAM_BOT_TOKEN=' .env | tail -n 1 || true)"
+fi
 rm -f .env
+if [ -n "$TELEGRAM_TOKEN_LINE" ]; then
+  printf '%s\n' "$TELEGRAM_TOKEN_LINE" > .env
+  chmod 600 .env
+  echo "🔐 Token Telegram pengembangan dipertahankan di .env"
+fi
 
 # Hapus backup files
 rm -f *.bak *.backup *~
@@ -19,4 +28,8 @@ rm -f *.bak *.backup *~
 rm -f skills/evolved_* 2>/dev/null
 
 echo "✅ Bersih! Siap upload ke GitHub."
-echo "⚠️  User nanti tinggal: cp .env.example .env && bash install.sh"
+if [ -n "$TELEGRAM_TOKEN_LINE" ]; then
+  echo "⚠️  Token Telegram dipertahankan. Untuk key provider lain, isi lewat /setup."
+else
+  echo "⚠️  User nanti tinggal: cp .env.example .env && bash install.sh"
+fi
