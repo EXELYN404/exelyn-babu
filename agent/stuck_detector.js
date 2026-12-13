@@ -52,7 +52,8 @@ function detect(observations, options = {}) {
   const raw = (Array.isArray(observations) ? observations : [])
     .filter((item) => item && item.tool);
   const monologue = raw.slice(-3);
-  if (monologue.length >= 3 && monologue.every((item) => MONOLOGUE_TOOLS.has(item.tool))) {
+  const nonAction = (item) => MONOLOGUE_TOOLS.has(item.tool) || /_gate$/.test(String(item.tool || ''));
+  if (monologue.length >= 3 && monologue.every(nonAction)) {
     const lastResult = normalizedResult(monologue.at(-1).result);
     return {
       stuck: true,

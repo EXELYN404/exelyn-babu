@@ -16,8 +16,13 @@ const PROJECT_MARKERS = [
 
 const CREATE_WORDS = /\b(?:buat|buatkan|bikin|bikinin|tulis|tuliskan|generate|scaffold|inisialisasi|init|new|baru|dari nol|from scratch|aplikasi|app|website|web app|game|cli|bot|api|library|package|project|proyek|sistem|platform|tool|script)\b/i;
 const INSPECT_WORDS = /^(?:apa|apakah|bagaimana|gimana|jelaskan|baca|lihat|list|tampilkan|cek|periksa|analisis|review|audit)\b/i;
-const NEW_PROJECT_WORDS = /\b(?:buat|buatkan|bikin|bikinin|scaffold|inisialisasi|init|generate|create)\s+(?:(?:a|an|the|sebuah|satu|new|baru|fresh)\s+)*(?:project|proyek|aplikasi|app|website|web app|game|sistem|platform|tool|bot|api|library|package)\b/i;
-const PROJECT_NAME_STOP = new Set(['baru', 'new', 'di', 'dalam', 'dengan', 'untuk', 'yang', 'sederhana', 'simple', 'pakai', 'menggunakan', 'buat', 'bikin']);
+const NEW_PROJECT_WORDS = /\b(?:buat|buatkan|bikin|bikinin|bangun|membangun|scaffold|inisialisasi|init|generate|create|develop|build|start)\s+(?:(?:saya|aku|kami|kita|me|us)\s+)?(?:(?:a|an|the|sebuah|satu|new|baru|fresh)\s+)*(?:project|proyek|aplikasi|app|website|web app|game|sistem|platform|tool|bot|api|library|package)\b/i;
+const PROJECT_NAME_STOP = new Set(['baru', 'new', 'di', 'dalam', 'dengan', 'untuk', 'yang', 'sederhana', 'simple', 'pakai', 'menggunakan', 'buat', 'bikin', 'manajemen', 'management', 'web', 'fullstack', 'full-stack', 'tim', 'team', 'dari', 'nol', 'with']);
+const PATH_TOKEN = '(?:\\.{0,2}\\/|\\/)?[A-Za-z0-9._~@-]+(?:\\/[A-Za-z0-9._~@-]+)+';
+const EXPLICIT_PATH_PATTERNS = [
+  new RegExp(`\\b(?:di|dalam|pada|ke|under|inside|into|in|at)\\s+(?:folder|direktori|directory|dir|path|workspace)?\\s*["'\`]?(${PATH_TOKEN})["'\`]?`, 'i'),
+  new RegExp(`\\b(?:folder|direktori|directory|dir|path)\\s*["'\`]?(${PATH_TOKEN})["'\`]?`, 'i'),
+];
 const PROJECT_NAME_PATTERNS = [
   /\b(?:project|proyek|aplikasi|app|website|web app|game|sistem|platform|tool|bot|api|library|package)\s+(?:baru\s+)?(?:bernama|named|dengan nama|berjudul|judul)\s*["'`]([^"'`]{2,60})["'`]/i,
   /\b(?:project|proyek|aplikasi|app|website|web app|game|sistem|platform|tool|bot|api|library|package)\s+(?:baru\s+)?(?:bernama|named|dengan nama|berjudul)\s+([A-Za-z0-9][\w .-]{1,50})/i,
@@ -81,6 +86,19 @@ function projectName(input) {
   return '';
 }
 
+function explicitProjectPath(input, ctx = {}) {
+  const root = rootFor(ctx);
+  const text = String(input || '');
+  for (const pattern of EXPLICIT_PATH_PATTERNS) {
+    const match = text.match(pattern);
+    const value = String(match?.[1] || '').trim().replace(/[),.;:]+$/, '');
+    if (!value || /^https?:/i.test(value)) continue;
+    const absolute = path.resolve(root, value);
+    if (absolute !== root && absolute.startsWith(root + path.sep)) return absolute;
+  }
+  return '';
+}
+
 function slugifyProject(name) {
   const slug = String(name || '')
     .toLowerCase()
@@ -103,6 +121,8 @@ function uniqueTarget(root, name) {
 function creationTarget(input, ctx = {}) {
   const state = ctx.workspaceState || inspect(ctx);
   if (!isNewProjectRequest(input)) return state.empty ? state.root : null;
+  const explicit = explicitProjectPath(input, ctx);
+  if (explicit) return explicit;
   if (state.empty) return state.root;
   return uniqueTarget(state.root, projectName(input) || 'new-project');
 }
@@ -125,8 +145,8 @@ function render(state, options = {}) {
     if (options.creationMode) {
       lines.push('Mode: NEW PROJECT.');
       lines.push('Rules:');
-      lines.push('- Do not call list_files/read_file/search_files to look for files that do not exist yet.');
-      lines.push('- Start with write_file for the first file (for example package.json, README.md, or the entrypoint), then continue with the next file.');
+      lines.push('- Do not scan the workspace root or parent folders. You may list the target once to confirm it is empty; then write_file immediately.');
+      lines.push('- Start with write_file for the first file (for example package.json, README.md, or the entrypoint), then continue with the next file. This is a required action, not a suggestion.');
       lines.push('- Write every file inside the workspace root. Do not use absolute paths outside the root.');
       lines.push('- Ignore artifacts or files from earlier sessions that are not present in this root; start from the real workspace state.');
       lines.push('- If the stack is unclear, choose the simplest stack that fits the request and proceed; do not ask about things you can reasonably assume.');
@@ -146,7 +166,8 @@ function render(state, options = {}) {
     lines.push('Rules:');
     lines.push('- Existing files and folders in this root are NOT the requested project. Do not treat them as the deliverable.');
     lines.push('- Do not read or search unrelated existing projects to copy their result; only read a file if the user explicitly names it as a reference.');
-    lines.push('- Create every file under the target folder, starting with package.json, README.md, or the entrypoint.');
+    lines.push(`- Create every file under ${options.target || 'the target folder'}, starting with package.json, README.md, or the entrypoint.`);
+    lines.push('- Do not read or search unrelated existing projects. You may list the target once to confirm it is empty, then write_file immediately.');
     lines.push('- The final answer may only claim completion after new files exist under the target and verification passes.');
     return lines.join('\n');
   }
@@ -182,6 +203,7 @@ module.exports = {
   isNewProjectRequest,
   creationMode,
   creationTarget,
+  explicitProjectPath,
   projectName,
   slugifyProject,
   liveEmpty,

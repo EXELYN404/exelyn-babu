@@ -36,3 +36,13 @@ test('stuck detector does not flag genuine progress', () => {
   ]);
   assert.equal(stuck, null);
 });
+
+test('stuck detector flags repeated gate-only observations', () => {
+  const stuck = detector.detect([
+    observation('contract_gate', 'TASK CONTRACT failed: no file created'),
+    observation('contract_gate', 'TASK CONTRACT failed: no file created'),
+    observation('contract_gate', 'TASK CONTRACT failed: no file created'),
+  ]);
+  assert.equal(stuck.kind, 'monologue');
+  assert.match(stuck.hint, /concrete tool/i);
+});

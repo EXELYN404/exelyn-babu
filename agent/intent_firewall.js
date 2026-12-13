@@ -29,14 +29,30 @@ function extractForbidden(text) {
   return patterns;
 }
 
+const PATH_ROOTS = new Set([
+  'sandbox', 'src', 'app', 'apps', 'packages', 'projects', 'project', 'workspace',
+  'home', 'tmp', 'var', 'opt', 'mnt', 'data', 'test', 'tests', 'docs', 'scripts',
+  'agent', 'server', 'client', 'web', 'api', 'lib', 'libs', 'public', 'assets',
+]);
+
+function looksLikePath(candidate) {
+  if (!candidate || /^https?:/i.test(candidate)) return false;
+  if (/^(?:\.{1,2}\/|\/|~)/.test(candidate)) return true;
+  if (/\.[A-Za-z0-9]{1,8}$/.test(candidate)) return true;
+  const segments = candidate.split('/').filter(Boolean);
+  if (!segments.length) return false;
+  if (segments.some((segment) => /[-_@]/.test(segment))) return true;
+  return PATH_ROOTS.has(segments[0].toLowerCase());
+}
+
 function extractPaths(text) {
   const value = String(text || '');
   const paths = [];
-  const re = /(?:^|\s)((?:\.{0,2}\/)?[\w@./-]+\/[\w@./-]*)/g;
+  const re = /(?:^|\s)((?:\.{0,2}\/|\/)?[\w@.-]+\/[\w@./-]*)/g;
   let match;
   while ((match = re.exec(value))) {
     const candidate = match[1].replace(/[),.;:]+$/, '');
-    if (candidate && !candidate.startsWith('http')) paths.push(candidate);
+    if (looksLikePath(candidate)) paths.push(candidate);
   }
   return [...new Set(paths)].slice(0, 20);
 }
@@ -67,10 +83,15 @@ function end(sessionId) {
   if (sessionId) sessions.delete(String(sessionId));
 }
 
-function inside(target, allowed) {
-  const absolute = path.resolve(String(target || ''));
+function inside(target, allowed, root = '') {
+  const baseRoot = path.resolve(String(root || process.cwd()));
+  const absolute = path.isAbsolute(String(target || ''))
+    ? path.resolve(String(target || ''))
+    : path.resolve(baseRoot, String(target || ''));
   return allowed.some((item) => {
-    const base = path.resolve(String(item || ''));
+    const base = path.isAbsolute(String(item || ''))
+      ? path.resolve(String(item || ''))
+      : path.resolve(baseRoot, String(item || ''));
     return absolute === base || absolute.startsWith(`${base}${path.sep}`);
   });
 }
@@ -97,7 +118,7 @@ function check(tool, args = {}, ctx = {}) {
   }
   if (MUTATION.has(name) && contract.allowedPaths.length) {
     const target = args.path || args.file || args.to || args.dest || args.cwd || '';
-    if (target && !inside(target, contract.allowedPaths)) {
+    if (target && !inside(target, contract.allowedPaths, ctx.workspace)) {
       return { ok: false, severity: 'high', reason: `Intent firewall: ${target} is outside the allowed paths (${contract.allowedPaths.join(', ')}).` };
     }
   }

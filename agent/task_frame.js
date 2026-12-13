@@ -51,7 +51,7 @@ function acceptanceFor(input, ctx = {}) {
   const text = String(input || '');
   if (ctx.creationMode) {
     const creation = [
-      'The new project structure is created in the workspace root, not in an outside folder.',
+      'The new project structure is created at the requested target, not in an unrelated folder.',
       'The entry point or main file contains a real implementation, not an empty file.',
       'Verification is run (syntax check, test, build, or smoke run) and its result is reported.',
       'No placeholder file or todo replaces a requested feature.',
