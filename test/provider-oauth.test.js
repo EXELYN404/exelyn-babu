@@ -185,3 +185,19 @@ test('refresh exchanges a stored refresh token and rotates it', async () => {
     server.close();
   }
 });
+
+test('Hugging Face works without per-user env because the public client id is bundled', () => {
+  const previous = process.env.HF_CLIENT_ID;
+  delete process.env.HF_CLIENT_ID;
+  try {
+    const url = new URL(oauth.buildAuthorizeUrl('huggingface', {
+      redirectUri: 'http://localhost:4567/oauth/callback',
+      state: 'state-3',
+      challenge: 'challenge-3',
+    }));
+    assert.equal(url.searchParams.get('client_id'), registry.get('huggingface').oauth.defaultClientId);
+    assert.equal(url.searchParams.get('scope'), 'openid profile inference-api');
+  } finally {
+    process.env.HF_CLIENT_ID = previous;
+  }
+});
