@@ -144,3 +144,33 @@ test('shell_session reports non-zero exits and resets cleanly', async () => {
     require('../agent/shell_session').closeAll();
   }
 });
+
+test('apply_patch applies a unified diff and creates an undo checkpoint', async () => {
+  const dir = workspace();
+  fs.writeFileSync(path.join(dir, 'a.js'), 'one\n');
+  require('child_process').execFileSync('git', ['init', '-q'], { cwd: dir });
+  const patch = '--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-one\n+two\n';
+  const result = await tools.execute('apply_patch', { patch }, { workspace: dir, autoApprove: true });
+  assert.match(result, /Patch applied/);
+  assert.equal(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), 'two\n');
+  await tools.execute('undo_edit', { path: 'a.js' }, { workspace: dir, autoApprove: true });
+  assert.equal(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), 'one\n');
+});
+
+test('apply_patch rejects paths outside the workspace', async () => {
+  const dir = workspace();
+  const patch = '--- a/../outside.js\n+++ b/../outside.js\n@@ -1 +1 @@\n-one\n+two\n';
+  await assert.rejects(
+    tools.execute('apply_patch', { patch }, { workspace: dir, autoApprove: true }),
+    /outside/
+  );
+});
+
+test('apply_patch falls back to patch outside a git repository', async () => {
+  const dir = workspace();
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'old\n');
+  const patch = '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n';
+  const result = await tools.execute('apply_patch', { patch }, { workspace: dir, autoApprove: true });
+  assert.match(result, /Patch applied/);
+  assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'new\n');
+});

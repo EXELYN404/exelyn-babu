@@ -1132,6 +1132,60 @@ async function prependFile(args, ctx) {
   return `File prepended: ${rel(file, ctx)} (+${content.length} characters) · checkpoint ${saved.id}`;
 }
 
+function patchTargets(patch) {
+  const targets = new Set();
+  const add = (value) => {
+    let target = String(value || '').trim().replace(/^["']|["']$/g, '');
+    target = target.replace(/^(?:a|b)\//, '');
+    if (!target || target === '/dev/null') return;
+    targets.add(target);
+  };
+  for (const line of String(patch || '').split('\n')) {
+    let match = line.match(/^diff --git a\/(.+?) b\/(.+)$/);
+    if (match) { add(match[1]); add(match[2]); continue; }
+    match = line.match(/^--- (?:a\/)?(.+?)(?:\t.*)?$/);
+    if (match) { add(match[1]); continue; }
+    match = line.match(/^\+\+\+ (?:b\/)?(.+?)(?:\t.*)?$/);
+    if (match) { add(match[1]); continue; }
+    match = line.match(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/);
+    if (match) add(match[1]);
+  }
+  return [...targets];
+}
+
+async function applyPatch(args, ctx) {
+  const patch = String(args.patch || args.diff || '');
+  if (!patch.trim()) throw new Error('patch is required.');
+  if (patch.length > 250000) throw new Error('Patch is too large (max 250000 characters).');
+  const targets = patchTargets(patch);
+  if (!targets.length) throw new Error('Patch has no file targets.');
+  const files = targets.map((target) => safePath(target, ctx));
+  for (const file of files) {
+    assertSkillWritable(file);
+    assertCreationTarget(file, ctx);
+  }
+  const cwd = workspace(ctx);
+  const timeout = commandTimeoutMs('git apply', args.timeout);
+  const dry = await sandbox.run('git apply --check --whitespace=nowarn -', { cwd, timeout, ctx, stdin: patch, fullAccess: Boolean(ctx.fullAccess) });
+  let backend = 'git';
+  if (dry.code !== 0) {
+    const fallback = await sandbox.run('patch -p1 --batch --forward --dry-run', { cwd, timeout, ctx, stdin: patch, fullAccess: Boolean(ctx.fullAccess) });
+    if (fallback.code !== 0) {
+      throw new Error(`Patch check failed:\n${(dry.stderr || fallback.stderr || dry.stdout || fallback.stdout || 'unknown patch error').trim()}`);
+    }
+    backend = 'patch';
+  }
+  for (const file of files) checkpoints.create(file, `apply_patch ${rel(file, ctx)}`, { turnId: ctx.turnId });
+  const command = backend === 'git' ? 'git apply --whitespace=nowarn -' : 'patch -p1 --batch --forward';
+  const result = await sandbox.run(command, { cwd, timeout, ctx, stdin: patch, fullAccess: Boolean(ctx.fullAccess) });
+  if (result.code !== 0) throw new Error(`Patch apply failed:\n${(result.stderr || result.stdout || 'unknown patch error').trim()}`);
+  for (const file of files) {
+    try { require('./repo_map').updateFile(file, ctx); } catch {}
+  }
+  if (ctx.audit) ctx.audit({ type: 'file_patch', tool: 'apply_patch', files: files.map((file) => rel(file, ctx)), backend });
+  return `Patch applied (${backend}): ${files.map((file) => rel(file, ctx)).join(', ')}`;
+}
+
 function undoEdit(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
@@ -2782,6 +2836,7 @@ const EXTRA_TOOLS = [
   tool('prepend_file', 'file', 'Tambahkan teks ke awal file. Butuh approval.', '{"path":"...","content":"..."}', 'write', prependFile),
   tool('delete_file', 'file', 'Hapus file dengan checkpoint. Butuh approval.', '{"path":"..."}', 'write', deleteFile),
   tool('undo_edit', 'file', 'Pulihkan file ke checkpoint terakhir. Butuh approval.', '{"path":"..."}', 'write', undoEdit),
+  tool('apply_patch', 'file', 'Terapkan unified diff ke file project. Butuh approval.', '{"patch":"--- a/file.js\\n+++ b/file.js\\n@@ ..."}', 'write', applyPatch),
   tool('remove_dir', 'file', 'Hapus folder. Pakai recursive=true untuk isi folder. Butuh approval.', '{"path":"...","recursive":false}', 'write', removeDir),
   tool('move_file', 'file', 'Pindahkan/rename file. Butuh approval.', '{"from":"...","to":"..."}', 'write', moveFile),
   tool('copy_file', 'file', 'Salin file. Butuh approval.', '{"from":"...","to":"..."}', 'write', copyFile),
@@ -3029,6 +3084,7 @@ const REQUIRED_ARGS = {
   write_file: ['path'],
   edit_file: ['path', 'old'],
   undo_edit: ['path'],
+  apply_patch: ['patch'],
   run_command: ['command'],
   finish: ['message'],
   command_status: ['id'],
@@ -3066,6 +3122,7 @@ const NATIVE_PROPERTIES = {
   max_files: { type: 'number', description: 'Batas file audit.' },
   old: { type: 'string', description: 'Teks lama yang diganti.' },
   reset: { type: 'boolean', description: 'Reset sesi shell persisten.' },
+  patch: { type: 'string', description: 'Unified diff untuk apply_patch.' },
   new: { type: 'string', description: 'Teks pengganti.' },
   name: { type: 'string', description: 'Nama tool/skill/project.' },
   schema: { type: 'object', description: 'Skema JSON output subagent (subset JSON Schema).' },

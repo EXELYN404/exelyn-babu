@@ -17,7 +17,7 @@ function settings(ctx = {}) {
 }
 
 const NON_PROGRESS = new Set(['todo_write', 'todo_read', 'todo_update', 'todo_clear', 'clarify', 'plan', 'protocol', 'judge', 'lsp', 'todo_gate', 'action_gate', 'verify']);
-const MUTATING = new Set(['write_file', 'write_json', 'edit_file', 'append_file', 'prepend_file', 'delete_file', 'undo_edit', 'replace_in_files', 'run_command', 'run_script', 'shell_session', 'git_commit', 'git_push']);
+const MUTATING = new Set(['write_file', 'write_json', 'edit_file', 'append_file', 'prepend_file', 'delete_file', 'undo_edit', 'apply_patch', 'replace_in_files', 'run_command', 'run_script', 'shell_session', 'git_commit', 'git_push']);
 
 function pendingTodos(state) {
   return (state.todos || []).filter((todo) => todo && todo.status !== 'done' && todo.status !== 'blocked');

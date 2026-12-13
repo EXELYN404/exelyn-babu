@@ -2,7 +2,7 @@
 
 const MUTATION = new Set([
   'write_file', 'write_json', 'edit_file', 'append_file', 'prepend_file',
-  'delete_file', 'undo_edit', 'replace_in_files', 'copy_file', 'move_file', 'make_dir',
+  'delete_file', 'undo_edit', 'apply_patch', 'replace_in_files', 'copy_file', 'move_file', 'make_dir',
 ]);
 const VERIFY = new Set([
   'verify', 'test_run', 'web_audit', 'web_verify', 'security_scan', 'lsp',
