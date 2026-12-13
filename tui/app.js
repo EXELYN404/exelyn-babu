@@ -1163,6 +1163,16 @@ class App {
     if (!event || !event.type) return;
     if (event.type === 'assistant_reset') {
       if (this.assistantMessage && this.assistantMessage.streaming) {
+        const draft = String(this.assistantMessage.content || '').trim();
+        if (draft) {
+          this.addMessage({
+            role: 'thinking',
+            content: draft,
+            streaming: false,
+            draft: true,
+            durationMs: Math.max(0, Date.now() - (this.turnStartedAt || Date.now())),
+          });
+        }
         this.assistantMessage.content = '';
         this.promptLeakBlocked = false;
         this.promptLeakDetector = createStreamingLeakDetector();
