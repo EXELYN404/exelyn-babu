@@ -107,7 +107,7 @@ async function run(input, ctx = {}) {
     if (costRoute.enabled && !ctx.model) ctx.model = costRoute.model;
     const priorWorking = ctx.workingMemory || workingMemory.load(workspace);
     const working = workingMemory.derive(ctx.sessionMessages || history, input, priorWorking);
-    const dynamicPlan = ctx.dynamicPlan !== false && typeof ctx.callModel !== 'function';
+    const dynamicPlan = ctx.dynamicPlan === true || (ctx.dynamicPlan !== false && typeof ctx.callModel !== 'function');
     let result = await runLoop(input, {
       ...ctx,
       history,
