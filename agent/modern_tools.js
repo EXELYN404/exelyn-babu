@@ -1178,7 +1178,7 @@ function runtimeOSTool(args = {}, ctx = {}) {
   return JSON.stringify(result, null, 2);
 }
 
-function hyperAutonomyTool(args = {}, ctx = {}) {
+async function hyperAutonomyTool(args = {}, ctx = {}) {
   const core = require('./hyper_autonomy/core');
   const action = String(args.action || 'status').toLowerCase();
   const workspace = args.workspace || ctx.workspace || process.cwd();
@@ -1217,6 +1217,9 @@ function hyperAutonomyTool(args = {}, ctx = {}) {
       root: workspace,
       docs: Array.isArray(args.docs) ? args.docs : undefined,
     }), null, 2);
+  }
+  if (action === 'ops') {
+    return JSON.stringify(await require('./hyper_autonomy/ops').dispatch(args.op || args.operation || args.input, args), null, 2);
   }
   throw new Error(`unknown hyper autonomy action: ${action}`);
 }
@@ -3547,7 +3550,7 @@ const EXTRA_TOOLS = [
   tool('proof_attest', 'agent', 'Verify or finalize the signed proof ledger for a run.', '{"action":"verify","id":""}', 'read', proofAttest, { cache: false }),
   tool('intent_guard', 'agent', 'Inspect or check the active intent contract.', '{"action":"status"}', 'read', intentGuard, { cache: false }),
   tool('runtime_os', 'agent', 'Inspect or verify the automatic runtime OS: proof, replay, identity, contracts, mission control, and policy learning.', '{"action":"status|verify|replay|identity|mission|policy","run_id":"run-..."}', 'read', runtimeOSTool, { cache: false }),
-  tool('hyper_autonomy', 'agent', 'Inspect the always-on adaptive router, shadow/swarm metrics, speculative staging cache, and A2A/MCP discovery.', '{"action":"status|route|staged|metrics|learning|discover|delivery-plan|canary|dependency|memory-consolidate|docs-audit","input":"...","query":"..."}', 'read', hyperAutonomyTool, { cache: false }),
+  tool('hyper_autonomy', 'agent', 'Inspect the always-on adaptive router, shadow/swarm metrics, speculative staging cache, and A2A/MCP discovery.', '{"action":"status|route|staged|metrics|learning|discover|delivery-plan|canary|dependency|memory-consolidate|docs-audit|ops","op":"incident|flake|drift|hypothesis|experiment|contract|calibration|oncall|docs|environment","input":"..."}', 'read', hyperAutonomyTool, { cache: false }),
   tool('append_file', 'file', 'Tambahkan teks ke akhir file. Butuh approval.', '{"path":"...","content":"..."}', 'write', appendFile),
   tool('insert_file', 'file', 'Sisipkan teks di baris.', '{"path":"...","line":1,"content":"..."}', 'write', insertFile),
   tool('multi_edit', 'file', 'Edit many files atomically.', '{"edits":[]}', 'write', multiEdit),

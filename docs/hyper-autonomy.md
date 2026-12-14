@@ -46,6 +46,17 @@ speculative staging cache
 | `dependency_audit.js` | npm audit parsing and severity-filtered remediation plans |
 | `memory_consolidator.js` | Deduplication, tag merging, and capped memory compaction |
 | `docs_sync.js` | Documentation path audit for stale or missing references |
+| `incident_replay.js` | Binary-search a commit range, replay the culprit, and gate a fix |
+| `flake_court.js` | Repeated-run classification of stable, flaky, and real failures |
+| `behavior_drift.js` | Characterization snapshot comparison and mutation-score gate |
+| `hypothesis_tournament.js` | Evidence-ranked competing root-cause hypotheses |
+| `experiment_lab.js` | Weighted variant measurement and gated promotion |
+| `contract_agent.js` | Cross-repo dependent discovery and contract checks |
+| `self_model_calibration.js` | Brier-score calibration and approval recommendation |
+| `oncall.js` | Error/latency/deploy-age incident assessment and rollback gate |
+| `docs_doctor.js` | Extract and execute documentation code blocks |
+| `environment_drift.js` | Expected/actual environment comparison and gated repair |
+| `ops.js` | Safe dispatcher for the advanced operations |
 | `metrics.js` | `autonomy_metrics.json` counters |
 | `core.js` | Always-on turn hooks, API surface, status, and orchestration |
 
@@ -66,6 +77,7 @@ The original prompt assumed that heavy code changes should be generated and merg
 - Delivery autopilot is dry-run by default. Push and PR creation require `allowPush`/`allowPr`; it never publishes on its own.
 - Canary rollback requires `apply` and an explicit rollback callback. Dependency findings produce a review plan, not an automatic upgrade.
 - Router learning is advisory: it records outcomes and recommends a mode, but never overrides high-risk routing.
+- Advanced operations are evidence-first: bisect, flake, drift, hypothesis, experiment, contract, calibration, on-call, docs, and environment checks default to read-only/dry-run. Any fix, rollback, PR, or promotion requires `apply` plus an explicit callback.
 
 ## State
 
@@ -91,9 +103,9 @@ The directory is gitignored. Shadow worktrees are temporary and are removed afte
 - `agent/modern_loop.js` calls `beginTurn` before the runtime loop and `finishTurn` after it.
 - `agent/modern_tools.js` records capability-gap signals from tool results.
 - `main.js`, `daemon.js`, and `server/remote.js` start the engine automatically.
-- `hyper_autonomy` tool: `status`, `route`, `staged`, `metrics`, `learning`, `delivery-plan`, `canary`, `dependency`, `memory-consolidate`, `docs-audit`, `discover`.
-- TUI: `/hyper [status|route <task>|staged [query]|metrics|learning|delivery <command>|memory|docs|discover <need>]`.
-- HTTP: `/api/hyper/status`, `/api/hyper/metrics`, `/api/hyper/learning`, `/api/hyper/staged`, `/api/hyper/discover`, `/api/hyper/docs/audit`, `POST /api/hyper/route`, `POST /api/hyper/delivery/plan`, `POST /api/hyper/canary`, `POST /api/hyper/dependency`, `POST /api/hyper/memory/consolidate`.
+- `hyper_autonomy` tool: `status`, `route`, `staged`, `metrics`, `learning`, `delivery-plan`, `canary`, `dependency`, `memory-consolidate`, `docs-audit`, `ops`, `discover`.
+- TUI: `/hyper [status|route <task>|staged [query]|metrics|learning|delivery <command>|memory|docs|ops|discover <need>]`.
+- HTTP: `/api/hyper/status`, `/api/hyper/metrics`, `/api/hyper/learning`, `/api/hyper/staged`, `/api/hyper/discover`, `/api/hyper/docs/audit`, `POST /api/hyper/route`, `POST /api/hyper/delivery/plan`, `POST /api/hyper/canary`, `POST /api/hyper/dependency`, `POST /api/hyper/memory/consolidate`, `POST /api/hyper/ops`.
 
 ## Tests
 
@@ -127,3 +139,14 @@ The directory is gitignored. Shadow worktrees are temporary and are removed afte
 26. Dependency audit parsing and severity filtering.
 27. Memory consolidation deduplication and dry-run writes.
 28. Documentation path audit.
+29. Commit bisect, incident replay, and fix gating.
+30. Flake classification and quarantine approval.
+31. Behavior drift and mutation-score gating.
+32. Hypothesis tournament evidence ranking.
+33. Experiment scoring and promotion approval.
+34. Cross-repo contract discovery and PR gating.
+35. Self-model calibration and approval recommendation.
+36. On-call assessment and rollback gating.
+37. Executable docs extraction and failure reporting.
+38. Environment drift comparison and repair gating.
+39. Advanced ops dispatcher, API, and TUI entry.

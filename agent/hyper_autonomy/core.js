@@ -9,6 +9,7 @@ const swarm = require('./swarm_genesis');
 const intent = require('./intent_predictor');
 const a2a = require('./a2a_discovery');
 const routerLearning = require('./router_learning');
+const ops = require('./ops');
 
 let started = false;
 let startedAt = null;
@@ -234,5 +235,5 @@ module.exports = {
   start, stop, enabled, beginTurn, finishTurn, failTurn, status,
   route, runShadow, runSwarm, executeRoute, discover, staged, consume, clearStaged, formatStatus, _reset,
   noteToolResult, noteToolError,
-  modules: { router, shadow, swarm, intent, a2a, guardian, metrics, routerLearning },
+  modules: { router, shadow, swarm, intent, a2a, guardian, metrics, routerLearning, ops },
 };

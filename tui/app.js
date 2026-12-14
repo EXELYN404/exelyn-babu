@@ -4631,6 +4631,14 @@ class App {
         ? [`checked ${result.checked} paths across ${result.docs} docs · ok`]
         : result.missing.map((item) => `${item.doc}: ${item.target}`));
     }
+    if (sub === 'ops') {
+      const ops = require('../agent/hyper_autonomy/ops');
+      return this.openBody('Advanced Ops', [
+        ops.list().join(', '),
+        '',
+        c.faint('Dispatch from the API or tool: incident, flake, drift, hypothesis, experiment, contract, calibration, oncall, docs, environment.'),
+      ]);
+    }
     if (sub === 'discover') {
       const value = core.discover({ need: rest });
       return this.openBody('A2A / MCP Discovery', value.candidates.length
