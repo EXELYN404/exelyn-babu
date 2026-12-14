@@ -84,12 +84,34 @@ function normalizeChanges(value) {
   return [];
 }
 
+function hasSymlinkParent(worktree, dir) {
+  const relative = path.relative(worktree, dir);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return false;
+  let current = worktree;
+  for (const part of relative.split(path.sep).filter(Boolean)) {
+    current = path.join(current, part);
+    try {
+      if (fs.lstatSync(current).isSymbolicLink()) return true;
+    } catch {
+      break;
+    }
+  }
+  return false;
+}
+
 function applyChanges(worktree, changes) {
   const files = [];
+  const realRoot = fs.realpathSync(worktree);
   for (const change of normalizeChanges(changes)) {
     const target = path.join(worktree, change.path);
     if (!target.startsWith(worktree + path.sep)) continue;
-    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const parent = path.dirname(target);
+    if (hasSymlinkParent(worktree, parent)) continue;
+    fs.mkdirSync(parent, { recursive: true });
+    let realParent;
+    try { realParent = fs.realpathSync(parent); } catch { continue; }
+    if (realParent !== realRoot && !realParent.startsWith(realRoot + path.sep)) continue;
+    try { if (fs.lstatSync(target).isSymbolicLink()) continue; } catch {}
     fs.writeFileSync(target, change.content, 'utf8');
     files.push(change.path);
   }
@@ -279,9 +301,75 @@ function writeProof(root, runId, task, candidates, winner, merged) {
   return { ...proof, file };
 }
 
+function lockFile(root) {
+  return path.join(paths.files(root).base, 'shadow.lock');
+}
+
+function processAlive(pid) {
+  const value = Number(pid);
+  if (!Number.isFinite(value) || value <= 0) return false;
+  try {
+    process.kill(value, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+function acquireLock(root) {
+  const file = lockFile(root);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const write = () => {
+    const token = paths.id('lock');
+    const fd = fs.openSync(file, 'wx');
+    try {
+      fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token }));
+    } finally {
+      fs.closeSync(fd);
+    }
+    return { ok: true, file, token };
+  };
+  try {
+    return write();
+  } catch {
+    let holder = null;
+    try { holder = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+    const age = Date.now() - Date.parse(holder?.at || '');
+    const stale = !holder || !Number.isFinite(age) || age > 30 * 60 * 1000 || !processAlive(holder.pid);
+    if (!stale) return { ok: false, file, holder };
+    try { fs.unlinkSync(file); } catch {}
+    try {
+      return write();
+    } catch (error) {
+      return { ok: false, file, holder, error: String(error.message || error) };
+    }
+  }
+}
+
+function releaseLock(lock) {
+  if (!lock?.file) return;
+  try {
+    const holder = JSON.parse(fs.readFileSync(lock.file, 'utf8'));
+    if (holder.token && holder.token !== lock.token) return;
+  } catch {}
+  try { fs.unlinkSync(lock.file); } catch {}
+}
+
 async function run(options = {}) {
   if (!paths.enabled()) return { ok: false, merged: false, skipped: true, reason: 'hyper autonomy disabled' };
   const root = paths.root(options.workspace);
+  const lock = acquireLock(root);
+  if (!lock.ok) {
+    return { ok: false, merged: false, blocked: true, reason: 'another shadow run is active in this workspace', lock: lock.holder || null };
+  }
+  try {
+    return await runBody(options, root);
+  } finally {
+    releaseLock(lock);
+  }
+}
+
+async function runBody(options = {}, root) {
   const f = paths.ensure(root);
   const runId = options.runId || paths.id('shadow');
   const startedAt = Date.now();

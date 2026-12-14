@@ -5,6 +5,7 @@ const paths = require('./paths');
 const metrics = require('./metrics');
 
 const ROLE_LIMIT = 4;
+const DEFAULT_TIMEOUT_MS = 120000;
 const BLOCK = /\b(?:BLOCK|REJECT|FAIL|VULNERAB\w*|INSECURE|BROKEN)\b|CRITICAL\s*[:\-]|critical\s+(?:vulnerab|issue|bug)/i;
 
 function domains(task) {
@@ -58,6 +59,10 @@ function consensus(results) {
   const blockers = [];
   for (const result of results) {
     if (!result || result.role === 'implementer') continue;
+    if (result.ok === false) {
+      blockers.push({ role: result.role, reason: String(result.error || 'reviewer did not complete').slice(0, 800) });
+      continue;
+    }
     const text = String(result.output || '');
     if (BLOCK.test(text)) blockers.push({ role: result.role, reason: text.slice(0, 800) });
   }
@@ -69,6 +74,19 @@ function consensus(results) {
     final: approved ? String(implementer.output || '') : '',
     reason: approved ? 'adversarial reviewers approved the implementation' : (blockers[0]?.reason || 'implementer did not produce a result'),
   };
+}
+
+function roleTimeout(options = {}) {
+  return Math.max(10, Number(options.timeoutMs) || Number(process.env.EXELYN_HYPER_SWARM_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS);
+}
+
+function withTimeout(promise, ms, label) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    timer.unref?.();
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 async function providerRunner(agent, ctx = {}) {
@@ -95,11 +113,12 @@ async function run(options = {}) {
   }
 
   const results = [];
+  const timeout = roleTimeout(options);
   try {
     for (const role of plan.roles) {
       const startedAt = Date.now();
       try {
-        const value = await runner({ ...role, runId, task: plan.task }, options.ctx || {});
+        const value = await withTimeout(Promise.resolve(runner({ ...role, runId, task: plan.task }, options.ctx || {})), timeout, role.name);
         const output = typeof value === 'string' ? value : String(value?.output || value?.text || '');
         results.push({
           role: role.name,
@@ -154,4 +173,4 @@ async function run(options = {}) {
   };
 }
 
-module.exports = { run, synthesize, consensus, providerRunner, domains };
+module.exports = { run, synthesize, consensus, providerRunner, domains, roleTimeout, withTimeout };
