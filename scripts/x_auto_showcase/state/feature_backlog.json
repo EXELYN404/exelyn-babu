@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-14T17:49:32Z",
+  "generated_at": "2026-12-14T18:37:58Z",
   "repository": "EXELYN404/exelyn-babu",
   "features": [
     {
@@ -457,7 +457,7 @@
       "id": "feat-autonomic-evolution-core",
       "title": "Autonomic Evolution Core",
       "category": "Interface & experience",
-      "summary": "Always-on telemetry, self-model, trust kernel, and verification gate. Verified green/yellow fixes and new tools apply automatically; red-zone changes wait for one human approval. Inspect it with `/evolution` or `/api/autonomic/status`.",
+      "summary": "Always-on telemetry, self-model, trust kernel, and verification gate. Verified green/yellow fixes and new tools apply automatically; red-zone changes wait for one human approval. Inspect it with `/evolution` or `/api/autonomic/status`. See the [architecture diagram](assets/autonomic-architecture-16x9.png).",
       "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-autonomic-evolution-core",
       "priority": 40,
       "status": "pending",
@@ -466,6 +466,21 @@
         "README.md#what-makes-it-different"
       ],
       "created_at": "2026-12-14T17:49:32Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-hyper-autonomy-engine",
+      "title": "Hyper-Autonomy Engine",
+      "category": "Architecture & orchestration",
+      "summary": "Always-on local routing for high-risk shadow simulations, multi-domain swarm roles, speculative staging, and local A2A/MCP discovery. Heavy promotion stays fail-closed and budget-gated. Inspect it with `/hyper` or `/api/hyper/status`. See [docs/hyper-autonomy.md](docs/hyper-autonomy.md).",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-hyper-autonomy-engine",
+      "priority": 38,
+      "status": "pending",
+      "source": "readme",
+      "evidence": [
+        "README.md#what-makes-it-different"
+      ],
+      "created_at": "2026-12-14T18:37:58Z",
       "published_at": null
     },
     {
