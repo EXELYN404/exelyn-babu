@@ -8,6 +8,7 @@ const shadow = require('./shadow_simulator');
 const swarm = require('./swarm_genesis');
 const intent = require('./intent_predictor');
 const a2a = require('./a2a_discovery');
+const routerLearning = require('./router_learning');
 
 let started = false;
 let startedAt = null;
@@ -37,6 +38,7 @@ function beginTurn(input, ctx = {}) {
     const root = paths.root(ctx.workspace);
     start({ workspace: root });
     const route = router.route(input, ctx);
+    const learned = routerLearning.recommend(root, route);
     const staged = intent.match(input, root);
     const discovery = route.capabilityGap
       ? a2a.discover({ workspace: root, need: input, limit: 3 })
@@ -46,6 +48,7 @@ function beginTurn(input, ctx = {}) {
       hyper: {
         ...(ctx.hyper || {}),
         route,
+        learned,
         staged: staged.hit ? staged.entry : null,
         stagedScore: staged.score,
         discovery,
@@ -53,6 +56,7 @@ function beginTurn(input, ctx = {}) {
       },
     };
     next.hyperRoute = route;
+    next.hyperLearned = learned;
     next.hyperStaged = staged.hit ? staged.entry : null;
     metrics.recordRoute(root, route);
     if (ctx.onEvent) {
@@ -88,6 +92,12 @@ function finishTurn(input, result, ctx = {}) {
       },
     };
     intent.observeTurn(input, result, nextCtx);
+    if (ctx.hyper?.route) {
+      routerLearning.record(paths.root(ctx.workspace), ctx.hyper.route, {
+        ok: result?.success !== false,
+        durationMs: Date.now() - (Number(ctx.hyper.startedAt) || Date.now()),
+      });
+    }
   } catch {}
   return result;
 }
@@ -95,7 +105,14 @@ function finishTurn(input, result, ctx = {}) {
 function failTurn(input, error, ctx = {}) {
   if (!enabled()) return;
   try {
-    if (ctx.hyper?.route) metrics.bump(paths.root(ctx.workspace), 'routeFailures');
+    if (ctx.hyper?.route) {
+      const root = paths.root(ctx.workspace);
+      metrics.bump(root, 'routeFailures');
+      routerLearning.record(root, ctx.hyper.route, {
+        ok: false,
+        durationMs: Date.now() - (Number(ctx.hyper.startedAt) || Date.now()),
+      });
+    }
   } catch {}
 }
 
@@ -123,6 +140,7 @@ function status(workspace) {
     startedAt,
     stateDir: paths.stateDir(root),
     route: metrics.status(root),
+    learning: routerLearning.status(root),
     guardian: guardian.status(root),
     staging: intent.status(root),
     shadow: { dir: paths.files(root).shadows, proofs: paths.files(root).proofs },
@@ -202,6 +220,7 @@ function formatStatus(workspace) {
     `routes ${m.routes || 0} · fast ${m.fastRoutes || 0} · shadows ${m.shadowRuns || 0}/${m.shadowWins || 0} · swarms ${m.swarmRuns || 0}/${m.swarmConsensus || 0}`,
     `staged ${s.entries || 0} · cache hits ${m.cacheHits || 0} · a2a ${m.a2aDiscovered || 0} (${m.a2aBlocked || 0} blocked)`,
     `guardian ${g.ok ? 'ready' : g.reason || 'unknown'} · ${g.used || 0}/${g.max || 0} this hour`,
+    `learning ${Object.keys(value.learning?.modes || {}).length} modes`,
   ].join('\n');
 }
 
@@ -215,5 +234,5 @@ module.exports = {
   start, stop, enabled, beginTurn, finishTurn, failTurn, status,
   route, runShadow, runSwarm, executeRoute, discover, staged, consume, clearStaged, formatStatus, _reset,
   noteToolResult, noteToolError,
-  modules: { router, shadow, swarm, intent, a2a, guardian, metrics },
+  modules: { router, shadow, swarm, intent, a2a, guardian, metrics, routerLearning },
 };

@@ -26,6 +26,7 @@ const intent = require('../agent/hyper_autonomy/intent_predictor');
 const a2a = require('../agent/hyper_autonomy/a2a_discovery');
 const core = require('../agent/hyper_autonomy/core');
 const hyperPaths = require('../agent/hyper_autonomy/paths');
+const learning = require('../agent/hyper_autonomy/router_learning');
 const guardian = require('../agent/hyper_autonomy/guardian');
 const attest = require('../agent/attest');
 const remote = require('../server/remote');
@@ -62,6 +63,7 @@ function makeRepo(name = 'fixture') {
 
 test.beforeEach(() => {
   guardian.reset(ROOT);
+  learning.reset(ROOT);
 });
 
 test.after(() => {
@@ -633,6 +635,40 @@ test('A2A discovery tolerates corrupt catalogs and audits blocked connections', 
   }
 });
 
+test('router learning prefers successful modes without unsafe downgrade', () => {
+  learning.reset(ROOT);
+  for (let index = 0; index < 3; index += 1) learning.record(ROOT, { mode: 'shadow' }, { ok: true, durationMs: 100 });
+  for (let index = 0; index < 3; index += 1) learning.record(ROOT, { mode: 'fast' }, { ok: false, durationMs: 50 });
+  const status = learning.status(ROOT);
+  assert.equal(status.modes.shadow.success, 3);
+  assert.equal(status.modes.fast.failures, 3);
+  assert.ok(status.modes.shadow.score > status.modes.fast.score);
+
+  const lowRisk = learning.recommend(ROOT, { mode: 'fast', risk: 'low' });
+  assert.equal(lowRisk.preferred, 'shadow');
+  assert.equal(lowRisk.safe, true);
+  assert.ok(lowRisk.confidence > 0);
+
+  learning.reset(ROOT);
+  for (let index = 0; index < 3; index += 1) learning.record(ROOT, { mode: 'fast' }, { ok: true, durationMs: 50 });
+  for (let index = 0; index < 3; index += 1) learning.record(ROOT, { mode: 'shadow' }, { ok: false, durationMs: 100 });
+  const highRisk = learning.recommend(ROOT, { mode: 'shadow', risk: 'high' });
+  assert.equal(highRisk.preferred, 'shadow');
+  assert.equal(highRisk.safe, false);
+});
+
+test('core finish and fail hooks update router learning', () => {
+  learning.reset(ROOT);
+  const okCtx = core.beginTurn('status singkat', { workspace: ROOT, sessionId: 'learning-ok' });
+  assert.ok(okCtx.hyper.learned);
+  core.finishTurn('status singkat', { success: true }, okCtx);
+  assert.equal(learning.status(ROOT).modes.fast.success, 1);
+
+  const failCtx = core.beginTurn('refactor auth and migrate the database schema', { workspace: ROOT, sessionId: 'learning-fail' });
+  core.failTurn('refactor auth and migrate the database schema', new Error('boom'), failCtx);
+  assert.equal(learning.status(ROOT).modes.shadow.failures, 1);
+});
+
 test('core begin/finish hooks attach a route and persist metrics without a provider call', () => {
   const ctx = core.beginTurn('build frontend and backend API', { workspace: ROOT, sessionId: 'core-test' });
   assert.ok(ctx.hyperRoute);
@@ -661,6 +697,50 @@ test('hyper API exposes status, metrics, staging, discovery, and route with vali
     const metrics = await request('/api/hyper/metrics');
     assert.equal(metrics.status, 200);
     assert.equal(typeof metrics.body.routes, 'number');
+
+    const learningStatus = await request('/api/hyper/learning');
+    assert.equal(learningStatus.status, 200);
+    assert.equal(typeof learningStatus.body.modes, 'object');
+
+    const deliveryPlan = await request('/api/hyper/delivery/plan', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ command: 'npm test' }),
+    });
+    assert.equal(deliveryPlan.status, 200);
+    assert.equal(deliveryPlan.body.mode, 'dry-run');
+    assert.ok(deliveryPlan.body.steps.includes('open-pr'));
+
+    const canaryCheck = await request('/api/hyper/canary', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        baseline: { errorRate: 0.01, latencyMs: 100, samples: 40 },
+        current: { errorRate: 0.2, latencyMs: 400, samples: 40 },
+      }),
+    });
+    assert.equal(canaryCheck.status, 200);
+    assert.equal(canaryCheck.body.degraded, true);
+
+    const dependencyPlan = await request('/api/hyper/dependency', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ payload: { vulnerabilities: { left: { severity: 'critical', fixAvailable: true } } } }),
+    });
+    assert.equal(dependencyPlan.status, 200);
+    assert.equal(dependencyPlan.body.actionable, 1);
+
+    const memoryResult = await request('/api/hyper/memory/consolidate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ max: 10 }),
+    });
+    assert.equal(memoryResult.status, 200);
+    assert.equal(memoryResult.body.dryRun, true);
+
+    const docsResult = await request('/api/hyper/docs/audit');
+    assert.equal(docsResult.status, 200);
+    assert.equal(typeof docsResult.body.checked, 'number');
 
     const staged = await request('/api/hyper/staged');
     assert.equal(staged.status, 200);

@@ -40,6 +40,12 @@ speculative staging cache
 | `intent_predictor.js` | Idle prediction, staging cache, and sub-500 ms matching |
 | `a2a_discovery.js` | Local MCP/A2A catalog scan and Guardian gate |
 | `guardian.js` | Hourly budget and cooldown after repeated failures |
+| `router_learning.js` | Per-mode outcome scoring and a safe recommendation that never downgrades high risk to fast |
+| `delivery_autopilot.js` | CI failure → fix → verify → optional push/PR orchestration, plus regression-test capture |
+| `canary.js` | Baseline/current health comparison with an explicit rollback gate |
+| `dependency_audit.js` | npm audit parsing and severity-filtered remediation plans |
+| `memory_consolidator.js` | Deduplication, tag merging, and capped memory compaction |
+| `docs_sync.js` | Documentation path audit for stale or missing references |
 | `metrics.js` | `autonomy_metrics.json` counters |
 | `core.js` | Always-on turn hooks, API surface, status, and orchestration |
 
@@ -57,6 +63,9 @@ The original prompt assumed that heavy code changes should be generated and merg
 - Shadow runs take an atomic per-workspace lock, so two turns cannot promote code at the same time. Stale locks from dead processes are recovered.
 - Candidate writes reject traversal and symlink escapes; a candidate cannot write outside its worktree.
 - Swarm roles have a bounded timeout, and a crashed or timed-out reviewer blocks consensus instead of being ignored.
+- Delivery autopilot is dry-run by default. Push and PR creation require `allowPush`/`allowPr`; it never publishes on its own.
+- Canary rollback requires `apply` and an explicit rollback callback. Dependency findings produce a review plan, not an automatic upgrade.
+- Router learning is advisory: it records outcomes and recommends a mode, but never overrides high-risk routing.
 
 ## State
 
@@ -65,8 +74,11 @@ Default state is under `.agents/hyper_state/`:
 ```text
 autonomy_metrics.json
 staging_cache.json
+learning.json
+memory_consolidated.json
 guardian.json
 a2a_audit.jsonl
+shadow.lock
 shadows/
 proofs/
 swarms/
@@ -79,9 +91,9 @@ The directory is gitignored. Shadow worktrees are temporary and are removed afte
 - `agent/modern_loop.js` calls `beginTurn` before the runtime loop and `finishTurn` after it.
 - `agent/modern_tools.js` records capability-gap signals from tool results.
 - `main.js`, `daemon.js`, and `server/remote.js` start the engine automatically.
-- `hyper_autonomy` tool: `status`, `route`, `staged`, `metrics`, `discover`.
-- TUI: `/hyper [status|route <task>|staged [query]|metrics|discover <need>]`.
-- HTTP: `/api/hyper/status`, `/api/hyper/metrics`, `/api/hyper/staged`, `/api/hyper/discover`, `POST /api/hyper/route`.
+- `hyper_autonomy` tool: `status`, `route`, `staged`, `metrics`, `learning`, `delivery-plan`, `canary`, `dependency`, `memory-consolidate`, `docs-audit`, `discover`.
+- TUI: `/hyper [status|route <task>|staged [query]|metrics|learning|delivery <command>|memory|docs|discover <need>]`.
+- HTTP: `/api/hyper/status`, `/api/hyper/metrics`, `/api/hyper/learning`, `/api/hyper/staged`, `/api/hyper/discover`, `/api/hyper/docs/audit`, `POST /api/hyper/route`, `POST /api/hyper/delivery/plan`, `POST /api/hyper/canary`, `POST /api/hyper/dependency`, `POST /api/hyper/memory/consolidate`.
 
 ## Tests
 
@@ -107,5 +119,11 @@ The directory is gitignored. Shadow worktrees are temporary and are removed afte
 18. Resource-pressure pause, hourly budget, and cooldown.
 19. Always-on core hooks and metrics.
 20. `executeRoute` skip/run behavior.
-21. Hyper API status, metrics, staging, discovery, and route validation.
-22. TUI `/hyper` status, route, metrics, and staging paths.
+21. Hyper API status, metrics, learning, staging, discovery, delivery, canary, dependency, memory, docs, and route validation.
+22. TUI `/hyper` status, route, metrics, learning, delivery, memory, docs, and staging paths.
+23. Router learning recommendation and high-risk safety.
+24. Delivery dry-run, push/PR approval gates, and regression capture.
+25. Canary health comparison and rollback approval.
+26. Dependency audit parsing and severity filtering.
+27. Memory consolidation deduplication and dry-run writes.
+28. Documentation path audit.

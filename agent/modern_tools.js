@@ -1186,7 +1186,38 @@ function hyperAutonomyTool(args = {}, ctx = {}) {
   if (action === 'route') return JSON.stringify(core.route(args.input || args.task || args.query || '', { workspace }), null, 2);
   if (action === 'staged') return JSON.stringify(core.staged(args.query || args.input || '', workspace), null, 2);
   if (action === 'metrics') return JSON.stringify(require('./hyper_autonomy/metrics').status(workspace), null, 2);
+  if (action === 'learning') return JSON.stringify(require('./hyper_autonomy/router_learning').status(workspace), null, 2);
   if (action === 'discover') return JSON.stringify(core.discover({ workspace, need: args.query || args.need || '', limit: args.limit }), null, 2);
+  if (action === 'delivery-plan') {
+    return JSON.stringify(require('./hyper_autonomy/delivery_autopilot').plan({
+      command: args.command || args.input || '',
+      branch: args.branch || '',
+      apply: args.apply === true,
+      allowPush: args.allow_push === true,
+      allowPr: args.allow_pr === true,
+    }), null, 2);
+  }
+  if (action === 'canary') {
+    return JSON.stringify(require('./hyper_autonomy/canary').compare(args.baseline || {}, args.current || {}, args), null, 2);
+  }
+  if (action === 'dependency') {
+    const audit = require('./hyper_autonomy/dependency_audit');
+    return JSON.stringify(audit.plan(audit.parse(args.payload || {}), args), null, 2);
+  }
+  if (action === 'memory-consolidate') {
+    return JSON.stringify(require('./hyper_autonomy/memory_consolidator').run({
+      workspace,
+      max: args.max,
+      threshold: args.threshold,
+      apply: args.apply === true,
+    }), null, 2);
+  }
+  if (action === 'docs-audit') {
+    return JSON.stringify(require('./hyper_autonomy/docs_sync').audit({
+      root: workspace,
+      docs: Array.isArray(args.docs) ? args.docs : undefined,
+    }), null, 2);
+  }
   throw new Error(`unknown hyper autonomy action: ${action}`);
 }
 
@@ -3516,7 +3547,7 @@ const EXTRA_TOOLS = [
   tool('proof_attest', 'agent', 'Verify or finalize the signed proof ledger for a run.', '{"action":"verify","id":""}', 'read', proofAttest, { cache: false }),
   tool('intent_guard', 'agent', 'Inspect or check the active intent contract.', '{"action":"status"}', 'read', intentGuard, { cache: false }),
   tool('runtime_os', 'agent', 'Inspect or verify the automatic runtime OS: proof, replay, identity, contracts, mission control, and policy learning.', '{"action":"status|verify|replay|identity|mission|policy","run_id":"run-..."}', 'read', runtimeOSTool, { cache: false }),
-  tool('hyper_autonomy', 'agent', 'Inspect the always-on adaptive router, shadow/swarm metrics, speculative staging cache, and A2A/MCP discovery.', '{"action":"status|route|staged|metrics|discover","input":"...","query":"..."}', 'read', hyperAutonomyTool, { cache: false }),
+  tool('hyper_autonomy', 'agent', 'Inspect the always-on adaptive router, shadow/swarm metrics, speculative staging cache, and A2A/MCP discovery.', '{"action":"status|route|staged|metrics|learning|discover|delivery-plan|canary|dependency|memory-consolidate|docs-audit","input":"...","query":"..."}', 'read', hyperAutonomyTool, { cache: false }),
   tool('append_file', 'file', 'Tambahkan teks ke akhir file. Butuh approval.', '{"path":"...","content":"..."}', 'write', appendFile),
   tool('insert_file', 'file', 'Sisipkan teks di baris.', '{"path":"...","line":1,"content":"..."}', 'write', insertFile),
   tool('multi_edit', 'file', 'Edit many files atomically.', '{"edits":[]}', 'write', multiEdit),

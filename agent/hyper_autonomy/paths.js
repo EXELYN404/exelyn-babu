@@ -23,6 +23,7 @@ function files(workspace) {
     base,
     metrics: path.join(base, 'autonomy_metrics.json'),
     staging: path.join(base, 'staging_cache.json'),
+    learning: path.join(base, 'learning.json'),
     guardian: path.join(base, 'guardian.json'),
     a2aAudit: path.join(base, 'a2a_audit.jsonl'),
     shadows: path.join(base, 'shadows'),
