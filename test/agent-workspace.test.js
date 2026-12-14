@@ -101,6 +101,15 @@ test('shell commands cannot list or change paths outside the workspace', async (
     assert.doesNotThrow(() => workspaceGuard.assertCommand('ls .', { workspace: dir }));
     assert.doesNotThrow(() => workspaceGuard.assertCommand(`ls ${dir}/src`, { workspace: dir }));
     assert.doesNotThrow(() => workspaceGuard.assertCommand('node --check app.js', { workspace: dir }));
+    assert.doesNotThrow(() => workspaceGuard.assertCommand(
+      "cat > index.html << 'HTMLEOF'\n<!DOCTYPE html>\n<html><head><title>Ruang</title></head></html>\nHTMLEOF",
+      { workspace: dir }
+    ));
+    assert.doesNotThrow(() => workspaceGuard.assertCommand(
+      "cat > styles.css << 'CSSEOF'\n/* Ruang */\n:root { --bg: #f7f5f0; }\nCSSEOF",
+      { workspace: dir }
+    ));
+    assert.doesNotThrow(() => workspaceGuard.assertCommand('echo "/* Ruang */" > styles.css', { workspace: dir }));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

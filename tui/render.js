@@ -145,6 +145,7 @@ function renderSidebar(state, width, height) {
   }
   add(`${c.faint('plugins')} ${c.text(String(status.pluginCount ?? 0))} ${c.faint('· termux')} ${c.text(String(status.termuxCount ?? 0))}`);
   add(`${c.faint('daemon')} ${status.daemon ? c.success('on') : c.faint('off')}`);
+  add(`${c.faint('ambient')} ${status.ambient?.active ? c.success('on') : c.faint('off')}${status.ambient?.files ? c.faint(` · ${status.ambient.files} files`) : ''}`);
   if (status.attached) add(`${c.faint('attach')} ${c.info(truncateAnsi(status.attached, Math.max(8, width - 8)))}`);
   blank();
   add(sectionTitle('Shortcut'));

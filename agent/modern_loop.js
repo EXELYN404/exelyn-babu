@@ -1032,6 +1032,8 @@ ${selfModelPrompt(ctx, Boolean(ctx.fast), state.input)}
 
 ${ctx.fast && !ctx.creationMode ? '' : require('./workspace_state').renderCurrent(ctx, { compact: Boolean(ctx.fast) })}
 
+${ctx.ambientContext ? `${ctx.ambientContext}` : ''}
+
 ${ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : ''}
 ${ctx.tradingMode ? require('../extensions/trading_agent/prompt').TRADING_ENGINE : ''}
 
@@ -1756,6 +1758,7 @@ async function runJson(input, ctx = {}) {
       ctx.forceIntent && ctx.forceIntent !== 'chat' ? `The user selected intent "${ctx.forceIntent}". Prioritize that flow, but still verify with tools.` : '',
       ctx.isSubagent ? 'You are a subagent: focus on the subtask, summarize the result, and do not change the main objective.' : '',
       ctx.agentPrompt ? `INSTRUKSI agent custom:\n${ctx.agentPrompt}` : '',
+      ctx.ambientContext || '',
     ].filter(Boolean).join('\n'),
   });
   cache.warm({ ctx, systemPrompt, toolsDescription: tools.describe(ctx.tools, ctx), contextFiles: loadContextFiles(project ? projects.primary(project) : ROOT) });
@@ -2090,6 +2093,7 @@ function nativeSystemPrompt(ctx) {
     taskContract.render(ctx.taskContract),
     selfModelPrompt(ctx, compact, ctx.input),
     compact && !ctx.creationMode ? '' : require('./workspace_state').renderCurrent(ctx, { compact }),
+    ctx.ambientContext || '',
     ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : '',
     ctx.tradingMode ? require('../extensions/trading_agent/prompt').TRADING_ENGINE : '',
     ctx.thinkingBlock || '',
@@ -3029,6 +3033,7 @@ async function runSimpleChat(input, ctx = {}) {
       'If the user is only greeting you, return the greeting and offer help. Do not do work that was not requested.',
       selfModelPrompt(ctx, true, state.input),
       workingMemoryText(state, ctx),
+      ctx.ambientContext || '',
     ].filter(Boolean).join('\n'),
   });
   if (ctx.onEvent) ctx.onEvent({ type: 'start', input: state.input, maxSteps: 1, direct: true });

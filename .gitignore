@@ -107,3 +107,7 @@ memory/metrics/
 # Runtime evidence and causal memory
 memory/attest/
 memory/causal/
+# Ambient engine runtime state
+.agents/ambient_state/
+memory/night-shift/
+memory/web-audit/

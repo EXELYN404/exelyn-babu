@@ -151,12 +151,13 @@ async function run(argv = [], io = {}) {
   }
   const output = result?.output || '';
   if (output) budget.add(output);
-  emit({ type: 'final', ok: Boolean(result?.success), output, error: result?.error || null, usage: result?.usage || null, budget: budget.snapshot(), steps: result?.steps?.length || 0 });
+  const ok = Boolean(result?.success) && result?.blocked !== true;
+  emit({ type: 'final', ok, blocked: result?.blocked === true, output, error: result?.error || null, usage: result?.usage || null, budget: budget.snapshot(), steps: result?.steps?.length || 0 });
   if (!args.json) {
-    if (result?.success) write(`${output || 'Selesai.'}\n`);
-    else writeErr(`${result?.error || 'Task failed.'}\n`);
+    if (ok) write(`${output || 'Selesai.'}\n`);
+    else writeErr(`${result?.error || output || 'Task failed.'}\n`);
   }
-  return result?.success ? 0 : 1;
+  return ok ? 0 : 1;
 }
 
 module.exports = { run, parseArgs };

@@ -134,3 +134,30 @@ Jika ada nama skill yang sama (misalnya `test-driven-development`):
 - Jangan pernah menulis token, API key, atau isi `.env` ke dalam repositori, commit, atau konten publik.
 - Gunakan placeholder di `.env.example`; isi nilai sebenarnya hanya di environment.
 - Strix dan tool pentest lain hanya boleh dijalankan terhadap target yang memiliki izin eksplisit.
+
+# Proactive Ambient Awareness Protocol
+
+The agent is not reactive by default. `core/ambient_engine/` maintains a Living Project State in the background so the first response can be grounded without a fresh `list_files`, `find_by_name`, or `grep`.
+
+## Runtime Contract
+
+- Zero setup: enabled by default; no env var, command, or installation step is required. The engine starts with the CLI/TUI/server, installs `post-commit` and `post-merge` triggers, and writes `.agents/ambient_state/ambient_snapshot.md` plus `living_graph.db` (SQLite WAL + FTS5).
+- Indexing: SHA-256 content hashes and a Merkle root decide what changed. Only changed files are re-parsed. Vendored trees (`node_modules`, `.agents/tools`, `skills/packs`, build/output/cache folders) are excluded.
+- Graph: JS/TS/Python symbols, imports, API endpoints, CLI commands, environment variables, TODO/FIXME markers, and a feature registry are queryable in milliseconds.
+- Injection: `orchestrator.run()` calls the context injector before the model and places `[AMBIENT_PROJECT_STATE]` in the prompt. The block includes the current snapshot, FTS hits, recent activity, and open items. The first turn waits for the snapshot to be ready (up to 5 seconds); if the daemon cannot start, the engine falls back to an in-process indexer automatically.
+- Rule: if the answer is certainly in `[AMBIENT_PROJECT_STATE]`, answer directly and instantly. Use file readers only for edits or line-level details not covered by the snapshot. The same rule is included in every injected block.
+- Lifecycle: the daemon uses `.agents/ambient_state/ambient.pid`, a status file, a heartbeat, and restart-on-failure. Only one process may hold the PID lock.
+
+## Optional Diagnostics
+
+These commands are not required for normal use; the engine runs automatically.
+
+```bash
+node main.js ambient status
+node main.js ambient start
+node main.js ambient stop
+node main.js ambient scan
+node main.js ambient context "fitur apa saja yang sudah ada?"
+```
+
+Set `EXELYN_AMBIENT=0` to disable. Set `EXELYN_AMBIENT_DEBOUNCE_MS` (default 750) to tune debounce. State is local and ignored by git.

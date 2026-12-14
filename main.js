@@ -45,6 +45,20 @@ function getGreeting() {
   return 'Exelyn Babu is ready. Type a task, or /help for commands.';
 }
 
+async function startAmbient(workspace = process.cwd()) {
+  try {
+    const ambient = require('./core/ambient_engine');
+    if (!ambient.enabled()) return;
+    await ambient.start({ workspace, daemon: process.env.EXELYN_AMBIENT_DAEMON !== '0' });
+  } catch (error) {
+    if (debugEnabled()) console.warn('[ambient] ' + redactSecrets(error.message));
+  }
+}
+
+function ambientLine() {
+  try { return require('./core/ambient_engine').statusLine(); } catch { return '[Ambient Engine: Inactive]'; }
+}
+
 function printBanner() {
   const provider = process.env.AI_PROVIDER || 'nvidia';
   let banner;
@@ -68,6 +82,7 @@ ${c.bold}  Mode     :${c.reset} Plain CLI (TUI available in an interactive termi
 ${c.bold}  Provider :${c.reset} ${provider}
 ${c.bold}  Setup    :${c.reset} ${online ? `${c.green}READY${c.reset}` : `${c.yellow}exelyn-babu --plain${c.reset} then type ${c.cyan}setup${c.reset}`}
 ${c.bold}  Memory   :${c.reset} ${c.green}ACTIVE${c.reset}
+${c.bold}  Ambient  :${c.reset} ${c.cyan}${ambientLine()}${c.reset}
 ${c.dim}----------------------------------------
   Tips:
   • Type anything to start
@@ -298,7 +313,8 @@ ${c.dim}Tip: run without --plain in an interactive terminal to open the full TUI
       console.log(`\n${c.bold}── status ───────────────${c.reset}
 Task   : ${state?.status || 'none'} | ${state?.type || 'none'}
 Memory : short:${mem.short.length} long:${mem.long.length} skills:${mem.skills.length}
-Tone   : ${mem.profile?.tone || 'santai'}\n`);
+Tone   : ${mem.profile?.tone || 'santai'}
+Ambient: ${ambientLine()}\n`);
     } catch {
       agentSay('status is not available yet.');
     }
@@ -323,6 +339,7 @@ async function checkUpdateOnStartup() {
 }
 
 async function plainMain() {
+  await startAmbient(process.cwd());
   printBanner();
   await checkUpdateOnStartup();
 
@@ -552,6 +569,7 @@ function runCheck() {
   require('./agent/eval');
   require('./agent/capabilities');
   require('./agent/tool_router');
+  require('./core/ambient_engine');
   console.log('ok');
   process.exit(0);
 }
@@ -603,6 +621,7 @@ async function bootstrap() {
     process.exit(code);
   }
   if (args[0] === 'acp') {
+    await startAmbient(process.cwd());
     await require('./agent/acp_server').serve();
     return;
   }
@@ -616,8 +635,14 @@ async function bootstrap() {
     const parsedPort = portFlag >= 0 ? Number(args[portFlag].includes('=') ? args[portFlag].split('=')[1] : args[portFlag + 1]) : 4096;
     const port = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 4096;
     const host = hostFlag >= 0 ? (args[hostFlag].includes('=') ? args[hostFlag].split('=')[1] : args[hostFlag + 1]) || '127.0.0.1' : '127.0.0.1';
+    await startAmbient(process.cwd());
     await require('./server/remote').start({ port, host });
     return;
+  }
+  if (args[0] === 'ambient') {
+    const { spawnSync } = require('child_process');
+    const result = spawnSync(process.execPath, [require('path').join(__dirname, 'core/ambient_engine/cli.js'), ...args.slice(1)], { stdio: 'inherit', cwd: process.cwd() });
+    process.exit(result.status == null ? 1 : result.status);
   }
   if (args[0] === 'trace') {
     const trace = require('./agent/trace');
@@ -758,6 +783,7 @@ async function bootstrap() {
   }
 
   try {
+    await startAmbient(process.cwd());
     const app = await require('./tui').launch({ resume });
     if (!app) await plainMain();
   } catch (err) {

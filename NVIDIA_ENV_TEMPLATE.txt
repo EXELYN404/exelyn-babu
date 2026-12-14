@@ -1,0 +1,31 @@
+TEMPLATE ENV NVIDIA / NIM
+=========================
+
+File .env yang dipakai aplikasi adalah file tersembunyi:
+  /workspace/project/exelyn-babu/.env
+
+File itu tidak muncul di panel Files karena namanya diawali titik dan
+terdaftar di .gitignore. Ini normal, bukan berarti workspace kosong.
+
+Cara mengisi key:
+1. Buka .env lewat tombol "VSCode" di kanan atas, atau lewat terminal:
+     cd /workspace/project/exelyn-babu
+     nano .env
+2. Isi baris NVIDIA_API_KEY seperti template di bawah.
+3. Simpan, lalu restart TUI.
+
+Template isi .env (jangan tambahkan spasi atau tanda kutip):
+
+# ── NVIDIA / NIM ─────────────────────────────────────────────
+AI_PROVIDER=nvidia
+NVIDIA_API_KEY=PASTE_KEY_NVIDIA_DI_SINI
+# NIM_API_KEY=
+# EXELYN_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
+# EXELYN_FIRST_TOKEN_TIMEOUT_MS=60000
+# EXELYN_SLOW_FIRST_TOKEN_TIMEOUT_MS=30000
+
+Catatan:
+- Jangan pakai tanda kutip.
+- Jangan commit .env; file itu sudah di-.gitignore.
+- Jika memakai NIM_API_KEY, isi salah satu saja: NVIDIA_API_KEY atau NIM_API_KEY.
+- Setelah key terisi, balas "sudah" agar TUI diuji realtime.

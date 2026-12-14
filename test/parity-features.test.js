@@ -37,6 +37,21 @@ test('intent firewall blocks read-only mutations and path escapes', () => {
   assert.equal(firewall.check('write_file', { path: 'outside/a.js' }, { intentContract: scoped }).ok, false);
 });
 
+test('intent firewall treats mentioned assets and filenames as context, not a path scope', () => {
+  const contract = firewall.compile(
+    'Gunakan assets/architecture.jpg sebagai foto hero. File utama index.html dan styles.css.',
+    {}
+  );
+  assert.equal(contract.scoped, false);
+  assert.deepEqual(contract.allowedPaths, []);
+  assert.equal(firewall.check('write_file', { path: 'index.html' }, { intentContract: contract }).ok, true);
+  assert.equal(firewall.check('write_file', { path: 'styles.css' }, { intentContract: contract }).ok, true);
+
+  const scoped = firewall.compile('Work only in frontend/src/styles.css', {});
+  assert.equal(scoped.scoped, true);
+  assert.deepEqual(scoped.allowedPaths, ['frontend/src/styles.css']);
+});
+
 test('proof ledger creates a verifiable signed hash chain', () => {
   const ctx = { sessionId: `attest-${Date.now()}` };
   attest.record({ type: 'tool', tool: 'read_file', ok: true }, ctx);

@@ -223,10 +223,11 @@ function designFindings(files, findings) {
   if (!hasDisplayType) {
     add('design-display-type', 'Redesign has no display/serif/mono typographic voice; system-ui body text alone reads as a default template.');
   }
-  const titleRule = css.match(/(?:\.page-title|h1)[^{]*\{([^}]*)\}/i);
-  const titleText = titleRule ? titleRule[1] : '';
-  const titleSize = Number((titleText.match(/font-size\s*:\s*(\d+(?:\.\d+)?)px/i) || [])[1]);
-  if (!/clamp\(|font-size\s*:\s*(?:[4-9]\d|\d{3,})px/i.test(titleText) && (!titleSize || titleSize < 32)) {
+  const titleRules = [...css.matchAll(/(?:\.page-title|\.hero-title|\.display|h1)[^{]*\{([^}]*)\}/gi)].map((match) => match[1]);
+  const titleText = titleRules.join('\n');
+  const titleSizes = [...titleText.matchAll(/font-size\s*:\s*(\d+(?:\.\d+)?)px/gi)].map((match) => Number(match[1]));
+  const hasFluidTitle = /clamp\(|font-size\s*:\s*(?:[4-9]\d|\d{3,})px/i.test(titleText);
+  if (!hasFluidTitle && (!titleSizes.length || Math.max(...titleSizes) < 32)) {
     add('design-flat-hierarchy', 'Page title is small or fixed; a redesign needs a deliberate display scale (clamp or >=32px).');
   }
   const cardRule = css.match(/\.card[^{]*\{([^}]*)\}/i);
@@ -453,7 +454,13 @@ function browserFindings(url, viewport, data) {
   if (data.tinyTargets > 0) add('medium', 'accessibility', 'target-size', `${data.tinyTargets} target sentuh di bawah 24px.`);
   if (data.lowContrast > 0) add('high', 'accessibility', 'contrast', `${data.lowContrast} elemen teks di bawah kontras 4.5:1.`);
   if (data.noFocus > 0) add('medium', 'accessibility', 'focus-visible', `${data.noFocus} controls without a visible focus indicator.`);
-  if (data.consoleErrors > 0) add('high', 'console', 'console-error', `${data.consoleErrors} console errors while the page loaded.`);
+  if (data.consoleErrors > 0) {
+    const detail = (data.consoleErrorTexts || []).slice(0, 2).join(' | ');
+    add('high', 'console', 'console-error', `${data.consoleErrors} console errors while the page loaded.${detail ? ` ${detail}` : ''}`);
+  }
+  if (data.networkFailures?.length) {
+    add('high', 'console', 'network-error', `${data.networkFailures.length} failed request(s): ${data.networkFailures.slice(0, 3).join(', ')}`);
+  }
   return findings;
 }
 
@@ -468,8 +475,22 @@ async function browserAuditInner(url, options = {}) {
   const page = session.page;
   session.consoleLogs.length = 0;
   session.network.length = 0;
-  await page.goto(target, { waitUntil: 'domcontentloaded', timeout: Number(options.timeout) || 30000 });
-  await page.waitForLoadState('networkidle', { timeout: Math.min(8000, Number(options.timeout) || 8000) }).catch(() => {});
+  const navTimeout = Number(options.timeout) || 30000;
+  let lastNavigationError;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      await page.goto(target, { waitUntil: 'domcontentloaded', timeout: navTimeout });
+      lastNavigationError = null;
+      break;
+    } catch (err) {
+      lastNavigationError = err;
+      const message = String(err && err.message ? err.message : err);
+      if (!/ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET|ERR_FAILED/i.test(message) || attempt === 3) throw err;
+      await page.waitForTimeout(750 * (attempt + 1));
+    }
+  }
+  if (lastNavigationError) throw lastNavigationError;
+  await page.waitForLoadState('networkidle', { timeout: Math.min(8000, navTimeout) }).catch(() => {});
   const findings = [];
   const screenshots = [];
   const outputDir = path.resolve(options.output || path.join(ROOT, 'memory', 'web-audit'));
@@ -561,8 +582,17 @@ async function browserAuditInner(url, options = {}) {
       }
       return { overflow, missingAlt, unnamed, unlabeledInputs, tinyTargets, lowContrast, noFocus, consoleErrors: 0 };
     }).catch(() => ({ overflow: 0, missingAlt: 0, unnamed: 0, unlabeledInputs: 0, tinyTargets: 0, lowContrast: 0, noFocus: 0, consoleErrors: 0 }));
-    const errors = session.consoleLogs.filter((item) => item.type === 'error' || item.type === 'pageerror').length;
-    data.consoleErrors = errors;
+    const errorLogs = session.consoleLogs.filter((item) => {
+      if (item.type !== 'error' && item.type !== 'pageerror') return false;
+      const text = `${item.text || ''} ${item.url || ''}`;
+      return !/favicon\.ico/i.test(text);
+    });
+    data.consoleErrors = errorLogs.length;
+    data.consoleErrorTexts = errorLogs.slice(0, 3).map((item) => `${item.text || item.type}${item.url ? ` (${item.url})` : ''}`);
+    data.networkFailures = session.network
+      .filter((item) => item.status >= 400 && !/favicon\.ico/i.test(item.url || ''))
+      .slice(0, 5)
+      .map((item) => `${item.status} ${item.url}`);
     const screenshot = path.join(outputDir, `web-${width}-${Date.now()}.png`);
     await page.screenshot({ path: screenshot, fullPage: true }).catch(() => {});
     if (fs.existsSync(screenshot)) screenshots.push(screenshot);

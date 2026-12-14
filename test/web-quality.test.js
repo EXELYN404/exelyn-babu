@@ -187,6 +187,16 @@ test('design audit rejects default rounded-card templates', () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('design audit accepts a fluid title declared in a shared heading rule and a later h1 rule', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-design-fluid-'));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'fluid-ui', dependencies: { react: '^18.0.0' } }));
+  fs.writeFileSync(path.join(root, 'index.html'), '<html lang="id"><body><h1 class="hero-title">Ruang</h1></body></html>');
+  fs.writeFileSync(path.join(root, 'styles.css'), ':root{--ink:#111}h1,h2,h3{font-family:Georgia,serif;font-weight:600}h1{font-size:clamp(4rem,10vw,8rem)}.hero-title{font-size:clamp(3rem,8vw,6rem)}');
+  const report = web.audit(root, { design: true });
+  assert.equal(report.findings.some((item) => item.rule === 'design-flat-hierarchy'), false);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test('design audit rejects a parallel class system that misses app classes', () => {
   const fs = require('fs');
   const os = require('os');

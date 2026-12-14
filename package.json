@@ -35,7 +35,11 @@
     "x:backlog": "python3 scripts/x_auto_showcase/backlog_scanner.py",
     "x:dry": "python3 scripts/x_auto_showcase/publisher.py --dry-run",
     "x:publish": "python3 scripts/x_auto_showcase/publisher.py --mode auto",
-    "x:capture": "python3 scripts/x_auto_showcase/capture_proof.py"
+    "x:capture": "python3 scripts/x_auto_showcase/capture_proof.py",
+    "ambient:start": "node core/ambient_engine/cli.js start",
+    "ambient:stop": "node core/ambient_engine/cli.js stop",
+    "ambient:status": "node core/ambient_engine/cli.js status",
+    "ambient:bench": "node scripts/ambient-benchmark.js"
   },
   "engines": {
     "node": ">=20"
@@ -87,7 +91,8 @@
       "ui/*.js",
       "utils/*.js",
       "tools/*.js",
-      "tools/**/*.js"
+      "tools/**/*.js",
+      "core/**/*.js"
     ],
     "targets": [
       "node22-linux-arm64"

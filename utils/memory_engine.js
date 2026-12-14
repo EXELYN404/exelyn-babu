@@ -231,6 +231,16 @@ function recentTasks(limit = 8) {
     .reverse();
 }
 
+function deleteLongTerm(id) {
+  const key = String(id || '').trim();
+  if (!key) throw new Error('id is required.');
+  const items = readJSON(FILES.long, []);
+  const next = items.filter((item) => String(item.id) !== key);
+  if (next.length === items.length) throw new Error(`Memory not found: ${key}`);
+  writeJSON(FILES.long, next);
+  return { ok: true, id: key, remaining: next.length };
+}
+
 function updateUserProfile(input) {
   const profile = readJSON(FILES.profile, {
     tone: 'santai',
@@ -315,6 +325,7 @@ module.exports = {
   saveLongTerm,
   recordTask,
   recentTasks,
+  deleteLongTerm,
   updateUserProfile,
   saveSkill,
   retrieveRelevant,
