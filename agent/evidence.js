@@ -216,6 +216,7 @@ function render(ledger, limit = 8) {
 module.exports = {
   create,
   classify,
+  failed,
   mutates,
   record,
   derive,

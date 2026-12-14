@@ -3086,7 +3086,7 @@ async function runSimpleChat(input, ctx = {}) {
   return finalAnswer(state, ctx, answer, { skipToken: streamed, allowRefine: false });
 }
 
-async function run(input, ctx = {}) {
+async function runCore(input, ctx = {}) {
   ctx = audit.attach(ctx);
   const rail = safetyRails.checkInput(input);
   if (!rail.allowed) {
@@ -3116,6 +3116,19 @@ async function run(input, ctx = {}) {
   firewall.end(ctx.sessionId);
   hooks.postTurn(input, result, ctx);
   return result;
+}
+
+async function run(input, ctx = {}) {
+  const runtimeOS = require('./runtime_os');
+  const started = runtimeOS.beginTurn(input, ctx);
+  const runtimeCtx = started.ctx;
+  try {
+    const result = await runCore(input, runtimeCtx);
+    return runtimeOS.finishTurn(input, result, runtimeCtx);
+  } catch (error) {
+    runtimeOS.failTurn(input, error, runtimeCtx);
+    throw error;
+  }
 }
 
 async function runInner(input, ctx = {}) {
