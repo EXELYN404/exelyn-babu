@@ -280,14 +280,14 @@ function writeProof(root, runId, task, candidates, winner, merged) {
 }
 
 async function run(options = {}) {
-  if (!paths.enabled()) return { ok: false, skipped: true, reason: 'hyper autonomy disabled' };
+  if (!paths.enabled()) return { ok: false, merged: false, skipped: true, reason: 'hyper autonomy disabled' };
   const root = paths.root(options.workspace);
   const f = paths.ensure(root);
   const runId = options.runId || paths.id('shadow');
   const startedAt = Date.now();
-  if (dirty(root, f.base)) return { ok: false, dirtyTree: true, reason: 'working tree is dirty; shadows were not created' };
+  if (dirty(root, f.base)) return { ok: false, merged: false, dirtyTree: true, reason: 'working tree is dirty; shadows were not created' };
   const budget = guardian.canRun(root);
-  if (!budget.ok) return { ok: false, blocked: true, reason: budget.reason, guardian: budget };
+  if (!budget.ok) return { ok: false, merged: false, blocked: true, reason: budget.reason, guardian: budget };
 
   let candidates = Array.isArray(options.candidates) ? options.candidates : [];
   if (!candidates.length && typeof options.runner === 'function') {
@@ -300,7 +300,7 @@ async function run(options = {}) {
     error: item.error || '',
   })).filter((item) => item.changes.length);
   if (candidates.length < 2) {
-    return { ok: false, skipped: true, reason: 'at least two concrete shadow candidates are required', candidates: candidates.length };
+    return { ok: false, merged: false, skipped: true, reason: 'at least two concrete shadow candidates are required', candidates: candidates.length };
   }
 
   const shadows = [];

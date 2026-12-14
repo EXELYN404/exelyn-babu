@@ -10,6 +10,7 @@ const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-tui-commands-'));
 process.env.EXELYN_SESSIONS_DIR = path.join(tempRoot, 'sessions');
 process.env.EXELYN_HOME = path.join(tempRoot, 'home');
 process.env.EXELYN_PROVIDER_VAULT = path.join(tempRoot, 'providers.json');
+process.env.EXELYN_HYPER_DIR = path.join(tempRoot, 'hyper');
 
 const { App } = require('../tui/app');
 const commands = require('../tui/commands');
@@ -137,6 +138,10 @@ test('safe TUI command argument paths execute and return a result', async () => 
     ['scratch', 'status'],
     ['review', 'status'],
     ['curator', 'status'],
+    ['hyper', 'status'],
+    ['hyper', 'route', 'refactor auth'],
+    ['hyper', 'metrics'],
+    ['hyper', 'staged'],
   ];
   const app = makeApp();
   const failures = [];
