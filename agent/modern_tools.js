@@ -24,7 +24,6 @@ const timeouts = require('../utils/timeouts');
 const commandJobs = require('./command_jobs');
 
 const execFileAsync = promisify(execFile);
-const ROOT = path.resolve(__dirname, '..');
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.cache', 'dist', 'build', 'coverage']);
 
 function projectFor(ctx = {}) {
@@ -4205,6 +4204,7 @@ async function execute(name, args, ctx = {}) {
     const hit = cache.getTool(name, normalized, ctx);
     if (hit != null) {
       hooks.postToolUse(name, normalized, hit, ctx);
+      try { require('./autonomic/core').onToolResult(name, normalized, hit, ctx, { cached: true }); } catch {}
       runtimeOS.afterTool(name, normalized, hit, ctx, runtimeGuard.prediction);
       return hit;
     }
@@ -4213,6 +4213,12 @@ async function execute(name, args, ctx = {}) {
   try {
     raw = await tool.run(normalized, ctx);
   } catch (error) {
+    let recovery = null;
+    try { recovery = require('./autonomic/core').onToolError(name, normalized, error, ctx); } catch {}
+    if (recovery?.recovery?.retry && !ctx.autonomicRetried) {
+      await new Promise((resolve) => setTimeout(resolve, Number(recovery.recovery.delayMs) || 350));
+      return execute(name, args, { ...ctx, autonomicRetried: true });
+    }
     runtimeOS.afterTool(name, normalized, `ERROR: ${error.message}`, ctx, runtimeGuard.prediction);
     throw error;
   }
@@ -4220,6 +4226,7 @@ async function execute(name, args, ctx = {}) {
   hooks.postToolUse(name, normalized, result, ctx);
   try { require('./causal_memory').observeTool(name, normalized, result, ctx); } catch {}
   try { require('./repro').observeFailure(name, normalized, result, ctx); } catch {}
+  try { require('./autonomic/core').onToolResult(name, normalized, result, ctx, { risk: tool.risk }); } catch {}
   runtimeOS.afterTool(name, normalized, result, ctx, runtimeGuard.prediction);
   if (cacheable) cache.setTool(name, normalized, ctx, result);
   if (tool.risk !== 'read') {

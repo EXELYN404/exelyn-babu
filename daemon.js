@@ -1,6 +1,7 @@
 'use strict';
 
 require('dotenv').config();
+try { require('./agent/autonomic/core').start({ workspace: process.cwd() }); } catch {}
 
 const queue = require('./utils/task_queue');
 const { runTask } = require('./agent/task_planner');

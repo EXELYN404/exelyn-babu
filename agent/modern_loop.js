@@ -1758,6 +1758,7 @@ async function runJson(input, ctx = {}) {
       ctx.forceIntent && ctx.forceIntent !== 'chat' ? `The user selected intent "${ctx.forceIntent}". Prioritize that flow, but still verify with tools.` : '',
       ctx.isSubagent ? 'You are a subagent: focus on the subtask, summarize the result, and do not change the main objective.' : '',
       ctx.agentPrompt ? `INSTRUKSI agent custom:\n${ctx.agentPrompt}` : '',
+      ctx.autonomicReflections || '',
       ctx.ambientContext || '',
     ].filter(Boolean).join('\n'),
   });
@@ -2093,6 +2094,7 @@ function nativeSystemPrompt(ctx) {
     taskContract.render(ctx.taskContract),
     selfModelPrompt(ctx, compact, ctx.input),
     compact && !ctx.creationMode ? '' : require('./workspace_state').renderCurrent(ctx, { compact }),
+    ctx.autonomicReflections || '',
     ctx.ambientContext || '',
     ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : '',
     ctx.tradingMode ? require('../extensions/trading_agent/prompt').TRADING_ENGINE : '',
@@ -3033,6 +3035,7 @@ async function runSimpleChat(input, ctx = {}) {
       'If the user is only greeting you, return the greeting and offer help. Do not do work that was not requested.',
       selfModelPrompt(ctx, true, state.input),
       workingMemoryText(state, ctx),
+      ctx.autonomicReflections || '',
       ctx.ambientContext || '',
     ].filter(Boolean).join('\n'),
   });
@@ -3119,13 +3122,17 @@ async function runCore(input, ctx = {}) {
 }
 
 async function run(input, ctx = {}) {
+  const autonomic = require('./autonomic/core');
+  const autoCtx = autonomic.beginTurn(input, ctx);
   const runtimeOS = require('./runtime_os');
-  const started = runtimeOS.beginTurn(input, ctx);
+  const started = runtimeOS.beginTurn(input, autoCtx);
   const runtimeCtx = started.ctx;
   try {
     const result = await runCore(input, runtimeCtx);
+    autonomic.finishTurn(input, result, runtimeCtx);
     return runtimeOS.finishTurn(input, result, runtimeCtx);
   } catch (error) {
+    autonomic.failTurn(input, error, runtimeCtx);
     runtimeOS.failTurn(input, error, runtimeCtx);
     throw error;
   }
