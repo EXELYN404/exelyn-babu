@@ -31,7 +31,7 @@ const { contextInfo, compactMessages } = require('../utils/context');
 const workingMemory = require('../utils/working_memory');
 
 const ROOT = path.resolve(__dirname, '..');
-const INTERNAL_EVENT_TYPES = new Set(['guardrail', 'recovery', 'judge', 'todo_gate', 'verification', 'diagnostics', 'self_model', 'skill_created', 'skill_updated', 'skill_installed', 'ci_wait', 'ci_failure']);
+const INTERNAL_EVENT_TYPES = new Set(['guardrail', 'recovery', 'judge', 'todo_gate', 'verification', 'diagnostics', 'self_model', 'model_wait', 'skill_created', 'skill_updated', 'skill_installed', 'ci_wait', 'ci_failure']);
 const HISTORY_FILE = path.join(ROOT, 'memory', 'tui_history.json');
 const MAX_OVERLAY_BODY_LINES = Math.max(200, Number(process.env.EXELYN_TUI_OVERLAY_LINES) || 2000);
 const MAX_OVERLAY_BODY_CHARS = Math.max(20000, Number(process.env.EXELYN_TUI_OVERLAY_CHARS) || 200000);
@@ -1114,6 +1114,8 @@ class App {
       }
       case 'self_model':
         return { text: `self-model: live runtime introspection (${Number(event.chars) || 0} chars)`, kind: 'info' };
+      case 'model_wait':
+        return { text: `waiting for model · ${Math.max(1, Math.round(Number(event.elapsedMs) / 1000))}s`, kind: 'info' };
       case 'diagnostics': {
         const count = Array.isArray(event.diagnostics) ? event.diagnostics.length : 0;
         const first = count ? event.diagnostics[0] : null;
@@ -1181,6 +1183,11 @@ class App {
         this.promptLeakDetector = createStreamingLeakDetector();
         this.dirty = true;
       }
+      return;
+    }
+    if (event.type === 'model_wait') {
+      this.state.busyLabel = `menunggu model · ${Math.max(1, Math.round(Number(event.elapsedMs) / 1000))}s`;
+      this.dirty = true;
       return;
     }
     if (INTERNAL_EVENT_TYPES.has(event.type)) {

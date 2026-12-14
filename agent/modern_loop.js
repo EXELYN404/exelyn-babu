@@ -650,6 +650,20 @@ function isTransientModelError(message) {
   return /timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|overloaded|rate.?limit|429|50[234]|respons stream kosong|response kosong|empty response/i.test(String(message || ''));
 }
 
+function isProviderTimeout(message) {
+  return /(?:first token|stream|provider|request)?\s*timeout|timed out|timeout setelah|deadline/i.test(String(message || ''));
+}
+
+const PROVIDER_TIMEOUT_LIMIT = 2;
+
+function providerTimeoutBlock(state, ctx) {
+  const count = Number(state.providerTimeouts) || 0;
+  if (count < PROVIDER_TIMEOUT_LIMIT) return null;
+  const message = `Provider timed out ${count}x in a row. Switch to a faster model with /model or check the provider connection; the agent stopped instead of retrying forever.`;
+  if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'provider_timeout', message, step: state.steps.length });
+  return finishBlocked(state, ctx, message);
+}
+
 function isTerminalModelError(message) {
   const text = String(message || '').trim();
   if (/Semua provider|Provider .* gagal|All (?:native )?providers failed/i.test(text)) return !isTransientModelError(text);
@@ -1160,7 +1174,45 @@ function normalizeDecision(raw) {
   };
 }
 
+function modelWait(ctx = {}, step = 0, fn) {
+  if (!ctx || typeof ctx.onEvent !== 'function' || ctx.noModelWait) return fn();
+  const started = Date.now();
+  const pollMs = Math.max(10, Number(ctx.modelWaitPollMs) || 1000);
+  let lastEmit = started;
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setInterval(() => {
+      if (ctx.isCancelled && ctx.isCancelled()) {
+        cleanup();
+        const err = new Error('Dibatalkan.');
+        err.cancelled = true;
+        reject(err);
+        return;
+      }
+      const now = Date.now();
+      if (now - lastEmit < 5000) return;
+      lastEmit = now;
+      try {
+        ctx.onEvent({ type: 'model_wait', elapsedMs: now - started, step });
+      } catch {}
+    }, pollMs);
+    const cleanup = () => {
+      settled = true;
+      clearInterval(timer);
+    };
+    if (typeof timer.unref === 'function') timer.unref();
+    Promise.resolve().then(fn).then(
+      (value) => { if (!settled) { cleanup(); resolve(value); } },
+      (err) => { if (!settled) { cleanup(); reject(err); } }
+    );
+  });
+}
+
 async function callModel(prompt, systemPrompt, ctx, maxTokens = 1400) {
+  return modelWait(ctx, 0, () => callModelInner(prompt, systemPrompt, ctx, maxTokens));
+}
+
+async function callModelInner(prompt, systemPrompt, ctx, maxTokens = 1400) {
   if (typeof ctx.callModel === 'function') {
     return ctx.callModel({ prompt, systemPrompt, maxTokens, temperature: 0.2 });
   }
@@ -1659,6 +1711,7 @@ async function runJson(input, ctx = {}) {
     recoveryDirective: '',
     recoveryExhausted: false,
     condensationFailures: 0,
+    providerTimeouts: 0,
     turnId: ctx.turnId || ('turn-' + Date.now().toString(36)),
     startedAt,
   };
@@ -1751,8 +1804,14 @@ async function runJson(input, ctx = {}) {
     try {
       raw = await callModel(promptForModel, systemPrompt, ctx);
     } catch (err) {
+      if (ctx.isCancelled && ctx.isCancelled()) {
+        return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
+      }
       const reason = `Model error: ${redactSecrets(err.message)}`;
+      if (isProviderTimeout(reason)) state.providerTimeouts = (state.providerTimeouts || 0) + 1;
       if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: reason, step });
+      const timeoutBlock = providerTimeoutBlock(state, ctx);
+      if (timeoutBlock) return timeoutBlock;
       if (!isTerminalModelError(reason) && recover(state, ctx, step, { reason, kind: 'model' })) {
         maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
         continue;
@@ -1760,6 +1819,7 @@ async function runJson(input, ctx = {}) {
       return finishBlocked(state, ctx, reason);
     }
 
+    state.providerTimeouts = 0;
     if (ctx.audit) ctx.audit({ type: 'model_response', step, raw });
     const decision = normalizeDecision(raw);
     if (decision.thought && ctx.onEvent) ctx.onEvent({ type: 'thought', text: decision.thought, step });
@@ -2106,7 +2166,7 @@ function decisionToolArgs(value) {
 
 function nativeContextChars() {
   const configured = Number(process.env.EXELYN_NATIVE_CONTEXT_CHARS);
-  return Number.isFinite(configured) && configured > 0 ? configured : 60000;
+  return Number.isFinite(configured) && configured > 0 ? configured : 36000;
 }
 
 function messageDigest(message) {
@@ -2247,6 +2307,7 @@ async function runNative(input, ctx = {}) {
     recoveryDirective: '',
     recoveryExhausted: false,
     condensationFailures: 0,
+    providerTimeouts: 0,
     turnId: ctx.turnId || ('turn-' + Date.now().toString(36)),
     startedAt,
   };
@@ -2433,22 +2494,29 @@ async function runNative(input, ctx = {}) {
           toolCount: nativeTools.length,
         });
       }
-      response = canStream
-        ? await provider.chatStream(trimNativeMessages(messages), requestOptions, (delta) => {
+      response = await modelWait(ctx, step, () => canStream
+        ? provider.chatStream(trimNativeMessages(messages), requestOptions, (delta) => {
             streamedThisStep = true;
             try {
               ctx.onToken(delta);
             } catch {}
           }, resetStream)
-        : await provider.chat(trimNativeMessages(messages), requestOptions);
+        : provider.chat(trimNativeMessages(messages), requestOptions));
     } catch (err) {
+      if (ctx.isCancelled && ctx.isCancelled()) {
+        resetStream();
+        return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
+      }
       if (err.code === 'NATIVE_UNSUPPORTED') throw err;
       resetStream();
       modelError = err;
     }
     if (!response) {
       const reason = `Model error: ${redactSecrets(modelError?.message || 'no response')}`;
+      if (isProviderTimeout(reason)) state.providerTimeouts = (state.providerTimeouts || 0) + 1;
       if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'hard_stop', message: reason, step });
+      const timeoutBlock = providerTimeoutBlock(state, ctx);
+      if (timeoutBlock) return timeoutBlock;
       if (!isTerminalModelError(reason) && recover(state, ctx, step, { reason, kind: 'model', messages })) {
         maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
         continue agentLoop;
@@ -2456,6 +2524,7 @@ async function runNative(input, ctx = {}) {
       return finishBlocked(state, ctx, reason);
     }
 
+    state.providerTimeouts = 0;
     if (ctx.audit && response) {
       ctx.audit({
         type: 'model_response',

@@ -29,7 +29,7 @@ function errorMessage(status, raw) {
   return `HTTP ${status}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`.slice(0, 400);
 }
 
-function createAccumulator(onDelta) {
+function createAccumulator(onDelta, onActivity) {
   let buffer = '';
   let content = '';
   let reasoning = '';
@@ -42,6 +42,7 @@ function createAccumulator(onDelta) {
     if (choice.finish_reason) finishReason = choice.finish_reason;
     const delta = choice.delta || choice.message || {};
     if (delta.content) {
+      if (typeof onActivity === 'function') onActivity();
       content += delta.content;
       if (typeof onDelta === 'function') {
         try {
@@ -50,8 +51,14 @@ function createAccumulator(onDelta) {
       }
     }
     const reasoningDelta = delta.reasoning_content ?? delta.reasoning ?? '';
-    if (reasoningDelta) reasoning += reasoningDelta;
-    if (delta.tool_calls) mergeToolCalls(toolCalls, delta.tool_calls);
+    if (reasoningDelta) {
+      if (typeof onActivity === 'function') onActivity();
+      reasoning += reasoningDelta;
+    }
+    if (delta.tool_calls) {
+      if (typeof onActivity === 'function') onActivity();
+      mergeToolCalls(toolCalls, delta.tool_calls);
+    }
   };
 
   const handleLine = (line) => {
@@ -111,22 +118,40 @@ function parseCompletionJson(raw) {
 function chatStream(options = {}) {
   const { hostname, port, path, protocol, headers = {}, payload, onDelta, timeoutMs = 120000 } = options;
   const lib = protocol === 'http:' ? http : https;
-  const configuredFirstToken = Number(process.env.EXELYN_FIRST_TOKEN_TIMEOUT_MS);
+  const configuredFirstToken = options.firstTokenTimeoutMs != null
+    ? Number(options.firstTokenTimeoutMs)
+    : Number(process.env.EXELYN_FIRST_TOKEN_TIMEOUT_MS);
   const firstTokenMs = Number.isFinite(configuredFirstToken)
     ? Math.max(0, configuredFirstToken)
     : Math.min(timeoutMs, timeouts.firstTokenTimeout());
+  const configuredIdle = Number(process.env.EXELYN_STREAM_IDLE_TIMEOUT_MS);
+  const idleMs = Number.isFinite(configuredIdle)
+    ? Math.max(0, configuredIdle)
+    : Math.min(timeoutMs, timeouts.streamIdleTimeout());
   return new Promise((resolve, reject) => {
     const body = JSON.stringify({ ...payload, stream: true });
     let firstTimer = null;
+    let idleTimer = null;
+    let totalTimer = null;
     let settled = false;
     const clearFirstTimer = () => {
       if (firstTimer) clearTimeout(firstTimer);
       firstTimer = null;
     };
+    const clearIdleTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = null;
+    };
+    const clearTimers = () => {
+      clearFirstTimer();
+      clearIdleTimer();
+      if (totalTimer) clearTimeout(totalTimer);
+      totalTimer = null;
+    };
     const finish = (fn, value) => {
       if (settled) return;
       settled = true;
-      clearFirstTimer();
+      clearTimers();
       fn(value);
     };
     const req = lib.request(
@@ -145,10 +170,20 @@ function chatStream(options = {}) {
         const status = res.statusCode || 0;
         const ok = status >= 200 && status < 300;
         let raw = '';
-        const acc = createAccumulator(onDelta);
+        const armIdle = () => {
+          if (!(idleMs > 0) || settled) return;
+          clearIdleTimer();
+          idleTimer = setTimeout(() => {
+            req.destroy(new Error(`Stream stalled for ${Math.round(idleMs / 1000)}s`));
+          }, idleMs);
+        };
+        const onActivity = () => {
+          clearFirstTimer();
+          armIdle();
+        };
+        const acc = createAccumulator(onDelta, onActivity);
 
         res.on('data', (chunk) => {
-          clearFirstTimer();
           const value = chunk.toString();
           raw += value;
           if (!ok) return;
@@ -156,7 +191,7 @@ function chatStream(options = {}) {
         });
 
         res.on('end', () => {
-          clearFirstTimer();
+          clearTimers();
           if (!ok) {
             finish(reject, new Error(errorMessage(status, raw)));
             return;
@@ -179,13 +214,15 @@ function chatStream(options = {}) {
       }
     );
     req.on('error', (err) => finish(reject, err));
-    req.setTimeout(timeoutMs, () =>
-      req.destroy(new Error(`Stream timeout (${Math.round(timeoutMs / 1000)}s)`))
-    );
     if (firstTokenMs > 0) {
       firstTimer = setTimeout(() => {
         req.destroy(new Error(`Stream first token timeout (${Math.round(firstTokenMs / 1000)}s)`));
       }, firstTokenMs);
+    }
+    if (timeoutMs > 0) {
+      totalTimer = setTimeout(() => {
+        req.destroy(new Error(`Stream total timeout (${Math.round(timeoutMs / 1000)}s)`));
+      }, timeoutMs);
     }
     req.write(body);
     req.end();

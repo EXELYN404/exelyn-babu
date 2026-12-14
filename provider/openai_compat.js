@@ -115,6 +115,8 @@ async function chatStream(messages, options = {}, config = {}, onDelta) {
     payload,
     onDelta,
     timeoutMs: Math.max(5000, Number(options.timeoutMs) || Number(config.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 30000),
+    firstTokenTimeoutMs: options.firstTokenTimeoutMs,
+    streamIdleTimeoutMs: options.streamIdleTimeoutMs,
   });
   return { ...result, model };
 }
