@@ -141,6 +141,10 @@ test('safe TUI command argument paths execute and return a result', async () => 
     ['hyper', 'status'],
     ['hyper', 'route', 'refactor auth'],
     ['hyper', 'metrics'],
+    ['hyper', 'learning'],
+    ['hyper', 'delivery', 'npm test'],
+    ['hyper', 'memory'],
+    ['hyper', 'docs'],
     ['hyper', 'staged'],
   ];
   const app = makeApp();

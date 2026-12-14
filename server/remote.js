@@ -244,6 +244,40 @@ function createServer(options = {}) {
       if (url.pathname === '/api/hyper/metrics' && req.method === 'GET') {
         return json(res, 200, require('../agent/hyper_autonomy/metrics').status(options.workspace));
       }
+      if (url.pathname === '/api/hyper/learning' && req.method === 'GET') {
+        return json(res, 200, require('../agent/hyper_autonomy/router_learning').status(options.workspace));
+      }
+      if (url.pathname === '/api/hyper/delivery/plan' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        return json(res, 200, require('../agent/hyper_autonomy/delivery_autopilot').plan({
+          command: body.command || body.input || '',
+          branch: body.branch || '',
+          apply: body.apply === true,
+          allowPush: body.allow_push === true || body.allowPush === true,
+          allowPr: body.allow_pr === true || body.allowPr === true,
+        }));
+      }
+      if (url.pathname === '/api/hyper/canary' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        return json(res, 200, require('../agent/hyper_autonomy/canary').compare(body.baseline || {}, body.current || {}, body));
+      }
+      if (url.pathname === '/api/hyper/dependency' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const audit = require('../agent/hyper_autonomy/dependency_audit');
+        return json(res, 200, audit.plan(audit.parse(body.payload || body), body));
+      }
+      if (url.pathname === '/api/hyper/memory/consolidate' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        return json(res, 200, require('../agent/hyper_autonomy/memory_consolidator').run({
+          workspace: options.workspace,
+          max: body.max,
+          threshold: body.threshold,
+          apply: body.apply === true,
+        }));
+      }
+      if (url.pathname === '/api/hyper/docs/audit' && req.method === 'GET') {
+        return json(res, 200, require('../agent/hyper_autonomy/docs_sync').audit({ root: options.workspace }));
+      }
       if (url.pathname === '/api/hyper/staged' && req.method === 'GET') {
         const query = String(url.searchParams.get('q') || url.searchParams.get('query') || '').trim();
         if (!query) return json(res, 200, require('../agent/hyper_autonomy/intent_predictor').status(options.workspace));

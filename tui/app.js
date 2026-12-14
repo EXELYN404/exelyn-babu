@@ -4605,6 +4605,32 @@ class App {
     if (sub === 'metrics') {
       return this.openBody('Hyper Metrics', [JSON.stringify(metrics.status(), null, 2)]);
     }
+    if (sub === 'learning') {
+      return this.openBody('Router Learning', [JSON.stringify(require('../agent/hyper_autonomy/router_learning').status(), null, 2)]);
+    }
+    if (sub === 'delivery') {
+      const plan = require('../agent/hyper_autonomy/delivery_autopilot').plan({ command: rest });
+      return this.openBody('Delivery Autopilot', [
+        `mode ${plan.mode} · command ${plan.command || '(none)'}`,
+        `steps ${plan.steps.join(' → ')}`,
+        `approvals push=${plan.approvals.push} pr=${plan.approvals.pr}`,
+        '',
+        c.faint(plan.note),
+      ]);
+    }
+    if (sub === 'memory') {
+      const result = require('../agent/hyper_autonomy/memory_consolidator').run({ workspace: process.cwd(), max: 50 });
+      return this.openBody('Memory Consolidation', [
+        `kept ${result.kept} · removed ${result.removed} · dry-run ${result.dryRun ? 'yes' : 'no'}`,
+        JSON.stringify(result.entries.slice(-5), null, 2),
+      ]);
+    }
+    if (sub === 'docs') {
+      const result = require('../agent/hyper_autonomy/docs_sync').audit({ root: process.cwd() });
+      return this.openBody('Docs Audit', result.ok
+        ? [`checked ${result.checked} paths across ${result.docs} docs · ok`]
+        : result.missing.map((item) => `${item.doc}: ${item.target}`));
+    }
     if (sub === 'discover') {
       const value = core.discover({ need: rest });
       return this.openBody('A2A / MCP Discovery', value.candidates.length
