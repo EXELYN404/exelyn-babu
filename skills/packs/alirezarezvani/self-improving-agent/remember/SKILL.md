@@ -46,9 +46,11 @@ If a similar entry exists:
 - Show it to the user
 - Ask: "Update the existing entry or add a new one?"
 
-### Step 3: Write to MEMORY.md
+### Step 3: Save to long-term memory
 
-Append to the end of `MEMORY.md`:
+Call `memory_save` with `{"content":"{{concise fact or pattern}}","target":"memory"}`. It handles creation and appending, and verifies the file.
+
+If `memory_save` is not available in the session, create `memory/MEMORY.md` with `write_file` if needed, then append:
 
 ```markdown
 - {{concise fact or pattern}}
@@ -61,6 +63,8 @@ If MEMORY.md is over 180 lines, warn the user:
 ```
 ⚠️ MEMORY.md is at {{n}}/200 lines. Consider running /si:memory-review to free space.
 ```
+
+If the fallback write is used, verify it with `read_file` before reporting success.
 
 ### Step 4: Suggest promotion
 

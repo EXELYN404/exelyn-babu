@@ -240,10 +240,13 @@ async function writeFile(args, ctx) {
   assertSkillWritable(file);
   assertCreationTarget(file, ctx);
   const content = String(args.content == null ? '' : args.content);
+  const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  if (!content.trim() && before.trim()) {
+    throw new Error(`write_file ${rel(file, ctx)}: refusing to overwrite a non-empty file with empty content. Send the complete content in args.content, or use edit_file for a small change.`);
+  }
   if (!content.trim() && CODE_EXTENSIONS.has(path.extname(file).toLowerCase())) {
     throw new Error(`write_file ${rel(file, ctx)}: content is empty. Code files must not be created empty; send the complete content in args.content.`);
   }
-  const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const review = await reviewMutation(file, before, content, `write ${rel(file, ctx)}`, ctx);
   recordDiff(ctx, file, review, 'write_file');
   const checkpoint = checkpoints.create(file, `write ${rel(file, ctx)}`, { turnId: ctx.turnId });
@@ -698,9 +701,12 @@ async function securityScan(args, ctx = {}) {
 function webAudit(args = {}, ctx = {}) {
   const quality = require('./web_quality');
   const root = safePath(args.path || '.', ctx);
+  const input = String(ctx.state?.input || ctx.input || '');
+  const design = args.design === true || /\b(?:redesign|desain\s+ulang|restyle|anti[.\s-]?slop|generic|templated|distinctive|editorial|polish)\b/i.test(input);
   const report = quality.audit(root, {
     includeTests: args.include_tests === true,
     maxFiles: args.max_files,
+    design,
   });
   if (ctx.state) ctx.state.webAudit = report;
   return quality.format(report);
@@ -2677,7 +2683,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'memory_save',
-    description: 'Save facts/preferences to memory.',
+    description: 'Save durable facts, preferences, or conventions to long-term memory (memory/MEMORY.md or memory/USER.md). Use this instead of write_file when the user asks you to remember something.',
     args: '{"content":"...","target":"memory|user","mode":"append"}',
     risk: 'read',
     run: memorySave,
@@ -2740,8 +2746,8 @@ const BASE_TOOLS = [
   },
   {
     name: 'web_audit',
-    description: 'Static frontend audit: XSS/secret security, accessibility, anti-slop, responsive behavior, state, and placeholders.',
-    args: '{"path":".","include_tests":false,"max_files":1200}',
+    description: 'Static frontend audit: XSS/secret security, accessibility, anti-slop, design quality, responsive behavior, state, and placeholders. Set design=true for redesign/anti-generic tasks.',
+    args: '{"path":".","include_tests":false,"max_files":1200,"design":false}',
     risk: 'read',
     run: webAudit,
   },

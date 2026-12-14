@@ -9,6 +9,7 @@ const DATA_HINTS = /\b(database|sql|supabase|postgres|mysql|query|tabel|table|da
 const OPS_HINTS = /\b(deploy|deployment|docker|kubernetes|k8s|aws|gcp|azure|cloud|server|monitoring|log|logs|ci|cd|pipeline)\b/i;
 const CREATOR_HINTS = /\b(desain|design|ui|ux|landing|logo|poster|video|gambar|image|dokumen|document|ppt|slide|excel|word|pdf|copywriting|marketing)\b/i;
 const WEB_HINTS = /\b(website|web app|webapp|frontend|front-end|landing page|dashboard|antarmuka|tampilan|tailwind|react|next\.?js|vue|svelte|astro|html|css|scss|komponen|component|responsive|a11y|aksesibilitas|accessibility|anti.slop|hallmark|impeccable)\b/i;
+const MEMORY_HINTS = /\b(memory|memori|ingat|remember|recall|lupakan|forget|long[- ]term|preferensi|preference|konvensi|convention|pelajari|learn)\b/i;
 
 function detectDomains(input) {
   const text = String(input || '');
@@ -19,6 +20,7 @@ function detectDomains(input) {
   if (OPS_HINTS.test(text)) domains.push('ops');
   if (CREATOR_HINTS.test(text)) domains.push('creator');
   if (WEB_HINTS.test(text)) domains.push('web');
+  if (MEMORY_HINTS.test(text)) domains.push('memory');
   if (/\b(kode|code|file|repo|git|test|debug|refactor|bug|typescript|javascript|python|node|npm|api)\b/i.test(text)) domains.push('code');
   return [...new Set(domains)];
 }
@@ -28,6 +30,7 @@ function profileFor(input, ctx = {}) {
   const domains = detectDomains(input);
   if (domains.includes('media') || domains.includes('channel')) return capabilities.profile('full');
   if (/\b(otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron|replay|undo|fork|budget|blackboard|benchmark|impact|memory doctor|policy)\b/i.test(String(input || ''))) return capabilities.profile('full');
+  if (domains.includes('memory')) return capabilities.profile('full');
   if (domains.includes('web')) return capabilities.profile('coder');
   if (ctx.freeProfile) return capabilities.profile('free');
   if (domains.includes('data')) return capabilities.profile('data');

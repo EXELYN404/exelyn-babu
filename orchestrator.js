@@ -15,6 +15,15 @@ function isTransientAgentError(error) {
   return TRANSIENT_AGENT_ERROR.test(String(error?.message || error || ''));
 }
 
+const HEAVY_DESIGN = /\b(redesign|desain\s+ulang|anti[.\s-]?slop|distinctive|editorial|restyle|polish\s+(?:ui|tampilan)|rombak\s+(?:ui|tampilan))\b/i;
+
+function heavyModelFor(input, ctx = {}) {
+  if (ctx.model || typeof ctx.callModel === 'function') return null;
+  if (!HEAVY_DESIGN.test(String(input || ''))) return null;
+  if (String(process.env.AI_PROVIDER || '').toLowerCase() !== 'nvidia') return null;
+  return process.env.EXELYN_HEAVY_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+}
+
 function nextRecoveryModel(ctx = {}) {
   if (typeof ctx.callModel === 'function') return ctx.model;
   try {
@@ -105,6 +114,11 @@ async function run(input, ctx = {}) {
       model: ctx.model,
     });
     if (costRoute.enabled && !ctx.model) ctx.model = costRoute.model;
+    const heavyModel = heavyModelFor(input, ctx);
+    if (heavyModel) {
+      ctx.model = heavyModel;
+      if (ctx.onEvent) ctx.onEvent({ type: 'model_route', message: `Heavy design task routed to ${heavyModel}.`, model: heavyModel });
+    }
     const priorWorking = ctx.workingMemory || workingMemory.load(workspace);
     const working = workingMemory.derive(ctx.sessionMessages || history, input, priorWorking);
     const dynamicPlan = ctx.dynamicPlan === true || (ctx.dynamicPlan !== false && typeof ctx.callModel !== 'function');
@@ -256,4 +270,4 @@ async function run(input, ctx = {}) {
   }
 }
 
-module.exports = { run, runLegacy: legacy.run };
+module.exports = { run, runLegacy: legacy.run, heavyModelFor };

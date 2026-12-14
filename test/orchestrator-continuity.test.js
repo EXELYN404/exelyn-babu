@@ -298,3 +298,17 @@ test('stagnation ignores a growing cumulative step count', async () => {
     modernLoop.run = originalRun;
   }
 });
+
+test('heavy design tasks route to the strong model only when no model is forced', () => {
+  const orchestrator = require('../orchestrator');
+  const previous = process.env.AI_PROVIDER;
+  process.env.AI_PROVIDER = 'nvidia';
+  try {
+    assert.equal(orchestrator.heavyModelFor('Redesign the dashboard and remove generic UI', {}), 'nvidia/nemotron-3.5-super-vl-120b-a12b');
+    assert.equal(orchestrator.heavyModelFor('fix a typo', {}), null);
+    assert.equal(orchestrator.heavyModelFor('Redesign the dashboard', { model: 'custom/model' }), null);
+  } finally {
+    if (previous == null) delete process.env.AI_PROVIDER;
+    else process.env.AI_PROVIDER = previous;
+  }
+});

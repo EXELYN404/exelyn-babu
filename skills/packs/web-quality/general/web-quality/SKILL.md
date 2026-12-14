@@ -21,7 +21,14 @@ Use this skill whenever the task creates or changes a website, web app, dashboar
 5. Use semantic HTML, `lang`, alt text, labels, accessible names, heading order, 24px targets, visible focus, 4.5:1 text contrast, and `prefers-reduced-motion`.
 6. Reject client secrets, unsanitized raw HTML, `eval`, insecure URLs, and unsafe `target=_blank`.
 7. Reject AI-slop: purple/indigo gradient defaults, emoji icons, placeholder copy, fake metrics, card-in-card, `100vw`, and `transition: all`.
+8. When using Vite/Rspack automatic JSX transform, do not import `React` — it triggers TS6133 unused import.
+9. Use `htmlFor` on `<label>`, never `htmlForm` — the latter is invalid and causes TS2322 type errors.
+10. Every `<input>` needs an associated `<label>` or `aria-label`; wrap animations in `@media (prefers-reduced-motion: reduce)` fallback.
 
 ## Verification
 
-Run `web_audit` on the source before final. If a dev server is available, run `web_verify` on the rendered page at 390, 768, and 1440 px. Fix every high finding and rerun until the gate passes.
+Run `web_audit` on the source before final; for redesign/anti-generic work run `web_audit({"path":".","design":true})` so default-template typography, cards, and palettes are reported. If a dev server is available, run `web_verify` on the rendered page at 390, 768, and 1440 px. Fix every high finding and rerun until the gate passes. Run `npm test -- --run` and `npm run build` (which includes `tsc`) before declaring done; fix all TypeScript and test failures.
+
+## References
+
+See `references/react-vite-typescript-frontend.md` for the React 18 + Vite + TypeScript scaffolding pattern, proxy config, and common fixes.

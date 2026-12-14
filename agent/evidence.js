@@ -167,6 +167,10 @@ function contradictions(state, answer = '') {
   if (claimsSuccess && webVerify && !webVerify.ok) {
     issues.push('the answer claims success, but the latest web_verify still failed');
   }
+  const renderClaim = /\b(?:390|768|1440|viewport|console\s*error|horizontal overflow|rendered|render)\b/i.test(text);
+  if (claimsSuccess && renderClaim && !webVerify) {
+    issues.push('the answer claims rendered/viewport verification, but no web_verify evidence exists');
+  }
   const mutation = ledger.lastMutation;
   if (claimsSuccess && mutation && mutation.ok && verification && verification.ok && (mutation.seq || 0) > (verification.seq || 0)) {
     issues.push('the latest change happened after verification; run verification again before claiming completion');

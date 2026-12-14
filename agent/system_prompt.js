@@ -50,7 +50,7 @@ const WEB_ENGINEERING = `# Web engineering quality
 - Enforce security: no client-side secrets, no unsanitized raw HTML, no eval, HTTPS resources, safe target=_blank, and HttpOnly cookies for session tokens where possible.
 - Enforce accessibility: semantic HTML, lang, alt text, labels, accessible names, heading order, focus-visible, 24px targets, contrast, and prefers-reduced-motion.
 - Avoid AI-slop defaults: purple/indigo gradients, emoji icons, generic Inter-only typography, card-in-card, 100vw, transition: all, and stock placeholder imagery.
-- Verify the result with web_audit for source and web_verify for rendered pages at 390/768/1440 px. Fix high findings before claiming done.`;
+- Verify the result with web_audit for source (design:true for redesign/anti-generic tasks) and web_verify for rendered pages at 390/768/1440 px. Fix high findings before claiming done.`;
 
 const OPERATING_PRINCIPLES = `# Execution discipline
 - Use tools whenever they improve correctness, completeness, or grounding.

@@ -6,6 +6,9 @@ const { App } = require('../tui/app');
 
 function createApp() {
   const app = new App({ terminal: {} });
+  app.approvalMode = 'manual';
+  app.autoApprove = false;
+  app.fullAccess = false;
   app.session = { id: 'inline-test', title: 'Sesi baru', messages: [], updatedAt: Date.now() };
   app.state.messages = app.session.messages;
   app.state.status = { agentName: 'Exelyn Babu' };
