@@ -238,6 +238,26 @@ function createServer(options = {}) {
       if (url.pathname === '/api/autonomic/trust/refresh' && req.method === 'POST') {
         return json(res, 200, require('../agent/autonomic/trust_kernel').refresh());
       }
+      if (url.pathname === '/api/hyper/status' && req.method === 'GET') {
+        return json(res, 200, require('../agent/hyper_autonomy/core').status(options.workspace));
+      }
+      if (url.pathname === '/api/hyper/metrics' && req.method === 'GET') {
+        return json(res, 200, require('../agent/hyper_autonomy/metrics').status(options.workspace));
+      }
+      if (url.pathname === '/api/hyper/staged' && req.method === 'GET') {
+        const query = String(url.searchParams.get('q') || url.searchParams.get('query') || '').trim();
+        if (!query) return json(res, 200, require('../agent/hyper_autonomy/intent_predictor').status(options.workspace));
+        return json(res, 200, require('../agent/hyper_autonomy/core').staged(query, options.workspace));
+      }
+      if (url.pathname === '/api/hyper/discover' && req.method === 'GET') {
+        const need = String(url.searchParams.get('q') || url.searchParams.get('query') || '').trim();
+        return json(res, 200, require('../agent/hyper_autonomy/core').discover({ workspace: options.workspace, need, limit: Number(url.searchParams.get('limit') || 5) }));
+      }
+      if (url.pathname === '/api/hyper/route' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        if (!String(body.input || '').trim()) return json(res, 400, { error: 'input is required' });
+        return json(res, 200, require('../agent/hyper_autonomy/core').route(body.input, { workspace: options.workspace, risk: body.risk }));
+      }
       if (url.pathname.startsWith('/api/channels/') && req.method === 'POST') {
         const channel = url.pathname.split('/').pop();
         const payload = req.exelynPayload || JSON.parse((await readBody(req)) || '{}');
@@ -292,6 +312,7 @@ function createServer(options = {}) {
 
 async function start(options = {}) {
   try { require('../agent/autonomic/core').start({ workspace: process.cwd() }); } catch {}
+  try { require('../agent/hyper_autonomy/core').start({ workspace: process.cwd() }); } catch {}
   const { server, host, port } = await createServer(options);
   console.log(`EXELYN remote listening on http://${host}:${port}`);
   console.log(`Token: ${token() ? 'enabled' : 'disabled (set EXELYN_SERVER_TOKEN)'}`);
