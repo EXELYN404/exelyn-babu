@@ -278,6 +278,10 @@ function createServer(options = {}) {
       if (url.pathname === '/api/hyper/docs/audit' && req.method === 'GET') {
         return json(res, 200, require('../agent/hyper_autonomy/docs_sync').audit({ root: options.workspace }));
       }
+      if (url.pathname === '/api/hyper/ops' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        return json(res, 200, await require('../agent/hyper_autonomy/ops').dispatch(body.action || body.op, body));
+      }
       if (url.pathname === '/api/hyper/staged' && req.method === 'GET') {
         const query = String(url.searchParams.get('q') || url.searchParams.get('query') || '').trim();
         if (!query) return json(res, 200, require('../agent/hyper_autonomy/intent_predictor').status(options.workspace));

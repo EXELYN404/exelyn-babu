@@ -742,6 +742,17 @@ test('hyper API exposes status, metrics, staging, discovery, and route with vali
     assert.equal(docsResult.status, 200);
     assert.equal(typeof docsResult.body.checked, 'number');
 
+    const opsResult = await request('/api/hyper/ops', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'hypothesis',
+        hypotheses: [{ id: 'cache', supported: false }, { id: 'race', supported: true, confidence: 0.9 }],
+      }),
+    });
+    assert.equal(opsResult.status, 200);
+    assert.equal(opsResult.body.winner.id, 'race');
+
     const staged = await request('/api/hyper/staged');
     assert.equal(staged.status, 200);
     assert.equal(typeof staged.body.entries, 'number');
