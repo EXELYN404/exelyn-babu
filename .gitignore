@@ -50,6 +50,8 @@ memory/screenshots/
 bin/
 
 # Agent runtime state
+memory/a2a/
+memory/daemon-sessions/
 skills/.usage.json
 skills/.curator_ledger.jsonl
 skills/.curator_state.json

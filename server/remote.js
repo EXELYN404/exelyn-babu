@@ -4,6 +4,9 @@ const http = require('http');
 const crypto = require('crypto');
 const trace = require('../agent/trace');
 const sessionService = require('./session_service');
+const a2a = require('../agent/a2a');
+const agui = require('../agent/agui');
+const mcpServer = require('../agent/mcp_server');
 
 function token() {
   return process.env.EXELYN_SERVER_TOKEN || '';
@@ -19,10 +22,17 @@ function authorized(req) {
   return crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected));
 }
 
-function json(res, status, data) {
+function json(res, status, data, extraHeaders = {}) {
   const body = JSON.stringify(data);
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), ...extraHeaders });
   res.end(body);
+}
+
+function baseUrl(req, options = {}) {
+  if (options.publicUrl) return String(options.publicUrl).replace(/\/$/, '');
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || (req.socket.encrypted ? 'https' : 'http');
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || `127.0.0.1:${process.env.EXELYN_SERVER_PORT || 4096}`).split(',')[0].trim();
+  return `${proto}://${host}`;
 }
 
 function readBody(req, limit = 1024 * 1024) {
@@ -76,6 +86,17 @@ function createServer(options = {}) {
       if (url.pathname === '/health') {
         return json(res, 200, { ok: true, service: 'exelyn', version: require('../tui/features').readVersion() });
       }
+      if (url.pathname === '/.well-known/agent-card.json' || url.pathname === '/.well-known/agent.json') {
+        return json(res, 200, a2a.agentCard(baseUrl(req, options)));
+      }
+      if (req.method === 'OPTIONS' && ['/a2a', '/agui', '/api/agui', '/mcp'].includes(url.pathname)) {
+        res.writeHead(204, {
+          'Access-Control-Allow-Origin': String(options.corsOrigin || ''),
+          'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Exelyn-Token',
+          'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        });
+        return res.end();
+      }
       if (url.pathname.startsWith('/share/')) {
         const html = sharePage(url.pathname.split('/').pop());
         if (!html) {
@@ -93,6 +114,31 @@ function createServer(options = {}) {
       }
       if (!authorized(req)) return json(res, 401, { error: 'unauthorized' });
 
+      if (url.pathname === '/mcp' && req.method === 'POST') {
+        return mcpServer.handleHttp(req, res, {
+          runner: options.runner,
+          workspace: options.workspace,
+          model: options.model,
+          approvalMode: options.approvalMode,
+        });
+      }
+      if (url.pathname === '/a2a' && req.method === 'POST') {
+        const raw = await readBody(req);
+        let payload;
+        try { payload = JSON.parse(raw || '{}'); } catch (err) { return json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: `Parse error: ${err.message}` } }); }
+        const streaming = ['SendStreamingMessage', 'message/stream', 'SubscribeToTask', 'tasks/resubscribe'].includes(String(payload?.method || ''));
+        if (streaming) return a2a.handleStreamingRpc(payload, req, res, { baseUrl: baseUrl(req, options), ...options });
+        return json(res, 200, await a2a.handleRpc(payload, { baseUrl: baseUrl(req, options), ...options }));
+      }
+      if ((url.pathname === '/agui' || url.pathname === '/api/agui') && req.method === 'POST') {
+        return agui.handle(req, res, {
+          readBody,
+          workspace: options.workspace,
+          model: options.model,
+          approvalMode: options.approvalMode,
+          ...options,
+        });
+      }
       if (url.pathname === '/api/daemon/sessions' && req.method === 'GET') {
         return json(res, 200, { sessions: sessionService.list() });
       }
@@ -164,6 +210,7 @@ function createServer(options = {}) {
             approvalMode: body.approval || 'auto',
             autoApprove: body.approval !== 'manual',
             fullAccess: body.approval === 'full',
+            responseSchema: body.response_schema || body.responseSchema,
             onEvent: (event) => { trace.append(sessionId, event); write(event); },
           });
           write({ type: 'final', ok: Boolean(result?.success), output: result?.output || '', error: result?.error || null });
@@ -174,6 +221,7 @@ function createServer(options = {}) {
           approvalMode: body.approval || 'auto',
           autoApprove: body.approval !== 'manual',
           fullAccess: body.approval === 'full',
+          responseSchema: body.response_schema || body.responseSchema,
           onEvent: (event) => trace.append(sessionId, event),
         });
         return json(res, 200, { sessionId, ok: Boolean(result?.success), output: result?.output || '', error: result?.error || null });

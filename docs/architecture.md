@@ -7,7 +7,9 @@ This document is the architectural source of truth for runtime introspection. Th
 - `main.js` starts the TUI and plain CLI.
 - `index.js` exposes the programmatic entry point.
 - `orchestrator.js` coordinates plans, tools, and multi-step turns.
-- `server/remote.js` exposes the remote session service.
+- `server/remote.js` exposes the remote session service, A2A 1.0 endpoint, agent card, and AG-UI event stream.
+- `agent/a2a.js` implements A2A server tasks, streaming, and a client for remote agents.
+- `agent/agui.js` maps runtime events to AG-UI Server-Sent Events.
 
 ## Layers
 

@@ -39,7 +39,8 @@
     "ambient:start": "node core/ambient_engine/cli.js start",
     "ambient:stop": "node core/ambient_engine/cli.js stop",
     "ambient:status": "node core/ambient_engine/cli.js status",
-    "ambient:bench": "node scripts/ambient-benchmark.js"
+    "ambient:bench": "node scripts/ambient-benchmark.js",
+    "mcp:serve": "node agent/mcp_server.js"
   },
   "engines": {
     "node": ">=20"
