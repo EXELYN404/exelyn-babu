@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920" role="img" aria-label="Exelyn Agent architecture, 9 by 16">
+<defs>
+<radialGradient id="glow" cx="50%" cy="42%" r="34%"><stop offset="0" stop-color="#f4f4f2" stop-opacity=".055"/><stop offset="1" stop-color="#f4f4f2" stop-opacity="0"/></radialGradient>
+<radialGradient id="vignette" cx="50%" cy="50%" r="72%"><stop offset=".48" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".42"/></radialGradient>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b0d10"/><stop offset=".56" stop-color="#0d1014"/><stop offset="1" stop-color="#090b0e"/></linearGradient>
+<pattern id="grid" width="54" height="54" patternUnits="userSpaceOnUse"><path d="M54 0H0V54" fill="none" stroke="#f4f4f2" stroke-opacity=".028"/></pattern>
+</defs>
+<rect x="0" y="0" width="1080" height="1920" rx="0" fill="url(#bg)" stroke="none" stroke-width="1" opacity="1"/>
+<rect x="0" y="0" width="1080" height="1920" rx="0" fill="url(#glow)" stroke="none" stroke-width="1" opacity="1"/>
+<rect x="0" y="0" width="1080" height="1920" rx="0" fill="url(#grid)" stroke="none" stroke-width="0" opacity="0.62"/>
+<rect x="0" y="0" width="1080" height="1920" rx="0" fill="url(#vignette)" stroke="none" stroke-width="1" opacity="1"/>
+<text x="540" y="78" fill="#f4f4f2" font-family="DejaVu Sans, Arial, sans-serif" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="9">EXELYN RESEARCH</text>
+<text x="540" y="110" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="11" font-weight="400" text-anchor="middle" letter-spacing="4">DEVELOPMENT PROGRESS · 2026</text>
+<line x1="508" y1="133" x2="572" y2="133" stroke="#f4f4f2" stroke-width="2" opacity="0.78"/>
+<text x="540" y="248" fill="#f4f4f2" font-family="DejaVu Sans, Arial, sans-serif" font-size="88" font-weight="700" text-anchor="middle" letter-spacing="5">EXELYN AGENT</text>
+<text x="540" y="298" fill="#b7bcc1" font-family="DejaVu Sans, Arial, sans-serif" font-size="22" font-weight="400" text-anchor="middle">Autonomous terminal intelligence that proves its work.</text>
+<text x="540" y="342" fill="#7f878f" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" text-anchor="middle" letter-spacing="2.6">CORE ARCHITECTURE · SIX DISTINCTIVE CAPABILITIES</text>
+<text x="64" y="431" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" letter-spacing="2.2">ARCHITECTURE / CAPABILITY MAP</text>
+<line x1="300" y1="428" x2="1016" y2="428" stroke="#9aa1a9" stroke-width="1" opacity="0.35"/>
+<rect x="64" y="452" width="952" height="1000" rx="24" fill="rgba(18,22,27,.82)" stroke="rgba(244,244,242,.14)" stroke-width="1" opacity="1"/>
+<line x1="178" y1="453" x2="902" y2="453" stroke="#f4f4f2" stroke-width="1" opacity="0.64"/>
+<g transform="translate(64 452)" fill="none" stroke="rgba(244,244,242,.38)" stroke-width="1.2">
+<path d="M236 180 V210 H476 V236"/>
+<path d="M716 180 V210 H476 V236"/>
+<path d="M476 426 V454"/>
+<path d="M476 590 V636"/>
+<path d="M236 636 V690 H476 V746"/>
+<path d="M716 636 V690 H476 V746"/>
+<path d="M236 180 C120 250, 120 560, 236 746" stroke-dasharray="4 6" stroke="rgba(244,244,242,.22)"/>
+<path d="M716 180 C832 250, 832 560, 716 746" stroke-dasharray="4 6" stroke="rgba(244,244,242,.22)"/>
+</g>
+<text x="102" y="490" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" letter-spacing="2.4">01   PERCEIVE</text>
+<text x="102" y="910" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" letter-spacing="2.4">02   DECIDE &amp; ACT</text>
+<text x="102" y="1174" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" letter-spacing="2.4">03   PROVE &amp; LEARN</text>
+<rect x="102" y="514" width="396" height="128" rx="14" fill="rgba(8,11,14,.58)" stroke="rgba(244,244,242,.13)" stroke-width="1" opacity="1"/>
+<rect x="102" y="532" width="2" height="92" rx="1" fill="#f4f4f2" stroke="none" stroke-width="0" opacity="0.68"/>
+<text x="122" y="542" fill="#f4f4f2" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" letter-spacing="1.8">01 / AMBIENT STATE</text>
+<text x="122" y="571" fill="#f4f4f2" font-family="DejaVu Sans, Arial, sans-serif" font-size="19" font-weight="700" letter-spacing="1.2">Ambient Project State</text>
+<text x="122" y="596" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="11.5" font-weight="400">Project graph ready</text>
+<text x="122" y="611" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="11.5" font-weight="400">before the first token.</text>
+<rect x="582" y="514" width="396" height="128" rx="14" fill="rgba(8,11,14,.58)" stroke="rgba(244,244,242,.13)" stroke-width="1" opacity="1"/>
+<rect x="582" y="532" width="2" height="92" rx="1" fill="#f4f4f2" stroke="none" stroke-width="0" opacity="0.68"/>
+<text x="602" y="542" fill="#f4f4f2" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" letter-spacing="1.8">02 / CAUSAL MEMORY</text>
+<text x="602" y="571" fill="#f4f4f2" font-family="DejaVu Sans, Arial, sans-serif" font-size="19" font-weight="700" letter-spacing="1.2">Why, Not Just What</text>
+<text x="602" y="596" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="11.5" font-weight="400">Records why a change was made</text>
+<text x="602" y="611" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="11.5" font-weight="400">and what invalidates it.</text>
+<rect x="210" y="688" width="660" height="190" rx="22" fill="rgba(10,13,17,.9)" stroke="rgba(244,244,242,.48)" stroke-width="1" opacity="1"/>
+<text x="540" y="719" fill="#f4f4f2" font-family="DejaVu Sans Mono, monospace" font-size="9" font-weight="400" text-anchor="middle" letter-spacing="2.8">CORE RUNTIME</text>
+<text x="540" y="765" fill="#f4f4f2" font-family="DejaVu Sans, Arial, sans-serif" font-size="40" font-weight="700" text-anchor="middle" letter-spacing="3">EXELYN AGENT</text>
+<text x="540" y="784" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="9" font-weight="400" text-anchor="middle" letter-spacing="2">AUTONOMOUS TURN LOOP</text>
+<text x="540" y="814" fill="#a8aeb5" font-family="DejaVu Sans Mono, monospace" font-size="9.5" font-weight="400" text-anchor="middle" letter-spacing="1.4">OBSERVE  →  SCOPE  →  ACT  →  PROVE  →  LEARN</text>
+<line x1="523" y1="832" x2="557" y2="832" stroke="#f4f4f2" stroke-width="1" opacity="0.42"/>
+<rect x="102" y="936" width="430" height="106" rx="13" fill="rgba(8,11,14,.58)" stroke="rgba(244,244,242,.13)" stroke-width="1" opacity="1"/>
+<line x1="120" y1="937" x2="514" y2="937" stroke="#f4f4f2" stroke-width="1" opacity="0.42"/>
+<text x="120" y="963" fill="#f4f4f2" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" letter-spacing="1.8">03 / INTENT FIREWALL</text>
+<text x="120" y="990" fill="#f4f4f2" font-family="DejaVu Sans, Arial, sans-serif" font-size="17" font-weight="700" letter-spacing="1.1">Scope Lock</text>
+<text x="120" y="1013" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="11" font-weight="400">No drift. No escape. The turn stays</text>
+<text x="120" y="1027" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="11" font-weight="400">inside the requested boundary.</text>
+<rect x="548" y="936" width="430" height="106" rx="13" fill="rgba(8,11,14,.58)" stroke="rgba(244,244,242,.13)" stroke-width="1" opacity="1"/>
+<line x1="566" y1="937" x2="960" y2="937" stroke="#f4f4f2" stroke-width="1" opacity="0.42"/>
+<text x="566" y="963" fill="#f4f4f2" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" letter-spacing="1.8">04 / EVIDENCE GATE</text>
+<text x="566" y="990" fill="#f4f4f2" font-family="DejaVu Sans, Arial, sans-serif" font-size="17" font-weight="700" letter-spacing="1.1">Proof Before Final</text>
+<text x="566" y="1013" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="11" font-weight="400">A claim cannot outrun the proof</text>
+<text x="566" y="1027" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="11" font-weight="400">behind it.</text>
+<text x="540" y="1116" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" text-anchor="middle" letter-spacing="1.3">OBSERVE   →   SCOPE   →   ACT   →   PROVE   →   LEARN</text>
+<rect x="102" y="1198" width="396" height="128" rx="14" fill="rgba(8,11,14,.58)" stroke="rgba(244,244,242,.13)" stroke-width="1" opacity="1"/>
+<rect x="102" y="1216" width="2" height="92" rx="1" fill="#f4f4f2" stroke="none" stroke-width="0" opacity="0.68"/>
+<text x="122" y="1226" fill="#f4f4f2" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" letter-spacing="1.8">05 / REPRO FORGE</text>
+<text x="122" y="1255" fill="#f4f4f2" font-family="DejaVu Sans, Arial, sans-serif" font-size="19" font-weight="700" letter-spacing="1.2">Failure Becomes Test</text>
+<text x="122" y="1280" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="11.5" font-weight="400">Every failure becomes a verified</text>
+<text x="122" y="1295" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="11.5" font-weight="400">regression test.</text>
+<rect x="582" y="1198" width="396" height="128" rx="14" fill="rgba(8,11,14,.58)" stroke="rgba(244,244,242,.13)" stroke-width="1" opacity="1"/>
+<rect x="582" y="1216" width="2" height="92" rx="1" fill="#f4f4f2" stroke="none" stroke-width="0" opacity="0.68"/>
+<text x="602" y="1226" fill="#f4f4f2" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" letter-spacing="1.8">06 / BEHAVIOR DIFF</text>
+<text x="602" y="1255" fill="#f4f4f2" font-family="DejaVu Sans, Arial, sans-serif" font-size="19" font-weight="700" letter-spacing="1.2">Runtime Drift Gate</text>
+<text x="602" y="1280" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="11.5" font-weight="400">Behavior drift is detected before</text>
+<text x="602" y="1295" fill="#9aa1a9" font-family="DejaVu Sans Mono, monospace" font-size="11.5" font-weight="400">the final answer.</text>
+<text x="540" y="1525" fill="#7f878f" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" text-anchor="middle" letter-spacing="2.8">RESEARCH POSITION</text>
+<text x="540" y="1574" fill="#f4f4f2" font-family="DejaVu Sans, Arial, sans-serif" font-size="34" font-weight="700" text-anchor="middle" letter-spacing="0.4">A runtime for long-running, verifiable</text>
+<text x="540" y="1613" fill="#f4f4f2" font-family="DejaVu Sans, Arial, sans-serif" font-size="34" font-weight="700" text-anchor="middle" letter-spacing="0.4">autonomous agents.</text>
+<text x="540" y="1650" fill="#9aa1a9" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle">Built for bounded scope, reproducible verification, and evidence-backed completion.</text>
+<line x1="64" y1="1845" x2="1016" y2="1845" stroke="#f4f4f2" stroke-width="1" opacity="0.12"/>
+<text x="64" y="1870" fill="#7f878f" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" letter-spacing="1.7">EXELYN RESEARCH · DEVELOPMENT PROGRESS</text>
+<text x="1016" y="1870" fill="#7f878f" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" text-anchor="end" letter-spacing="1.7">AUTONOMOUS SYSTEMS RESEARCH</text>
+</svg>
