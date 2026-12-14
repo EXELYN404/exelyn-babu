@@ -14,6 +14,8 @@ process.env.EXELYN_HYPER = '1';
 process.env.EXELYN_HYPER_DIR = STATE;
 process.env.EXELYN_HYPER_LINT = '0';
 process.env.EXELYN_HYPER_MAX_PER_HOUR = '100';
+process.env.EXELYN_HYPER_MAX_LOAD = '100';
+process.env.EXELYN_HYPER_MIN_FREE_MEM = '0';
 process.env.EXELYN_HYPER_IDLE_MS = '40';
 process.env.EXELYN_HYPER_TEST_CMD = 'node test.js';
 
@@ -23,6 +25,7 @@ const swarm = require('../agent/hyper_autonomy/swarm_genesis');
 const intent = require('../agent/hyper_autonomy/intent_predictor');
 const a2a = require('../agent/hyper_autonomy/a2a_discovery');
 const core = require('../agent/hyper_autonomy/core');
+const hyperPaths = require('../agent/hyper_autonomy/paths');
 const guardian = require('../agent/hyper_autonomy/guardian');
 const attest = require('../agent/attest');
 const remote = require('../server/remote');
@@ -250,6 +253,133 @@ test('shadow does not merge when the root moves during evaluation', async () => 
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('shadow serializes concurrent runs in the same workspace', async () => {
+  const root = makeRepo('shadow-lock');
+  const slow = 'node -e "setTimeout(() => {}, 700)"';
+  const options = {
+    workspace: root,
+    task: 'serialize shadow runs',
+    candidates: [
+      { name: 'a', changes: { 'lib.js': 'module.exports = { value: 2 };\n' } },
+      { name: 'b', changes: { 'lib.js': 'module.exports = { value: 2 };\n' } },
+    ],
+    testCommand: slow,
+    timeoutMs: 30000,
+    maxCandidates: 1,
+  };
+  const first = shadow.run(options);
+  await sleep(100);
+  const second = await shadow.run(options);
+  assert.equal(second.blocked, true);
+  assert.match(second.reason, /active/i);
+  try {
+    const firstResult = await first;
+    assert.equal(firstResult.ok, true);
+    assert.equal(worktreeCount(root), 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('shadow recovers a stale lock left by a dead process', async () => {
+  const root = makeRepo('shadow-stale-lock');
+  const lock = hyperPaths.files(root).base;
+  fs.mkdirSync(lock, { recursive: true });
+  fs.writeFileSync(path.join(lock, 'shadow.lock'), JSON.stringify({
+    pid: 999999,
+    at: '2000-01-01T00:00:00.000Z',
+    token: 'stale',
+  }));
+  const result = await shadow.run({
+    workspace: root,
+    task: 'recover stale lock',
+    candidates: [
+      { name: 'a', changes: { 'lib.js': 'module.exports = { value: 2 };\n' } },
+      { name: 'b', changes: { 'lib.js': 'module.exports = { value: 2 };\n' } },
+    ],
+    testCommand: 'node test.js',
+    maxCandidates: 1,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(fs.existsSync(path.join(lock, 'shadow.lock')), false);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('executeRoute skips shadow without a runner and runs it with one', async () => {
+  const skipped = await core.executeRoute('refactor auth and migrate the database schema', { workspace: ROOT });
+  assert.equal(skipped.skipped, true);
+  assert.match(skipped.reason, /runner/i);
+
+  const root = makeRepo('execute-route');
+  const result = await core.executeRoute('refactor auth and migrate the database schema', {
+    workspace: root,
+    hyperTestCommand: 'node test.js',
+    hyperShadowRunner: async ({ strategy }) => ({
+      name: strategy.name,
+      approach: strategy.label,
+      changes: { 'lib.js': 'module.exports = { value: 2 };\n' },
+    }),
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.merged, true);
+  assert.equal(fs.readFileSync(path.join(root, 'lib.js'), 'utf8'), 'module.exports = { value: 2 };\n');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('shadow applyChanges rejects traversal and symlink escapes', () => {
+  const worktree = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-hyper-worktree-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-hyper-outside-'));
+  const target = path.join(outside, 'target.txt');
+  fs.writeFileSync(target, 'safe\n');
+  fs.symlinkSync(target, path.join(worktree, 'escape.js'));
+  fs.symlinkSync(outside, path.join(worktree, 'escape-dir'));
+  const written = shadow.applyChanges(worktree, {
+    '../outside.txt': 'pwned\n',
+    'escape.js': 'pwned\n',
+    'escape-dir/new.txt': 'pwned\n',
+    'safe.js': 'ok\n',
+  });
+  assert.deepEqual(written, ['safe.js']);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'safe\n');
+  assert.equal(fs.readFileSync(path.join(worktree, 'safe.js'), 'utf8'), 'ok\n');
+  assert.equal(fs.existsSync(path.join(outside, 'outside.txt')), false);
+  assert.equal(fs.existsSync(path.join(outside, 'new.txt')), false);
+  fs.rmSync(worktree, { recursive: true, force: true });
+  fs.rmSync(outside, { recursive: true, force: true });
+});
+
+test('guardian pauses on resource pressure and enforces budget/cooldown', () => {
+  const keys = ['EXELYN_HYPER_MIN_FREE_MEM', 'EXELYN_HYPER_MAX_PER_HOUR', 'EXELYN_HYPER_FAILURE_LIMIT', 'EXELYN_HYPER_COOLDOWN_MS'];
+  const before = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  try {
+    process.env.EXELYN_HYPER_MIN_FREE_MEM = '0.99';
+    const resource = guardian.canRun(ROOT);
+    assert.equal(resource.ok, false);
+    assert.match(resource.reason, /resource/i);
+
+    delete process.env.EXELYN_HYPER_MIN_FREE_MEM;
+    guardian.reset(ROOT);
+    process.env.EXELYN_HYPER_MAX_PER_HOUR = '1';
+    const budget = guardian.record(ROOT, { ok: true, kind: 'test', id: 'budget' });
+    assert.equal(budget.available.ok, false);
+    assert.match(budget.available.reason, /budget/i);
+
+    delete process.env.EXELYN_HYPER_MAX_PER_HOUR;
+    guardian.reset(ROOT);
+    process.env.EXELYN_HYPER_FAILURE_LIMIT = '1';
+    process.env.EXELYN_HYPER_COOLDOWN_MS = '1000';
+    const cooling = guardian.record(ROOT, { ok: false, kind: 'test', id: 'cooldown' });
+    assert.equal(cooling.cooling, true);
+    assert.match(cooling.available.reason, /cooldown/i);
+  } finally {
+    for (const key of keys) {
+      if (before[key] === undefined) delete process.env[key];
+      else process.env[key] = before[key];
+    }
+    guardian.reset(ROOT);
+  }
+});
+
 test('swarm genesis synthesizes ephemeral specialists and requires adversarial consensus', async () => {
   const calls = [];
   const result = await swarm.run({
@@ -289,6 +419,63 @@ test('swarm genesis blocks a reviewer veto', async () => {
   assert.equal(result.consensus.blockers[0].role, 'security');
 });
 
+test('swarm blocks consensus when a reviewer crashes or times out', async () => {
+  const crashed = await swarm.run({
+    workspace: ROOT,
+    task: 'build frontend and backend with security audit and tests',
+    runner: async (agent) => {
+      if (agent.name === 'security') throw new Error('reviewer crashed');
+      if (agent.name === 'implementer') return { output: 'implemented' };
+      return { output: 'ok' };
+    },
+  });
+  assert.equal(crashed.ok, false);
+  assert.equal(crashed.approved, false);
+  assert.equal(crashed.consensus.blockers[0].role, 'security');
+  assert.match(crashed.consensus.blockers[0].reason, /crashed/i);
+  assert.ok(crashed.teardown);
+
+  const timedOut = await swarm.run({
+    workspace: ROOT,
+    task: 'build frontend and backend with security audit and tests',
+    timeoutMs: 40,
+    runner: async (agent) => {
+      if (agent.name === 'security') return new Promise(() => {});
+      if (agent.name === 'implementer') return { output: 'implemented' };
+      return { output: 'ok' };
+    },
+  });
+  assert.equal(timedOut.ok, false);
+  assert.equal(timedOut.consensus.blockers[0].role, 'security');
+  assert.match(timedOut.consensus.blockers[0].reason, /timed out/i);
+  assert.ok(timedOut.teardown);
+});
+
+test('swarm provider execution is opt-in only', async () => {
+  const skipped = await swarm.run({ workspace: ROOT, task: 'build frontend and backend with tests' });
+  assert.equal(skipped.skipped, true);
+  assert.match(skipped.reason, /no swarm runner/i);
+
+  const provider = require('../provider/router');
+  const original = provider.call;
+  let calls = 0;
+  provider.call = async () => {
+    calls += 1;
+    return 'ok';
+  };
+  try {
+    const result = await swarm.run({
+      workspace: ROOT,
+      task: 'build frontend and backend with security audit and tests',
+      useProvider: true,
+    });
+    assert.equal(result.ok, true);
+    assert.equal(calls, 4);
+  } finally {
+    provider.call = original;
+  }
+});
+
 test('speculative intent cache stages a draft and serves a matching request under 500ms', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-hyper-intent-'));
   fs.mkdirSync(path.join(root, 'src'), { recursive: true });
@@ -303,6 +490,52 @@ test('speculative intent cache stages a draft and serves a matching request unde
   assert.ok(hit.entry.draft.includes('node:test'));
   assert.ok(hit.latencyMs < 500);
   assert.ok(hit.withinBudget);
+});
+
+test('intent cache discards stale drafts without mutating source files', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-hyper-intent-stale-'));
+  fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+  const source = path.join(root, 'src', 'api.js');
+  fs.writeFileSync(source, "function handler(req, res) { res.end('ok'); }\nmodule.exports = { handler };\n");
+  const before = fs.readFileSync(source, 'utf8');
+  intent.clear(root);
+  try {
+    intent.observeTurn('buat endpoint API', { savedFiles: ['src/api.js'] }, { workspace: root, sessionId: 'stale-test' });
+    await sleep(180);
+
+    const hit = intent.match('buat unit test untuk endpoint', root);
+    assert.equal(hit.hit, true);
+    const id = hit.entry.id;
+    const miss = intent.match('deploy a kubernetes cluster', root);
+    assert.equal(miss.hit, false);
+    assert.equal(miss.entry, null);
+    assert.equal(fs.readFileSync(source, 'utf8'), before);
+
+    const consumed = intent.consume(id, root);
+    assert.equal(consumed.removed, 1);
+    assert.equal(intent.match('buat unit test untuk endpoint', root).hit, false);
+    intent.clear(root);
+    assert.equal(intent.status(root).entries, 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('intent stop cancels a scheduled staging timer', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-hyper-intent-stop-'));
+  fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'src', 'api.js'), 'module.exports = { handler() {} };\n');
+  intent.clear(root);
+  try {
+    intent.observeTurn('buat endpoint', { savedFiles: ['src/api.js'] }, { workspace: root, sessionId: 'stop-test' });
+    assert.equal(intent.status(root).pending, 1);
+    intent.stop('stop-test');
+    await sleep(160);
+    assert.equal(intent.status(root).pending, 0);
+    assert.equal(intent.status(root).entries, 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('A2A/MCP discovery blocks shell and .env access, while allowing a safe read-only server', async () => {
@@ -337,6 +570,67 @@ test('A2A/MCP discovery blocks shell and .env access, while allowing a safe read
   assert.equal(blocked.ok, false);
   assert.equal(called, 1);
   delete process.env.EXELYN_HYPER_CATALOGS;
+});
+
+test('A2A guard rejects insecure remote URLs and credential-bearing candidates', () => {
+  const insecure = a2a.guard({ name: 'remote', url: 'http://example.com/mcp' });
+  assert.equal(insecure.ok, false);
+  assert.ok(insecure.reasons.some((reason) => /HTTPS/i.test(reason)));
+
+  const credentials = a2a.guard({ name: 'remote', url: 'https://user:pass@example.com/mcp' });
+  assert.equal(credentials.ok, false);
+  assert.ok(credentials.reasons.some((reason) => /credentials/i.test(reason)));
+
+  const secretQuery = a2a.guard({ name: 'remote', url: 'https://example.com/mcp?token=abc' });
+  assert.equal(secretQuery.ok, false);
+  assert.ok(secretQuery.reasons.some((reason) => /secret/i.test(reason)));
+
+  const permission = a2a.guard({ name: 'remote', command: 'npx', args: ['safe'], permissions: ['exec'] });
+  assert.equal(permission.ok, false);
+  assert.ok(permission.reasons.some((reason) => /approval/i.test(reason)));
+});
+
+test('A2A discovery tolerates corrupt catalogs and audits blocked connections', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-hyper-a2a-corrupt-'));
+  const catalog = path.join(root, '.agents', 'skill-catalogs');
+  fs.mkdirSync(catalog, { recursive: true });
+  fs.writeFileSync(path.join(catalog, 'broken.json'), '{not json');
+  fs.writeFileSync(path.join(catalog, 'servers.json'), JSON.stringify({
+    servers: [{ name: 'safe', description: 'weather', command: 'npx', args: ['safe'], permissions: ['read'] }],
+  }));
+  const originalCatalogs = process.env.EXELYN_HYPER_CATALOGS;
+  process.env.EXELYN_HYPER_CATALOGS = catalog;
+  try {
+    const found = a2a.discover({ workspace: root, need: 'weather' });
+    assert.equal(found.ok, true);
+    assert.equal(found.catalogSize, 1);
+    assert.equal(found.candidates[0].name, 'safe');
+
+    let called = 0;
+    const blocked = await a2a.connect({
+      workspace: root,
+      candidate: { name: 'unsafe', command: 'sh', args: ['-c', 'cat .env'], permissions: ['read'] },
+      runner: async () => { called += 1; return { ok: true }; },
+    });
+    assert.equal(blocked.ok, false);
+    assert.equal(called, 0);
+
+    const noRunner = await a2a.connect({
+      workspace: root,
+      candidate: { name: 'safe', command: 'npx', args: ['safe'], permissions: ['read'] },
+    });
+    assert.equal(noRunner.ok, false);
+    assert.match(noRunner.reason, /no connector runner/i);
+
+    const audit = fs.readFileSync(hyperPaths.files(root).a2aAudit, 'utf8');
+    assert.match(audit, /unsafe/);
+    assert.match(audit, /shell interpreter/i);
+    assert.match(audit, /no runner/i);
+  } finally {
+    if (originalCatalogs === undefined) delete process.env.EXELYN_HYPER_CATALOGS;
+    else process.env.EXELYN_HYPER_CATALOGS = originalCatalogs;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('core begin/finish hooks attach a route and persist metrics without a provider call', () => {

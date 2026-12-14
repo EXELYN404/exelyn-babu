@@ -54,6 +54,9 @@ The original prompt assumed that heavy code changes should be generated and merg
 - Swarm roles are ephemeral descriptors; they do not create persistent processes. A reviewer veto blocks the result.
 - A caller must provide a `runner` for shadow candidate generation or swarm execution. Without a runner the engine returns a plan instead of spending tokens.
 - All heavy actions are budget-gated by `guardian.js`; it also pauses background work when host load or memory crosses the configured limits. Disable the engine with `EXELYN_HYPER=0`.
+- Shadow runs take an atomic per-workspace lock, so two turns cannot promote code at the same time. Stale locks from dead processes are recovered.
+- Candidate writes reject traversal and symlink escapes; a candidate cannot write outside its worktree.
+- Swarm roles have a bounded timeout, and a crashed or timed-out reviewer blocks consensus instead of being ignored.
 
 ## State
 
@@ -91,11 +94,18 @@ The directory is gitignored. Shadow worktrees are temporary and are removed afte
 5. Secret-bearing and syntax-broken candidate rejection.
 6. Hanging candidate timeout and cleanup.
 7. Root moving during evaluation (non-fast-forward merge refusal).
-8. Signed proof verification and tamper detection.
-9. Dynamic swarm roles and adversarial consensus.
-10. Reviewer veto.
-11. Staged unit-test draft with a sub-500 ms cache read.
-12. A2A/MCP Guardian blocking shell and `.env` access.
-13. Always-on core hooks and metrics.
-14. Hyper API status, metrics, staging, discovery, and route validation.
-15. TUI `/hyper` status, route, metrics, and staging paths.
+8. Concurrent shadow runs and stale-lock recovery.
+9. Traversal and symlink-escape rejection.
+10. Signed proof verification and tamper detection.
+11. Dynamic swarm roles and adversarial consensus.
+12. Reviewer veto, crash, and timeout blocking.
+13. Provider execution only after explicit opt-in.
+14. Staged unit-test draft with a sub-500 ms cache read.
+15. Stale draft discard, consume/clear, and timer cancellation.
+16. A2A/MCP Guardian blocking shell, `.env`, insecure URLs, credentials, and permissions.
+17. Corrupt catalog tolerance and blocked-connection audit.
+18. Resource-pressure pause, hourly budget, and cooldown.
+19. Always-on core hooks and metrics.
+20. `executeRoute` skip/run behavior.
+21. Hyper API status, metrics, staging, discovery, and route validation.
+22. TUI `/hyper` status, route, metrics, and staging paths.
