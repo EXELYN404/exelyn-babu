@@ -1,7 +1,38 @@
 {
   "name": "exelyn-babu",
   "version": "2.22.0",
-  "description": "EXELYN BABU — terminal intelligence agent (TUI)",
+  "description": "EXELYN BABU — terminal-native autonomous coding agent with evidence-gated incident replay, flake court, behavioral drift, and self-healing delivery.",
+  "homepage": "https://t.me/exelynagentcommunity",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EXELYN404/exelyn-babu.git"
+  },
+  "bugs": {
+    "url": "https://github.com/EXELYN404/exelyn-babu/issues"
+  },
+  "keywords": [
+    "ai-agent",
+    "autonomous-agents",
+    "agentic-ai",
+    "ai-automation",
+    "coding-agent",
+    "self-healing",
+    "incident-response",
+    "aiops",
+    "devops",
+    "sre",
+    "ci-cd",
+    "code-review",
+    "observability",
+    "testing",
+    "terminal",
+    "tui",
+    "cli",
+    "nodejs",
+    "termux",
+    "open-source",
+    "build-in-public"
+  ],
   "main": "main.js",
   "scripts": {
     "start": "node main.js",

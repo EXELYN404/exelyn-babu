@@ -27,6 +27,8 @@ This README intentionally focuses on capabilities that are not standard terminal
 
 Exelyn treats autonomy as an evidence problem: every expensive action has a dry-run, a proof, and an explicit gate before it changes code, opens a pull request, rolls back a deployment, or promotes a candidate.
 
+Community: [Telegram](https://t.me/exelynagentcommunity)
+
 ### Hyper-Autonomy Engine
 Always-on local routing classifies each turn and selects fast, shadow, swarm, or discovery. Router learning records per-mode outcomes and recommends a safer mode without downgrading high-risk work. Heavy promotion stays fail-closed and budget-gated.
 
@@ -128,6 +130,12 @@ For a source checkout:
 ```bash
 npm run update
 ```
+
+## Community
+
+Join the Telegram community for releases, demos, and implementation notes: [t.me/exelynagentcommunity](https://t.me/exelynagentcommunity)
+
+#AI #AIAgents #AutonomousAgents #AgenticAI #AIAutomation #LLM #CodingAgent #DevTools #DevOps #SRE #AIOps #CICD #CodeReview #Observability #Testing #SelfHealing #IncidentResponse #OpenSource #Linux #Termux #NodeJS #MCP #BuildInPublic
 
 ## License
 
