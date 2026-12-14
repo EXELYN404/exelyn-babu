@@ -250,6 +250,19 @@ function applySessionEvent(taskId, event, sessionStatus) {
     } catch (err) {
       task.metadata.proof = { ok: false, error: String(err.message || err).slice(0, 500) };
     }
+    try {
+      const proof = {
+        manifest: { root: task.metadata.proof?.root || '' },
+        sessionId: task.metadata.proofSession,
+        result: { outputHash: task.metadata.proof?.proofHash || '' },
+      };
+      const fulfilled = require('./agent_contracts').fulfill(task.metadata.contract, proof, { success: ok, blocked: !ok });
+      task.metadata.contract = fulfilled.contract || task.metadata.contract;
+      task.metadata.contractStatus = fulfilled.ok ? 'fulfilled' : 'failed';
+    } catch (err) {
+      task.metadata.contractStatus = 'error';
+      task.metadata.contractError = String(err.message || err).slice(0, 500);
+    }
   } else if (event.type === 'session_end') {
     if (!isTerminal(task)) status(task, sessionStatus === 'cancelled' ? 'TASK_STATE_CANCELED' : 'TASK_STATE_FAILED');
   } else if (event.type === 'cancel') {
@@ -292,6 +305,18 @@ function newTask(message, options = {}) {
     },
   };
   task.metadata.proofSession = `a2a-${task.id}`;
+  try {
+    const card = require('./agent_identity').ensure({ workspace: options.workspace || process.cwd() });
+    task.metadata.contract = require('./agent_contracts').create({
+      runId: task.id,
+      goal: messageText(message),
+      workspace: options.workspace || process.cwd(),
+      identity: card,
+      requiredProof: true,
+    });
+  } catch (err) {
+    task.metadata.contractError = String(err.message || err).slice(0, 500);
+  }
   return save(task);
 }
 
@@ -304,6 +329,7 @@ function startSession(task, text, options = {}) {
     const result = await baseRunner(input, {
       ...ctx,
       sessionId: task.metadata.proofSession,
+      proofSession: task.metadata.proofSession,
       turnId: task.id,
     });
     task.metadata.resultSummary = require('./proof_bundle').summarizeResult(result);

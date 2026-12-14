@@ -1171,6 +1171,14 @@ async function behaviorDiff(args = {}, ctx = {}) {
   throw new Error(`unknown behavior action: ${action}`);
 }
 
+function runtimeOSTool(args = {}, ctx = {}) {
+  const runtime = require('./runtime_os');
+  const action = String(args.action || 'status').toLowerCase();
+  const runId = String(args.run_id || args.runId || args.id || '');
+  const result = runtime.command(`${action}${runId ? ` ${runId}` : ''}`, ctx);
+  return JSON.stringify(result, null, 2);
+}
+
 function causalMemoryTool(args = {}, ctx = {}) {
   const memory = require('./causal_memory');
   const action = String(args.action || 'query').toLowerCase();
@@ -3452,6 +3460,7 @@ const BASE_META = {
   a2a_cancel: { toolset: 'a2a', cache: false },
   a2a_verify_proof: { toolset: 'a2a', cache: false },
   structured_output: { toolset: 'utility', cache: false },
+  runtime_os: { toolset: 'agent', cache: false },
   time: { toolset: 'agent', cache: false },
 };
 
@@ -3495,6 +3504,7 @@ const EXTRA_TOOLS = [
   tool('tool_forge', 'agent', 'Detect, build, test, and activate a new tool plugin.', '{"action":"build","name":"demo","description":"...","implementation":"return 1;"}', 'exec', toolForgeTool, { cache: false, approval: true }),
   tool('proof_attest', 'agent', 'Verify or finalize the signed proof ledger for a run.', '{"action":"verify","id":""}', 'read', proofAttest, { cache: false }),
   tool('intent_guard', 'agent', 'Inspect or check the active intent contract.', '{"action":"status"}', 'read', intentGuard, { cache: false }),
+  tool('runtime_os', 'agent', 'Inspect or verify the automatic runtime OS: proof, replay, identity, contracts, mission control, and policy learning.', '{"action":"status|verify|replay|identity|mission|policy","run_id":"run-..."}', 'read', runtimeOSTool, { cache: false }),
   tool('append_file', 'file', 'Tambahkan teks ke akhir file. Butuh approval.', '{"path":"...","content":"..."}', 'write', appendFile),
   tool('insert_file', 'file', 'Sisipkan teks di baris.', '{"path":"...","line":1,"content":"..."}', 'write', insertFile),
   tool('multi_edit', 'file', 'Edit many files atomically.', '{"edits":[]}', 'write', multiEdit),
@@ -4107,6 +4117,12 @@ async function execute(name, args, ctx = {}) {
     if (ctx.audit) ctx.audit({ type: 'intent_firewall', tool: name, ok: false, reason: intent.reason });
     throw new Error(intent.reason);
   }
+  const runtimeOS = require('./runtime_os');
+  const runtimeGuard = runtimeOS.beforeTool(name, normalized, ctx);
+  if (!runtimeGuard.ok) {
+    if (ctx.audit) ctx.audit({ type: 'runtime_guard', tool: name, ok: false, reason: runtimeGuard.reason });
+    throw new Error(runtimeGuard.reason);
+  }
   const readTool = ['list_files', 'read_file', 'search_files'].includes(name);
   const targetReady = Boolean(ctx.creationTarget
     && fs.existsSync(ctx.creationTarget)
@@ -4130,8 +4146,12 @@ async function execute(name, args, ctx = {}) {
   }
   const security = require('./security_analyzer').analyze(name, normalized, ctx);
   if (!ctx.securityApproved && security.risk === 'HIGH' && !ctx.fullAccess && ctx.allowHighRisk !== true) {
-    if (typeof ctx.approve !== 'function') throw new Error(`Aksi berisiko tinggi diblokir: ${security.summary}`);
+    if (typeof ctx.approve !== 'function') {
+      require('./policy_learning').recordDecision({ tool: name, risk: 'high', decision: 'deny', reason: security.summary, args: normalized }, ctx);
+      throw new Error(`Aksi berisiko tinggi diblokir: ${security.summary}`);
+    }
     const approval = await ctx.approve({ tool: name, args: normalized, risk: 'high', security, description: security.summary });
+    require('./policy_learning').recordDecision({ tool: name, risk: 'high', decision: approval && approval.approved !== false ? 'allow' : 'deny', reason: security.summary, args: normalized }, ctx);
     if (!approval || approval.approved === false) throw new Error(`Aksi berisiko tinggi ditolak: ${security.summary}`);
     ctx = { ...ctx, securityApproved: true };
   }
@@ -4143,12 +4163,16 @@ async function execute(name, args, ctx = {}) {
       risk: 'outside',
       description: `Akses outside workspace: ${outside}`,
     });
+    require('./policy_learning').recordDecision({ tool: name, risk: 'outside', decision: approval && approval.approved !== false ? 'allow' : 'deny', reason: `outside workspace: ${outside}`, args: normalized }, ctx);
     if (!approval || approval.approved === false) throw new Error(`Akses di luar workspace ditolak: ${outside}`);
     ctx = { ...ctx, allowOutside: true };
   }
   const policy = require('./access_policy');
   const verdict = policy.evaluate(name, normalized, { ...ctx, risk: tool.risk });
-  if (verdict.decision === 'deny') throw new Error(verdict.reason);
+  if (verdict.decision === 'deny') {
+    require('./policy_learning').recordDecision({ tool: name, risk: 'policy', decision: 'deny', reason: verdict.reason, rule: verdict.rule, args: normalized }, ctx);
+    throw new Error(verdict.reason);
+  }
   if (verdict.decision === 'ask') {
     const auto = ctx.fullAccess || ctx.autoApprove || process.env.EXELYN_AUTO_APPROVE === '1';
     const approval = auto
@@ -4162,6 +4186,7 @@ async function execute(name, args, ctx = {}) {
           rule: verdict.rule,
         })
         : null);
+    require('./policy_learning').recordDecision({ tool: name, risk: 'policy', decision: approval && approval.approved !== false ? 'allow' : 'deny', reason: verdict.reason, rule: verdict.rule, args: normalized }, ctx);
     if (!approval || approval.approved === false) throw new Error(`${verdict.reason} Tidak ada jalur approval.`);
     policy.audit({
       tool: name,
@@ -4180,14 +4205,22 @@ async function execute(name, args, ctx = {}) {
     const hit = cache.getTool(name, normalized, ctx);
     if (hit != null) {
       hooks.postToolUse(name, normalized, hit, ctx);
+      runtimeOS.afterTool(name, normalized, hit, ctx, runtimeGuard.prediction);
       return hit;
     }
   }
-  const raw = await tool.run(normalized, ctx);
+  let raw;
+  try {
+    raw = await tool.run(normalized, ctx);
+  } catch (error) {
+    runtimeOS.afterTool(name, normalized, `ERROR: ${error.message}`, ctx, runtimeGuard.prediction);
+    throw error;
+  }
   const result = cap(redactSecrets(raw == null ? '' : String(raw)), 12000);
   hooks.postToolUse(name, normalized, result, ctx);
   try { require('./causal_memory').observeTool(name, normalized, result, ctx); } catch {}
   try { require('./repro').observeFailure(name, normalized, result, ctx); } catch {}
+  runtimeOS.afterTool(name, normalized, result, ctx, runtimeGuard.prediction);
   if (cacheable) cache.setTool(name, normalized, ctx, result);
   if (tool.risk !== 'read') {
     if (tool.name.startsWith('skill_') || tool.name.startsWith('project_')) cache.clear();

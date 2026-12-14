@@ -182,6 +182,24 @@ function createServer(options = {}) {
       if (url.pathname === '/api/sessions' && req.method === 'GET') {
         return json(res, 200, { sessions: trace.list(50) });
       }
+      if (url.pathname === '/api/runtime' && req.method === 'GET') {
+        return json(res, 200, require('../agent/runtime_os').status({ workspace: options.workspace }));
+      }
+      if (url.pathname === '/api/runtime/verify' && req.method === 'GET') {
+        const runId = String(url.searchParams.get('runId') || url.searchParams.get('id') || '');
+        if (!runId) return json(res, 400, { error: 'runId is required' });
+        const value = require('../agent/runtime_os').verify(runId);
+        return json(res, value.ok ? 200 : 404, value);
+      }
+      if (url.pathname === '/api/runtime/replay' && req.method === 'GET') {
+        const runId = String(url.searchParams.get('runId') || url.searchParams.get('id') || '');
+        if (!runId) return json(res, 400, { error: 'runId is required' });
+        const value = require('../agent/runtime_os').inspectReplay(runId);
+        return json(res, value.ok ? 200 : 404, value);
+      }
+      if (url.pathname === '/api/mission-control' && req.method === 'GET') {
+        return json(res, 200, require('../agent/mission_control').status());
+      }
       if (url.pathname.startsWith('/api/channels/') && req.method === 'POST') {
         const channel = url.pathname.split('/').pop();
         const payload = req.exelynPayload || JSON.parse((await readBody(req)) || '{}');

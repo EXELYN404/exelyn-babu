@@ -113,3 +113,13 @@ memory/causal/
 .agents/ambient_state/
 memory/night-shift/
 memory/web-audit/
+# Runtime OS state
+memory/runtime/
+memory/decisions/
+.exelyn/identity/
+.exelyn/contracts/
+.exelyn/behavior-ci/
+.exelyn/mission/
+.exelyn/runtime/
+.exelyn/skill-supply/
+.exelyn/policy-learning/

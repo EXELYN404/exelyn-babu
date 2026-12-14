@@ -49,6 +49,10 @@ function keyPair() {
   return pair;
 }
 
+function publicKeyPem() {
+  return keyPair().publicKey.export({ type: 'spki', format: 'pem' }).toString();
+}
+
 function previous(id) {
   if (lastHash.has(id)) return lastHash.get(id);
   let prev = '';
@@ -67,19 +71,24 @@ function flush() {
 function record(entry = {}, ctx = {}) {
   if (!enabled()) return null;
   const sessionId = String(ctx.sessionId || entry.sessionId || 'default');
+  const type = entry.type || 'event';
+  const tool = entry.tool || '';
+  const ok = entry.ok == null ? null : Boolean(entry.ok);
+  const step = entry.step ?? null;
+  const data = entry.data ?? null;
   const payload = {
     ts: new Date().toISOString(),
     sessionId,
     turnId: ctx.turnId || entry.turnId || '',
-    type: entry.type || 'event',
-    tool: entry.tool || '',
-    ok: entry.ok == null ? null : Boolean(entry.ok),
-    step: entry.step ?? null,
-    dataHash: hash(stable(entry)),
+    type,
+    tool,
+    ok,
+    step,
+    dataHash: hash(stable({ type, tool, ok, step, data })),
   };
   const prev = previous(sessionId);
   const digest = hash(`${prev}${stable(payload)}`);
-  const line = { seq: (lastHash.get(`${sessionId}:seq`) || 0) + 1, ...payload, data: entry.data ?? null, prev, hash: digest };
+  const line = { seq: (lastHash.get(`${sessionId}:seq`) || 0) + 1, ...payload, data, prev, hash: digest };
   lastHash.set(`${sessionId}:seq`, line.seq);
   lastHash.set(sessionId, digest);
   try {
@@ -115,19 +124,8 @@ function finalize(ctx = {}, result = {}) {
   return manifest;
 }
 
-function verify(id) {
-  const sessionId = String(id || 'default');
-  const manifest = (() => {
-    try { return JSON.parse(fs.readFileSync(manifestFile(sessionId), 'utf8')); } catch { return null; }
-  })();
-  const entries = (() => {
-    try {
-      return fs.readFileSync(sessionFile(sessionId), 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
-    } catch {
-      return [];
-    }
-  })();
-  if (!entries.length) return { ok: false, error: 'No attested run found.' };
+function verifyEntries(entries = [], manifest = null) {
+  if (!Array.isArray(entries) || !entries.length) return { ok: false, error: 'No attested entries found.' };
   let prev = '';
   for (const entry of entries) {
     if (entry.prev !== prev) return { ok: false, error: `Hash chain broken at sequence ${entry.seq}.` };
@@ -156,12 +154,28 @@ function verify(id) {
   } catch {}
   return {
     ok: signatureOk && manifest.root === prev,
-    sessionId,
+    sessionId: manifest.sessionId,
     entries: entries.length,
     root: prev,
     signatureOk,
     manifestOk: manifest.root === prev,
   };
+}
+
+function verify(id) {
+  const sessionId = String(id || 'default');
+  const manifest = (() => {
+    try { return JSON.parse(fs.readFileSync(manifestFile(sessionId), 'utf8')); } catch { return null; }
+  })();
+  const entries = (() => {
+    try {
+      return fs.readFileSync(sessionFile(sessionId), 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    } catch {
+      return [];
+    }
+  })();
+  if (!entries.length) return { ok: false, error: 'No attested run found.' };
+  return verifyEntries(entries, manifest);
 }
 
 function sign(value) {
@@ -211,4 +225,4 @@ process.once('exit', () => {
   try { flush(); } catch {}
 });
 
-module.exports = { DIR, KEY_FILE, enabled, record, finalize, verify, entries, manifest, list, hash, stable, sign, verifyValue, flush };
+module.exports = { DIR, KEY_FILE, enabled, record, finalize, verify, verifyEntries, entries, manifest, list, hash, stable, sign, verifyValue, publicKeyPem, flush };

@@ -166,7 +166,7 @@ async function run(input, ctx = {}) {
       workingMemory: working,
       ambientContext,
       ambientStatus,
-      autoSkills: ctx.autoSkills === true,
+      autoSkills: ctx.autoSkills !== false,
       dynamicPlan,
       costRoute,
     }, 'turn utama'));
@@ -244,7 +244,7 @@ async function run(input, ctx = {}) {
         createdFiles: result.createdFiles || ctx.createdFiles,
         creationMode: result.creationMode ?? ctx.creationMode,
         creationTarget: result.creationTarget || ctx.creationTarget,
-        autoSkills: ctx.autoSkills === true,
+        autoSkills: ctx.autoSkills !== false,
         costRoute,
       }, `recovery ${round}`));
     }
