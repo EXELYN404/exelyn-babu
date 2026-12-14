@@ -3124,15 +3124,19 @@ async function runCore(input, ctx = {}) {
 async function run(input, ctx = {}) {
   const autonomic = require('./autonomic/core');
   const autoCtx = autonomic.beginTurn(input, ctx);
+  const hyper = require('./hyper_autonomy/core');
+  const hyperCtx = hyper.beginTurn(input, autoCtx);
   const runtimeOS = require('./runtime_os');
-  const started = runtimeOS.beginTurn(input, autoCtx);
+  const started = runtimeOS.beginTurn(input, hyperCtx);
   const runtimeCtx = started.ctx;
   try {
     const result = await runCore(input, runtimeCtx);
     autonomic.finishTurn(input, result, runtimeCtx);
+    hyper.finishTurn(input, result, runtimeCtx);
     return runtimeOS.finishTurn(input, result, runtimeCtx);
   } catch (error) {
     autonomic.failTurn(input, error, runtimeCtx);
+    hyper.failTurn(input, error, runtimeCtx);
     runtimeOS.failTurn(input, error, runtimeCtx);
     throw error;
   }

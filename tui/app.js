@@ -3508,6 +3508,8 @@ class App {
         return this.runReview(args);
       case 'evolution':
         return this.runEvolution(args);
+      case 'hyper':
+        return this.runHyper(args);
       case 'curator':
         return this.runCurator(args);
       case 'approvals':
@@ -4563,6 +4565,53 @@ class App {
     const result = sub === 'approve' ? review.approve(id) : sub === 'reject' ? review.reject(id) : { ok: false, error: `Subcommand no dikenal: ${sub}` };
     if (result.ok) this.showToast(`review ${sub}: ${id}`, 'success');
     else this.showToast(result.error || 'review failed', 'error');
+  }
+
+  runHyper(args) {
+    const core = require('../agent/hyper_autonomy/core');
+    const metrics = require('../agent/hyper_autonomy/metrics');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const sub = (parts.shift() || 'status').toLowerCase();
+    const rest = parts.join(' ').trim();
+    if (sub === 'status') {
+      const value = core.status();
+      return this.openBody('Hyper Autonomy', [
+        `enabled ${value.enabled ? 'on' : 'off'} · started ${value.started ? 'yes' : 'no'} · state ${value.stateDir}`,
+        `routes ${value.route.routes || 0} · fast ${value.route.fastRoutes || 0} · shadows ${value.route.shadowRuns || 0}/${value.route.shadowWins || 0} · swarms ${value.route.swarmRuns || 0}/${value.route.swarmConsensus || 0}`,
+        `staged ${value.staging.entries || 0} · cache hits ${value.route.cacheHits || 0} · a2a ${value.route.a2aDiscovered || 0} (${value.route.a2aBlocked || 0} blocked)`,
+        `guardian ${value.guardian.available?.ok ? 'ready' : value.guardian.available?.reason || 'unknown'} · ${value.guardian.available?.used || 0}/${value.guardian.available?.max || 0} this hour`,
+        '',
+        c.faint('The router is always-on. Heavy shadow/swarm execution is budget-gated and fail-closed.'),
+      ]);
+    }
+    if (sub === 'route') {
+      if (!rest) return this.showToast('Usage: /hyper route <task>', 'warn');
+      const value = core.route(rest);
+      return this.openBody('Hyper Route', [
+        `mode ${value.mode} · risk ${value.risk} · complexity ${value.complexity}`,
+        `domains ${value.domains.join(', ') || '(none)'} · engines ${value.engines.join(', ')}`,
+        `latency ${value.latencyMs}ms · ${value.reason}`,
+      ]);
+    }
+    if (sub === 'staged') {
+      if (!rest) return this.openBody('Staging Cache', [JSON.stringify(require('../agent/hyper_autonomy/intent_predictor').status(), null, 2)]);
+      const value = core.staged(rest);
+      return this.openBody('Staging Match', [
+        `hit ${value.hit ? 'yes' : 'no'} · score ${value.score} · ${value.latencyMs}ms`,
+        value.entry ? `${value.entry.kind} · ${value.entry.task}` : c.faint('No matching staged draft.'),
+        value.entry ? String(value.entry.draft || '').slice(0, 2000) : '',
+      ].filter(Boolean));
+    }
+    if (sub === 'metrics') {
+      return this.openBody('Hyper Metrics', [JSON.stringify(metrics.status(), null, 2)]);
+    }
+    if (sub === 'discover') {
+      const value = core.discover({ need: rest });
+      return this.openBody('A2A / MCP Discovery', value.candidates.length
+        ? value.candidates.map((item) => `${item.gate.ok ? 'OK' : 'BLOCK'} · ${item.name} · ${item.gate.reasons.join('; ') || 'safe'}`)
+        : [c.faint('No catalog candidate found.')]);
+    }
+    return this.showToast(`Unknown hyper command: ${sub}`, 'warn');
   }
 
   runEvolution(args) {

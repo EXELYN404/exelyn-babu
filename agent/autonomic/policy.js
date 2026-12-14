@@ -34,6 +34,7 @@ const RED = [
   /(^|\/)safety[_-]/i,
   /(^|\/)firewall[_-]/i,
   /^agent\/autonomic\//,
+  /^agent\/hyper_autonomy\//,
   /^agent\/(runtime_os|attest|agent_identity|agent_contracts|behavior_ci|world_model|policy_learning|modern_tools|modern_loop)\.js$/,
   /^orchestrator\.js$/,
 ];

@@ -39,6 +39,7 @@ Most agents stop when a command exits. Exelyn is built for the parts that are ha
 - **Proof-carrying handoffs.** Every A2A completion carries a signed, replayable proof bundle that another agent verifies before trusting the result.
 - **Runtime OS.** Every turn automatically issues a scoped capability token, records a signed proof chain, captures deterministic replay data, mirrors artifacts locally, and exposes live state through `/api/runtime` and `/api/mission-control`.
 - **Autonomic Evolution Core.** Always-on telemetry, self-model, trust kernel, and verification gate. Verified green/yellow fixes and new tools apply automatically; red-zone changes wait for one human approval. Inspect it with `/evolution` or `/api/autonomic/status`. See the [architecture diagram](assets/autonomic-architecture-16x9.png).
+- **Hyper-Autonomy Engine.** Always-on local routing for high-risk shadow simulations, multi-domain swarm roles, speculative staging, and local A2A/MCP discovery. Heavy promotion stays fail-closed and budget-gated. Inspect it with `/hyper` or `/api/hyper/status`. See [docs/hyper-autonomy.md](docs/hyper-autonomy.md).
 - **Identity, contracts, and behavior CI.** Ed25519 agent identity, proof-gated task contracts, escrowed releases, and behavior-drift checks run without configuration.
 - **World-model guardrails and policy learning.** Tool calls are risk-scored and dry-run before execution; repeated approvals and denials become reviewable policy suggestions.
 - **Provider-agnostic, local-first.** Hosted providers, local Ollama, and any OpenAI-compatible server share one workflow. Keys stay in a local vault; Docker sandboxing is optional.
@@ -112,6 +113,7 @@ GitHub Models was retired on 30 July 2026, so it is shown as unavailable. See [`
 | `/delegate` · `/kanban` · `/cron` · `/batch` | Durable background work with steering, review, and bounded concurrency |
 | `/budget` | Hard limits on tokens, cost, time, commands, and tool calls |
 | `/evolution` | Live autonomic state, queue, changelog, trust kernel, freeze, and red-zone approvals |
+| `/hyper` | Adaptive route, shadow/swarm metrics, staging cache, and A2A/MCP discovery |
 | `/tests` | Impact-aware test selection with the exact command preview |
 | `/benchmark` | Release gate for pass rate, latency, and token regressions |
 | `/provider` · `/model` | Live catalog, free models first, local key vault |

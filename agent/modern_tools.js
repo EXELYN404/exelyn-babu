@@ -1178,6 +1178,18 @@ function runtimeOSTool(args = {}, ctx = {}) {
   return JSON.stringify(result, null, 2);
 }
 
+function hyperAutonomyTool(args = {}, ctx = {}) {
+  const core = require('./hyper_autonomy/core');
+  const action = String(args.action || 'status').toLowerCase();
+  const workspace = args.workspace || ctx.workspace || process.cwd();
+  if (action === 'status') return JSON.stringify(core.status(workspace), null, 2);
+  if (action === 'route') return JSON.stringify(core.route(args.input || args.task || args.query || '', { workspace }), null, 2);
+  if (action === 'staged') return JSON.stringify(core.staged(args.query || args.input || '', workspace), null, 2);
+  if (action === 'metrics') return JSON.stringify(require('./hyper_autonomy/metrics').status(workspace), null, 2);
+  if (action === 'discover') return JSON.stringify(core.discover({ workspace, need: args.query || args.need || '', limit: args.limit }), null, 2);
+  throw new Error(`unknown hyper autonomy action: ${action}`);
+}
+
 function causalMemoryTool(args = {}, ctx = {}) {
   const memory = require('./causal_memory');
   const action = String(args.action || 'query').toLowerCase();
@@ -3504,6 +3516,7 @@ const EXTRA_TOOLS = [
   tool('proof_attest', 'agent', 'Verify or finalize the signed proof ledger for a run.', '{"action":"verify","id":""}', 'read', proofAttest, { cache: false }),
   tool('intent_guard', 'agent', 'Inspect or check the active intent contract.', '{"action":"status"}', 'read', intentGuard, { cache: false }),
   tool('runtime_os', 'agent', 'Inspect or verify the automatic runtime OS: proof, replay, identity, contracts, mission control, and policy learning.', '{"action":"status|verify|replay|identity|mission|policy","run_id":"run-..."}', 'read', runtimeOSTool, { cache: false }),
+  tool('hyper_autonomy', 'agent', 'Inspect the always-on adaptive router, shadow/swarm metrics, speculative staging cache, and A2A/MCP discovery.', '{"action":"status|route|staged|metrics|discover","input":"...","query":"..."}', 'read', hyperAutonomyTool, { cache: false }),
   tool('append_file', 'file', 'Tambahkan teks ke akhir file. Butuh approval.', '{"path":"...","content":"..."}', 'write', appendFile),
   tool('insert_file', 'file', 'Sisipkan teks di baris.', '{"path":"...","line":1,"content":"..."}', 'write', insertFile),
   tool('multi_edit', 'file', 'Edit many files atomically.', '{"edits":[]}', 'write', multiEdit),
@@ -4205,6 +4218,7 @@ async function execute(name, args, ctx = {}) {
     if (hit != null) {
       hooks.postToolUse(name, normalized, hit, ctx);
       try { require('./autonomic/core').onToolResult(name, normalized, hit, ctx, { cached: true }); } catch {}
+      try { require('./hyper_autonomy/core').noteToolResult(name, normalized, hit, ctx); } catch {}
       runtimeOS.afterTool(name, normalized, hit, ctx, runtimeGuard.prediction);
       return hit;
     }
@@ -4214,6 +4228,7 @@ async function execute(name, args, ctx = {}) {
     raw = await tool.run(normalized, ctx);
   } catch (error) {
     let recovery = null;
+    try { require('./hyper_autonomy/core').noteToolError(name, normalized, error, ctx); } catch {}
     try { recovery = require('./autonomic/core').onToolError(name, normalized, error, ctx); } catch {}
     if (recovery?.recovery?.retry && !ctx.autonomicRetried) {
       await new Promise((resolve) => setTimeout(resolve, Number(recovery.recovery.delayMs) || 350));
@@ -4227,6 +4242,7 @@ async function execute(name, args, ctx = {}) {
   try { require('./causal_memory').observeTool(name, normalized, result, ctx); } catch {}
   try { require('./repro').observeFailure(name, normalized, result, ctx); } catch {}
   try { require('./autonomic/core').onToolResult(name, normalized, result, ctx, { risk: tool.risk }); } catch {}
+  try { require('./hyper_autonomy/core').noteToolResult(name, normalized, result, ctx); } catch {}
   runtimeOS.afterTool(name, normalized, result, ctx, runtimeGuard.prediction);
   if (cacheable) cache.setTool(name, normalized, ctx, result);
   if (tool.risk !== 'read') {

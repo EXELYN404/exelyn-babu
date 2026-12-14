@@ -1,0 +1,93 @@
+# Hyper-Autonomy Engine
+
+The Hyper-Autonomy Engine is the always-on routing layer above the Autonomic Evolution Core. It classifies every turn with a local heuristic, selects the right execution strategy, and keeps expensive work budget-gated.
+
+The implementation lives in `agent/hyper_autonomy/` (not `core/hyper_autonomy/`) because this repository keeps agent subsystems under `agent/`.
+
+## Flow
+
+```text
+turn
+  |
+  v
+adaptive router (< 10 ms, no LLM)
+  |
+  +---- light ----------> ambient context
+  +---- high risk ------> shadow candidate plan
+  +---- multi-domain ---> swarm role plan
+  +---- capability gap --> local A2A/MCP catalog discovery
+  |
+  v
+agent loop
+  |
+  v
+idle 3 s
+  |
+  v
+speculative staging cache
+  |
+  +---- matching next request --> sub-500 ms cache read
+  +---- different request -----> discard stale draft
+```
+
+## Components
+
+| Module | Responsibility |
+| --- | --- |
+| `adaptive_router.js` | Heuristic risk, domain, capability-gap, and engine selection in under 10 ms |
+| `shadow_simulator.js` | 2-3 isolated git worktrees, test/security/lint/complexity scoring, winner promotion |
+| `swarm_genesis.js` | Ephemeral Architect, Implementer, Security, and QA descriptors with adversarial consensus |
+| `intent_predictor.js` | Idle prediction, staging cache, and sub-500 ms matching |
+| `a2a_discovery.js` | Local MCP/A2A catalog scan and Guardian gate |
+| `guardian.js` | Hourly budget and cooldown after repeated failures |
+| `metrics.js` | `autonomy_metrics.json` counters |
+| `core.js` | Always-on turn hooks, API surface, status, and orchestration |
+
+## Safety corrections
+
+The original prompt assumed that heavy code changes should be generated and merged automatically on every high-risk turn. That is not safe without a concrete candidate and a clean repository. The production behavior is:
+
+- The router is always on and records every decision.
+- A2A/MCP discovery is automatic for capability gaps, but only scans local catalogs.
+- Intent staging is automatic after the idle window and never touches user files.
+- Shadow promotion requires at least two concrete candidates, a clean working tree, passing tests, passing syntax and secret/dangerous-API checks, and a fast-forward merge.
+- Swarm roles are ephemeral descriptors; they do not create persistent processes. A reviewer veto blocks the result.
+- A caller must provide a `runner` for shadow candidate generation or swarm execution. Without a runner the engine returns a plan instead of spending tokens.
+- All heavy actions are budget-gated by `guardian.js`; it also pauses background work when host load or memory crosses the configured limits. Disable the engine with `EXELYN_HYPER=0`.
+
+## State
+
+Default state is under `.agents/hyper_state/`:
+
+```text
+autonomy_metrics.json
+staging_cache.json
+guardian.json
+a2a_audit.jsonl
+shadows/
+proofs/
+swarms/
+```
+
+The directory is gitignored. Shadow worktrees are temporary and are removed after scoring or promotion.
+
+## Integration
+
+- `agent/modern_loop.js` calls `beginTurn` before the runtime loop and `finishTurn` after it.
+- `agent/modern_tools.js` records capability-gap signals from tool results.
+- `main.js`, `daemon.js`, and `server/remote.js` start the engine automatically.
+- `hyper_autonomy` tool: `status`, `route`, `staged`, `metrics`, `discover`.
+- TUI: `/hyper [status|route <task>|staged [query]|metrics|discover <need>]`.
+- HTTP: `/api/hyper/status`, `/api/hyper/metrics`, `/api/hyper/staged`, `/api/hyper/discover`, `POST /api/hyper/route`.
+
+## Tests
+
+`test/hyper-autonomy.test.js` covers:
+
+1. Router classification and latency.
+2. Two shadow worktrees, scoring, winner merge, and cleanup.
+3. Dynamic swarm roles and adversarial consensus.
+4. Reviewer veto.
+5. Staged unit-test draft with a sub-500 ms cache read.
+6. A2A/MCP Guardian blocking shell and `.env` access.
+7. Always-on core hooks and metrics.
