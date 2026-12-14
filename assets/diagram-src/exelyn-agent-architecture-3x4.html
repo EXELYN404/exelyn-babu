@@ -1,0 +1,474 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 1080px;
+    height: 1440px;
+    overflow: hidden;
+    background: #0b0d10;
+  }
+  body {
+    font-family: "DejaVu Sans", Arial, sans-serif;
+    color: #f2efe8;
+  }
+  .canvas {
+    position: relative;
+    width: 1080px;
+    height: 1440px;
+    overflow: hidden;
+    background:
+      radial-gradient(circle at 50% 42%, rgba(244, 244, 242, .055), transparent 34%),
+      linear-gradient(180deg, #0b0d10 0%, #0d1014 56%, #090b0e 100%);
+  }
+  .canvas::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(242, 239, 232, .028) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(242, 239, 232, .028) 1px, transparent 1px);
+    background-size: 54px 54px;
+    mask-image: linear-gradient(180deg, rgba(0,0,0,.7), transparent 76%);
+  }
+  .canvas::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at center, transparent 48%, rgba(0,0,0,.42) 100%);
+    pointer-events: none;
+  }
+
+  .top {
+    position: absolute;
+    top: 32px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    z-index: 5;
+  }
+  .org {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 7px;
+    color: #f2efe8;
+  }
+  .eyebrow {
+    margin-top: 10px;
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 10px;
+    letter-spacing: 3.4px;
+    color: #9aa1a9;
+  }
+  .top-rule {
+    width: 56px;
+    height: 2px;
+    background: #f4f4f2;
+    margin: 16px auto 0;
+  }
+  .hero {
+    position: absolute;
+    top: 122px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    z-index: 5;
+  }
+  .hero h1 {
+    margin: 0;
+    font-size: 72px;
+    line-height: .96;
+    letter-spacing: 4px;
+    font-weight: 700;
+    color: #f2efe8;
+  }
+  .hero h1 span { color: #f4f4f2; }
+  .hero p {
+    margin: 18px auto 0;
+    max-width: 760px;
+    font-size: 18px;
+    line-height: 1.45;
+    color: #b7bcc1;
+  }
+  .meta {
+    margin-top: 14px;
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 9px;
+    letter-spacing: 2.2px;
+    color: #7f878f;
+  }
+
+  .diagram-label {
+    position: absolute;
+    top: 300px;
+    left: 64px;
+    right: 64px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    z-index: 5;
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: #9aa1a9;
+  }
+  .diagram-label::after {
+    content: "";
+    height: 1px;
+    flex: 1;
+    background: linear-gradient(90deg, rgba(154,161,169,.35), transparent);
+  }
+
+  .frame {
+    position: absolute;
+    top: 330px;
+    left: 64px;
+    width: 952px;
+    height: 820px;
+    border: 1px solid rgba(242, 239, 232, .14);
+    border-radius: 24px;
+    background: linear-gradient(180deg, rgba(18, 22, 27, .82), rgba(11, 13, 16, .78));
+    box-shadow: 0 28px 80px rgba(0,0,0,.36), inset 0 1px 0 rgba(255,255,255,.035);
+    z-index: 3;
+    overflow: hidden;
+  }
+  .frame::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 12%; right: 12%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(244,244,242,.72), transparent);
+  }
+
+  .layer {
+    position: absolute;
+    left: 38px;
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 9px;
+    letter-spacing: 2.2px;
+    color: #7f878f;
+    z-index: 4;
+  }
+  .layer b { color: #f4f4f2; font-weight: 400; }
+  .layer-perceive { top: 30px; }
+  .layer-decide { top: 376px; }
+  .layer-continue { top: 590px; }
+
+  .card {
+    position: absolute;
+    width: 420px;
+    height: 118px;
+    border: 1px solid rgba(242, 239, 232, .13);
+    border-radius: 14px;
+    background: rgba(8, 11, 14, .58);
+    padding: 15px 18px 12px;
+    z-index: 4;
+  }
+  .card::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 18px; bottom: 18px;
+    width: 2px;
+    background: #f4f4f2;
+    opacity: .78;
+  }
+  .card .no {
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 9px;
+    letter-spacing: 1.6px;
+    color: #f4f4f2;
+  }
+  .card h3 {
+    margin: 6px 0 0;
+    font-size: 17px;
+    line-height: 1.15;
+    letter-spacing: 1px;
+    font-weight: 700;
+  }
+  .card p {
+    margin: 6px 0 0;
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 10.5px;
+    line-height: 1.4;
+    letter-spacing: .2px;
+    color: #8f979f;
+  }
+  .card-left { left: 38px; }
+  .card-right { right: 38px; }
+  .row-top { top: 56px; }
+  .row-bottom { top: 620px; }
+
+  .core {
+    position: absolute;
+    top: 198px;
+    left: 136px;
+    width: 680px;
+    height: 166px;
+    border: 1px solid rgba(244, 244, 242, .48);
+    border-radius: 22px;
+    background:
+      radial-gradient(circle at 50% 0%, rgba(244,244,242,.08), transparent 48%),
+      rgba(10, 13, 17, .9);
+    box-shadow: 0 0 0 6px rgba(244,244,242,.025), 0 24px 60px rgba(0,0,0,.32);
+    z-index: 5;
+    text-align: center;
+    padding-top: 22px;
+  }
+  .core .kicker {
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 8px;
+    letter-spacing: 2.4px;
+    color: #f4f4f2;
+  }
+  .core h2 {
+    margin: 6px 0 0;
+    font-size: 34px;
+    line-height: 1;
+    letter-spacing: 2.6px;
+    font-weight: 700;
+  }
+  .core .sub {
+    margin-top: 6px;
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 8px;
+    letter-spacing: 1.8px;
+    color: #9aa1a9;
+  }
+  .core .loop {
+    margin-top: 10px;
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 8.5px;
+    letter-spacing: 1.2px;
+    color: #a8aeb5;
+  }
+  .core .loop span { color: #f4f4f2; padding: 0 4px; }
+  .core .rule {
+    width: 30px;
+    height: 1px;
+    background: rgba(244,244,242,.42);
+    margin: 10px auto 0;
+  }
+
+  .mid {
+    position: absolute;
+    top: 400px;
+    left: 38px;
+    right: 38px;
+    display: flex;
+    gap: 16px;
+    z-index: 4;
+  }
+  .chip {
+    flex: 1;
+    min-height: 96px;
+    border: 1px solid rgba(242, 239, 232, .13);
+    border-radius: 13px;
+    background: rgba(8, 11, 14, .58);
+    padding: 14px 16px 12px;
+    position: relative;
+  }
+  .chip::before {
+    content: "";
+    position: absolute;
+    left: 18px; right: 18px; top: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(244,244,242,.34), transparent);
+  }
+  .chip .no {
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 9px;
+    letter-spacing: 1.6px;
+    color: #f4f4f2;
+  }
+  .chip h3 {
+    margin: 6px 0 0;
+    font-size: 15.5px;
+    letter-spacing: 1px;
+  }
+  .chip p {
+    margin: 6px 0 0;
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 10px;
+    line-height: 1.4;
+    color: #8f979f;
+  }
+
+  .flow {
+    position: absolute;
+    top: 520px;
+    left: 38px;
+    right: 38px;
+    height: 46px;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 11px;
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 9px;
+    letter-spacing: 1.2px;
+    color: #8f979f;
+  }
+  .flow b {
+    color: #f2efe8;
+    font-weight: 400;
+    border: 1px solid rgba(242,239,232,.13);
+    border-radius: 20px;
+    padding: 7px 10px;
+    background: rgba(8,11,14,.5);
+  }
+  .flow i { color: #f4f4f2; font-style: normal; }
+
+  .connectors {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+  }
+  .connectors path { fill: none; stroke: rgba(244,244,242,.34); stroke-width: 1.2; }
+  .connectors .dash { stroke-dasharray: 4 6; stroke: rgba(244,244,242,.22); }
+
+  .statement {
+    position: absolute;
+    top: 1170px;
+    left: 64px;
+    right: 64px;
+    text-align: center;
+    z-index: 5;
+  }
+  .statement .eyebrow2 {
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 9px;
+    letter-spacing: 2.4px;
+    color: #7f878f;
+  }
+  .statement h2 {
+    margin: 12px auto 0;
+    max-width: 860px;
+    font-size: 28px;
+    line-height: 1.16;
+    letter-spacing: .4px;
+    font-weight: 700;
+  }
+  .statement p {
+    margin: 12px auto 0;
+    max-width: 760px;
+    font-size: 14px;
+    line-height: 1.55;
+    color: #9aa1a9;
+  }
+
+  .footer {
+    position: absolute;
+    left: 64px;
+    right: 64px;
+    bottom: 32px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 14px;
+    border-top: 1px solid rgba(242,239,232,.12);
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 9px;
+    letter-spacing: 1.5px;
+    color: #6f777f;
+    z-index: 5;
+  }
+  .footer b { color: #f4f4f2; font-weight: 400; }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="top">
+    <div class="org">EXELYN RESEARCH</div>
+    <div class="eyebrow">DEVELOPMENT PROGRESS · 2026</div>
+    <div class="top-rule"></div>
+  </div>
+
+  <div class="hero">
+    <h1>EXELYN <span>AGENT</span></h1>
+    <p>Autonomous terminal intelligence that proves its work.</p>
+    <div class="meta">CORE ARCHITECTURE · SIX DISTINCTIVE CAPABILITIES</div>
+  </div>
+
+  <div class="diagram-label">ARCHITECTURE / CAPABILITY MAP</div>
+
+  <div class="frame">
+    <svg class="connectors" viewBox="0 0 952 820" xmlns="http://www.w3.org/2000/svg">
+      <path d="M248 174 V186 H476 V198" />
+      <path d="M704 174 V186 H476 V198" />
+      <path d="M476 364 V400" />
+      <path d="M476 496 V520" />
+      <path d="M248 566 V594 H476 V620" />
+      <path d="M704 566 V594 H476 V620" />
+      <path class="dash" d="M248 174 C132 250, 132 540, 248 620" />
+      <path class="dash" d="M704 174 C820 250, 820 540, 704 620" />
+    </svg>
+
+    <div class="layer layer-perceive"><b>01</b> &nbsp; PERCEIVE</div>
+    <div class="card card-left row-top">
+      <div class="no">01 / AMBIENT STATE</div>
+      <h3>Ambient Project State</h3>
+      <p>Project graph ready before the first token.</p>
+    </div>
+    <div class="card card-right row-top">
+      <div class="no">02 / CAUSAL MEMORY</div>
+      <h3>Why, Not Just What</h3>
+      <p>Records why a change was made and what invalidates it.</p>
+    </div>
+
+    <div class="core">
+      <div class="kicker">CORE RUNTIME</div>
+      <h2>EXELYN AGENT</h2>
+      <div class="sub">AUTONOMOUS TURN LOOP</div>
+      <div class="loop">OBSERVE <span>→</span> SCOPE <span>→</span> ACT <span>→</span> PROVE <span>→</span> LEARN</div>
+      <div class="rule"></div>
+    </div>
+
+    <div class="layer layer-decide"><b>02</b> &nbsp; DECIDE &amp; ACT</div>
+    <div class="mid">
+      <div class="chip">
+        <div class="no">03 / INTENT FIREWALL</div>
+        <h3>Scope Lock</h3>
+        <p>No drift. No escape. The turn stays inside the requested boundary.</p>
+      </div>
+      <div class="chip">
+        <div class="no">04 / EVIDENCE GATE</div>
+        <h3>Proof Before Final</h3>
+        <p>A claim cannot outrun the proof behind it.</p>
+      </div>
+    </div>
+
+    <div class="flow">
+      <b>OBSERVE</b><i>→</i><b>SCOPE</b><i>→</i><b>ACT</b><i>→</i><b>PROVE</b><i>→</i><b>LEARN</b>
+    </div>
+
+    <div class="layer layer-continue"><b>03</b> &nbsp; PROVE &amp; LEARN</div>
+    <div class="card card-left row-bottom">
+      <div class="no">05 / REPRO FORGE</div>
+      <h3>Failure Becomes Test</h3>
+      <p>Every failure becomes a verified regression test.</p>
+    </div>
+    <div class="card card-right row-bottom">
+      <div class="no">06 / BEHAVIOR DIFF</div>
+      <h3>Runtime Drift Gate</h3>
+      <p>Behavior drift is detected before the final answer.</p>
+    </div>
+  </div>
+
+  <div class="statement">
+    <div class="eyebrow2">RESEARCH POSITION</div>
+    <h2>A runtime for long-running, verifiable autonomous agents.</h2>
+    <p>Built for bounded scope, reproducible verification, and evidence-backed completion.</p>
+  </div>
+
+  <div class="footer">
+    <div><b>EXELYN RESEARCH</b> · DEVELOPMENT PROGRESS</div>
+    <div>AUTONOMOUS SYSTEMS RESEARCH</div>
+  </div>
+</div>
+</body>
+</html>
