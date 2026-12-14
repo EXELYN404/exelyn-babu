@@ -136,7 +136,27 @@ async function run(input, ctx = {}) {
     const priorWorking = ctx.workingMemory || workingMemory.load(workspace);
     const working = workingMemory.derive(ctx.sessionMessages || history, input, priorWorking);
     const dynamicPlan = ctx.dynamicPlan === true || (ctx.dynamicPlan !== false && typeof ctx.callModel !== 'function');
-    let result = await runLoop(input, {
+    let responseSchema = ctx.responseSchema ?? ctx.response_schema ?? null;
+    if (typeof responseSchema === 'string') {
+      try { responseSchema = JSON.parse(responseSchema); } catch { responseSchema = null; }
+    }
+    const validateStructured = (value) => {
+      if (!responseSchema || !value || value.success === false || value.blocked) return value;
+      const structured = require('./agent/structured_output');
+      const checked = structured.coerce(value.output, responseSchema);
+      if (checked.ok) {
+        value.structured = { ok: true, value: checked.value };
+        value.output = JSON.stringify(checked.value);
+        return value;
+      }
+      value.structured = { ok: false, errors: checked.errors };
+      value.success = false;
+      value.blocked = true;
+      value.retryable = true;
+      value.error = `Structured output does not match the response schema: ${structured.formatErrors(checked.errors)}`;
+      return value;
+    };
+    let result = validateStructured(await runLoop(input, {
       ...ctx,
       history,
       memoryRelevant: relevant,
@@ -149,7 +169,7 @@ async function run(input, ctx = {}) {
       autoSkills: ctx.autoSkills === true,
       dynamicPlan,
       costRoute,
-    }, 'turn utama');
+    }, 'turn utama'));
 
     const configuredAutoRounds = ctx.autoContinueRounds ?? process.env.EXELYN_AUTO_CONTINUE_ROUNDS;
     const autoRounds = Number.isFinite(Number(configuredAutoRounds)) ? Math.max(0, Number(configuredAutoRounds)) : Infinity;
@@ -206,7 +226,7 @@ async function run(input, ctx = {}) {
         : require('./provider/router').nextModel(ctx.model || require('./provider/router').getModel('default'), {
           provider: require('./provider/router').currentProvider(),
         });
-      result = await runLoop(input, {
+      result = validateStructured(await runLoop(input, {
         ...ctx,
         model: recoveryModel || ctx.model,
         recoveryRound: round,
@@ -226,7 +246,7 @@ async function run(input, ctx = {}) {
         creationTarget: result.creationTarget || ctx.creationTarget,
         autoSkills: ctx.autoSkills === true,
         costRoute,
-      }, `recovery ${round}`);
+      }, `recovery ${round}`));
     }
 
     if (ctx.goalActive && result?.success) {

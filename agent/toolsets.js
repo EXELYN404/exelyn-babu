@@ -26,6 +26,7 @@ const TOOLSETS = {
   media: { label: 'Media', description: 'TTS, camera, clipboard, notification, and info device (Termux).' },
   utility: { label: 'Utility', description: 'Hash, base64, JSON, regex, diff, and token counter.' },
   mcp: { label: 'MCP', description: 'tool from MCP server via stdio (mcp.json).' },
+  a2a: { label: 'A2A', description: 'Agent2Agent 1.0 discovery, messaging, task polling, and cancellation.' },
   cache: { label: 'Cache', description: 'Statistik dan pembersihan cache.' },
   trading: { label: 'Trading', description: 'MetaTrader 5: portofolio, analyze multi-timeframe, execute terkelola, and manajemen position.' },
 };

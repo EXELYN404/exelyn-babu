@@ -567,6 +567,30 @@ async function browserPress(args) {
   return require('./browser').press(args);
 }
 
+async function browserScroll(args) {
+  return require('./browser').scroll(args);
+}
+
+async function browserHover(args) {
+  return require('./browser').hover(args);
+}
+
+async function browserSelect(args) {
+  return require('./browser').select(args);
+}
+
+async function browserClickAt(args) {
+  return require('./browser').clickAt(args);
+}
+
+async function browserUpload(args) {
+  return require('./browser').upload(args);
+}
+
+async function browserNavigate(args) {
+  return require('./browser').navigate(args);
+}
+
 async function browserWait(args) {
   return require('./browser').wait(args);
 }
@@ -961,6 +985,10 @@ async function askOracle(args, ctx = {}) {
   return `[ORACLE${configured ? '' : ' · same model'}] ${text}`;
 }
 
+function structuredOutput(args = {}) {
+  return require('./structured_output').tool(args);
+}
+
 function agentMetrics(args = {}) {
   const metrics = require('./metrics');
   if (args.reset) metrics.reset();
@@ -1012,6 +1040,63 @@ async function acpAgent(args = {}, ctx = {}) {
 
 function observabilityStatus() {
   return JSON.stringify(require('./telemetry').status(), null, 2);
+}
+
+function a2aOptions(args = {}) {
+  return {
+    token: args.token || args.auth_token || process.env.EXELYN_A2A_TOKEN || '',
+    timeoutMs: args.timeout || args.timeout_ms,
+    metadata: args.metadata,
+  };
+}
+
+async function a2aCard(args = {}) {
+  const url = String(args.url || args.base_url || '').trim();
+  if (!url) throw new Error('url is required.');
+  const result = await require('./a2a').discover(url, a2aOptions(args));
+  return JSON.stringify(result, null, 2);
+}
+
+async function a2aSend(args = {}, ctx = {}) {
+  const url = String(args.url || args.endpoint || '').trim();
+  const text = String(args.message || args.task || args.text || '').trim();
+  if (!url || !text) throw new Error('url and message are required.');
+  const a2a = require('./a2a');
+  const options = a2aOptions(args);
+  if (ctx.onEvent) ctx.onEvent({ type: 'a2a_send', url, chars: text.length, stream: Boolean(args.stream) });
+  if (args.stream) {
+    const result = await a2a.stream(url, text, options, (event) => {
+      if (ctx.onEvent) ctx.onEvent({ type: 'a2a_event', event });
+    });
+    return JSON.stringify(result, null, 2);
+  }
+  const result = await a2a.send(url, text, { ...options, returnImmediately: Boolean(args.return_immediately) });
+  return JSON.stringify(result, null, 2);
+}
+
+async function a2aGet(args = {}) {
+  const url = String(args.url || args.endpoint || '').trim();
+  const taskId = String(args.task_id || args.id || '').trim();
+  if (!url || !taskId) throw new Error('url and task_id are required.');
+  return JSON.stringify(await require('./a2a').getRemoteTask(url, taskId, a2aOptions(args)), null, 2);
+}
+
+async function a2aList(args = {}) {
+  const url = String(args.url || args.endpoint || '').trim();
+  if (!url) throw new Error('url is required.');
+  return JSON.stringify(await require('./a2a').listRemoteTasks(url, {
+    contextId: args.context_id || undefined,
+    status: args.status || undefined,
+    pageSize: args.page_size || args.limit || undefined,
+    pageToken: args.page_token || undefined,
+  }, a2aOptions(args)), null, 2);
+}
+
+async function a2aCancel(args = {}) {
+  const url = String(args.url || args.endpoint || '').trim();
+  const taskId = String(args.task_id || args.id || '').trim();
+  if (!url || !taskId) throw new Error('url and task_id are required.');
+  return JSON.stringify(await require('./a2a').cancelRemoteTask(url, taskId, a2aOptions(args)), null, 2);
 }
 
 
@@ -3151,11 +3236,58 @@ const BASE_TOOLS = [
   },
   {
     name: 'browser_press',
-    description: 'Press a keyboard key on the active page.',
-    args: '{"key":"Enter"}',
+    description: 'Press a keyboard key on the active page, optionally with modifiers.',
+    args: '{"key":"Enter","modifiers":["Control"]}',
     risk: 'exec',
     approval: true,
     run: browserPress,
+  },
+  {
+    name: 'browser_scroll',
+    description: 'Scroll the page, or scroll a selector into view.',
+    args: '{"y":700}',
+    risk: 'read',
+    run: browserScroll,
+  },
+  {
+    name: 'browser_hover',
+    description: 'Hover an element by selector or text.',
+    args: '{"selector":".menu"}',
+    risk: 'exec',
+    approval: true,
+    run: browserHover,
+  },
+  {
+    name: 'browser_select',
+    description: 'Select an option in a native select element.',
+    args: '{"selector":"select#country","value":"ID"}',
+    risk: 'exec',
+    approval: true,
+    run: browserSelect,
+  },
+  {
+    name: 'browser_click_at',
+    description: 'Click at viewport coordinates for canvas or visual UI targets.',
+    args: '{"x":420,"y":310}',
+    risk: 'exec',
+    approval: true,
+    run: browserClickAt,
+  },
+  {
+    name: 'browser_upload',
+    description: 'Attach local files to a file input.',
+    args: '{"selector":"input[type=file]","files":["/path/file.pdf"]}',
+    risk: 'exec',
+    approval: true,
+    run: browserUpload,
+  },
+  {
+    name: 'browser_navigate',
+    description: 'Go back, forward, reload, or open a URL in the active page.',
+    args: '{"action":"back"}',
+    risk: 'exec',
+    approval: true,
+    run: browserNavigate,
   },
   {
     name: 'browser_wait',
@@ -3272,12 +3404,24 @@ const BASE_META = {
   browser_click: { toolset: 'browser', cache: false },
   browser_type: { toolset: 'browser', cache: false },
   browser_press: { toolset: 'browser', cache: false },
+  browser_scroll: { toolset: 'browser', cache: false },
+  browser_hover: { toolset: 'browser', cache: false },
+  browser_select: { toolset: 'browser', cache: false },
+  browser_click_at: { toolset: 'browser', cache: false },
+  browser_upload: { toolset: 'browser', cache: false },
+  browser_navigate: { toolset: 'browser', cache: false },
   browser_wait: { toolset: 'browser', cache: false },
   browser_screenshot: { toolset: 'browser', cache: false },
   browser_console: { toolset: 'browser', cache: false },
   browser_network: { toolset: 'browser', cache: false },
   browser_assert: { toolset: 'browser', cache: false },
   browser_close: { toolset: 'browser', cache: false },
+  a2a_card: { toolset: 'a2a', cache: false },
+  a2a_send: { toolset: 'a2a', cache: false },
+  a2a_get: { toolset: 'a2a', cache: false },
+  a2a_list: { toolset: 'a2a', cache: false },
+  a2a_cancel: { toolset: 'a2a', cache: false },
+  structured_output: { toolset: 'utility', cache: false },
   time: { toolset: 'agent', cache: false },
 };
 
@@ -3302,8 +3446,14 @@ const EXTRA_TOOLS = [
   tool('ask_oracle', 'agent', 'Second opinion.', '{"question":"...","context":""}', 'read', askOracle),
   tool('self_model', 'agent', 'Inspect this agent from its live source, config, registry, toolsets, and runtime. Use for questions about identity, capabilities, architecture, version, or tools; never guess.', '{"action":"snapshot|identity|capabilities|architecture|tools|skills|toolsets|profile|sources|runtime|docs|refresh","query":""}', 'read', selfModelTool, { cache: false }),
   tool('agent_metrics', 'agent', 'Token, cost, latency, and model error metrics.', '{"reset":false,"limit":10}', 'read', agentMetrics, { cache: false }),
+  tool('structured_output', 'utility', 'Extract JSON from text, validate it against a JSON Schema, and return the normalized value or errors.', '{"text":"{\\"ok\\":true}","schema":{"type":"object","required":["ok"],"properties":{"ok":{"type":"boolean"}}}}', 'read', structuredOutput, { cache: false }),
   tool('plugin_manage', 'agent', 'Kelola plugin bundle: list, info, enable, disable, load, unload, reload.', '{"action":"list","name":"..."}', 'exec', pluginManage, { cache: false, approval: true }),
   tool('acp_agent', 'agent', 'Run an external ACP agent over stdio.', '{"prompt":"...","command":"...","acp_args":[],"cwd":".","timeout":120000}', 'exec', acpAgent, { cache: false, approval: true }),
+  tool('a2a_card', 'a2a', 'Discover an A2A agent card from a base URL.', '{"url":"https://agent.example.com"}', 'read', a2aCard, { cache: false }),
+  tool('a2a_send', 'a2a', 'Send an A2A message to a remote agent and return its task.', '{"url":"https://agent.example.com/a2a","message":"Review this repository"}', 'exec', a2aSend, { cache: false, approval: true }),
+  tool('a2a_get', 'a2a', 'Read an A2A task by id.', '{"url":"https://agent.example.com/a2a","task_id":"task-..."}', 'read', a2aGet, { cache: false }),
+  tool('a2a_list', 'a2a', 'List A2A tasks from a remote agent.', '{"url":"https://agent.example.com/a2a","page_size":20}', 'read', a2aList, { cache: false }),
+  tool('a2a_cancel', 'a2a', 'Cancel an A2A task.', '{"url":"https://agent.example.com/a2a","task_id":"task-..."}', 'exec', a2aCancel, { cache: false, approval: true }),
   tool('observability_status', 'agent', 'OTLP export and trace queue status.', '{}', 'read', observabilityStatus, { cache: false }),
   tool('speculate', 'agent', 'Run isolated candidate branches and select the best passing result.', '{"candidates":[{"name":"a","patch":"..."}],"test_command":"npm test"}', 'exec', speculateTool, { cache: false, approval: true }),
   tool('repro_forge', 'agent', 'Compile a failure into a verified regression test.', '{"action":"compile","command":"npm test"}', 'exec', reproForge, { cache: false, approval: true }),
@@ -3786,7 +3936,7 @@ function nativeSchemas(allowed, ctx = {}) {
     type: 'function',
     function: {
       name: tool.name,
-      description: `${tool.description} Argumen: ${tool.args}`,
+      description: tool.description,
       parameters: tool.inputSchema && typeof tool.inputSchema === 'object'
         ? { ...tool.inputSchema, type: tool.inputSchema.type || 'object' }
         : {

@@ -96,8 +96,79 @@ async function type(args = {}) {
 async function press(args = {}) {
   const session = await ensure();
   const key = String(args.key || 'Enter');
-  await session.page.keyboard.press(key);
-  return `Key: ${key}`;
+  const modifiers = Array.isArray(args.modifiers) ? args.modifiers.map(String) : [];
+  for (const modifier of modifiers) await session.page.keyboard.down(modifier);
+  try {
+    await session.page.keyboard.press(key);
+  } finally {
+    for (const modifier of modifiers.reverse()) await session.page.keyboard.up(modifier);
+  }
+  return `Key: ${modifiers.length ? `${modifiers.join('+')}+` : ''}${key}`;
+}
+
+async function scroll(args = {}) {
+  const session = await ensure();
+  const target = String(args.selector || args.text || '').trim();
+  if (target) {
+    const locator = args.selector ? session.page.locator(args.selector).first() : session.page.getByText(target, { exact: Boolean(args.exact) }).first();
+    await locator.scrollIntoViewIfNeeded({ timeout: Number(args.timeout) || 10000 });
+    return `Scrolled into view: ${target}`;
+  }
+  const x = Number(args.x || 0);
+  const y = Number(args.y || args.amount || 600);
+  await session.page.mouse.wheel(x, y);
+  return `Scrolled: x=${x} y=${y}`;
+}
+
+async function hover(args = {}) {
+  const session = await ensure();
+  const target = String(args.selector || args.text || '').trim();
+  if (!target) throw new Error('selector or text wajib diisi.');
+  const locator = args.selector ? session.page.locator(args.selector).first() : session.page.getByText(target, { exact: Boolean(args.exact) }).first();
+  await locator.hover({ timeout: Number(args.timeout) || 10000 });
+  return `Hover: ${target}`;
+}
+
+async function select(args = {}) {
+  const session = await ensure();
+  const target = String(args.selector || '').trim();
+  if (!target) throw new Error('selector wajib diisi.');
+  const locator = session.page.locator(target).first();
+  const value = args.value ?? args.label ?? args.index;
+  if (value == null) throw new Error('value, label, or index wajib diisi.');
+  const selected = await locator.selectOption(value);
+  return `Selected: ${target} -> ${JSON.stringify(selected)}`;
+}
+
+async function clickAt(args = {}) {
+  const session = await ensure();
+  const x = Number(args.x);
+  const y = Number(args.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('x and y wajib diisi.');
+  await session.page.mouse.click(x, y, { button: args.button || 'left', clickCount: Number(args.click_count) || 1 });
+  return `Click at: ${x},${y}
+${JSON.stringify(await snapshot({ max: 4000 }), null, 2)}`;
+}
+
+async function upload(args = {}) {
+  const session = await ensure();
+  const target = String(args.selector || '').trim();
+  if (!target) throw new Error('selector wajib diisi.');
+  const files = Array.isArray(args.files) ? args.files : (args.file ? [args.file] : []);
+  if (!files.length) throw new Error('files wajib diisi.');
+  await session.page.locator(target).first().setInputFiles(files.map((file) => path.resolve(String(file))));
+  return `Uploaded ${files.length} file(s) to ${target}`;
+}
+
+async function navigate(args = {}) {
+  const session = await ensure();
+  const action = String(args.action || 'reload').toLowerCase();
+  if (action === 'back') await session.page.goBack({ waitUntil: 'domcontentloaded', timeout: Number(args.timeout) || 30000 });
+  else if (action === 'forward') await session.page.goForward({ waitUntil: 'domcontentloaded', timeout: Number(args.timeout) || 30000 });
+  else if (action === 'reload') await session.page.reload({ waitUntil: 'domcontentloaded', timeout: Number(args.timeout) || 30000 });
+  else if (action === 'goto') return open(args);
+  else throw new Error(`unknown navigation action: ${action}`);
+  return `Navigation: ${action}\n${JSON.stringify(await snapshot({ max: 6000 }), null, 2)}`;
 }
 
 async function wait(args = {}) {
@@ -145,4 +216,4 @@ async function close() {
   return 'browser closed.';
 }
 
-module.exports = { ensure, open, snapshot, click, type, press, wait, screenshot, consoleLogs, networkLog, assert, close };
+module.exports = { ensure, open, snapshot, click, type, press, scroll, hover, select, clickAt, upload, navigate, wait, screenshot, consoleLogs, networkLog, assert, close };

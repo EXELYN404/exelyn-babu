@@ -1,0 +1,48 @@
+# Agent interoperability
+
+Exelyn exposes the same runtime through four agent protocols. The server routes are active whenever the remote server is running; no per-request feature flag is required.
+
+## A2A 1.0
+
+- Agent card: `GET /.well-known/agent-card.json` (legacy alias: `/.well-known/agent.json`)
+- JSON-RPC endpoint: `POST /a2a`
+- Streaming endpoint: `POST /a2a` with `SendStreamingMessage` or `SubscribeToTask`
+- Supported methods: `SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks`, `CancelTask`, `SubscribeToTask`, `GetExtendedAgentCard`
+- Push notifications are advertised as unsupported. Task state is persisted under `memory/a2a/tasks`.
+
+Example:
+
+```bash
+curl -s http://127.0.0.1:4096/.well-known/agent-card.json
+
+curl -s http://127.0.0.1:4096/a2a \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"message":{"role":"ROLE_USER","messageId":"m1","parts":[{"text":"Review the failing test"}]}}}'
+```
+
+The agent also consumes remote A2A agents with `a2a_card`, `a2a_send`, `a2a_get`, `a2a_list`, and `a2a_cancel`. Set `EXELYN_A2A_TOKEN` for a shared bearer token.
+
+## AG-UI
+
+- Endpoint: `POST /agui` (alias: `POST /api/agui`)
+- Input: `RunAgentInput` with `threadId`, `runId`, `messages`, `state`, `tools`, `context`, and `forwardedProps`
+- Output: Server-Sent Events with `RUN_STARTED`, `STATE_SNAPSHOT`, `TEXT_MESSAGE_*`, `TOOL_CALL_*`, `STATE_DELTA`, `RUN_FINISHED`, and `RUN_ERROR`
+
+```bash
+curl -N http://127.0.0.1:4096/agui \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: text/event-stream' \
+  -d '{"threadId":"t1","runId":"r1","messages":[{"role":"user","content":"Check the landing page"}]}'
+```
+
+## Structured output contract
+
+`POST /api/run` accepts `response_schema` (or `responseSchema`). AG-UI clients can pass the same object in `forwardedProps.responseSchema`. The final answer is extracted from JSON or a fenced JSON block, validated against the schema, and normalized. A mismatch becomes a retryable blocker so the agent can repair it instead of returning invalid data. The `structured_output` tool exposes the same validator for one-off checks.
+
+## MCP and ACP
+
+MCP client tools and OAuth are configured in `mcp.json`. Exelyn also runs as an MCP server over stdio with `npm run mcp:serve`, or over Streamable HTTP at `POST /mcp`. It exposes `exelyn_run`, `exelyn_status`, and `exelyn_tools`. ACP agents run over stdio with `acp_agent`. The A2A layer is the network-facing complement to both.
+
+## Security
+
+The remote server keeps `EXELYN_SERVER_TOKEN` support. Agent cards are public discovery metadata; A2A and AG-UI calls use the same bearer or `X-Exelyn-Token` authorization as the rest of the remote API. Do not expose the server without a token on a public interface.
