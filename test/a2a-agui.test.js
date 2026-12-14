@@ -55,6 +55,7 @@ test('A2A agent card advertises discovery, streaming, and skills', () => {
   assert.equal(card.url, 'https://agent.example.com/a2a');
   assert.equal(card.capabilities.streaming, true);
   assert.ok(card.skills.some((skill) => skill.id === 'software-engineering'));
+  assert.ok(card.extensions.some((extension) => extension.uri.includes('/proof/')));
   assert.ok(card.defaultInputModes.includes('text/plain'));
 });
 

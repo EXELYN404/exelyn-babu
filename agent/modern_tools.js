@@ -1068,9 +1068,15 @@ async function a2aSend(args = {}, ctx = {}) {
     const result = await a2a.stream(url, text, options, (event) => {
       if (ctx.onEvent) ctx.onEvent({ type: 'a2a_event', event });
     });
+    if (result?.proof?.present && !result.proof.ok) {
+      throw new Error(`A2A proof verification failed: ${(result.proof.errors || []).join('; ')}`);
+    }
     return JSON.stringify(result, null, 2);
   }
   const result = await a2a.send(url, text, { ...options, returnImmediately: Boolean(args.return_immediately) });
+  if (result?.proof?.present && !result.proof.ok) {
+    throw new Error(`A2A proof verification failed: ${(result.proof.errors || []).join('; ')}`);
+  }
   return JSON.stringify(result, null, 2);
 }
 
@@ -1078,7 +1084,14 @@ async function a2aGet(args = {}) {
   const url = String(args.url || args.endpoint || '').trim();
   const taskId = String(args.task_id || args.id || '').trim();
   if (!url || !taskId) throw new Error('url and task_id are required.');
-  return JSON.stringify(await require('./a2a').getRemoteTask(url, taskId, a2aOptions(args)), null, 2);
+  const response = await require('./a2a').getRemoteTask(url, taskId, a2aOptions(args));
+  const task = response?.result?.task || response?.result;
+  if (task && typeof task === 'object') {
+    try { response.proof = require('./proof_bundle').verifyTask(task); } catch (err) {
+      response.proof = { ok: false, present: false, errors: [String(err.message || err)] };
+    }
+  }
+  return JSON.stringify(response, null, 2);
 }
 
 async function a2aList(args = {}) {
@@ -1090,6 +1103,22 @@ async function a2aList(args = {}) {
     pageSize: args.page_size || args.limit || undefined,
     pageToken: args.page_token || undefined,
   }, a2aOptions(args)), null, 2);
+}
+
+async function a2aVerifyProof(args = {}) {
+  const proof = require('./proof_bundle');
+  let bundle = args.proof || args.bundle || args.artifact;
+  if (typeof bundle === 'string') bundle = JSON.parse(bundle);
+  if (!bundle) {
+    const url = String(args.url || args.endpoint || '').trim();
+    const taskId = String(args.task_id || args.id || '').trim();
+    if (!url || !taskId) throw new Error('proof, or url and task_id, are required.');
+    const response = await require('./a2a').getRemoteTask(url, taskId, a2aOptions(args));
+    const task = response?.result?.task || response?.result;
+    bundle = proof.bundleFromTask(task);
+    if (!bundle) throw new Error('The remote task has no proof artifact.');
+  }
+  return JSON.stringify(proof.verify(bundle), null, 2);
 }
 
 async function a2aCancel(args = {}) {
@@ -3421,6 +3450,7 @@ const BASE_META = {
   a2a_get: { toolset: 'a2a', cache: false },
   a2a_list: { toolset: 'a2a', cache: false },
   a2a_cancel: { toolset: 'a2a', cache: false },
+  a2a_verify_proof: { toolset: 'a2a', cache: false },
   structured_output: { toolset: 'utility', cache: false },
   time: { toolset: 'agent', cache: false },
 };
@@ -3454,6 +3484,7 @@ const EXTRA_TOOLS = [
   tool('a2a_get', 'a2a', 'Read an A2A task by id.', '{"url":"https://agent.example.com/a2a","task_id":"task-..."}', 'read', a2aGet, { cache: false }),
   tool('a2a_list', 'a2a', 'List A2A tasks from a remote agent.', '{"url":"https://agent.example.com/a2a","page_size":20}', 'read', a2aList, { cache: false }),
   tool('a2a_cancel', 'a2a', 'Cancel an A2A task.', '{"url":"https://agent.example.com/a2a","task_id":"task-..."}', 'exec', a2aCancel, { cache: false, approval: true }),
+  tool('a2a_verify_proof', 'a2a', 'Verify a signed A2A execution proof before trusting the result.', '{"proof":{},"url":"https://agent.example.com/a2a","task_id":"task-..."}', 'read', a2aVerifyProof, { cache: false }),
   tool('observability_status', 'agent', 'OTLP export and trace queue status.', '{}', 'read', observabilityStatus, { cache: false }),
   tool('speculate', 'agent', 'Run isolated candidate branches and select the best passing result.', '{"candidates":[{"name":"a","patch":"..."}],"test_command":"npm test"}', 'exec', speculateTool, { cache: false, approval: true }),
   tool('repro_forge', 'agent', 'Compile a failure into a verified regression test.', '{"action":"compile","command":"npm test"}', 'exec', reproForge, { cache: false, approval: true }),

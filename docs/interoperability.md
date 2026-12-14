@@ -35,6 +35,18 @@ curl -N http://127.0.0.1:4096/agui \
   -d '{"threadId":"t1","runId":"r1","messages":[{"role":"user","content":"Check the landing page"}]}'
 ```
 
+## Proof-Carrying A2A
+
+Every completed A2A task carries a `proof` artifact with media type `application/vnd.exelyn.proof+json`. The artifact is self-contained: it includes the attested event chain, the signed manifest, the public key, the result hash, saved files, and a signed bundle digest.
+
+A receiving agent can verify it with `a2a_verify_proof` or `a2a.verifyTaskProof(task)` before trusting the result. Verification checks the SHA-256 chain, every entry data hash, the Ed25519 manifest signature, the signed bundle digest, the result output hash, and the saved-file list. A tampered or missing proof is rejected; `a2a_send` refuses to return an invalid proof as a trusted result.
+
+```bash
+curl -s http://127.0.0.1:4096/a2a   -H 'Content-Type: application/json'   -d '{"jsonrpc":"2.0","id":1,"method":"GetTask","params":{"id":"task-..."}}'
+```
+
+The task response contains the `proof` artifact. Verification is automatic for `a2a_send` and `a2a_verify_proof`; no feature flag is required.
+
 ## Structured output contract
 
 `POST /api/run` accepts `response_schema` (or `responseSchema`). AG-UI clients can pass the same object in `forwardedProps.responseSchema`. The final answer is extracted from JSON or a fenced JSON block, validated against the schema, and normalized. A mismatch becomes a retryable blocker so the agent can repair it instead of returning invalid data. The `structured_output` tool exposes the same validator for one-off checks.
