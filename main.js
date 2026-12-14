@@ -606,6 +606,7 @@ async function attachSession(args = []) {
 }
 
 async function bootstrap() {
+  try { require('./agent/autonomic/core').start({ workspace: process.cwd() }); } catch {}
   const args = process.argv.slice(2);
   const agentArg = (() => {
     const index = args.findIndex((arg) => arg === '--agent' || arg === '--mode');

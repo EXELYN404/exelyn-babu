@@ -123,3 +123,6 @@ memory/decisions/
 .exelyn/runtime/
 .exelyn/skill-supply/
 .exelyn/policy-learning/
+memory/autonomic/
+.exelyn/worktrees/
+memory/behavior/

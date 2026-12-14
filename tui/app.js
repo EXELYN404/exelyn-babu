@@ -3506,6 +3506,8 @@ class App {
         return this.runScratch(args);
       case 'review':
         return this.runReview(args);
+      case 'evolution':
+        return this.runEvolution(args);
       case 'curator':
         return this.runCurator(args);
       case 'approvals':
@@ -4561,6 +4563,61 @@ class App {
     const result = sub === 'approve' ? review.approve(id) : sub === 'reject' ? review.reject(id) : { ok: false, error: `Subcommand no dikenal: ${sub}` };
     if (result.ok) this.showToast(`review ${sub}: ${id}`, 'success');
     else this.showToast(result.error || 'review failed', 'error');
+  }
+
+  runEvolution(args) {
+    const core = require('../agent/autonomic/core');
+    const queue = require('../agent/autonomic/evolution_queue');
+    const trust = require('../agent/autonomic/trust_kernel');
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const sub = (parts.shift() || 'status').toLowerCase();
+    const id = parts.shift() || '';
+    if (sub === 'status') {
+      const status = core.status();
+      const health = status.telemetry?.health || {};
+      const q = status.queue || {};
+      const model = status.selfModel || {};
+      return this.openBody('Autonomic Evolution', [
+        `enabled ${status.enabled ? 'on' : 'off'} · started ${status.started ? 'yes' : 'no'} · frozen ${status.frozen ? 'yes' : 'no'} · worker ${status.worker ? 'on' : 'off'}`,
+        `health ${health.successRate == null ? 'n/a' : `${Math.round(health.successRate * 100)}%`} · tools ${health.tools || 0} · failures ${health.failures || 0} · gaps ${health.capabilityGaps || 0}`,
+        `queue ${q.total || 0} · queued ${q.queued || 0} · waiting human ${q.waitingHuman || 0} · done ${q.done || 0} · failed ${q.failed || 0}`,
+        `guardian ${status.guardian?.available?.ok ? 'ready' : status.guardian?.available?.reason || 'unknown'} · used ${status.guardian?.available?.used || 0}/${status.guardian?.available?.max || 0} this hour`,
+        `self-model ${model.modules || 0} modules · ${model.tools || 0} tools · ${model.skills || 0} skills · evolutions ${model.evolutionCount || 0}`,
+        `trust ${status.trust?.ok ? 'valid' : 'changed or missing'} · telemetry ${status.telemetry?.health?.sqlite ? 'sqlite' : 'jsonl'}`,
+        '',
+        c.faint('Red-zone changes wait for /evolution approve <id>. Everything else applies automatically after the verification gate.'),
+      ]);
+    }
+    if (sub === 'queue') {
+      const items = queue.list(20);
+      return this.openBody('Evolution Queue', items.length
+        ? items.map((item) => `${c.key(item.id)} · ${item.status} · ${item.zone} · ${item.kind} · ${item.problem.slice(0, 100)}`)
+        : [c.faint('Queue is empty.')]);
+    }
+    if (sub === 'changelog') {
+      const entries = core.changelog(20);
+      return this.openBody('Evolution Changelog', entries.length ? entries : [c.faint('No evolution has been applied yet.')]);
+    }
+    if (sub === 'freeze' || sub === 'unfreeze') {
+      core.freeze(sub === 'freeze', 'tui', sub === 'freeze' ? 'manual freeze' : '');
+      return this.showToast(`autonomic ${sub}`, 'success');
+    }
+    if (sub === 'trust') {
+      const value = trust.status();
+      return this.openBody('Trust Kernel', [
+        `protected ${value.protectedCount} · valid ${value.ok ? 'yes' : 'no'}`,
+        value.changed?.length ? `changed: ${value.changed.join(', ')}` : c.faint('no protected file changed'),
+        value.missing?.length ? `missing: ${value.missing.join(', ')}` : '',
+        '',
+        c.faint('A changed trust kernel blocks automatic red-zone evolution. Review it manually.'),
+      ].filter(Boolean));
+    }
+    if (sub === 'approve' || sub === 'reject') {
+      if (!id) return this.showToast(`Usage: /evolution ${sub} <id>`, 'warn');
+      const updated = core.approve(id, sub === 'approve' ? 'approve' : 'reject', 'tui');
+      return this.showToast(updated ? `evolution ${sub}: ${id}` : 'proposal not found', updated ? 'success' : 'error');
+    }
+    return this.showToast(`Unknown evolution command: ${sub}`, 'warn');
   }
 
   runGoal(args) {

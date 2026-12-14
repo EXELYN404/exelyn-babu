@@ -200,6 +200,44 @@ function createServer(options = {}) {
       if (url.pathname === '/api/mission-control' && req.method === 'GET') {
         return json(res, 200, require('../agent/mission_control').status());
       }
+      if (url.pathname === '/api/autonomic/status' && req.method === 'GET') {
+        return json(res, 200, require('../agent/autonomic/core').status());
+      }
+      if (url.pathname === '/api/autonomic/queue' && req.method === 'GET') {
+        return json(res, 200, require('../agent/autonomic/evolution_queue').status());
+      }
+      if (url.pathname === '/api/autonomic/changelog' && req.method === 'GET') {
+        const limit = Number(url.searchParams.get('limit') || 20);
+        return json(res, 200, { entries: require('../agent/autonomic/core').changelog(limit) });
+      }
+      if (url.pathname === '/api/autonomic/health' && req.method === 'GET') {
+        const status = require('../agent/autonomic/core').status();
+        return json(res, status.telemetry?.health ? 200 : 503, {
+          ok: Boolean(status.started && status.telemetry?.health),
+          health: status.telemetry?.health || null,
+          frozen: status.frozen,
+          trust: status.trust?.ok || false,
+        });
+      }
+      if (url.pathname === '/api/autonomic/trust' && req.method === 'GET') {
+        return json(res, 200, require('../agent/autonomic/trust_kernel').status());
+      }
+      if (url.pathname === '/api/autonomic/freeze' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const state = require('../agent/autonomic/core').freeze(body.frozen !== false, body.by || 'api', body.reason || '');
+        return json(res, 200, state);
+      }
+      if (url.pathname === '/api/autonomic/approve' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const id = String(body.id || '');
+        if (!id) return json(res, 400, { error: 'id is required' });
+        const updated = require('../agent/autonomic/core').approve(id, body.decision === 'reject' ? 'reject' : 'approve', body.by || 'api', body.reason || '');
+        if (!updated) return json(res, 404, { error: 'proposal not found' });
+        return json(res, 200, updated);
+      }
+      if (url.pathname === '/api/autonomic/trust/refresh' && req.method === 'POST') {
+        return json(res, 200, require('../agent/autonomic/trust_kernel').refresh());
+      }
       if (url.pathname.startsWith('/api/channels/') && req.method === 'POST') {
         const channel = url.pathname.split('/').pop();
         const payload = req.exelynPayload || JSON.parse((await readBody(req)) || '{}');
@@ -253,6 +291,7 @@ function createServer(options = {}) {
 }
 
 async function start(options = {}) {
+  try { require('../agent/autonomic/core').start({ workspace: process.cwd() }); } catch {}
   const { server, host, port } = await createServer(options);
   console.log(`EXELYN remote listening on http://${host}:${port}`);
   console.log(`Token: ${token() ? 'enabled' : 'disabled (set EXELYN_SERVER_TOKEN)'}`);

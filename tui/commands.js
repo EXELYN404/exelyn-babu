@@ -48,6 +48,7 @@ const COMMANDS = [
   { name: 'loop', aliases: ['loops'], group: 'Agent', usage: '/loop [status|stop|pause|resume] <interval> <prompt>', description: 'Run a prompt repeatedly with a stop condition' },
   { name: 'scratch', aliases: [], group: 'Agent', usage: '/scratch [status|keep [artifact...]|cleanup]', description: 'Manage the scratch/verification workspace for this turn' },
   { name: 'review', aliases: ['bg-review'], group: 'Agent', usage: '/review [pending|approve <id>|reject <id>]', description: 'Review memory/skill items waiting for approval' },
+  { name: 'evolution', aliases: ['evolve', 'autonomic'], group: 'Agent', usage: '/evolution [status|queue|changelog|freeze|unfreeze|approve <id>|reject <id>|trust]', description: 'Inspect autonomic self-healing and self-evolution; approve red-zone changes only' },
   { name: 'curator', aliases: ['skill-curator'], group: 'Tools', usage: '/curator [status|run|pin|unpin|lock|unlock|archive|restore|ledger|backups|rollback]', description: 'Maintain the skill lifecycle: stale, archive, pin, lock, ledger' },
   { name: 'approvals', aliases: ['approve'], group: 'Agent', usage: '/approvals', description: 'Approval mode alias' },
 
