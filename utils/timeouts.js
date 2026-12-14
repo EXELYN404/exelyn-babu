@@ -13,6 +13,14 @@ function firstTokenTimeout(options = {}) {
   return Math.max(1000, Number(options.firstTokenTimeoutMs) || envMs('EXELYN_FIRST_TOKEN_TIMEOUT_MS', 60000));
 }
 
+function slowFirstTokenTimeout(options = {}) {
+  return Math.max(1000, Number(options.slowFirstTokenTimeoutMs) || envMs('EXELYN_SLOW_FIRST_TOKEN_TIMEOUT_MS', 30000));
+}
+
+function streamIdleTimeout(options = {}) {
+  return Math.max(1000, Number(options.streamIdleTimeoutMs) || envMs('EXELYN_STREAM_IDLE_TIMEOUT_MS', 60000));
+}
+
 function fallbackDeadline(options = {}) {
   return Math.max(5000, Number(options.deadlineMs) || envMs('EXELYN_FALLBACK_DEADLINE_MS', 240000));
 }
@@ -42,6 +50,8 @@ function retryDelay(attempt = 1) {
 module.exports = {
   requestTimeout,
   firstTokenTimeout,
+  slowFirstTokenTimeout,
+  streamIdleTimeout,
   fallbackDeadline,
   commandTimeout,
   commandMaxTimeout,

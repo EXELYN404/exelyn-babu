@@ -204,13 +204,19 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isTimeoutProviderError(err) {
+  return /(?:first token|stream|provider|request)?\s*timeout|timed out|timeout setelah|deadline/i.test(
+    String(err && err.message ? err.message : err || '')
+  );
+}
+
 function isTransientProviderError(err) {
   const message = String(err && err.message ? err.message : err || '');
   if (/HTTP 4\d\d/.test(message) && !/HTTP (?:408|429)/.test(message)) return false;
   return /timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|overloaded|rate.?limit|429|50[234]|respons stream kosong|response kosong/i.test(message);
 }
 
-async function retryTransient(fn, options = {}, canRetry = () => true) {
+async function retryTransient(fn, options = {}, canRetry = (err) => !isTimeoutProviderError(err)) {
   const retries = timeouts.providerRetries(options);
   let lastError;
   for (let attempt = 1; attempt <= retries; attempt += 1) {
@@ -548,16 +554,18 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
     const primary = requested && candidate === provider
       ? requested
       : resolveModel(candidate, options.role);
-    const models = candidate === 'nvidia'
-      ? [primary]
-      : modelCandidates(candidate, primary, options.role, options);
+    const models = modelCandidates(candidate, primary, options.role, options);
     let lastError;
     quota.record(candidate);
     for (const model of models) {
       const started = Date.now();
       const promptText = JSON.stringify(messages);
       try {
-        const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)), deadlineAt: deadline };
+        const slowModel = SLOW_MODEL.test(model);
+        const firstTokenTimeoutMs = Number.isFinite(Number(options.firstTokenTimeoutMs))
+          ? Number(options.firstTokenTimeoutMs)
+          : slowModel ? timeouts.slowFirstTokenTimeout() : undefined;
+        const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)), deadlineAt: deadline, ...(firstTokenTimeoutMs ? { firstTokenTimeoutMs } : {}) };
         const cachePayload = { messages, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature, toolChoice: options.toolChoice, tools: options.tools || null };
         const cacheOptions = { ...opts, cacheTools: true };
         const cached = promptCache.get('chatStream', candidate, model, cachePayload, cacheOptions);
@@ -578,7 +586,7 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
           result = await retryTransient(
             () => module.chatStream(messages, opts, emit, onReset),
             opts,
-            () => !emittedThisAttempt
+            (err) => !emittedThisAttempt && !isTimeoutProviderError(err)
           );
         } else {
           result = await retryTransient(() => module.chat(messages, opts), opts);

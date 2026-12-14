@@ -28,6 +28,33 @@ function withGroq(fn) {
     });
 }
 
+function withNvidia(fn) {
+  const previousProvider = process.env.AI_PROVIDER;
+  const previousModel = process.env.EXELYN_MODEL;
+  const previousNvidia = process.env.NVIDIA_API_KEY;
+  const previousGroq = process.env.GROQ_API_KEY;
+  const previousRetries = process.env.EXELYN_PROVIDER_RETRIES;
+  process.env.AI_PROVIDER = 'nvidia';
+  process.env.EXELYN_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
+  process.env.NVIDIA_API_KEY = 'test-nvidia-key';
+  process.env.EXELYN_PROVIDER_RETRIES = '3';
+  delete process.env.GROQ_API_KEY;
+  return Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      if (previousProvider === undefined) delete process.env.AI_PROVIDER;
+      else process.env.AI_PROVIDER = previousProvider;
+      if (previousModel === undefined) delete process.env.EXELYN_MODEL;
+      else process.env.EXELYN_MODEL = previousModel;
+      if (previousNvidia === undefined) delete process.env.NVIDIA_API_KEY;
+      else process.env.NVIDIA_API_KEY = previousNvidia;
+      if (previousGroq === undefined) delete process.env.GROQ_API_KEY;
+      else process.env.GROQ_API_KEY = previousGroq;
+      if (previousRetries === undefined) delete process.env.EXELYN_PROVIDER_RETRIES;
+      else process.env.EXELYN_PROVIDER_RETRIES = previousRetries;
+    });
+}
+
 test('router.call tries the next model in the same provider', () => withGroq(async () => {
   const groq = require('../provider/groq');
   const original = groq.call;
@@ -108,3 +135,24 @@ test('router.call prefers a fast model for small tasks when the configured model
     else process.env.NVIDIA_API_KEY = previousKey;
   }
 });
+
+test('router.chatStream falls through a first-token timeout to a faster model without retrying', () => withNvidia(async () => {
+  const nvidia = require('../provider/nvidia');
+  const original = nvidia.chatStream;
+  const models = [];
+  nvidia.chatStream = async (messages, options) => {
+    models.push(options.model);
+    if (/ultra|550b/i.test(options.model)) throw new Error('Stream first token timeout (12s)');
+    return { content: 'cepat', tool_calls: [], message: { content: 'cepat' } };
+  };
+  try {
+    const result = await router.chatStream([{ role: 'user', content: 'nvidia slow model fallback test' }], {}, () => {}, () => {});
+    assert.equal(result.content, 'cepat');
+    assert.deepEqual(models, [
+      'nvidia/nemotron-3-ultra-550b-a55b',
+      'nvidia/nemotron-3.5-lightning-30b-a3b',
+    ]);
+  } finally {
+    nvidia.chatStream = original;
+  }
+}));

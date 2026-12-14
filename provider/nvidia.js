@@ -337,6 +337,8 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
           Number(options.totalTimeoutMs) || Number(options.timeoutMs) || timeouts.requestTimeout(options),
           timeouts.commandMaxTimeout()
         ),
+        firstTokenTimeoutMs: options.firstTokenTimeoutMs,
+        streamIdleTimeoutMs: options.streamIdleTimeoutMs,
       });
       return { ...result, model: payload.model };
     } catch (err) {

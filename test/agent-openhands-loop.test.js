@@ -475,3 +475,62 @@ test('native loop writes to an explicit new-project target without guard conflic
     fs.rmSync(workspace, { recursive: true, force: true });
   }
 });
+
+test('native loop stops after repeated provider timeouts instead of retrying forever', async () => {
+  const originalChat = provider.chat;
+  const originalSupports = provider.supportsNativeTools;
+  provider.supportsNativeTools = () => true;
+  let calls = 0;
+  provider.chat = async () => {
+    calls += 1;
+    throw new Error('Stream first token timeout (1s)');
+  };
+  try {
+    const result = await loop.runNative('Selesaikan tugas ini', {
+      maxSteps: 10,
+      recoveryAttempts: 10,
+      judge: false,
+      critic: false,
+      codingGate: false,
+      actionGate: false,
+      evidenceGate: false,
+      todoGate: false,
+    });
+    assert.equal(result.blocked, true);
+    assert.match(result.error, /Provider timed out 2x/);
+    assert.match(result.output, /Provider timed out 2x/);
+    assert.equal(calls, 2);
+  } finally {
+    provider.chat = originalChat;
+    provider.supportsNativeTools = originalSupports;
+  }
+});
+
+test('native loop cancels promptly while waiting for the model', async () => {
+  const originalChat = provider.chat;
+  const originalSupports = provider.supportsNativeTools;
+  provider.supportsNativeTools = () => true;
+  provider.chat = () => new Promise((resolve) => setTimeout(() => resolve({ content: 'late', tool_calls: [], message: {} }), 500));
+  let cancelled = false;
+  setTimeout(() => { cancelled = true; }, 20);
+  try {
+    const started = Date.now();
+    const result = await loop.runNative('Selesaikan tugas ini', {
+      maxSteps: 3,
+      judge: false,
+      critic: false,
+      codingGate: false,
+      actionGate: false,
+      evidenceGate: false,
+      todoGate: false,
+      modelWaitPollMs: 10,
+      onEvent: () => {},
+      isCancelled: () => cancelled,
+    });
+    assert.equal(result.cancelled, true);
+    assert.ok(Date.now() - started < 400, 'cancel should not wait for the provider');
+  } finally {
+    provider.chat = originalChat;
+    provider.supportsNativeTools = originalSupports;
+  }
+});

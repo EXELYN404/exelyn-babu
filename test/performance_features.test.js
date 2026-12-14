@@ -67,6 +67,71 @@ test('stream aborts when the provider never sends a first token', async () => {
   }
 });
 
+test('stream heartbeat does not reset the first-token watchdog', async () => {
+  const http = require('http');
+  const server = http.createServer((req, res) => {
+    req.on('data', () => {});
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const timer = setInterval(() => res.write(': keep-alive\n\n'), 5);
+    req.on('close', () => clearInterval(timer));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  process.env.EXELYN_FIRST_TOKEN_TIMEOUT_MS = '40';
+  process.env.EXELYN_STREAM_IDLE_TIMEOUT_MS = '1000';
+  try {
+    await assert.rejects(
+      () => require('../provider/chat_stream').chatStream({
+        hostname: '127.0.0.1',
+        port,
+        path: '/v1/chat/completions',
+        protocol: 'http:',
+        headers: {},
+        payload: { model: 'test', messages: [] },
+        timeoutMs: 1000,
+      }),
+      /first token timeout/
+    );
+  } finally {
+    delete process.env.EXELYN_FIRST_TOKEN_TIMEOUT_MS;
+    delete process.env.EXELYN_STREAM_IDLE_TIMEOUT_MS;
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('stream idle watchdog aborts after real output stops', async () => {
+  const http = require('http');
+  const server = http.createServer((req, res) => {
+    req.on('data', () => {});
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: {"choices":[{"delta":{"content":"a"}}]}\n\n');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  process.env.EXELYN_FIRST_TOKEN_TIMEOUT_MS = '500';
+  process.env.EXELYN_STREAM_IDLE_TIMEOUT_MS = '40';
+  try {
+    await assert.rejects(
+      () => require('../provider/chat_stream').chatStream({
+        hostname: '127.0.0.1',
+        port,
+        path: '/v1/chat/completions',
+        protocol: 'http:',
+        headers: {},
+        payload: { model: 'test', messages: [] },
+        timeoutMs: 1000,
+      }),
+      /Stream stalled/
+    );
+  } finally {
+    delete process.env.EXELYN_FIRST_TOKEN_TIMEOUT_MS;
+    delete process.env.EXELYN_STREAM_IDLE_TIMEOUT_MS;
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test('prompt cache key is stable across object key order', () => {
   const cache = require('../provider/prompt_cache');
   assert.equal(
