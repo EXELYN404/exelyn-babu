@@ -38,7 +38,7 @@ Most agents stop when a command exits. Exelyn is built for the parts that are ha
 - **Structured output contracts.** JSON Schema validation with automatic extraction, normalization, and recovery when the model returns an invalid shape.
 - **Proof-carrying handoffs.** Every A2A completion carries a signed, replayable proof bundle that another agent verifies before trusting the result.
 - **Runtime OS.** Every turn automatically issues a scoped capability token, records a signed proof chain, captures deterministic replay data, mirrors artifacts locally, and exposes live state through `/api/runtime` and `/api/mission-control`.
-- **Autonomic Evolution Core.** Always-on telemetry, self-model, trust kernel, and verification gate. Verified green/yellow fixes and new tools apply automatically; red-zone changes wait for one human approval. Inspect it with `/evolution` or `/api/autonomic/status`.
+- **Autonomic Evolution Core.** Always-on telemetry, self-model, trust kernel, and verification gate. Verified green/yellow fixes and new tools apply automatically; red-zone changes wait for one human approval. Inspect it with `/evolution` or `/api/autonomic/status`. See the [architecture diagram](assets/autonomic-architecture-16x9.png).
 - **Identity, contracts, and behavior CI.** Ed25519 agent identity, proof-gated task contracts, escrowed releases, and behavior-drift checks run without configuration.
 - **World-model guardrails and policy learning.** Tool calls are risk-scored and dry-run before execution; repeated approvals and denials become reviewable policy suggestions.
 - **Provider-agnostic, local-first.** Hosted providers, local Ollama, and any OpenAI-compatible server share one workflow. Keys stay in a local vault; Docker sandboxing is optional.

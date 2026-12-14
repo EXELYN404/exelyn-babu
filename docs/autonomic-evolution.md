@@ -2,6 +2,8 @@
 
 The Autonomic Evolution Core is always on. It observes turns and tool calls, builds a live self-model, turns repeated failures into proposals, and applies verified changes without a manual trigger. Only red-zone changes wait for a human.
 
+![Autonomic Evolution Core architecture](../assets/autonomic-architecture-16x9.png)
+
 ## Flow
 
 ```text
