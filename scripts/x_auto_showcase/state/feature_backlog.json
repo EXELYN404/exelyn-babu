@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-14T16:17:53Z",
+  "generated_at": "2026-12-14T16:48:23Z",
   "repository": "EXELYN404/exelyn-babu",
   "features": [
     {
@@ -391,6 +391,51 @@
         "README.md#what-makes-it-different"
       ],
       "created_at": "2026-12-13T19:02:29Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-open-agent-protocols",
+      "title": "Open agent protocols",
+      "category": "Architecture & orchestration",
+      "summary": "A2A 1.0 discovery, task lifecycle, and streaming; AG-UI event streams for user-facing apps; MCP client and server; ACP agents. The same runtime is callable by another agent, a web client, an IDE, or a local process.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-open-agent-protocols",
+      "priority": 48,
+      "status": "pending",
+      "source": "readme",
+      "evidence": [
+        "README.md#what-makes-it-different"
+      ],
+      "created_at": "2026-12-14T16:48:23Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-structured-output-contracts",
+      "title": "Structured output contracts",
+      "category": "Interface & experience",
+      "summary": "JSON Schema validation with automatic extraction, normalization, and recovery when the model returns an invalid shape.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-structured-output-contracts",
+      "priority": 46,
+      "status": "pending",
+      "source": "readme",
+      "evidence": [
+        "README.md#what-makes-it-different"
+      ],
+      "created_at": "2026-12-14T16:48:23Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-proof-carrying-handoffs",
+      "title": "Proof-carrying handoffs",
+      "category": "Execution & integrations",
+      "summary": "Every A2A completion carries a signed, replayable proof bundle that another agent verifies before trusting the result.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-proof-carrying-handoffs",
+      "priority": 44,
+      "status": "pending",
+      "source": "readme",
+      "evidence": [
+        "README.md#what-makes-it-different"
+      ],
+      "created_at": "2026-12-14T16:48:23Z",
       "published_at": null
     }
   ]
