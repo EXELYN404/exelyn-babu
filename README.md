@@ -36,6 +36,7 @@ Most agents stop when a command exits. Exelyn is built for the parts that are ha
 - **Live self-model.** The agent reads its own package metadata, source tree, tool registry, toolsets, profiles, docs, git state, and runtime, then answers identity, capability, architecture, and version questions from that live snapshot instead of a stale template or a web search.
 - **Open agent protocols.** A2A 1.0 discovery, task lifecycle, and streaming; AG-UI event streams for user-facing apps; MCP client and server; ACP agents. The same runtime is callable by another agent, a web client, an IDE, or a local process.
 - **Structured output contracts.** JSON Schema validation with automatic extraction, normalization, and recovery when the model returns an invalid shape.
+- **Proof-carrying handoffs.** Every A2A completion carries a signed, replayable proof bundle that another agent verifies before trusting the result.
 - **Provider-agnostic, local-first.** Hosted providers, local Ollama, and any OpenAI-compatible server share one workflow. Keys stay in a local vault; Docker sandboxing is optional.
 
 ## Install

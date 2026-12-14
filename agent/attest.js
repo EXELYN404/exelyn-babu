@@ -79,7 +79,7 @@ function record(entry = {}, ctx = {}) {
   };
   const prev = previous(sessionId);
   const digest = hash(`${prev}${stable(payload)}`);
-  const line = { seq: (lastHash.get(`${sessionId}:seq`) || 0) + 1, ...payload, prev, hash: digest };
+  const line = { seq: (lastHash.get(`${sessionId}:seq`) || 0) + 1, ...payload, data: entry.data ?? null, prev, hash: digest };
   lastHash.set(`${sessionId}:seq`, line.seq);
   lastHash.set(sessionId, digest);
   try {
@@ -142,6 +142,9 @@ function verify(id) {
       dataHash: entry.dataHash,
     };
     if (hash(`${prev}${stable(payload)}`) !== entry.hash) return { ok: false, error: `invalid hash at sequence ${entry.seq}.` };
+    if (entry.data != null && hash(stable({ type: entry.type, tool: entry.tool, ok: entry.ok, step: entry.step, data: entry.data })) !== entry.dataHash) {
+      return { ok: false, error: `invalid data hash at sequence ${entry.seq}.` };
+    }
     prev = entry.hash;
   }
   if (!manifest) return { ok: false, error: 'Manifest is missing; the chain is valid but not signed.' };
@@ -159,6 +162,34 @@ function verify(id) {
     signatureOk,
     manifestOk: manifest.root === prev,
   };
+}
+
+function sign(value) {
+  return crypto.sign(null, Buffer.from(stable(value)), keyPair().privateKey).toString('base64');
+}
+
+function verifyValue(value, signature, publicKey) {
+  try {
+    return crypto.verify(null, Buffer.from(stable(value)), crypto.createPublicKey(publicKey), Buffer.from(String(signature || ''), 'base64'));
+  } catch {
+    return false;
+  }
+}
+
+function entries(id) {
+  try {
+    return fs.readFileSync(sessionFile(id), 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  } catch {
+    return [];
+  }
+}
+
+function manifest(id) {
+  try {
+    return JSON.parse(fs.readFileSync(manifestFile(id), 'utf8'));
+  } catch {
+    return null;
+  }
 }
 
 function list(limit = 20) {
@@ -180,4 +211,4 @@ process.once('exit', () => {
   try { flush(); } catch {}
 });
 
-module.exports = { DIR, KEY_FILE, enabled, record, finalize, verify, list, hash, stable, flush };
+module.exports = { DIR, KEY_FILE, enabled, record, finalize, verify, entries, manifest, list, hash, stable, sign, verifyValue, flush };

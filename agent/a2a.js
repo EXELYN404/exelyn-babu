@@ -222,6 +222,7 @@ function applySessionEvent(taskId, event, sessionStatus) {
   if (!task || isTerminal(task)) return;
   task.metadata = task.metadata || {};
   task.metadata.lastEvent = { type: event.type, ts: event.ts || Date.now() };
+  try { require('./proof_bundle').recordEvent(task, event, { workspace: task.metadata.workspace }); } catch {}
   if (event.type === 'start') {
     status(task, 'TASK_STATE_WORKING', agentMessage('Working on the task.', { contextId: task.contextId, taskId: task.id }));
   } else if (event.type === 'tool_start') {
@@ -240,9 +241,15 @@ function applySessionEvent(taskId, event, sessionStatus) {
   } else if (event.type === 'final') {
     const ok = event.ok !== false;
     const output = String(event.output || event.error || '');
+    task.metadata.output = output;
     if (output) addArtifact(task, output, ok ? 'result' : 'error');
     addHistory(task, agentMessage(output, { contextId: task.contextId, taskId: task.id }));
     status(task, ok ? 'TASK_STATE_COMPLETED' : 'TASK_STATE_FAILED', agentMessage(output, { contextId: task.contextId, taskId: task.id }));
+    try {
+      require('./proof_bundle').addProofArtifact(task, { workspace: task.metadata.workspace });
+    } catch (err) {
+      task.metadata.proof = { ok: false, error: String(err.message || err).slice(0, 500) };
+    }
   } else if (event.type === 'session_end') {
     if (!isTerminal(task)) status(task, sessionStatus === 'cancelled' ? 'TASK_STATE_CANCELED' : 'TASK_STATE_FAILED');
   } else if (event.type === 'cancel') {
@@ -280,20 +287,37 @@ function newTask(message, options = {}) {
       ...(options.metadata || {}),
       createdAt: now(),
       sessionId: '',
+      proofSession: '',
+      workspace: options.workspace || '',
     },
   };
+  task.metadata.proofSession = `a2a-${task.id}`;
   return save(task);
 }
 
 function startSession(task, text, options = {}) {
   const svc = options.sessionService || require('../server/session_service');
+  const baseRunner = typeof options.runner === 'function'
+    ? options.runner
+    : (input, ctx) => require('../orchestrator').run(input, ctx);
+  const runner = async (input, ctx) => {
+    const result = await baseRunner(input, {
+      ...ctx,
+      sessionId: task.metadata.proofSession,
+      turnId: task.id,
+    });
+    task.metadata.resultSummary = require('./proof_bundle').summarizeResult(result);
+    task.metadata.output = String(result?.output || '');
+    save(task);
+    return result;
+  };
   const started = svc.start({
     input: text,
     title: text.slice(0, 80),
     workspace: options.workspace,
     model: options.model,
     approvalMode: options.approvalMode || 'auto',
-    runner: options.runner,
+    runner,
   });
   if (!started?.ok) {
     status(task, 'TASK_STATE_FAILED', agentMessage(started?.error || 'Unable to start task.'));
@@ -387,6 +411,11 @@ function agentCard(baseUrl, options = {}) {
     },
     defaultInputModes: ['text/plain', 'application/json'],
     defaultOutputModes: ['text/plain', 'application/json'],
+    extensions: [{
+      uri: 'https://exelyn.dev/a2a/proof/v1',
+      description: 'Signed execution proof artifact for verifiable agent handoff.',
+      required: false,
+    }],
     skills: [
       { id: 'software-engineering', name: 'Software engineering', description: 'Plan, implement, test, and verify changes in a local repository.', tags: ['coding', 'testing', 'git'] },
       { id: 'research', name: 'Research', description: 'Search, read, compare, and cite sources with evidence checks.', tags: ['web', 'research', 'citations'] },
@@ -394,6 +423,7 @@ function agentCard(baseUrl, options = {}) {
       { id: 'durable-autonomy', name: 'Durable autonomy', description: 'Run long-lived jobs, scheduled work, and subagents with restart-safe state.', tags: ['jobs', 'scheduling', 'subagents'] },
       { id: 'evidence-verification', name: 'Evidence and verification', description: 'Require real verification before a final answer and reject stale claims.', tags: ['evidence', 'verification', 'gates'] },
       { id: 'reproducible-debugging', name: 'Reproducible debugging', description: 'Turn failures into regression tests and detect runtime behavior drift.', tags: ['debugging', 'regression', 'behavior-diff'] },
+      { id: 'verifiable-handoff', name: 'Verifiable handoff', description: 'Return a signed proof bundle that another agent can verify before trusting the result.', tags: ['proof', 'a2a', 'trust'] },
     ],
   };
 }
@@ -485,7 +515,7 @@ async function discover(baseUrl, options = {}) {
 
 async function send(url, text, options = {}) {
   const message = typeof text === 'string' ? userMessage(text, options) : text;
-  return rpc(url, 'SendMessage', {
+  const response = await rpc(url, 'SendMessage', {
     message,
     configuration: {
       returnImmediately: Boolean(options.returnImmediately),
@@ -493,6 +523,13 @@ async function send(url, text, options = {}) {
     },
     metadata: options.metadata || {},
   }, options);
+  const task = response?.result?.task || response?.result;
+  if (task && typeof task === 'object') {
+    try { response.proof = require('./proof_bundle').verifyTask(task); } catch (err) {
+      response.proof = { ok: false, present: false, errors: [String(err.message || err)] };
+    }
+  }
+  return response;
 }
 
 function parseSse(buffer, onEvent) {
@@ -553,7 +590,21 @@ function stream(url, text, options = {}, onEvent = () => {}) {
           onEvent(event);
         });
       });
-      res.on('end', () => resolve({ ok: true, events }));
+      res.on('end', () => {
+        let proof = null;
+        const proofEvent = [...events].reverse().find((event) => {
+          const artifact = event?.result?.artifactUpdate?.artifact;
+          return artifact?.metadata?.mediaType === require('./proof_bundle').MEDIA_TYPE;
+        });
+        if (proofEvent) {
+          const artifact = proofEvent.result.artifactUpdate.artifact;
+          const data = (artifact.parts || []).find((part) => part?.data)?.data;
+          try { proof = require('./proof_bundle').verify(data); } catch (err) {
+            proof = { ok: false, present: true, errors: [String(err.message || err)] };
+          }
+        }
+        resolve({ ok: true, events, proof });
+      });
     });
     req.on('error', reject);
     req.setTimeout(Math.max(1000, Number(options.timeoutMs) || 600000), () => req.destroy(new Error('A2A stream timeout')));
@@ -746,6 +797,7 @@ module.exports = {
   getRemoteTask,
   listRemoteTasks,
   cancelRemoteTask,
+  verifyTaskProof: (task) => require('./proof_bundle').verifyTask(task),
   taskView,
   statusEvent,
   artifactEvent,

@@ -10,6 +10,7 @@ This document is the architectural source of truth for runtime introspection. Th
 - `server/remote.js` exposes the remote session service, A2A 1.0 endpoint, agent card, and AG-UI event stream.
 - `agent/a2a.js` implements A2A server tasks, streaming, and a client for remote agents.
 - `agent/agui.js` maps runtime events to AG-UI Server-Sent Events.
+- `agent/proof_bundle.js` records A2A execution events into a signed proof bundle and verifies remote proofs.
 
 ## Layers
 
