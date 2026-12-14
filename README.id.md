@@ -27,6 +27,8 @@ README ini sengaja hanya memuat kapabilitas yang bukan perilaku standar agent te
 
 Exelyn memperlakukan otonomi sebagai masalah bukti: setiap aksi mahal punya dry-run, bukti, dan gerbang eksplisit sebelum mengubah kode, membuka pull request, melakukan rollback, atau mempromosikan kandidat.
 
+Komunitas: [Telegram](https://t.me/exelynagentcommunity)
+
 ### Hyper-Autonomy Engine
 Routing lokal selalu aktif mengklasifikasikan setiap turn dan memilih fast, shadow, swarm, atau discovery. Router learning mencatat hasil per mode dan merekomendasikan mode yang lebih aman tanpa menurunkan pekerjaan high-risk. Promosi berat tetap fail-closed dan dibatasi budget.
 
@@ -128,6 +130,12 @@ Untuk checkout source:
 ```bash
 npm run update
 ```
+
+## Komunitas
+
+Gabung komunitas Telegram untuk rilis, demo, dan catatan implementasi: [t.me/exelynagentcommunity](https://t.me/exelynagentcommunity)
+
+#AI #AIAgents #AutonomousAgents #AgenticAI #AIAutomation #LLM #CodingAgent #DevTools #DevOps #SRE #AIOps #CICD #CodeReview #Observability #Testing #SelfHealing #IncidentResponse #OpenSource #Linux #Termux #NodeJS #MCP #BuildInPublic
 
 ## Lisensi
 
