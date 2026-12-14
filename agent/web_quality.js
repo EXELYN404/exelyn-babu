@@ -205,12 +205,74 @@ function summarize(findings) {
   };
 }
 
+function readSource(item) {
+  try { return fs.readFileSync(item.file, 'utf8'); } catch { return ''; }
+}
+
+function designFindings(files, findings) {
+  const styles = files.filter((item) => /\.(?:css|scss|sass|less)$/i.test(item.relative));
+  const markup = files.filter((item) => /\.(?:jsx|tsx|html|vue|svelte|astro)$/i.test(item.relative));
+  const css = styles.map(readSource).join('\n');
+  const html = markup.map(readSource).join('\n');
+  const first = styles[0]?.relative || markup[0]?.relative || 'src/styles.css';
+  const add = (rule, message) => findings.push(finding(first, 1, 'high', 'anti-slop', rule, message));
+
+  if (!css) return;
+  const hasDisplayType = /(?:font-family\s*:[^;]*(?:serif|georgia|palatino|iowan|garamond|baskerville|playfair|merriweather|var\(--serif\)|mono|var\(--mono\)))/i.test(css)
+    || /(?:h1|\.page-title|\.display)[^{]*\{[^}]*(?:font-family|font-weight\s*:\s*[5-9]00)/i.test(css);
+  if (!hasDisplayType) {
+    add('design-display-type', 'Redesign has no display/serif/mono typographic voice; system-ui body text alone reads as a default template.');
+  }
+  const titleRule = css.match(/(?:\.page-title|h1)[^{]*\{([^}]*)\}/i);
+  const titleText = titleRule ? titleRule[1] : '';
+  const titleSize = Number((titleText.match(/font-size\s*:\s*(\d+(?:\.\d+)?)px/i) || [])[1]);
+  if (!/clamp\(|font-size\s*:\s*(?:[4-9]\d|\d{3,})px/i.test(titleText) && (!titleSize || titleSize < 32)) {
+    add('design-flat-hierarchy', 'Page title is small or fixed; a redesign needs a deliberate display scale (clamp or >=32px).');
+  }
+  const cardRule = css.match(/\.card[^{]*\{([^}]*)\}/i);
+  const statRule = css.match(/\.stat-card[^{]*\{([^}]*)\}/i);
+  const defaultCard = (block) => Boolean(block && /(?:border-radius\s*:\s*[4-9]px|border-radius\s*:\s*(?:0\.5|0\.75|1)rem)/i.test(block) && /background\s*:\s*#fff(?:fff)?\b/i.test(block));
+  if (defaultCard(cardRule && cardRule[1]) || defaultCard(statRule && statRule[1])) {
+    add('design-default-cards', 'Uniform rounded white cards are the default dashboard template; use a deliberate surface system instead.');
+  }
+  if (/(?:#2563eb|#3b82f6)/i.test(css) && /(?:#f3f4f6|#e5e7eb|#111827)/i.test(css)) {
+    add('design-template-palette', 'Blue/gray Tailwind default palette is a template signature; choose an intentional palette.');
+  }
+  if (!/--[a-z0-9-]+\s*:/i.test(css)) {
+    add('design-no-tokens', 'No CSS custom properties; the redesign has no reusable design tokens.');
+  }
+  if (!/(?:border-radius\s*:\s*0|border-radius\s*:\s*2px|border-top\s*:\s*[23]px|border-bottom\s*:\s*[23]px)/i.test(css) && !/(?:grid-template-columns|gap\s*:)/i.test(css)) {
+    add('design-no-structure', 'No strong rule, grid, or spacing structure beyond default cards.');
+  }
+  const used = new Set();
+  for (const match of html.matchAll(/className\s*=\s*["'`]([^"'`]+)["'`]/g)) {
+    for (const token of match[1].split(/\s+/)) if (token && !token.includes('{') && !token.includes('$')) used.add(token);
+  }
+  for (const match of html.matchAll(/class\s*=\s*["'`]([^"'`]+)["'`]/g)) {
+    for (const token of match[1].split(/\s+/)) if (token) used.add(token);
+  }
+  const styled = new Set([...css.matchAll(/\.([A-Za-z_][\w-]*)/g)].map((match) => match[1]));
+  const critical = ['container', 'nav', 'card', 'stats-grid', 'stat-card', 'task-list', 'task-item', 'btn', 'filter-bar', 'form-group', 'page-title', 'empty-state', 'alert', 'link'];
+  const missing = critical.filter((name) => used.has(name) && !styled.has(name));
+  if (missing.length) {
+    add('design-selector-coverage', `Redesign CSS does not target the app's real classes: ${missing.join(', ')}. Style the markup that exists instead of inventing a parallel class system.`);
+  }
+  const navRule = (css.match(/\.nav\s*\{([^}]*)\}/i) || [])[1] || '';
+  const navChild = (css.match(/\.nav\s*>\s*span:not\(:first-child\)[^{]*\{([^}]*)\}/i) || [])[1] || '';
+  if (navRule && !/(?:gap|column-gap)\s*:/i.test(navRule) && !/margin-left\s*:/i.test(navChild)) {
+    add('design-nav-spacing', 'Nav items have no gap or margin-left rule; the brand, account email, and logout control can run together. Add deliberate spacing.');
+  }
+  return { hasDisplayType, titleText, cssLength: css.length, markupLength: html.length, missing };
+}
+
 function audit(root = ROOT, options = {}) {
   const base = path.resolve(root || ROOT);
   const stack = detectStack(base);
   const files = walk(base, options);
   const findings = [];
   for (const item of files) scanFile(base, item, findings);
+  const design = options.design === true;
+  if (design) designFindings(files, findings);
   const seen = new Set();
   const unique = findings.filter((item) => {
     const key = `${item.file}:${item.line}:${item.rule}`;
@@ -227,6 +289,7 @@ function audit(root = ROOT, options = {}) {
     findings: unique,
     counts: summary.counts,
     score: summary.score,
+    design,
     blocking: summary.blocking,
     warnings: summary.warnings,
     summary: unique.length
@@ -418,7 +481,8 @@ async function browserAuditInner(url, options = {}) {
       const visible = (el) => {
         const style = getComputedStyle(el);
         const rect = el.getBoundingClientRect();
-        return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0 && rect.width > 0 && rect.height > 0;
+        const clipped = style.clip === 'rect(0px, 0px, 0px, 0px)' || style.clipPath === 'inset(50%)';
+        return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0 && rect.width > 1 && rect.height > 1 && !clipped;
       };
       const nameOf = (el) => String(el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title') || el.innerText || el.value || '').trim();
       const controls = [...document.querySelectorAll('a,button,input,select,textarea,[role="button"]')].filter(visible);
@@ -437,20 +501,34 @@ async function browserAuditInner(url, options = {}) {
       const missingAlt = [...document.images].filter((img) => !img.hasAttribute('alt') && visible(img)).length;
       const overflow = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
       const textNodes = [...document.querySelectorAll('p,span,a,button,label,h1,h2,h3,h4,h5,h6,li,td,th')].filter((el) => visible(el) && nameOf(el).length > 1).slice(0, 160);
-      const colorOf = (el) => {
-        let node = el;
-        while (node && node !== document.documentElement) {
-          const style = getComputedStyle(node);
-          if (style.backgroundColor && style.backgroundColor !== 'rgba(0, 0, 0, 0)' && style.backgroundColor !== 'transparent') return style.backgroundColor;
-          node = node.parentElement;
-        }
-        return getComputedStyle(document.body).backgroundColor || 'rgb(255,255,255)';
-      };
       const parse = (value) => {
         const match = String(value).match(/rgba?\(([^)]+)\)/i);
         if (!match) return null;
         const parts = match[1].split(/[,/\s]+/).filter(Boolean).map(Number);
         return { r: parts[0] || 0, g: parts[1] || 0, b: parts[2] || 0, a: parts[3] == null ? 1 : parts[3] };
+      };
+      const blend = (top, bottom) => {
+        const alpha = top.a == null ? 1 : top.a;
+        return {
+          r: top.r * alpha + bottom.r * (1 - alpha),
+          g: top.g * alpha + bottom.g * (1 - alpha),
+          b: top.b * alpha + bottom.b * (1 - alpha),
+          a: 1,
+        };
+      };
+      const colorOf = (el) => {
+        const layers = [];
+        let node = el;
+        while (node && node !== document.documentElement) {
+          const color = parse(getComputedStyle(node).backgroundColor);
+          if (color && color.a > 0) layers.push(color);
+          node = node.parentElement;
+        }
+        const bodyColor = parse(getComputedStyle(document.body).backgroundColor);
+        layers.push(bodyColor && bodyColor.a > 0 ? bodyColor : { r: 7, g: 9, b: 12, a: 1 });
+        let result = layers[layers.length - 1];
+        for (let index = layers.length - 2; index >= 0; index -= 1) result = blend(layers[index], result);
+        return result;
       };
       const lum = (color) => {
         const channel = (value) => {
@@ -466,13 +544,15 @@ async function browserAuditInner(url, options = {}) {
       };
       let lowContrast = 0;
       for (const el of textNodes) {
-        const fg = parse(getComputedStyle(el).color);
-        const bg = parse(colorOf(el));
-        if (!fg || !bg) continue;
+        const raw = parse(getComputedStyle(el).color);
+        const bg = colorOf(el);
+        if (!raw || !bg) continue;
+        const fg = raw.a < 1 ? blend(raw, bg) : raw;
         if (ratio(fg, bg) < 4.5 && !(parseFloat(getComputedStyle(el).fontSize) >= 24)) lowContrast += 1;
       }
       let noFocus = 0;
       for (const el of controls.slice(0, 40)) {
+        if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
         try { el.focus(); } catch { continue; }
         const style = getComputedStyle(el);
         const outline = String(style.outlineStyle || '') !== 'none' && parseFloat(style.outlineWidth || '0') > 0;
@@ -546,6 +626,18 @@ function gate(state, ctx = {}) {
   const audit = state?.webAudit;
   const verify = state?.webVerify;
   const evidence = latestEvidence(state, WEB_AUDIT_TOOLS);
+  const wantsRender = /\b(?:390|768|1440|viewport|responsive|render|screenshot|console\s*error|browser)\b/i.test(String(state?.input || ctx.input || ''));
+  if (wantsRender && !verify && !evidence.some((item) => item.tool === 'web_verify')) {
+    return {
+      ok: false,
+      kind: 'web',
+      message: [
+        'TASK WEB asks for rendered/browser verification, but web_verify has not run.',
+        'Run web_verify({"url":"http://localhost:PORT"}) for 390/768/1440 px, console errors, overflow, contrast, and screenshots before final.',
+        'web_audit alone only checks source; it cannot prove the rendered result.',
+      ].join('\n'),
+    };
+  }
   if (!audit && !verify && !evidence.length) {
     return {
       ok: false,

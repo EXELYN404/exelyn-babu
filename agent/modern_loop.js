@@ -43,7 +43,7 @@ const FAST_TOOLS = [
 // Fast turns still need the tools the request actually asks for. Restricting a
 // camera/Telegram/SMS turn to file tools made the model narrate an action it
 // could not call, so those domains keep the full registry.
-const ACTION_TOOL_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device|otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron|replay|undo|fork|budget|blackboard|benchmark|impact|memory doctor|policy|plugin|acp|metrik|metrics|telemetry|observability)\b/i;
+const ACTION_TOOL_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device|otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron|replay|undo|fork|budget|blackboard|benchmark|impact|memory doctor|memory|memori|ingat|remember|recall|long[- ]term|preferensi|konvensi|policy|plugin|acp|metrik|metrics|telemetry|observability)\b/i;
 
 function needsActionTools(input) {
   return ACTION_TOOL_HINTS.test(String(input || ''));
@@ -998,6 +998,7 @@ PROTOCOL
 - Keep working until the task is complete. Do NOT answer final while any todo is pending or in progress.
 - The TODO section is the only active todo list for this turn. Do not copy todos from conversation history.
 - You MUST scan AVAILABLE SKILLS. If a skill is relevant, call skill_view(name) or invoke_skill(name) and follow its procedure before answering. Do not rely on general knowledge when a skill is available.
+- MEMORY: call memory_save for remember/save requests; never write MEMORY.md directly.
 - If SKILL PRELOAD or SKILL TRIGGERED matches, follow its procedure. Do not ignore a skill and repeat the same tool.
 - Update a todo only when its status actually changes. If a tool repeats, change strategy and do not reuse the same arguments.
 - Preserve markdown in the final answer. Do not alter technical terms, code, numbers, or file names.
@@ -2124,6 +2125,7 @@ function nativeSystemPrompt(ctx) {
       'When the acceptance criteria and verification are satisfied, call finish with the final user-facing result. If finish is rejected, repair the missing evidence and call it again.',
       'The TODO section is the only active todo list for this turn. Do not copy todos from conversation history.',
       'You MUST scan AVAILABLE SKILLS. If a skill is relevant, call skill_view(name) or invoke_skill(name) and follow its procedure before answering.',
+      'MEMORY: call memory_save for remember/save requests; never write MEMORY.md directly.',
       'If SKILL PRELOAD or SKILL TRIGGERED matches, follow its procedure. Do not ignore a skill and repeat the same tool.',
       ctx.planOnly ? 'PLAN-ONLY MODE: do not call tools. Answer with a concrete, ordered plan.' : '',
       ctx.plan && ctx.plan.length ? `USER-approved plan:\n${ctx.plan.map((item, index) => `${index + 1}. ${item}`).join('\n')}` : '',

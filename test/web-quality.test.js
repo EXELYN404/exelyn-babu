@@ -148,3 +148,55 @@ test('web tasks route web_audit and web_verify tools', () => {
   assert.ok(routing.tools.includes('web_audit'));
   assert.ok(routing.tools.includes('web_verify'));
 });
+
+test('web gate requires web_verify when the prompt asks for rendered viewports', () => {
+  const state = { input: 'Redesign the dashboard and verify at 390/768/1440 px', observations: [] };
+  state.webAudit = { ok: true, blocking: [], summary: 'clean' };
+  const blocked = web.gate(state, {});
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.message, /web_verify/);
+  state.webVerify = { ok: true, blocking: [], summary: 'clean' };
+  assert.equal(web.gate(state, {}).ok, true);
+});
+
+test('evidence gate rejects viewport claims without web_verify', () => {
+  const evidence = require('../agent/evidence');
+  const state = {
+    input: 'Redesign the dashboard and verify at 390/768/1440 px',
+    taskFrame: { kind: 'web-build' },
+    observations: [{ tool: 'web_audit', ok: true, result: 'clean' }],
+  };
+  const result = evidence.gate(state, {}, 'Selesai, sudah diverifikasi di 390/768/1440 px.');
+  assert.equal(result.ok, false);
+  assert.ok(result.contradictions.some((item) => /web_verify/.test(item)));
+});
+
+test('design audit rejects default rounded-card templates', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-design-audit-'));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'generic-ui', dependencies: { react: '^18.0.0' } }));
+  fs.writeFileSync(path.join(root, 'index.html'), '<html lang="id"><body><h1>Dashboard</h1></body></html>');
+  fs.writeFileSync(path.join(root, 'styles.css'), 'body{font-family:system-ui;color:#111827;background:#f3f4f6}.page-title{font-size:24px;font-weight:700}.card{background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:20px}.stat-card{background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:16px}');
+  const report = web.audit(root, { design: true });
+  assert.equal(report.design, true);
+  assert.equal(report.ok, false);
+  assert.ok(report.findings.some((item) => item.rule === 'design-flat-hierarchy'));
+  assert.ok(report.findings.some((item) => item.rule === 'design-default-cards'));
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('design audit rejects a parallel class system that misses app classes', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-design-coverage-'));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'coverage-ui', dependencies: { react: '^18.0.0' } }));
+  fs.writeFileSync(path.join(root, 'App.tsx'), 'export default function App(){ return <main className="container"><section className="card"><div className="stat-card"><span className="label">Total</span><span className="value">1</span></div><button className="btn btn-primary">Tambah</button></section></main>; }');
+  fs.writeFileSync(path.join(root, 'styles.css'), ':root{--ink:#111}.container{max-width:720px}.section{background:#fff;border-top:3px solid #111;border-radius:0}.page-title{font-family:Georgia,serif;font-size:clamp(2rem,4vw,3rem)}');
+  const report = web.audit(root, { design: true });
+  assert.equal(report.ok, false);
+  assert.ok(report.findings.some((item) => item.rule === 'design-selector-coverage'));
+  fs.rmSync(root, { recursive: true, force: true });
+});

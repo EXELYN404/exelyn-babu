@@ -20,13 +20,13 @@ const PROFILES = {
   coder: {
     label: 'Coder',
     description: 'Coding, file, terminal, git, code intelligence, test, and browser.',
-    toolsets: ['core', 'file', 'search', 'code', 'terminal', 'git', 'todo', 'skills', 'web', 'browser', 'vision', 'utility', 'mcp', 'cache', 'agent'],
+    toolsets: ['core', 'file', 'search', 'code', 'terminal', 'git', 'todo', 'skills', 'web', 'browser', 'vision', 'utility', 'mcp', 'cache', 'agent', 'memory'],
     skills: ['engineering', 'engineering-team', 'code-quality', 'testing', 'design', 'general', 'superpowers'],
   },
   reviewer: {
     label: 'Reviewer',
     description: 'review diff, PR, security, test, and kualitas.',
-    toolsets: ['core', 'file', 'search', 'code', 'terminal', 'git', 'todo', 'skills', 'web', 'utility', 'mcp', 'agent'],
+    toolsets: ['core', 'file', 'search', 'code', 'terminal', 'git', 'todo', 'skills', 'web', 'utility', 'mcp', 'agent', 'memory'],
     skills: ['code-quality', 'testing', 'security', 'engineering', 'general'],
   },
   researcher: {
@@ -38,31 +38,31 @@ const PROFILES = {
   data: {
     label: 'Data',
     description: 'Database, SQL, file data, analyze, and visualisasi.',
-    toolsets: ['core', 'file', 'search', 'terminal', 'code', 'web', 'skills', 'todo', 'utility', 'mcp', 'agent'],
+    toolsets: ['core', 'file', 'search', 'terminal', 'code', 'web', 'skills', 'todo', 'utility', 'mcp', 'agent', 'memory'],
     skills: ['data', 'analytics', 'finance', 'research', 'engineering', 'general'],
   },
   ops: {
     label: 'Ops',
     description: 'DevOps, cloud, container, monitoring, and automation.',
-    toolsets: ['core', 'file', 'search', 'terminal', 'git', 'web', 'skills', 'todo', 'utility', 'mcp', 'cache', 'agent'],
+    toolsets: ['core', 'file', 'search', 'terminal', 'git', 'web', 'skills', 'todo', 'utility', 'mcp', 'cache', 'agent', 'memory'],
     skills: ['devops', 'security', 'compliance', 'engineering', 'business-operations', 'general'],
   },
   creator: {
     label: 'Creator',
     description: 'document, design, media, marketing, and publishing.',
-    toolsets: ['core', 'file', 'search', 'web', 'vision', 'media', 'channel', 'skills', 'todo', 'utility', 'mcp', 'agent'],
+    toolsets: ['core', 'file', 'search', 'web', 'vision', 'media', 'channel', 'skills', 'todo', 'utility', 'mcp', 'agent', 'memory'],
     skills: ['design', 'marketing-skill', 'marketing', 'video', 'writing', 'product-team', 'general'],
   },
   free: {
     label: 'Free',
     description: 'Toolset ringkas for model gratis: file, terminal, code, git, todo, and skill inti.',
-    toolsets: ['core', 'file', 'search', 'code', 'terminal', 'git', 'todo', 'skills', 'web', 'utility', 'mcp', 'agent'],
+    toolsets: ['core', 'file', 'search', 'code', 'terminal', 'git', 'todo', 'skills', 'web', 'utility', 'mcp', 'agent', 'memory'],
     skills: ['engineering', 'code-quality', 'testing', 'general'],
   },
   trading: {
     label: 'Trading',
     description: 'analyze pasar multi-timeframe and execute MetaTrader 5 with guardrail.',
-    toolsets: ['core', 'file', 'search', 'terminal', 'todo', 'skills', 'trading'],
+    toolsets: ['core', 'file', 'search', 'terminal', 'todo', 'skills', 'trading', 'memory'],
     skills: ['finance', 'data', 'general'],
   },
 };

@@ -540,7 +540,7 @@ const WEB_BOOST = new Map([
   ['popular-web-designs', 16], ['web-artifacts-builder', 12], ['frontend-development', 14],
   ['webapp-testing', 16], ['dogfood', 14], ['playwright-pro', 12], ['pw', 10],
   ['accessibility-engineering', 16], ['a11y-audit', 14], ['web-pentest', 14],
-  ['security-and-hardening', 14], ['security', 10], ['web-quality', 20],
+  ['security-and-hardening', 14], ['security', 10], ['design-taste-frontend', 20], ['anti-slop-design', 18],
   ['ui-ux-pro-max', 16], ['ui-design-system', 10], ['senior-frontend', 10], ['epic-design', 10],
 ]);
 const SECURITY_BOOST = new Map([
@@ -764,12 +764,13 @@ function pathTriggeredBlock(paths, ctx = {}) {
 function triggered(query, ctx = {}) {
   const direct = list()
     .filter((skill) => visible(skill, ctx) && skill.triggers.length)
+    .filter((skill) => skill.slug !== 'web-quality')
     .filter((skill) => skill.triggers.some((trigger) => tokenMatches(query, trigger)));
   const limit = Math.max(1, Number(ctx.limit) || 3);
   if (!webRouting(query)) return direct.slice(0, limit);
   const preferredSlugs = SECURITY_ROUTING.test(String(query || ''))
     ? ['web-pentest', 'security-and-hardening', 'security', 'webapp-testing', 'anti-slop-design', 'design-qa']
-    : ['web-quality', 'anti-slop-design', 'design-taste-frontend', 'hallmark', 'claude-design', 'design-qa', 'frontend-design', 'webapp-testing'];
+    : ['design-taste-frontend', 'anti-slop-design', 'frontend-design', 'hallmark', 'claude-design', 'design-qa', 'webapp-testing'];
   const preferred = preferredSlugs
     .map((slug) => exact(slug) || find(slug))
     .filter((skill) => skill && visible(skill, ctx));
