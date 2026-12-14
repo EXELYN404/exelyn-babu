@@ -31,7 +31,7 @@ async function ensure(options = {}) {
   const page = await context.newPage();
   const consoleLogs = [];
   const network = [];
-  page.on('console', (message) => consoleLogs.push({ type: message.type(), text: message.text(), ts: Date.now() }));
+  page.on('console', (message) => consoleLogs.push({ type: message.type(), text: message.text(), url: message.location()?.url || '', ts: Date.now() }));
   page.on('request', (request) => network.push({ method: request.method(), url: request.url(), ts: Date.now() }));
   page.on('response', (response) => {
     const item = network.find((entry) => entry.url === response.url());

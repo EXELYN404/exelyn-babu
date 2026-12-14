@@ -560,12 +560,14 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
     for (const model of models) {
       const started = Date.now();
       const promptText = JSON.stringify(messages);
+      let emittedThisAttempt = false;
+      let opts = null;
       try {
         const slowModel = SLOW_MODEL.test(model);
         const firstTokenTimeoutMs = Number.isFinite(Number(options.firstTokenTimeoutMs))
           ? Number(options.firstTokenTimeoutMs)
           : slowModel ? timeouts.slowFirstTokenTimeout() : undefined;
-        const opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)), deadlineAt: deadline, ...(firstTokenTimeoutMs ? { firstTokenTimeoutMs } : {}) };
+        opts = { ...options, model, timeoutMs: Math.min(remaining, requestTimeout(options)), totalTimeoutMs: Math.min(remaining, Number(options.totalTimeoutMs) || requestTimeout(options)), deadlineAt: deadline, ...(firstTokenTimeoutMs ? { firstTokenTimeoutMs } : {}) };
         const cachePayload = { messages, role: options.role || 'default', maxTokens: options.maxTokens, temperature: options.temperature, toolChoice: options.toolChoice, tools: options.tools || null };
         const cacheOptions = { ...opts, cacheTools: true };
         const cached = promptCache.get('chatStream', candidate, model, cachePayload, cacheOptions);
@@ -577,7 +579,6 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
           return cached;
         }
         let result;
-        let emittedThisAttempt = false;
         const emit = (delta) => {
           emittedThisAttempt = true;
           if (typeof onDelta === 'function') onDelta(delta);
@@ -602,6 +603,26 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
       } catch (err) {
         recordMetric({ operation: 'chatStream', provider: candidate, model, role: options.role, prompt: promptText, started, ok: false, error: err });
         lastError = err;
+        // A stalled streaming connection is often transport-specific. Retry
+        // once with the non-streaming endpoint before burning the fallback
+        // deadline on another model.
+        if (isTimeoutProviderError(err) && !emittedThisAttempt && typeof module.chat === 'function') {
+          try {
+            const fallback = await withDeadline(
+              module.chat(messages, { ...opts, stream: false }),
+              Math.min(remaining, requestTimeout(options))
+            );
+            if (fallback?.content && typeof onDelta === 'function') {
+              try { onDelta(fallback.content); } catch {}
+            }
+            recordMetric({ operation: 'chatStreamFallback', provider: candidate, model, role: options.role, prompt: promptText, result: fallback, completion: fallback?.content, started });
+            return fallback;
+          } catch {
+            // Keep the original stream error for model-fallback decisions.
+            // The non-stream attempt is an optimization, not a replacement
+            // for the normal model fallback path.
+          }
+        }
         if (typeof onReset === 'function') {
           try {
             onReset();

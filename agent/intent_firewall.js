@@ -57,15 +57,25 @@ function extractPaths(text) {
   return [...new Set(paths)].slice(0, 20);
 }
 
+const PATH_SCOPE = /\b(?:only|hanya|just|exactly|scope|work\s+only|edit\s+only|change\s+only|touch\s+only|within|inside|jangan\s+(?:ubah|sentuh|edit)|do\s+not\s+(?:touch|change|edit)|no\s+changes?\s+outside|restrict(?:ed)?\s+to)\b/i;
+
 function compile(input, ctx = {}) {
   const text = String(input || '');
   const readOnly = /\b(read[- ]?only|audit only|review only|no changes?|without changes?|jangan change|only read)\b/i.test(text);
+  // Mentioning an asset or a filename is not a path restriction. Apply the
+  // firewall only when the user explicitly scopes the turn, or when the
+  // caller supplies an allowed path list.
+  const scoped = PATH_SCOPE.test(text);
+  const allowedPaths = Array.isArray(ctx.allowedPaths) && ctx.allowedPaths.length
+    ? ctx.allowedPaths.map(String)
+    : scoped ? extractPaths(text) : [];
   return {
     id: `intent-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`,
     goal: text.trim().slice(0, 4000),
     createdAt: new Date().toISOString(),
     readOnly,
-    allowedPaths: Array.isArray(ctx.allowedPaths) && ctx.allowedPaths.length ? ctx.allowedPaths.map(String) : extractPaths(text),
+    scoped,
+    allowedPaths,
     allowedTools: Array.isArray(ctx.allowedTools) && ctx.allowedTools.length ? ctx.allowedTools.map(String) : null,
     forbidden: extractForbidden(text),
     strict: ctx.intentStrict === true,
@@ -145,5 +155,5 @@ function summary(contract) {
 }
 
 module.exports = {
-  enabled, compile, begin, end, check, score, summary, extractPaths, extractForbidden,
+  enabled, compile, begin, end, check, score, summary, extractPaths, extractForbidden, PATH_SCOPE,
 };

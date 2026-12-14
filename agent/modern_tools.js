@@ -239,6 +239,14 @@ async function writeFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
   assertCreationTarget(file, ctx);
+  const parentSegments = path.relative(workspace(ctx), path.dirname(file)).split(path.sep).filter(Boolean);
+  const fileLikeParent = parentSegments.find((segment) => /\.(?:test\.)?(?:js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|php)$/i.test(segment));
+  if (fileLikeParent && path.basename(file) !== fileLikeParent) {
+    throw new Error(`write_file ${rel(file, ctx)}: parent directory "${fileLikeParent}" looks like a file path. Write the file itself at that path, or choose a real directory name.`);
+  }
+  if (parentSegments.length >= 3 && parentSegments.every((segment) => /^\d+$/.test(segment))) {
+    throw new Error(`write_file ${rel(file, ctx)}: parent path looks like viewport numbers (${parentSegments.join('/')}), not directories. Write project files at the workspace root; use 390/768/1440 only as web_verify viewport values.`);
+  }
   const content = String(args.content == null ? '' : args.content);
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   if (!content.trim() && before.trim()) {
@@ -246,6 +254,9 @@ async function writeFile(args, ctx) {
   }
   if (!content.trim() && CODE_EXTENSIONS.has(path.extname(file).toLowerCase())) {
     throw new Error(`write_file ${rel(file, ctx)}: content is empty. Code files must not be created empty; send the complete content in args.content.`);
+  }
+  if (!content.trim() && !path.extname(file)) {
+    throw new Error(`write_file ${rel(file, ctx)}: path has no extension and content is empty; it looks like a directory. Use make_dir for directories, or write a real file inside it.`);
   }
   const review = await reviewMutation(file, before, content, `write ${rel(file, ctx)}`, ctx);
   recordDiff(ctx, file, review, 'write_file');
@@ -382,6 +393,17 @@ async function shellSession(args, ctx) {
   return summary;
 }
 
+function isBackgroundCommand(command) {
+  const text = String(command || '').trim();
+  if (!text) return false;
+  if (/&&\s*$/.test(text)) return false;
+  return /(?:^|[^&])&\s*$/.test(text) || /\b(?:nohup|setsid)\b[\s\S]*&\s*$/.test(text);
+}
+
+function foregroundCommand(command) {
+  return String(command || '').replace(/&\s*$/, '').trim();
+}
+
 async function runCommand(args, ctx) {
   const command = String(firstText(args.command, args.cmd, args.script, args.shell, args.input) || '').trim();
   if (!command) {
@@ -405,8 +427,8 @@ async function runCommand(args, ctx) {
     if (inCwd || inCommand) throw new Error(`skill ${path.basename(dir)} terkunci. Open lock lewat /curator unlock.`);
   }
   const env = args.env && typeof args.env === 'object' && !Array.isArray(args.env) ? args.env : null;
-  if (args.background === true || String(args.background || '').toLowerCase() === 'true') {
-    const job = commandJobs.start(command, { cwd, ctx, fullAccess: Boolean(ctx.fullAccess), env });
+  if (args.background === true || String(args.background || '').toLowerCase() === 'true' || isBackgroundCommand(command)) {
+    const job = commandJobs.start(foregroundCommand(command), { cwd, ctx, fullAccess: Boolean(ctx.fullAccess), env });
     return `[background] id=${job.id} pid=${job.pid}\nlog=${job.log}\nPoll with command_status or command_output; stop with command_stop.`;
   }
   const timeout = commandTimeoutMs(command, args.timeout);
@@ -512,14 +534,14 @@ function scheduleRemove(args) {
   return `schedule deleted: ${args.id}`;
 }
 
-async function readImage(args) {
-
-  const result = await require('./vision').analyze(args.path, args.prompt);
+async function readImage(args, ctx = {}) {
+  const target = safePath(args.path, ctx);
+  const result = await require('./vision').analyze(target, args.prompt);
   return require('./vision').format(result);
 }
 
-async function imageInfo(args) {
-  return JSON.stringify(require('./vision').info(args.path), null, 2);
+function imageInfo(args, ctx = {}) {
+  return JSON.stringify(require('./vision').info(safePath(args.path, ctx)), null, 2);
 }
 
 async function browserOpen(args) {
@@ -2007,12 +2029,8 @@ function memoryList(args) {
 function memoryDelete(args) {
   const id = String(args.id || '').trim();
   if (!id) throw new Error('id is required.');
-  const file = path.join(ROOT, 'memory', 'long_term.json');
-  const items = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const next = items.filter((item) => String(item.id) !== id);
-  if (next.length === items.length) throw new Error(`Memory not found: ${id}`);
-  fs.writeFileSync(file, JSON.stringify(next, null, 2));
-  return `memory deleted: ${id}`;
+  const result = memory.deleteLongTerm(id);
+  return `memory deleted: ${result.id} (${result.remaining} remaining)`;
 }
 
 function todoUpdate(args, ctx) {
@@ -4011,6 +4029,8 @@ module.exports = { commandTimeoutMs, validateSchema, parseJsonOutput, schemaFor,
   normalizeToolArgs,
   requiredArgs,
   normalizeTodos,
+  isBackgroundCommand,
+  foregroundCommand,
   workspace,
   safePath,
   rel,

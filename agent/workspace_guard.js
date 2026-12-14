@@ -54,11 +54,42 @@ function realInside(target, root) {
   }
 }
 
+const HTML_TAGS = /^(?:\/?(?:html|head|body|title|meta|link|style|script|div|span|main|section|article|header|footer|nav|ul|ol|li|p|a|h[1-6]|img|button|input|label|select|option|textarea|svg|path|g|circle|rect|line|br|hr))$/i;
+const ABSOLUTE_ROOTS = /^\/(?:etc|home|root|var|usr|opt|tmp|workspace|proc|sys|dev|bin|sbin|lib|lib64|mnt|media|srv|boot|run|snap)(?:\/|$)/;
+
+function candidateTarget(token, root) {
+  const raw = stripQuotes(token)
+    .replace(/^[0-9]*[<>]+/, '')
+    .replace(/^[([{]+|[)\]}.,;:]+$/g, '');
+  if (!raw) return null;
+  if (HTML_TAGS.test(raw) || raw === '/*' || raw === '//') return null;
+  if (raw === '/') return path.parse(root).root;
+  if (path.isAbsolute(raw)) {
+    if (!ABSOLUTE_ROOTS.test(raw) && !/^\/[^/]+\.[A-Za-z0-9]+$/.test(raw)) return null;
+  }
+  return candidatePath(token, root);
+}
+
+function heredocLines(text) {
+  const lines = [];
+  let heredoc = '';
+  for (const line of String(text || '').split('\n')) {
+    if (heredoc) {
+      if (line.trim() === heredoc) heredoc = '';
+      continue;
+    }
+    lines.push(line);
+    const match = line.match(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/);
+    if (match) heredoc = match[2];
+  }
+  return lines;
+}
+
 function scanLine(line, root) {
   const tokens = String(line || '').match(/(?:[^\s"'`;&|<>()]+|"[^"]*"|'[^']*')/g) || [];
   for (const token of tokens) {
     const value = token.includes('=') && !token.startsWith('=') ? token.slice(token.indexOf('=') + 1) : token;
-    const target = candidatePath(value, root);
+    const target = candidateTarget(value, root);
     if (!target) continue;
     if (inside(target, root) && realInside(target, root)) continue;
     if (isSystemPath(target)) continue;
@@ -73,7 +104,7 @@ function assertCommand(command, ctx = {}) {
   const text = String(command || '');
   if (!text.trim()) return;
 
-  for (const line of text.split('\n')) {
+  for (const line of heredocLines(text)) {
     if (!line.trim()) continue;
     if (/(?:^|[;&|]\s*)cd\s+(?:[^;&|]*?)(?:\.\.(?:\/|["']|\s|$)|\$HOME|\$\{HOME\}|~(?:\/|["']|\s|$))/i.test(line)) {
       throw new Error(`Access outside the workspace is blocked: cd outside ${root} is not allowed.`);

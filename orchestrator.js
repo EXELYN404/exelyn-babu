@@ -119,6 +119,20 @@ async function run(input, ctx = {}) {
       ctx.model = heavyModel;
       if (ctx.onEvent) ctx.onEvent({ type: 'model_route', message: `Heavy design task routed to ${heavyModel}.`, model: heavyModel });
     }
+    let ambientContext = '';
+    let ambientStatus = null;
+    if (ctx.ambient !== false && !process.env.NODE_TEST_CONTEXT) {
+      try {
+        const ambient = require('./core/ambient_engine');
+        if (ambient.enabled()) {
+          ambientStatus = await ambient.ensure({ workspace });
+          const injected = ambient.context(input, { workspace });
+          if (injected && injected.available) ambientContext = injected.text;
+        }
+      } catch (error) {
+        logger.info(`[ambient] ${String(error.message || error).slice(0, 200)}`);
+      }
+    }
     const priorWorking = ctx.workingMemory || workingMemory.load(workspace);
     const working = workingMemory.derive(ctx.sessionMessages || history, input, priorWorking);
     const dynamicPlan = ctx.dynamicPlan === true || (ctx.dynamicPlan !== false && typeof ctx.callModel !== 'function');
@@ -130,6 +144,8 @@ async function run(input, ctx = {}) {
       project,
       workspace,
       workingMemory: working,
+      ambientContext,
+      ambientStatus,
       autoSkills: ctx.autoSkills === true,
       dynamicPlan,
       costRoute,
@@ -201,6 +217,8 @@ async function run(input, ctx = {}) {
         project,
         workspace,
         workingMemory: result.workingMemory || working,
+        ambientContext: result.ambientContext || ambientContext,
+        ambientStatus: result.ambientStatus || ambientStatus,
         dynamicPlan,
         taskContract: result.taskContract || ctx.taskContract,
         createdFiles: result.createdFiles || ctx.createdFiles,

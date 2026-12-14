@@ -221,6 +221,9 @@ function getStatus(extra = {}) {
   const tools = statusCache.tools;
   const daemon = daemonStatus();
   const gateways = gatewayStatus();
+  const ambient = (() => {
+    try { return require('../core/ambient_engine').status(extra.workspace); } catch { return { active: false }; }
+  })();
   const activeProvider = currentProvider();
   const providerHealth = (() => {
     try {
@@ -253,6 +256,7 @@ function getStatus(extra = {}) {
     pluginCount: tools.plugins.length,
     termuxCount: tools.termux.length,
     daemon: daemon.running,
+    ambient,
     crewDaemon: crewDaemonStatus(),
     gateways,
     ...extra,
