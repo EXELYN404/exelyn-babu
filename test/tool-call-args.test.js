@@ -35,3 +35,10 @@ test('repair message tells the model exactly what to do', () => {
   assert.match(toolArgs.repairMessage('read_file', 'path wajib'), /valid JSON object/);
   assert.match(toolArgs.repairMessage('read_file', 'path wajib'), /read_file/);
 });
+
+test('write_file requires complete content before the tool runs', () => {
+  const checked = toolArgs.parseAndValidate('{"path":"a.txt"}', 'write_file', tools);
+  assert.equal(checked.ok, false);
+  assert.match(checked.error, /content/);
+  assert.match(toolArgs.repairMessage('write_file', checked.error), /append_file/);
+});

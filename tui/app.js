@@ -4633,11 +4633,37 @@ class App {
     }
     if (sub === 'ops') {
       const ops = require('../agent/hyper_autonomy/ops');
-      return this.openBody('Advanced Ops', [
-        ops.list().join(', '),
-        '',
-        c.faint('Dispatch from the API or tool: incident, flake, drift, hypothesis, experiment, contract, calibration, oncall, docs, environment.'),
-      ]);
+      const action = (parts.shift() || '').toLowerCase();
+      if (!action) {
+        return this.openBody('Advanced Ops', [
+          ops.list().join(', '),
+          '',
+          c.faint('Usage: /hyper ops <action> [json]. Example: /hyper ops flake {"samples":[{"ok":true},{"ok":false}]}'),
+        ]);
+      }
+      let payload = {};
+      const raw = parts.join(' ').trim();
+      if (raw) {
+        try {
+          payload = JSON.parse(raw);
+        } catch {
+          return this.showToast('Advanced ops payload must be valid JSON.', 'warn', 5000);
+        }
+      }
+      const show = (value) => this.openBody(
+        `Advanced Ops · ${action}`,
+        JSON.stringify(value, null, 2).split('\n').slice(0, 240)
+      );
+      let value;
+      try {
+        value = ops.dispatch(action, payload);
+      } catch (error) {
+        return this.showToast(error.message || String(error), 'error', 5000);
+      }
+      if (value && typeof value.then === 'function') {
+        return value.then(show).catch((error) => this.showToast(error.message || String(error), 'error', 5000));
+      }
+      return show(value);
     }
     if (sub === 'discover') {
       const value = core.discover({ need: rest });

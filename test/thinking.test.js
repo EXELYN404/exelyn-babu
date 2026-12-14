@@ -153,6 +153,17 @@ test('reflection calls out a failed verification and asks for a different fix', 
   assert.match(text, /Verification failed/);
 });
 
+test('reflection does not keep an old failure after a later success', () => {
+  const state = { input: 'Perbaiki bug', taskFrame: frame.analyze('Perbaiki bug'), observations: [] };
+  thinking.start(state, {});
+  state.observations.push({ step: 1, tool: 'write_file', args: { path: 'a.js' }, result: 'File written: a.js', ok: true });
+  state.observations.push({ step: 2, tool: 'run_command', args: { command: 'npm test' }, result: 'ERROR: 1 test failed', ok: false });
+  state.observations.push({ step: 3, tool: 'run_command', args: { command: 'npm test' }, result: 'tests pass', ok: true });
+  thinking.sync(state, {});
+  const text = thinking.reflect(state, {}, 3, 'failure');
+  assert.doesNotMatch(text, /Last failure/);
+});
+
 test('evidence gate rejects a success claim backed by a failed verification', () => {
   const taskFrame = frame.analyze('Perbaiki bug dan jalankan test');
   const state = {

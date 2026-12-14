@@ -454,6 +454,8 @@ function browserFindings(url, viewport, data) {
   if (data.tinyTargets > 0) add('medium', 'accessibility', 'target-size', `${data.tinyTargets} target sentuh di bawah 24px.`);
   if (data.lowContrast > 0) add('high', 'accessibility', 'contrast', `${data.lowContrast} elemen teks di bawah kontras 4.5:1.`);
   if (data.noFocus > 0) add('medium', 'accessibility', 'focus-visible', `${data.noFocus} controls without a visible focus indicator.`);
+  if (data.invisibleText > 0) add('high', 'visual', 'invisible-content', `${data.invisibleText} elemen teks tetap opacity 0 setelah render.`);
+  if (data.unfilledCounters > 0) add('high', 'visual', 'counter-zero', `${data.unfilledCounters} elemen data-count masih menampilkan 0 setelah render.`);
   if (data.consoleErrors > 0) {
     const detail = (data.consoleErrorTexts || []).slice(0, 2).join(' | ');
     add('high', 'console', 'console-error', `${data.consoleErrors} console errors while the page loaded.${detail ? ` ${detail}` : ''}`);
@@ -497,7 +499,7 @@ async function browserAuditInner(url, options = {}) {
   fs.mkdirSync(outputDir, { recursive: true });
   for (const width of widths) {
     await page.setViewportSize({ width, height: Math.max(640, Math.round(width * 0.75)) });
-    await page.waitForTimeout(120);
+    await page.waitForTimeout(300);
     const data = await page.evaluate(() => {
       const visible = (el) => {
         const style = getComputedStyle(el);
@@ -580,8 +582,26 @@ async function browserAuditInner(url, options = {}) {
         const shadow = String(style.boxShadow || '') !== 'none';
         if (!outline && !shadow) noFocus += 1;
       }
-      return { overflow, missingAlt, unnamed, unlabeledInputs, tinyTargets, lowContrast, noFocus, consoleErrors: 0 };
-    }).catch(() => ({ overflow: 0, missingAlt: 0, unnamed: 0, unlabeledInputs: 0, tinyTargets: 0, lowContrast: 0, noFocus: 0, consoleErrors: 0 }));
+      const invisibleText = [...document.querySelectorAll('h1,h2,h3,h4,p,span,a,button,li')]
+        .filter((el) => {
+          if (String(el.innerText || '').trim().length < 3) return false;
+          const rect = el.getBoundingClientRect();
+          if (rect.width < 2 || rect.height < 2) return false;
+          if (rect.bottom <= 0 || rect.top >= window.innerHeight || rect.right <= 0 || rect.left >= window.innerWidth) return false;
+          let node = el;
+          while (node && node !== document.documentElement) {
+            const style = getComputedStyle(node);
+            if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return true;
+            node = node.parentElement;
+          }
+          return false;
+        })
+        .slice(0, 40).length;
+      const unfilledCounters = [...document.querySelectorAll('[data-count]')]
+        .filter((el) => Number(el.dataset.count) > 0 && Number(String(el.textContent || '').replace(/[^\d.-]/g, '')) === 0)
+        .length;
+      return { overflow, missingAlt, unnamed, unlabeledInputs, tinyTargets, lowContrast, noFocus, invisibleText, unfilledCounters, consoleErrors: 0 };
+    }).catch(() => ({ overflow: 0, missingAlt: 0, unnamed: 0, unlabeledInputs: 0, tinyTargets: 0, lowContrast: 0, noFocus: 0, invisibleText: 0, unfilledCounters: 0, consoleErrors: 0 }));
     const errorLogs = session.consoleLogs.filter((item) => {
       if (item.type !== 'error' && item.type !== 'pageerror') return false;
       const text = `${item.text || ''} ${item.url || ''}`;

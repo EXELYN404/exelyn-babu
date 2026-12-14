@@ -3802,7 +3802,9 @@ const REQUIRED_ARGS = {
   read_json: ['path'],
   list_files: ['path'],
   search_files: ['query'],
-  write_file: ['path'],
+  write_file: ['path', 'content'],
+  append_file: ['path', 'content'],
+  prepend_file: ['path', 'content'],
   edit_file: ['path', 'old'],
   undo_edit: ['path'],
   apply_patch: ['patch'],
@@ -4155,6 +4157,8 @@ async function execute(name, args, ctx = {}) {
   const normalized = normalizeToolArgs(name, parsed);
   const missing = (tool.requiredArgs || REQUIRED_ARGS[name] || []).filter((key) => {
     if (name === 'run_command' && key === 'command' && normalized.path && normalized.content) return false;
+    // The file writers report a more specific path/content error themselves.
+    if ((name === 'write_file' || name === 'append_file' || name === 'prepend_file') && key === 'content') return false;
     return normalized[key] === undefined || normalized[key] === null || normalized[key] === '';
   });
   if (missing.length) throw new Error(`Missing required arguments for ${name}: ${missing.join(', ')}. Tool was not executed.`);

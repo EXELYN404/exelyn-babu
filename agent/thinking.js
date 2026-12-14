@@ -390,12 +390,19 @@ function setPlan(state, items) {
 }
 
 function lastFailure(state) {
-  const ledger = state?.evidenceLedger;
-  const entries = ledger?.entries || [];
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    if (!entries[index].ok) return entries[index];
+  if (state?.lastFailure) {
+    const failure = state.lastFailure;
+    return {
+      tool: String(failure.tool || ''),
+      path: String(failure.path || ''),
+      summary: String(failure.summary || failure.result || ''),
+      ok: false,
+    };
   }
-  return null;
+  // Historical failures are not actionable once a later step succeeded.
+  const entries = state?.evidenceLedger?.entries || [];
+  const last = entries[entries.length - 1];
+  return last && last.ok === false ? last : null;
 }
 
 function reflect(state, ctx = {}, step = 0, trigger = '') {
