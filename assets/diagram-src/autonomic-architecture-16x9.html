@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EXELYN Agent — Autonomic Architecture</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;width:1600px;height:900px;overflow:hidden;background:#070707}
+  body{font-family:'DejaVu Sans',Arial,sans-serif;color:#f2f2f2}
+  .canvas{position:relative;width:1600px;height:900px;overflow:hidden;background:
+    radial-gradient(circle at 16% 8%,rgba(255,255,255,.045),transparent 36%),
+    radial-gradient(circle at 88% 92%,rgba(255,255,255,.025),transparent 32%),
+    linear-gradient(150deg,#070707 0%,#0c0c0c 55%,#070707 100%)}
+  .canvas:after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 48%,rgba(0,0,0,.46) 100%);pointer-events:none}
+  .brand{position:absolute;left:64px;top:44px;font-size:34px;font-weight:700;letter-spacing:1.4px;line-height:1;z-index:5}
+  .sub{position:absolute;left:64px;top:88px;font-size:18px;letter-spacing:.2px;color:#b9b9b9;z-index:5}
+  .rule{position:absolute;left:64px;right:64px;top:145px;height:1px;background:#2d2d2d;z-index:5}
+  .meta{position:absolute;right:64px;top:52px;border:1px solid #4a4a4a;border-radius:5px;padding:7px 12px;font:10px 'DejaVu Sans Mono',monospace;letter-spacing:1.25px;color:#bdbdbd;background:rgba(255,255,255,.025);z-index:5}
+  .panel{position:absolute;z-index:3;border:1px solid #3f3f3f;border-radius:12px;background:linear-gradient(180deg,#171717,#111111);box-shadow:0 18px 42px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.035);overflow:hidden;padding:18px 22px}
+  .panel:before{content:'';position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.16),transparent)}
+  .ptitle{font-size:17px;font-weight:700;letter-spacing:.55px;line-height:1.25}
+  .body{margin-top:9px;font-size:13px;line-height:1.45;color:#c9c9c9;max-width:330px}
+  .path{display:block;margin-top:9px;font:11px 'DejaVu Sans Mono',monospace;line-height:1.45;color:#9b9b9b;letter-spacing:.1px;max-width:340px}
+  .bullet{margin-top:9px;font-size:12px;line-height:1.55;color:#bdbdbd}
+  .bullet div:before{content:'•  ';color:#8e8e8e}
+  .icon{position:absolute;right:20px;top:20px;opacity:.55}
+  .side-title{font-size:20px;font-weight:700;letter-spacing:.4px;line-height:1.25}
+  .side-path{margin-top:9px;font:9.5px 'DejaVu Sans Mono',monospace;line-height:1.55;color:#9b9b9b}
+  .small{font-size:12px;line-height:1.45;color:#bdbdbd}
+  .wires{position:absolute;inset:0;z-index:2;pointer-events:none}
+  .wires .line{stroke:#727272;stroke-width:1.4;fill:none;opacity:.78}
+  .wires .dash{stroke:#686868;stroke-width:1.25;fill:none;opacity:.68;stroke-dasharray:5 6}
+  .wires text{font:11px 'DejaVu Sans Mono',monospace;letter-spacing:.55px;fill:#9d9d9d}
+  .wires text.white{fill:#d8d8d8}
+  .rails{position:absolute;left:64px;right:64px;top:832px;z-index:5;border-top:1px solid #2d2d2d;padding-top:10px;font:10.5px 'DejaVu Sans Mono',monospace;line-height:1.75;letter-spacing:.15px;color:#8f8f8f}
+  .rails b{color:#d4d4d4;font-weight:400}
+  .rails .row{display:flex;gap:12px;white-space:nowrap}
+  .rails .label{width:92px;flex:0 0 auto;color:#bdbdbd}
+</style>
+</head>
+<body>
+<div class="canvas">
+  <svg class="wires" viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#8a8a8a"/></marker>
+    </defs>
+
+    <path class="line" d="M504 272 H560" marker-end="url(#arrow)"/>
+    <text x="508" y="259" style="font-size:10px">OBSERVE</text>
+
+    <path class="line" d="M770 345 V365 H580 V380" marker-end="url(#arrow)"/>
+    <path class="line" d="M770 345 V365 H1000 V380" marker-end="url(#arrow)"/>
+    <text x="794" y="358">PROPOSAL</text>
+
+    <path class="line" d="M580 530 V545 H720 V560" marker-end="url(#arrow)"/>
+    <path class="line" d="M1000 530 V545 H880 V560" marker-end="url(#arrow)"/>
+    <text x="748" y="538">CANDIDATE PATCH</text>
+
+    <path class="line" d="M560 650 H364" marker-end="url(#arrow)"/>
+    <text x="466" y="638">FAIL</text>
+
+    <path class="line" d="M1040 650 H1200" marker-end="url(#arrow)"/>
+    <text x="1112" y="638">PASS</text>
+
+    <path class="line" d="M1350 715 V735" marker-end="url(#arrow)"/>
+    <text x="1360" y="729">VERIFIED</text>
+
+    <path class="line" d="M1200 790 H40 V345 H64" marker-end="url(#arrow)"/>
+    <text x="48" y="560" transform="rotate(-90 48 560)">ALWAYS-ON FEEDBACK</text>
+
+    <path class="dash" d="M364 680 H520 V272 H560" marker-end="url(#arrow)"/>
+    <text x="386" y="668">REFLECTIONS</text>
+
+    <path class="dash" d="M1418 390 V360 H1000 V272 H980" marker-end="url(#arrow)"/>
+    <text x="1012" y="350">LESSONS / ROLLBACK</text>
+  </svg>
+
+  <div class="brand">EXELYN AGENT</div>
+  <div class="sub">Always-On Self-Evolving &amp; Self-Healing Architecture</div>
+  <div class="rule"></div>
+  <div class="meta">EXELYN RESEARCH &nbsp;|&nbsp; AUTONOMIC SYSTEM</div>
+
+  <div class="panel" style="left:64px;top:200px;width:440px;height:145px">
+    <div class="ptitle">1. INTROSPECTION &amp; TELEMETRY</div>
+    <div class="body">Continuous runtime log monitoring, tool failure interception, and capability gap detection.</div>
+    <div class="path">agent/autonomic/introspector.js → memory/autonomic/telemetry.db</div>
+    <svg class="icon" width="54" height="44" viewBox="0 0 70 54" fill="none" stroke="#a0a0a0" stroke-width="1.2">
+      <rect x="1" y="1" width="68" height="52" rx="2" opacity=".45"/>
+      <path d="M10 44 V30 M22 44 V22 M34 44 V35 M46 44 V16" opacity=".85"/>
+      <path d="M8 12 H62 M8 20 H34" opacity=".55"/>
+    </svg>
+  </div>
+
+  <div class="panel" style="left:560px;top:200px;width:420px;height:145px">
+    <div class="ptitle">2. METACOGNITIVE ANALYZER</div>
+    <div class="body" style="max-width:300px">Root-cause critique, self-model gap analysis, and evolution blueprinting.</div>
+    <div class="path" style="max-width:300px">agent/autonomic/metacognition.js → memory/autonomic/self_model.json</div>
+    <svg class="icon" width="60" height="48" viewBox="0 0 78 60" fill="none" stroke="#a0a0a0" stroke-width="1.2">
+      <circle cx="39" cy="14" r="6"/><circle cx="14" cy="43" r="6"/><circle cx="64" cy="43" r="6"/>
+      <circle cx="39" cy="43" r="4" opacity=".6"/>
+      <path d="M36 19 L17 38 M42 19 L61 38 M20 43 H35 M43 43 H58" opacity=".75"/>
+      <rect x="1" y="1" width="76" height="58" rx="2" opacity=".35"/>
+    </svg>
+  </div>
+
+  <div class="panel" style="left:390px;top:380px;width:380px;height:150px">
+    <div class="ptitle">3A. AUTONOMOUS SELF-HEALER</div>
+    <div class="body">Runtime bug patching, automated error remediation, and immediate fallback routing.</div>
+    <div class="path">agent/autonomic/self_healer.js → evolution_queue.json</div>
+  </div>
+
+  <div class="panel" style="left:810px;top:380px;width:380px;height:150px">
+    <div class="ptitle">3B. RECURSIVE SELF-EVOLVER</div>
+    <div class="body">Dynamic tool synthesis, capability expansion, and autonomous skill generation.</div>
+    <div class="path">agent/autonomic/self_evolver.js → evolution_queue.json</div>
+  </div>
+
+  <div class="panel" style="left:560px;top:560px;width:480px;height:210px">
+    <div class="ptitle" style="font-size:15px">4. ISOLATED WORKTREE + VERIFICATION GATE</div>
+    <div class="body" style="font-size:12px">Protected git worktree, fail-closed verification, and signed proof.</div>
+    <div class="path" style="font-size:10px;max-width:430px">agent/autonomic/sandbox.js · .exelyn/worktrees/&lt;id&gt;<br>agent/autonomic/verification_gate.js · memory/autonomic/proofs/</div>
+    <div class="bullet" style="font-size:11px">
+      <div>Syntax &amp; type verification · Automated regression testing</div>
+      <div>Secret scan · Dangerous APIs · Protected paths · Dependency policy</div>
+      <div>Lint · Behavior diff · Signed proof · Rollback on failure</div>
+    </div>
+    <svg class="icon" width="66" height="66" viewBox="0 0 66 66" fill="none" stroke="#a0a0a0" stroke-width="1.2">
+      <path d="M33 5 L59 19 V47 L33 61 L7 47 V19 Z" opacity=".8"/>
+      <path d="M7 19 L33 33 L59 19 M33 33 V61" opacity=".6"/>
+      <path d="M46 33 L54 29 V43 L46 47 Z" opacity=".7"/>
+    </svg>
+  </div>
+
+  <div class="panel" style="left:1300px;top:390px;width:236px;height:170px">
+    <div class="side-title">Rollback &amp; Learn</div>
+    <div class="side-path">memory/autonomic/<br>reflections.jsonl<br>evolution_changelog.md</div>
+    <div class="small" style="margin-top:9px;font-size:10.5px">Failed gates clean up worktree;<br>lessons feed the analyzer.</div>
+  </div>
+
+  <div class="panel" style="left:64px;top:635px;width:300px;height:100px">
+    <div class="side-title" style="font-size:15px">INSTANT ROLLBACK &amp;<br>REFLECTION MEMORY</div>
+    <div class="small" style="margin-top:8px">worktree + branch cleanup</div>
+  </div>
+
+  <div class="panel" style="left:1200px;top:615px;width:300px;height:100px">
+    <div class="side-title" style="font-size:15px">FAST-FORWARD MERGE<br>+ CHANGELOG</div>
+    <div class="small" style="margin-top:8px">git merge --ff-only · main updated</div>
+  </div>
+
+  <div class="panel" style="left:1200px;top:735px;width:300px;height:85px">
+    <div class="side-title" style="font-size:16px">EXELYN AGENT CORE</div>
+    <div class="small" style="margin-top:8px">Core Engine · agent/autonomic/core.js</div>
+  </div>
+
+  <div class="rails">
+    <div class="row"><span class="label">SAFETY RAILS</span><span><b>policy.js</b> green / yellow / red &nbsp;·&nbsp; <b>trust_kernel.js</b> hash lock &nbsp;·&nbsp; <b>guardian.js</b> 6/hr + 15m cooldown &nbsp;·&nbsp; red zone → <b>/evolution approve</b></span></div>
+    <div class="row"><span class="label">ALWAYS-ON</span><span><b>main.js</b> · <b>daemon.js</b> · <b>server/remote.js</b> · worker tick 15s &nbsp;·&nbsp; state: <b>memory/autonomic/</b></span></div>
+  </div>
+</div>
+</body>
+</html>
