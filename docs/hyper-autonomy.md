@@ -86,8 +86,16 @@ The directory is gitignored. Shadow worktrees are temporary and are removed afte
 
 1. Router classification and latency.
 2. Two shadow worktrees, scoring, winner merge, and cleanup.
-3. Dynamic swarm roles and adversarial consensus.
-4. Reviewer veto.
-5. Staged unit-test draft with a sub-500 ms cache read.
-6. A2A/MCP Guardian blocking shell and `.env` access.
-7. Always-on core hooks and metrics.
+3. Dirty tree and fewer-than-two-candidate rejection.
+4. All-candidate failure with no merge and full cleanup.
+5. Secret-bearing and syntax-broken candidate rejection.
+6. Hanging candidate timeout and cleanup.
+7. Root moving during evaluation (non-fast-forward merge refusal).
+8. Signed proof verification and tamper detection.
+9. Dynamic swarm roles and adversarial consensus.
+10. Reviewer veto.
+11. Staged unit-test draft with a sub-500 ms cache read.
+12. A2A/MCP Guardian blocking shell and `.env` access.
+13. Always-on core hooks and metrics.
+14. Hyper API status, metrics, staging, discovery, and route validation.
+15. TUI `/hyper` status, route, metrics, and staging paths.
