@@ -21,20 +21,66 @@ Rencanakan, bangun, verifikasi, dan lanjutkan dari satu TUI — di desktop, Term
   <img src="./assets/tui-preview.png" alt="TUI Exelyn Babu" width="1100">
 </p>
 
-## Yang membuatnya berbeda
+## Kapabilitas diferensial
 
-Sebagian besar agent berhenti saat command selesai. Exelyn dibangun untuk bagian yang sulit: menjaga pekerjaan tetap hidup setelah restart, membuktikan perubahan benar-benar terverifikasi, dan pulih tanpa menghabiskan budget langkah.
+README ini sengaja hanya memuat kapabilitas yang bukan perilaku standar agent terminal. Katalog chat, daftar provider generik, dan daftar perintah biasa tidak dimasukkan.
 
-- **Otonomi durable.** Job, kartu Kanban, cron, batch, dan subagent disimpan di memori lokal. Restart TUI dan pekerjaan yang mengantre tetap ada; kamu bisa steer, inspeksi, atau batalkan saat berjalan. Output subagent divalidasi terhadap skema JSON sebelum dikembalikan ke parent.
-- **Replay dan fork.** `/replay` menggabungkan trace, event job, dan trajectory ke satu timeline. Lompat ke langkah tertentu, inspeksi state, atau fork job baru dari checkpoint itu. `/undo` mengembalikan file; `/redo` menerapkannya lagi.
-- **Evidence gate.** Setiap perubahan, verifikasi, dan sumber dicatat. Jawaban final ditolak jika mengklaim sukses setelah verifikasi gagal, audit web masih merah, atau ada file berubah setelah pengecekan terakhir.
-- **Konteks repo hybrid.** Auto-context menggabungkan path/simbol, isi file, dan indeks semantik, lalu memilih enam file terbaik. Referensi eksplisit tetap bisa dipakai (`@file:path:10-40`, `@folder:path`, `@diff`, `@staged`, `@url:...`). Output tool lama dipangkas, dan kompaksi terjadi di batas task tanpa kehilangan plan atau bukti.
-- **Skill intelligence.** 723 skill kurasi dipilih dengan BM25, trigger task/path, dan filter tool/profile. Prompt hanya memuat ringkasan; `skill_view` dan `invoke_skill` memuat prosedur lengkap saat dibutuhkan, dan `skill_run` menjalankan script pendukung dengan approval.
-- **Pekerjaan web terverifikasi.** Task web memakai task frame, audit sumber, dan pengecekan render Chromium di 390/768/1440 px. Gate menahan jawaban final sampai temuan high diperbaiki.
-- **Telemetri Telegram live.** Balasan Telegram menampilkan thinking, aktivitas tool, output terminal, dan jawaban final secara streaming dengan edit HTML ter-throttle, reasoning yang bisa dilipat, dan pagination otomatis di bawah batas 4.096 karakter.
-- **Cepat dan pulih dengan batas.** Prompt cache, watchdog token pertama, fallback provider, pemangkasan output, dan critic deterministik menjaga turn normal tetap cepat. Recovery dibatasi, butuh bukti baru, dan melaporkan blocker alih-alih looping.
-- **Self-model live.** Agen membaca metadata package, struktur source, registry tool, toolset, profile, dokumentasi, state git, dan runtime-nya sendiri, lalu menjawab pertanyaan identitas, kemampuan, arsitektur, dan versi dari snapshot live itu, bukan dari template usang atau pencarian web.
-- **Provider-agnostic, local-first.** Provider hosted, Ollama lokal, dan server OpenAI-compatible memakai alur yang sama. Kunci disimpan di vault lokal; sandbox Docker opsional.
+Exelyn memperlakukan otonomi sebagai masalah bukti: setiap aksi mahal punya dry-run, bukti, dan gerbang eksplisit sebelum mengubah kode, membuka pull request, melakukan rollback, atau mempromosikan kandidat.
+
+### Hyper-Autonomy Engine
+Routing lokal selalu aktif mengklasifikasikan setiap turn dan memilih fast, shadow, swarm, atau discovery. Router learning mencatat hasil per mode dan merekomendasikan mode yang lebih aman tanpa menurunkan pekerjaan high-risk. Promosi berat tetap fail-closed dan dibatasi budget.
+
+### Causal incident replay
+Saat CI atau produksi gagal, Exelyn bisa melakukan binary search rentang commit, me-replay commit penyebab secara terisolasi, dan menghasilkan regression test sebelum fix diizinkan. Hasilnya adalah jejak root-cause, bukan patch tebakan.
+
+### Flake Court
+Test yang dijalankan berulang diklasifikasikan sebagai stabil, flaky, atau gagal nyata. Test flaky bisa dikarantina dengan bukti; kegagalan nyata lanjut ke jalur perbaikan. Ini mencegah fix palsu akibat test nondeterministik.
+
+### Behavioral drift dan mutation lab
+Snapshot karakterisasi mendeteksi perubahan perilaku yang tidak tertangkap test biasa. Mutation score mengekspos test lemah, dan penguatan test hanya berjalan dengan `apply` plus callback eksplisit.
+
+### Hypothesis tournament
+Untuk bug sulit, beberapa hipotesis diuji dan diperingkat berdasarkan bukti serta keyakinan. Hanya hipotesis yang bertahan yang boleh menghasilkan patch, sehingga debugging tidak berhenti pada satu tebakan.
+
+### Autonomous experiment lab
+Dua atau lebih varian diukur dengan metrik berbobot, seperti kecepatan, memori, error, dan biaya token. Promosi membutuhkan pemenang terukur dan gerbang eksplisit.
+
+### Cross-repo contract agent
+Saat API, schema, atau format data berubah, Exelyn menemukan dependen yang terdampak, menjalankan contract check, dan bisa membuka PR terkoordinasi hanya dengan approval.
+
+### Self-model calibration
+Agent menilai kalibrasi keyakinannya sendiri dengan Brier score dan meminta approval saat keyakinan rendah atau kalibrasinya buruk. Otonomi tumbuh hanya ketika model bisa memprediksi keberhasilannya sendiri.
+
+### Autonomous on-call
+Error rate, latency, dan usia deploy digabung menjadi penilaian insiden. Deploy terbaru bisa memicu rekomendasi rollback, tetapi rollback hanya berjalan lewat gerbang eksplisit.
+
+### Executable docs doctor
+Blok kode di dokumentasi diekstrak dan dijalankan. Contoh yang rusak menjadi kegagalan test, bukan prosa usang.
+
+### Environment drift healer
+Nilai Node, konfigurasi, lockfile, permission, atau runtime yang diharapkan dan aktual dibandingkan. Drift aman hanya bisa diperbaiki dengan `apply`; drift ambigu dilaporkan untuk keputusan manusia.
+
+### Delivery autopilot
+CI gagal → log → fix → verify → push/PR opsional. Push dan pembuatan PR membutuhkan `allowPush`/`allowPr`; default-nya dry-run.
+
+### Canary dan dependency audit
+Health baseline dan current dibandingkan sebelum promosi; rollback membutuhkan gerbang eksplisit. Temuan dependency menjadi rencana remediasi terfilter severity, bukan upgrade senyap.
+
+### Evidence-first safety
+Semua operasi lanjutan default-nya read-only atau dry-run. Perubahan kode, rollback, PR, repair, dan promosi membutuhkan `apply` plus callback eksplisit. Signed proof, budget gate, dan shadow promotion fail-closed tetap berada di alur.
+
+## Perintah untuk lapisan baru
+
+| Perintah | Kemampuan |
+| --- | --- |
+| `/hyper` | Route, learning, rencana delivery, memory, audit docs, dan ringkasan ops lanjutan |
+| `/hyper learning` | Pembelajaran success dan latency per mode |
+| `/hyper delivery <command>` | Rencana perbaikan CI dan delivery dalam dry-run |
+| `/hyper memory` | Preview deduplikasi dan pemadatan memori |
+| `/hyper docs` | Audit path dokumentasi |
+| `/hyper ops` | Operasi lanjutan: incident, flake, drift, hypothesis, experiment, contract, calibration, on-call, docs, environment |
+
+Operasi lanjutan juga tersedia lewat `POST /api/hyper/ops` dan tool `hyper_autonomy` dengan `action: "ops"`.
 
 ## Instalasi
 
@@ -49,7 +95,7 @@ exelyn-babu           # TUI
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.21.1/install-v2.21.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.22.0/install-v2.22.0.sh | bash
 ```
 
 Dari source:
@@ -74,7 +120,7 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/ins
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.21.1/install-v2.21.1.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.22.0/install-v2.22.0.sh | bash
 ```
 
 Untuk checkout source:
@@ -82,67 +128,6 @@ Untuk checkout source:
 ```bash
 npm run update
 ```
-
-## Pertama kali
-
-`exelyn-babu --plain` membuka wizard setup. Wizard mengambil katalog model terbaru dari provider, menaruh model gratis di atas, menandai model yang mendukung tool, dan menyimpan kunci di vault lokal, bukan di `.env`.
-
-Di dalam TUI, gunakan `/setup` untuk mengganti provider, `/model` untuk mengganti model, dan `/help` untuk daftar perintah lengkap.
-
-## Provider
-
-NVIDIA NIM, Groq, OpenRouter, Google Gemini, GitHub Models, Mistral, Cerebras, Hugging Face, OpenAI, Ollama, dan server OpenAI-compatible memakai loop yang sama. Model gratis dipilih lebih dulu; model berbayar butuh opt-in eksplisit.
-
-Lihat [`.env.example`](./.env.example) untuk semua provider dan variabel.
-
-## Perintah penting
-
-| Perintah | Yang kamu dapat |
-| --- | --- |
-| `/replay <id> [step N atau fork N]` | Inspeksi run, lompat ke langkah tertentu, atau fork job baru dari checkpoint |
-| `/delegate` · `/kanban` · `/cron` · `/batch` | Pekerjaan background durable dengan steering, review, dan concurrency terbatas |
-| `/budget` | Batas keras untuk token, biaya, waktu, command, dan tool call |
-| `/tests` | Pemilihan test impact-aware dengan preview command yang tepat |
-| `/benchmark` | Gate rilis untuk pass rate, latency, dan regresi token |
-| `/provider` · `/model` | Katalog live, model gratis di atas, vault kunci lokal |
-| `/help` | Referensi perintah lengkap |
-
-## Otomasi komunitas
-
-Set `TELEGRAM_GROUP_ID` lalu jalankan bootstrapper forum yang idempoten sekali:
-
-```bash
-npm run telegram:bootstrap
-```
-
-ID topik disimpan di `telegram_topics.json`. Isi panduan awal dengan:
-
-```bash
-npm run telegram:seed
-```
-
-Anggota baru disambut di **👋 Kenalan**, dan bot hanya menjawab pesan grup di **❓ Tanya Jawab**. Kirim pesan ke topik mana pun dengan:
-
-```bash
-npm run telegram:publish -- tanya_jawab "Halo komunitas"
-```
-
-## Keamanan
-
-- Kunci disimpan di `~/.exelyn/providers.json` dengan mode `0600`; environment variable tetap jadi fallback.
-- Secret diredaksi dari log dan transcript.
-- Write dan eksekusi command bisa memerlukan approval; command destruktif dan eksfiltrasi kredensial ditandai.
-- File policy bisa menolak tool, pola command, path, dan kelas risiko. Sandbox Docker opsional.
-
-## Pengembangan
-
-```bash
-npm install
-npm test
-bash scripts/build-release.sh
-```
-
-Catatan benchmark dan deployment ada di [`benchmarks/README.md`](./benchmarks/README.md) dan [`deploy/README.md`](./deploy/README.md).
 
 ## Lisensi
 
