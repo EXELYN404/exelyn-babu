@@ -966,16 +966,17 @@ function buildPrompt(state, ctx) {
   const autoBudget = Math.max(2500, Math.min(6000, Math.floor(MAX_CONTEXT_CHARS * 0.3)));
   const autoContextBlock = ctx.autoContext ? capPreserveTail(ctx.autoContext, autoBudget) : '';
   const thinkingBlock = thinking.promptBlock(state);
+  const compact = Boolean(ctx.fast || isSmallTask(state.input, ctx) || Number(ctx.maxSteps) <= 1);
   const project = resolveProject(ctx);
-  const contextFiles = ctx.fast ? '' : loadContextFiles(project ? projects.primary(project) : ROOT);
+  const contextFiles = compact ? '' : loadContextFiles(project ? projects.primary(project) : ROOT);
   const allowed = Array.isArray(ctx.tools) ? ctx.tools : null;
   const skillContext = skillVisibilityContext({ ...ctx, tools: allowed || ctx.tools });
-  const skillLimit = ctx.fast ? 8 : (ctx.autoContext ? 6 : 12);
-  const skillIndex = skills.promptBlock(state.input, { ...skillContext, limit: skillLimit, descriptionLimit: ctx.fast ? 100 : 90 });
-  const recommendedSkills = recommendSkillsText({ ...ctx, input: state.input }, ctx.fast ? 3 : 5, ctx.fast ? 120 : 160);
-  const triggeredSkills = skills.triggeredBlock(state.input, { ...skillContext, limit: 3, maxChars: ctx.fast ? 1600 : 1800 });
+  const skillLimit = compact ? 6 : (ctx.autoContext ? 6 : 12);
+  const skillIndex = skills.promptBlock(state.input, { ...skillContext, limit: skillLimit, descriptionLimit: compact ? 100 : 90 });
+  const recommendedSkills = recommendSkillsText({ ...ctx, input: state.input }, compact ? 2 : 5, compact ? 120 : 160);
+  const triggeredSkills = skills.triggeredBlock(state.input, { ...skillContext, limit: 3, maxChars: compact ? 1600 : 1800 });
   let repoMapText = '';
-  if (!ctx.fast) {
+  if (!compact) {
     try {
       const map = require('./repo_map').summary(ctx, 10);
       repoMapText = [`files=${map.files} symbols=${map.symbols}`, ...map.byFile.slice(0, 12)].join('\n');
@@ -1040,7 +1041,7 @@ ${ctx.tradingMode ? require('../extensions/trading_agent/prompt').TRADING_ENGINE
 ${thinkingBlock}
 
 PRELOADED SKILLS (SKILL PRELOAD; MUST follow; these are not optional suggestions)
-${ctx.fast ? '(small task; no skill preload)' : preloadSkills(state.input, ctx)}
+${compact ? '(small task; no skill preload)' : preloadSkills(state.input, ctx)}
 
 RELEVANT SKILLS FOR THIS TASK (read them with skill_view first)
 ${recommendedSkills}
@@ -1805,9 +1806,10 @@ async function runJson(input, ctx = {}) {
     if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: thinkingText, step, done: false });
     let raw;
     const promptForModel = buildPrompt(state, ctx);
-    if (ctx.audit) ctx.audit({ type: 'model_request', step, model: ctx.model || '', prompt: promptForModel, maxTokens: 1400 });
+    const jsonTokens = jsonMaxTokens(ctx);
+    if (ctx.audit) ctx.audit({ type: 'model_request', step, model: ctx.model || '', prompt: promptForModel, maxTokens: jsonTokens });
     try {
-      raw = await callModel(promptForModel, systemPrompt, ctx);
+      raw = await callModel(promptForModel, systemPrompt, ctx, jsonTokens);
     } catch (err) {
       if (ctx.isCancelled && ctx.isCancelled()) {
         return { success: false, error: 'Dibatalkan.', steps: state.steps, output: null, cancelled: true };
@@ -2177,6 +2179,18 @@ function nativeContextChars() {
   return Number.isFinite(configured) && configured > 0 ? configured : 36000;
 }
 
+function nativeMaxTokens(ctx = {}) {
+  const configured = Number(process.env.EXELYN_NATIVE_MAX_TOKENS);
+  if (Number.isFinite(configured) && configured > 0) return configured;
+  return ctx.creationMode ? 16384 : 8192;
+}
+
+function jsonMaxTokens(ctx = {}) {
+  const configured = Number(process.env.EXELYN_JSON_MAX_TOKENS);
+  if (Number.isFinite(configured) && configured > 0) return configured;
+  return ctx.creationMode ? 12288 : 6144;
+}
+
 function messageDigest(message) {
   const role = String(message.role || '');
   if (role === 'assistant') {
@@ -2488,7 +2502,7 @@ async function runNative(input, ctx = {}) {
       const requestOptions = {
         tools: nativeTools,
         toolChoice: ctx.planOnly ? 'none' : 'auto',
-        maxTokens: 1800,
+        maxTokens: nativeMaxTokens(ctx),
         temperature: 0.2,
         model: ctx.model,
         fast: Boolean(ctx.fast),
@@ -2545,6 +2559,22 @@ async function runNative(input, ctx = {}) {
     }
     const reasoning = reasoningText(response);
     if (reasoning && ctx.onEvent) ctx.onEvent({ type: 'thinking', text: reasoning, step, done: false });
+
+    if (response.finish_reason === 'length') {
+      state.outputTruncations = (state.outputTruncations || 0) + 1;
+      const note = 'The model response hit the output token limit and may be incomplete. Do not send a partial tool call. For large files, write a smaller complete file first, then use append_file for the next chunk. Keep each tool call complete and valid.';
+      messages.push({ role: 'user', content: note });
+      state.observations.push({ step, tool: 'protocol', args: {}, result: note, ok: false });
+      state.lastFailure = { tool: 'protocol', args: {}, result: note, step };
+      state.mustAct = true;
+      if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'truncated', message: note, step });
+      if (state.outputTruncations >= 3 && recover(state, ctx, step, { reason: note, kind: 'model', messages })) {
+        state.outputTruncations = 0;
+        maxSteps = ensureRecoveryBudget(state, ctx, step, maxSteps);
+        continue agentLoop;
+      }
+      continue agentLoop;
+    }
 
     const calls = Array.isArray(response.tool_calls) ? response.tool_calls.filter((call) => call?.function?.name) : [];
     const content = String(response.content || '').trim();
@@ -2946,7 +2976,7 @@ async function runNative(input, ctx = {}) {
       ...messages,
       { role: 'user', content: 'Write a final answer for the user based on the results above. Do not call tools again.' },
     ];
-    const finalOptions = { maxTokens: 1800, temperature: 0.2, model: ctx.model, fast: Boolean(ctx.fast) };
+    const finalOptions = { maxTokens: 4096, temperature: 0.2, model: ctx.model, fast: Boolean(ctx.fast) };
     let streamedFinal = false;
     const resetFinal = () => {
       if (!streamedFinal) return;
@@ -3122,6 +3152,7 @@ async function runCore(input, ctx = {}) {
 }
 
 async function run(input, ctx = {}) {
+  if (!ctx.workspace && !ctx.project) ctx = { ...ctx, workspace: process.cwd() };
   const autonomic = require('./autonomic/core');
   const autoCtx = autonomic.beginTurn(input, ctx);
   const hyper = require('./hyper_autonomy/core');

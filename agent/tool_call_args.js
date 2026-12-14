@@ -90,6 +90,9 @@ function parseAndValidate(raw, name, tools) {
 }
 
 function repairMessage(name, error) {
+  if ((name === 'write_file' || name === 'append_file' || name === 'prepend_file') && /content/i.test(String(error))) {
+    return `error: tool arguments for ${name} are invalid: ${error}\nThe content is missing or empty. Send the complete content in args.content. For a large file, write a smaller complete chunk first, then use append_file for the next chunk. Do not send a partial tool call.`;
+  }
   return `error: tool arguments for ${name} are invalid: ${error}\nFix the arguments into one valid JSON object that matches the tool schema, then call the tool again. Do not send markdown or text outside JSON.`;
 }
 

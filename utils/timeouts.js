@@ -10,7 +10,7 @@ function requestTimeout(options = {}) {
 }
 
 function firstTokenTimeout(options = {}) {
-  return Math.max(1000, Number(options.firstTokenTimeoutMs) || envMs('EXELYN_FIRST_TOKEN_TIMEOUT_MS', 60000));
+  return Math.max(1000, Number(options.firstTokenTimeoutMs) || envMs('EXELYN_FIRST_TOKEN_TIMEOUT_MS', 120000));
 }
 
 function slowFirstTokenTimeout(options = {}) {
@@ -18,7 +18,7 @@ function slowFirstTokenTimeout(options = {}) {
 }
 
 function streamIdleTimeout(options = {}) {
-  return Math.max(1000, Number(options.streamIdleTimeoutMs) || envMs('EXELYN_STREAM_IDLE_TIMEOUT_MS', 60000));
+  return Math.max(1000, Number(options.streamIdleTimeoutMs) || envMs('EXELYN_STREAM_IDLE_TIMEOUT_MS', 180000));
 }
 
 function fallbackDeadline(options = {}) {

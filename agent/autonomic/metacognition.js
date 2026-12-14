@@ -164,8 +164,16 @@ function recent(limit = 20) {
 function context() {
   const items = recent(8).filter((item) => item.lesson);
   if (!items.length) return '';
-  const text = items.map((item) => `- ${item.lesson}`).join('\n');
-  return `AUTONOMIC REFLECTIONS (learn from these; do not repeat the same failure):\n${text.slice(0, 1800)}`;
+  const seen = new Set();
+  const lessons = [];
+  for (const item of items) {
+    const lesson = String(item.lesson || '').trim();
+    if (!lesson || seen.has(lesson)) continue;
+    seen.add(lesson);
+    lessons.push(lesson);
+  }
+  const text = lessons.slice(0, 4).map((lesson) => `- ${lesson}`).join('\n');
+  return `AUTONOMIC REFLECTIONS (learn from these; do not repeat the same failure):\n${text.slice(0, 900)}`;
 }
 
 function status() {
