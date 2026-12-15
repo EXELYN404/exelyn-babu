@@ -63,3 +63,29 @@ test('best-of-n stays single without a verification command', async () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('orchestrator auto-detects a project test for best-of-n', async () => {
+  const orchestrator = require('../orchestrator');
+  const modernLoop = require('../agent/modern_loop');
+  const originalRun = modernLoop.run;
+  const originalBestOfN = process.env.EXELYN_BEST_OF_N;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-orch-best-'));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { test: 'node check.js' } }));
+  fs.writeFileSync(path.join(root, 'check.js'), "const fs=require('fs'); if(!fs.existsSync('answer.txt')) process.exit(1);\n");
+  process.env.EXELYN_BEST_OF_N = '2';
+  modernLoop.run = async (input, ctx) => {
+    fs.writeFileSync(path.join(ctx.workspace, 'answer.txt'), 'ok');
+    return { success: true, savedFiles: ['answer.txt'], createdFiles: [], steps: [] };
+  };
+  try {
+    const result = await orchestrator.runLoop('make answer.txt', { workspace: root, autoSkills: false, autoContinue: false });
+    assert.equal(result.bestOfN.attempts, 2);
+    assert.ok(result.bestOfN.chosen >= 1 && result.bestOfN.chosen <= 2);
+    assert.equal(fs.existsSync(path.join(root, 'answer.txt')), true);
+  } finally {
+    modernLoop.run = originalRun;
+    if (originalBestOfN === undefined) delete process.env.EXELYN_BEST_OF_N;
+    else process.env.EXELYN_BEST_OF_N = originalBestOfN;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
