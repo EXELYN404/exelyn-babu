@@ -1,0 +1,17 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { formatDuration } = require('./duration');
+assert.equal(formatDuration(3661000), '1h 1m 1s');
+assert.equal(formatDuration(90061000), '1d 1h 1m 1s');
+assert.equal(formatDuration(0), '0s');
+assert.equal(formatDuration(499), '0s');
+assert.equal(formatDuration(999), '1s');
+assert.equal(formatDuration(1499), '1s');
+assert.equal(formatDuration(1500), '2s');
+assert.equal(formatDuration(3599999), '1h');
+assert.equal(formatDuration(-1500), '-2s');
+assert.equal(formatDuration(-1000), '-1s');
+assert.equal(formatDuration(86400000), '1d');
+assert.equal(formatDuration(60000), '1m');
+assert.equal(formatDuration(1000), '1s');
+console.log('HIDDEN PASS: hard-duration');

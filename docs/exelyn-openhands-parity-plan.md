@@ -125,6 +125,7 @@ Tujuan: hasil tidak diklaim selesai tanpa bukti.
 - [x] Action critic: blokir command destruktif dan write di luar workspace.
 - [x] Model routing: planning/review memakai model kuat; build bisa memakai model cepat.
 - [x] Acceptance tests dari contoh eksplisit; final diblokir jika contoh gagal.
+- [x] Contract tests dari aturan eksplisit; dua pass (requirements + boundary) dan properti error sebelum final.
 - [x] Hard benchmark suite: deep merge, expression parser, chunk, safe/untrusted evaluator, template dasar/advanced/expert, browser spec.
 - [x] Targeted impact tests otomatis setelah perubahan file kode; test terkait gagal memblokir final.
 
@@ -192,7 +193,7 @@ Yang tetap bisa dikejar tanpa layanan berbayar:
 
 - Semua workstream P1–P5 punya test unit/integration.
 - Semua skenario P6 lulus di TUI nyata.
-- Regression suite 838/838 pass, 0 fail.
+- Regression suite 843/843 pass, 0 fail.
 - Benchmark lokal menunjukkan peningkatan atau setidaknya tidak regresi.
 - Comparison report memisahkan parity, superiority, dan paid gap.
 - Tidak ada secret yang masuk commit atau log publik.

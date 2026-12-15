@@ -32,6 +32,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 | Action critic | critic mixin | `action_critic` memblokir command destruktif dan write di luar workspace | Setara untuk lokal |
 | Model routing | LLM profiles | planning/review memakai `MODEL_DEFAULT`/model kuat; build bisa memakai model cepat | Lebih kuat untuk review lokal |
 | Example acceptance tests | tidak otomatis dari teks tugas | `acceptance_tests` membuat dan menjalankan test dari contoh eksplisit sebelum final | Lebih ketat untuk lokal |
+| Contract tests dari aturan | tidak otomatis dari teks tugas | `contract_tests` membuat dua pass test dari aturan eksplisit, termasuk edge case dan properti error | Lebih ketat untuk lokal |
 
 ## Keunggulan Exelyn untuk Use Case Lokal
 
@@ -52,7 +53,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 | Managed model quality | kualitas jawaban tergantung model | routing planning/review sudah memakai model kuat; kualitas absolut tetap milik model |
 | Parallel executor | delegasi paralel lokal sudah ada, belum sekelas cloud | perluas worktree merge dan verifier |
 | Plugin ecosystem | OpenHands punya marketplace/plugin | Exelyn punya `plugin_manage`, perluas kompatibilitas |
-| SWE-bench harness | belum dijalankan | `benchmarks/swe-local` + `npm run benchmark:swe-local`; 16/16 lokal lulus termasuk hard suite; baseline OpenHands lulus suite awal dan subset hard |
+| SWE-bench harness | belum dijalankan | `benchmarks/swe-local` + `npm run benchmark:swe-local`; 22/22 lokal lulus termasuk hard suite; baseline OpenHands lulus suite awal dan subset hard |
 
 ## Tidak Bisa Disamakan Hanya dengan Kode (Berbayar/Platform)
 
@@ -65,7 +66,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 
 ## Bukti Pengujian Saat Ini
 
-- `npm test`: 838/838 lulus, 0 gagal.
+- `npm test`: 843/843 lulus, 0 gagal.
 - `npm run benchmark:intelligence`: 5/5 kasus lulus.
 - TUI user-level:
   - Perbaikan bug `math.js` + `node test.js`: lulus, output `TESTS PASS`.
@@ -83,14 +84,14 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 - Repair kode TUI: `math.js` diperbaiki, `math.test.js` lulus, final 34 detik.
 - Targeted verification: setelah file kode berubah, test terkait dijalankan otomatis; test gagal memblokir final.
 - Long goal TUI: 5 file + `ringkasan.txt` + verifikasi isi selesai 53 detik; memory isolation A/B tetap terjaga.
-- Local hidden-test benchmark: **7/7** kasus lulus (`bugfix-sum`, `feature-slug`, `multifile-add`, `refactor-rename`, `api-csv`, `security-path`, `counter-state`) dengan model `nvidia/nemotron-3.5-super-vl-120b-a12b`.
+- Local hidden-test benchmark: **22/22** kasus lulus, termasuk hard range/error-code, deep clone, duration, safe JSON, dan template, dengan model `nvidia/nemotron-3.5-super-vl-120b-a12b`.
 ### Fast-build track
 
-- Exelyn dengan `EXELYN_BUILD_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b` dan review `nvidia/nemotron-3.5-super-vl-120b-a12b` lulus `hard-template` dalam **246 detik**. Acceptance gate menangkap implementasi yang belum lengkap dan memaksa perbaikan sebelum final.
+- Exelyn dengan `EXELYN_BUILD_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b` dan review `nvidia/nemotron-3.5-super-vl-120b-a12b` lulus `hard-template` dalam **485 detik** dengan acceptance + contract gate aktif (246 detik tanpa contract gate). Gate menangkap implementasi yang belum lengkap dan memaksa perbaikan sebelum final.
 - OpenHands SDK dengan model build yang sama (lightning, tanpa acceptance gate) **tidak menyelesaikan** `hard-template` dalam batas 300 detik.
 - Ini bukan klaim same-model parity: ini menunjukkan routing model + acceptance gate membuat model build murah tetap bisa menyelesaikan tugas yang lebih kompleks. Untuk same-model, kedua agent sama-sama lulus suite lokal.
 
-- Same-model baseline: OpenHands SDK juga **7/7** pada suite awal. Exelyn menambahkan hard suite dan acceptance gate; pada hard suite Exelyn lulus **16/16** kasus yang dijalankan, sedangkan baseline OpenHands diuji pada subset yang sama dan juga lulus. Fokus keunggulan Exelyn ada pada verifikasi contoh, keamanan aksi, audit event, dan routing model.
+- Same-model baseline: OpenHands SDK juga lulus suite awal dan hard cases yang diuji. Pada model yang sama, coding berada di sekitar parity. Keunggulan Exelyn yang terukur ada pada verifikasi aturan (dua pass contract tests), keamanan aksi, audit event, routing model, dan fast-build track.
 - Vision: `read_image` membaca teks `EXELYN VISION TEST 4821` dari PNG.
 - Replay/fork: trace 6 event tampil dan fork membuat sesi baru.
 - Policy/trust: `/policy status` dan `/evolution trust` berjalan; trust invalid setelah file protected berubah, sesuai desain.

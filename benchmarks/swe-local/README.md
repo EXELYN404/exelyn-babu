@@ -45,10 +45,16 @@ Hard cases:
 - `hard-template` — variables, if/else, each, nested blocks.
 - `hard-template-advanced` — dot lookup, `@index`, nested each/if.
 - `hard-template-expert` — nested each, parent context, nested property conditions.
+- `hard-range` — validated integer ranges, overlap/adjacent merge, negative values.
+- `hard-range-advanced` — step ranges, exclusions, order independence, negative step.
+- `hard-range-errors` — exact error class, code, and message contract.
+- `hard-deep-clone` — Date/Map/Set, cycles, and prototype preservation.
+- `hard-duration` — rounding, negative values, unit omission.
+- `hard-safe-json` — nested prototype-pollution rejection.
 - `browser-spec` — read a browser-rendered secret.
 
-Fast-build track: Exelyn with `EXELYN_BUILD_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b` and a strong review model passed `hard-template` in 246s. The same lightning model without the acceptance gate did not finish the case within 300s in the OpenHands SDK baseline.
+Fast-build track: Exelyn with `EXELYN_BUILD_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b` and a strong review model passed `hard-template` in 485s with acceptance + contract gates (246s without contract gates). The same lightning model without the gates did not finish the case within 300s in the OpenHands SDK baseline.
 
-Same-model baseline: OpenHands SDK passed the original seven cases and the hard cases tested in the local comparison. Exelyn additionally runs explicit-example acceptance tests before final, so a self-verification miss cannot pass silently.
+Same-model baseline: OpenHands SDK passed the original seven cases and the hard cases tested in the local comparison. Exelyn additionally runs explicit-example acceptance tests and two-pass contract tests before final, so a self-verification miss or an uncovered rule cannot pass silently.
 
 A fair comparison with another agent must use the same model, step budget, and verifier. This benchmark measures local task completion, not a public leaderboard score.
