@@ -38,7 +38,7 @@ const COMMANDS = [
   { name: 'channels', aliases: ['gateway-status'], group: 'Agent', usage: '/channels', description: 'Discord/Slack/Telegram webhook status' },
   { name: 'share', aliases: ['share-trace'], group: 'Agent', usage: '/share', description: 'Print the share URL for the active session trace' },
   { name: 'trace', aliases: ['traces'], group: 'Agent', usage: '/trace [id]', description: 'View session trace events' },
-  { name: 'replay', aliases: [], group: 'Agent', usage: '/replay <id> [step N|fork N]', description: 'Replay a trace/job, jump to a step, or fork a job from a checkpoint' },
+  { name: 'replay', aliases: [], group: 'Agent', usage: '/replay <id> [step N|fork N|digest]', description: 'Replay a trace/job, jump to a step, fork a job, or show an event digest' },
   { name: 'eval', aliases: ['trace-eval'], group: 'Agent', usage: '/eval <id>', description: 'Summarize trace quality and verdict' },
   { name: 'context', aliases: ['ctx'], group: 'Agent', usage: '/context', description: 'View context window usage' },
   { name: 'thinking', aliases: ['think'], group: 'Agent', usage: '/thinking [on|off]', description: 'Hide/show thinking; always on by default' },

@@ -31,6 +31,7 @@ Break the task into specific subtasks. Reply with JSON ONLY:
   try {
     const raw = await provider.call(prompt, {
       role: 'planner',
+      model: require('./model_router').planModel({ input }),
       maxTokens: 1000,
       temperature: 0.1,
       systemPrompt,

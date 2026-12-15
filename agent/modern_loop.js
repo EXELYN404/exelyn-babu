@@ -1783,6 +1783,11 @@ async function executeWithTimeout(name, args, ctx) {
     name = redirected.name;
     args = redirected.args;
   }
+  const critique = await require('./action_critic').review(ctx.state, name, args, ctx);
+  if (!critique.ok) {
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'action_critic', message: critique.reason, tool: name, step: ctx.step });
+    throw new Error(`ACTION CRITIC: ${critique.reason}`);
+  }
   let timer;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`Tool ${name} timed out after ${toolTimeoutMs(ctx)} ms.`)), toolTimeoutMs(ctx));

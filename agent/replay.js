@@ -187,6 +187,27 @@ function redo(id) {
   return checkpoints.redoBatch(id || undefined);
 }
 
+function digest(id) {
+  const key = String(id || '').trim();
+  if (!key) return { ok: false, error: 'Replay id wajib diisi.' };
+  const traceDigest = trace.digest(key);
+  if (traceDigest.ok) return traceDigest;
+  const job = jobs.get(key);
+  if (!job) return traceDigest;
+  return {
+    ok: true,
+    id: key,
+    total: 0,
+    steps: 0,
+    start: String(job.prompt || ''),
+    final: '',
+    errors: 0,
+    tools: [],
+    files: [],
+    verify: { ok: true, total: 0, legacy: 0 },
+  };
+}
+
 function format(data) {
   if (!data || !data.ok) return data?.error || 'Replay not found.';
   const lines = [
@@ -216,4 +237,4 @@ function snapshot(id, options = {}) {
   return { ok: true, id, file, total: data.total };
 }
 
-module.exports = { DIR, inspect, list, at, fork, undo, redo, format, snapshot, normalize, safeId, auditEvents };
+module.exports = { DIR, inspect, list, at, fork, undo, redo, digest, format, snapshot, normalize, safeId, auditEvents };
