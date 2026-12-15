@@ -114,3 +114,23 @@ test('best-of-n stops after the first verified candidate', async () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('best-of-n applies shell-style changes even without savedFiles', async () => {
+  const previous = process.env.EXELYN_BEST_OF_N;
+  process.env.EXELYN_BEST_OF_N = '2';
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-best-diff-'));
+  fs.writeFileSync(path.join(root, 'app.js'), "module.exports = 'old';\n");
+  fs.writeFileSync(path.join(root, 'check.js'), "const fs=require('fs');process.exit(fs.readFileSync('app.js','utf8').includes('new')?0:1);\n");
+  try {
+    const result = await bestOfN.run('change app.js', { workspace: root, bestOfNVerify: 'node check.js' }, async (input, ctx) => {
+      fs.writeFileSync(path.join(ctx.workspace, 'app.js'), "module.exports = 'new';\n");
+      return { success: true, savedFiles: [], createdFiles: [], steps: [] };
+    });
+    assert.equal(result.bestOfN.attempts, 1);
+    assert.match(fs.readFileSync(path.join(root, 'app.js'), 'utf8'), /new/);
+  } finally {
+    if (previous == null) delete process.env.EXELYN_BEST_OF_N;
+    else process.env.EXELYN_BEST_OF_N = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
