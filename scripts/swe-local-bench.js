@@ -42,7 +42,7 @@ async function runCase(name, options) {
   const events = [];
   const started = Date.now();
   let result;
-  let error = '';
+  let error;
   try {
     copyRepo(path.join(base, 'repo'), workspace);
     const ctx = {
@@ -57,6 +57,7 @@ async function runCase(name, options) {
     if (options.bestOfN > 1) {
       result = await bestOfN.run(task, {
         ...ctx,
+        bestOfNAttempts: options.bestOfN,
         bestOfNEvaluate: async (candidate) => {
           const target = path.join(candidate, '.exelyn-verify.js');
           fs.copyFileSync(verifyFile, target);
