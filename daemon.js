@@ -1,6 +1,7 @@
 'use strict';
 
 require('dotenv').config();
+try { require('./agent/autonomy/kernel').start({ workspace: process.cwd() }); } catch {}
 try { require('./agent/autonomic/core').start({ workspace: process.cwd() }); } catch {}
 try { require('./agent/hyper_autonomy/core').start({ workspace: process.cwd() }); } catch {}
 
