@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const loop = require('../agent/modern_loop');
+const bestOfN = require('../agent/best_of_n');
 
 const CASES_DIR = path.join(__dirname, '..', 'benchmarks', 'swe-local', 'cases');
 
@@ -44,7 +45,7 @@ async function runCase(name, options) {
   let error = '';
   try {
     copyRepo(path.join(base, 'repo'), workspace);
-    result = await loop.run(task, {
+    const ctx = {
       workspace,
       autoApprove: true,
       fullAccess: true,
@@ -52,7 +53,29 @@ async function runCase(name, options) {
       judge: options.judge,
       autoSkills: false,
       onEvent: (event) => events.push({ type: event.type, tool: event.tool, ok: event.ok }),
-    });
+    };
+    if (options.bestOfN > 1) {
+      result = await bestOfN.run(task, {
+        ...ctx,
+        bestOfNEvaluate: async (candidate) => {
+          const target = path.join(candidate, '.exelyn-verify.js');
+          fs.copyFileSync(verifyFile, target);
+          const check = spawnSync(process.execPath, [target], {
+            cwd: candidate,
+            encoding: 'utf8',
+            timeout: options.verifyTimeout,
+            env: { ...process.env },
+          });
+          return {
+            ok: check.status === 0,
+            code: check.status,
+            output: String([check.stdout, check.stderr].filter(Boolean).join('\n')).trim().slice(-3000),
+          };
+        },
+      }, loop.run);
+    } else {
+      result = await loop.run(task, ctx);
+    }
     const verifyTarget = path.join(workspace, '.exelyn-verify.js');
     fs.copyFileSync(verifyFile, verifyTarget);
     const verify = spawnSync(process.execPath, [verifyTarget], {
@@ -76,6 +99,7 @@ async function runCase(name, options) {
       },
       output: String(result?.output || '').slice(-2000),
       error: result?.error || '',
+      bestOfN: result?.bestOfN || null,
       workspace: options.keep ? workspace : undefined,
     };
   } catch (err) {
@@ -104,6 +128,7 @@ async function main() {
     judge: flag('judge'),
     verifyTimeout: Math.max(10000, Number(arg('verify-timeout', '30000')) || 30000),
     keep: flag('keep'),
+    bestOfN: Math.max(1, Math.min(4, Number(arg('best-of-n', '1')) || 1)),
   };
   const results = [];
   for (const name of names) {
