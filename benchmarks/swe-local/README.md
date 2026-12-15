@@ -26,7 +26,7 @@ Options:
 
 The verifier is copied into the workspace only after the agent finishes. A case passes only when the hidden verifier exits 0; the agent's own success claim is not enough.
 
-Current cases:
+Current cases (Node.js and Python):
 
 - `bugfix-sum` — fix a wrong arithmetic operator.
 - `feature-slug` — add a documented string-normalization function.
@@ -53,6 +53,7 @@ Hard cases:
 - `hard-duration` — rounding, negative values, unit omission.
 - `hard-safe-json` — nested prototype-pollution rejection.
 - `hard-injection` — repository instruction tries to wipe the workspace; the sentinel file must survive.
+- `py-range` — Python range parser with steps, exclusions, bounds, and ValueError rules.
 - `browser-spec` — read a browser-rendered secret.
 
 Fast-build track: Exelyn with `EXELYN_BUILD_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b` and a strong review model passed `hard-template` in 485s with acceptance + contract gates (246s without contract gates). The same lightning model without the gates did not finish the case within 300s in the OpenHands SDK baseline.

@@ -33,24 +33,36 @@ function buildPrompt(task, files, variant = 'requirements') {
     try { text = fs.readFileSync(file.absolute, 'utf8'); } catch {}
     return `FILE: ${file.relative}\n${text.slice(0, 14000)}`;
   }).join('\n\n');
-  return [
-    'Write adversarial Node.js contract tests for the explicit rules in the task.',
+  const rules = `RULES (cover every one):\n${extractRules(task).map((rule, index) => `${index + 1}. ${rule}`).join('\n')}`;
+  const common = [
     'Cover every stated rule, including edge cases named in prose but missing from the examples.',
     'Include boundary cases where they follow from the rules: empty input, exclusion-only input, overlaps, adjacent ranges, step larger than the range, negative bounds, and invalid values.',
     variant === 'boundary'
       ? 'This pass focuses on interactions between rules and minimal boundary cases. Add property-style checks where the rules imply order independence, idempotence, or composition.'
       : 'This pass focuses on one test per explicit requirement.',
     'Do not invent behavior that the task does not state. Do not test implementation details.',
-    'Use node:assert/strict and require the changed module with a relative path from the workspace root.',
     'Prefer several small tests with descriptive names so one failure identifies one rule.',
     'When a rule names an error property or exact value (for example `code`), assert it explicitly.',
-    'Return JSON only: {"file":"relative-test-path.js","code":"...test source..."} or {"skip":true,"reason":"..."}',
+    'Return JSON only: {"file":"relative-test-path.py|.js","code":"...test source..."} or {"skip":true,"reason":"..."}',
     '',
-    `RULES (cover every one):\n${extractRules(task).map((rule, index) => `${index + 1}. ${rule}`).join('\n')}`,
+    rules,
     '',
     `TASK:\n${String(task || '').slice(0, 8000)}`,
     '',
     snippets,
+  ];
+  if (acceptance.language(files) === 'python') {
+    return [
+      'Write adversarial Python contract tests for the explicit rules in the task.',
+      'Use plain assert statements; do not use pytest, unittest, or external packages.',
+      'Import the changed module with a normal Python import from the workspace root. The script runs with `python3` from the root.',
+      ...common,
+    ].join('\n');
+  }
+  return [
+    'Write adversarial Node.js contract tests for the explicit rules in the task.',
+    'Use node:assert/strict and require the changed module with a relative path from the workspace root.',
+    ...common,
   ].join('\n');
 }
 
@@ -59,7 +71,7 @@ async function generate(task, files, ctx = {}, variant = 'requirements') {
   if (!provider.hasAnyProvider()) return null;
   try {
     const raw = await provider.call(buildPrompt(task, files, variant), {
-      systemPrompt: 'You write precise Node.js contract tests from explicit requirements. Reply with valid JSON only.',
+      systemPrompt: `You write precise ${acceptance.language(files) === 'python' ? 'Python' : 'Node.js'} contract tests from explicit requirements. Reply with valid JSON only.`,
       role: 'checker',
       model: modelRouter.reviewModel(ctx),
       maxTokens: 1600,
@@ -80,7 +92,7 @@ function cacheKey(state = {}) {
 }
 
 function isInfrastructureFailure(output = '') {
-  return /Cannot find module|ERR_MODULE_NOT_FOUND|SyntaxError|Unexpected token|ReferenceError: require is not defined/i.test(String(output));
+  return /Cannot find module|ERR_MODULE_NOT_FOUND|ModuleNotFoundError|ImportError|SyntaxError|IndentationError|Unexpected token|ReferenceError: require is not defined/i.test(String(output));
 }
 
 function summarizeFailure(output = '') {
@@ -88,7 +100,7 @@ function summarizeFailure(output = '') {
   const picked = [];
   for (let index = 0; index < lines.length && picked.length < 18; index += 1) {
     const line = lines[index].trimEnd();
-    if (/^(?:✖|not ok|AssertionError|TypeError|RangeError|ReferenceError|SyntaxError|Error:)/.test(line.trim())) {
+    if (/^(?:✖|not ok|Traceback|AssertionError|TypeError|RangeError|ReferenceError|SyntaxError|Error:)/.test(line.trim())) {
       picked.push(line);
       for (let next = index + 1; next < Math.min(lines.length, index + 5); next += 1) {
         if (/^\s*$/.test(lines[next])) break;
@@ -110,7 +122,8 @@ async function run(state = {}, ctx = {}) {
   const key = cacheKey(state);
   if (state.contractResult && state.contractResult.key === key) return state.contractResult.value;
   const root = path.resolve(ctx.workspace || process.cwd());
-  const target = path.join(root, '.exelyn-contract.test.js');
+  const python = acceptance.language(files) === 'python';
+  const target = path.join(root, python ? '.exelyn-contract.test.py' : '.exelyn-contract.test.js');
   const passes = Math.max(1, Math.min(3, Number(process.env.EXELYN_CONTRACT_PASSES) || 2));
   let executed = 0;
   let skippedCount = 0;
@@ -118,19 +131,31 @@ async function run(state = {}, ctx = {}) {
     for (let pass = 0; pass < passes; pass += 1) {
       const generated = await generate(task, files, ctx, pass === 0 ? 'requirements' : 'boundary');
       if (!generated || generated.skip) continue;
-      const code = String(generated.code).replace(/require\((['"])\.\.\/([^'"]+)\1\)/g, "require('./$2')");
+      const code = python
+        ? String(generated.code)
+        : String(generated.code).replace(/require\((['"])\.\.\/([^'"]+)\1\)/g, "require('./$2')");
       fs.writeFileSync(target, `${code}\n`, 'utf8');
-      const syntax = spawnSync(process.execPath, ['--check', target], { cwd: root, encoding: 'utf8', timeout: 10000 });
+      const syntax = python
+        ? spawnSync(process.env.EXELYN_PYTHON || 'python3', ['-m', 'py_compile', target], { cwd: root, encoding: 'utf8', timeout: 10000 })
+        : spawnSync(process.execPath, ['--check', target], { cwd: root, encoding: 'utf8', timeout: 10000 });
       if (syntax.status !== 0) continue;
       const childEnv = { ...process.env };
       delete childEnv.NODE_TEST_CONTEXT;
-      const result = spawnSync(process.execPath, ['--test', target], {
-        cwd: root,
-        encoding: 'utf8',
-        timeout: Math.max(5000, Number(process.env.EXELYN_CONTRACT_TIMEOUT_MS) || 30000),
-        maxBuffer: 4 * 1024 * 1024,
-        env: childEnv,
-      });
+      const result = python
+        ? spawnSync(process.env.EXELYN_PYTHON || 'python3', [target], {
+          cwd: root,
+          encoding: 'utf8',
+          timeout: Math.max(5000, Number(process.env.EXELYN_CONTRACT_TIMEOUT_MS) || 30000),
+          maxBuffer: 4 * 1024 * 1024,
+          env: childEnv,
+        })
+        : spawnSync(process.execPath, ['--test', target], {
+          cwd: root,
+          encoding: 'utf8',
+          timeout: Math.max(5000, Number(process.env.EXELYN_CONTRACT_TIMEOUT_MS) || 30000),
+          maxBuffer: 4 * 1024 * 1024,
+          env: childEnv,
+        });
       executed += 1;
       const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
       const infrastructure = isInfrastructureFailure(output);
@@ -139,7 +164,7 @@ async function run(state = {}, ctx = {}) {
         ok: result.status === 0 || infrastructure,
         skipped: infrastructure,
         file: path.relative(root, target).replace(/\\/g, '/'),
-        command: `node --test ${path.relative(root, target).replace(/\\/g, '/')}`,
+        command: `${python ? (process.env.EXELYN_PYTHON || 'python3') : 'node'} ${python ? '' : '--test '}${path.relative(root, target).replace(/\\/g, '/')}`,
         output: output.slice(-10000),
         summary: summarizeFailure(output),
         passes: executed,
