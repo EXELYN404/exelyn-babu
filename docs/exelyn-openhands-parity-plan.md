@@ -38,7 +38,7 @@ Target numerik awal:
 - ≥ 95% tool call valid pada kumpulan argumen adversarial.
 - Konteks native turun ≥ 35% pada tugas panjang tanpa kehilangan bukti verifikasi.
 - 10/10 skenario TUI user-level lulus.
-- Regression suite tetap ≥ 813 pass, 0 fail.
+- Regression suite tetap ≥ 815 pass, 0 fail.
 - Waktu penyelesaian tugas benchmark lokal tidak lebih lambat dari baseline Exelyn saat ini.
 
 ## 3. Workstream dan Urutan Eksekusi
@@ -105,10 +105,10 @@ Tujuan: model memakai tool yang tepat dan tidak macet karena argumen salah.
 
 Tujuan: Exelyn memakai pengetahuan proyek dan skill yang relevan.
 
-- [ ] Memory terisolasi per workspace; history kosong tidak memutar memori global.
-- [ ] Skill routing BM25 + path trigger + tool requirement + feedback hasil.
-- [ ] Preload maksimal 1–3 skill, bukan seluruh katalog.
-- [ ] Skill outcome tracking: skill yang gagal tidak dipilih lagi tanpa alasan.
+- [x] Memory terisolasi per workspace; history kosong tidak memutar memori global.
+- [x] Skill routing BM25 + path trigger + tool requirement + feedback hasil.
+- [x] Preload maksimal 1–3 skill, bukan seluruh katalog.
+- [x] Skill outcome tracking: skill yang gagal tidak dipilih lagi tanpa alasan.
 
 ### P5 — Verification and Autonomy
 
@@ -134,6 +134,8 @@ Setiap fitur harus diuji sebagai user:
 8. [x] Uji recovery setelah test gagal.
 9. Uji replay/fork.
 10. Uji trust kernel dan policy.
+
+- [x] Isolasi memori: sesi A dan B di workspace berbeda tidak saling mewarisi konteks.
 
 Setiap skenario menyimpan:
 - prompt user,
@@ -176,7 +178,7 @@ Yang tetap bisa dikejar tanpa layanan berbayar:
 
 - Semua workstream P1–P5 punya test unit/integration.
 - Semua skenario P6 lulus di TUI nyata.
-- Regression suite 813/813 pass, 0 fail.
+- Regression suite 815/815 pass, 0 fail.
 - Benchmark lokal menunjukkan peningkatan atau setidaknya tidak regresi.
 - Comparison report memisahkan parity, superiority, dan paid gap.
 - Tidak ada secret yang masuk commit atau log publik.

@@ -19,6 +19,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 | Fresh read after edit | cached observation diganti | baca ulang setelah write | Baru ditambahkan |
 | File search by name | glob/name search | `search_files` mendukung glob | Baru ditambahkan |
 | Loop convergence | stuck detector + finish | evidence-complete + auto-final | Baru ditambahkan |
+| Memory isolation | conversation/session scoped | short-term + task memory scoped per workspace | Baru ditambahkan |
 | Context condensation | LLM summarizing condenser | `agent/condenser.js` | Setara, sudah diperkuat |
 | Stuck detection | 5 pola | monologue, repeated, alternating, failure, context | Setara |
 | Delegation | child conversation | `delegate_task`, `delegate_parallel` | Setara untuk lokal |
@@ -58,7 +59,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 
 ## Bukti Pengujian Saat Ini
 
-- `npm test`: 813/813 lulus, 0 gagal.
+- `npm test`: 815/815 lulus, 0 gagal.
 - `npm run benchmark:intelligence`: 5/5 kasus lulus.
 - TUI user-level:
   - Perbaikan bug `math.js` + `node test.js`: lulus, output `TESTS PASS`.
@@ -67,6 +68,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 - Context integrity: 102 pesan menjadi 9 pesan, 11.697 karakter, tanpa orphan tool result.
 - Forced context 1.600 karakter: tugas yang sama selesai 46 detik setelah auto-final dan verifikasi file nyata.
 - Filename glob: `search_files` menemukan `catatan-*.txt` tanpa mengulang `list_files` yang diblokir.
+- Isolasi memori TUI: sesi A menulis `ALPHA` di workspace A; sesi B di workspace B menjawab workspace kosong tanpa menyebut `ALPHA`.
 
 ## Arah Superioritas
 
