@@ -234,10 +234,29 @@ function assertCreationTarget(file, ctx = {}) {
   }
 }
 
+const DESIGN_UI_EXTENSIONS = new Set(['.html', '.htm', '.css', '.scss', '.sass', '.less', '.jsx', '.tsx', '.vue', '.svelte', '.astro']);
+const DESIGN_SKILLS = new Set(['hallmark']);
+
+function hasDesignSkill(state) {
+  const loaded = state && state.loadedSkills;
+  if (!loaded) return false;
+  if (typeof loaded.has === 'function') return [...DESIGN_SKILLS].some((slug) => loaded.has(slug));
+  return Array.from(loaded).some((slug) => DESIGN_SKILLS.has(String(slug)));
+}
+
+function assertDesignSkill(file, ctx = {}, action = 'write') {
+  if (!ctx.state || ctx.webGate === false || ctx.designSkillGate === false) return;
+  if (!DESIGN_UI_EXTENSIONS.has(path.extname(String(file || '')).toLowerCase())) return;
+  const webBuild = Boolean(ctx.taskFrame?.webBuild) || require('./web_quality').isWebBuildTask(ctx.input || ctx.taskFrame?.goal || '');
+  if (!webBuild || hasDesignSkill(ctx.state)) return;
+  throw new Error(`DESIGN SKILL GATE: ${action} ${rel(file, ctx)} is a UI file, but the required design skill has not been loaded. Call skill_view("hallmark") first, follow its floor and run its sloplint, then retry. Do not write UI from general knowledge.`);
+}
+
 async function writeFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
   assertCreationTarget(file, ctx);
+  assertDesignSkill(file, ctx, 'write');
   const parentSegments = path.relative(workspace(ctx), path.dirname(file)).split(path.sep).filter(Boolean);
   const fileLikeParent = parentSegments.find((segment) => /\.(?:test\.)?(?:js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|php)$/i.test(segment));
   if (fileLikeParent && path.basename(file) !== fileLikeParent) {
@@ -271,6 +290,7 @@ async function insertFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
   assertCreationTarget(file, ctx);
+  assertDesignSkill(file, ctx, 'insert into');
   if (!fs.existsSync(file)) throw new Error(`File does not exist: ${args.path}. Use write_file to create a new file.`);
   const before = fs.readFileSync(file, 'utf8');
   const lines = before.split('\n');
@@ -300,6 +320,7 @@ async function multiEdit(args, ctx) {
     const file = safePath(edit.path || edit.file, ctx);
     assertSkillWritable(file);
     assertCreationTarget(file, ctx);
+    assertDesignSkill(file, ctx, 'edit');
     if (!fs.existsSync(file)) throw new Error(`Edit ${index + 1}: file does not exist: ${edit.path || edit.file}.`);
     const oldText = String(edit.old == null ? edit.old_string : edit.old);
     const newText = String(edit.new == null ? edit.new_string : edit.new);
@@ -344,6 +365,7 @@ async function editFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
   assertCreationTarget(file, ctx);
+  assertDesignSkill(file, ctx, 'edit');
   if (!fs.existsSync(file)) throw new Error(`File does not exist: ${args.path}. Use write_file to create a new file.`);
   if (fs.statSync(file).size === 0) throw new Error(`Empty file: ${args.path}. Use write_file to fill this file; edit_file needs existing text.`);
   const oldText = String(args.old == null ? args.old_string : args.old);
@@ -1566,6 +1588,7 @@ async function appendFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
   assertCreationTarget(file, ctx);
+  assertDesignSkill(file, ctx, 'append to');
   const content = String(args.content == null ? '' : args.content);
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const review = await reviewMutation(file, before, before + content, `append ${rel(file, ctx)}`, ctx);
@@ -1580,6 +1603,7 @@ async function prependFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
   assertCreationTarget(file, ctx);
+  assertDesignSkill(file, ctx, 'prepend to');
   const content = String(args.content == null ? '' : args.content);
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const review = await reviewMutation(file, before, content + before, `prepend ${rel(file, ctx)}`, ctx);
@@ -1779,6 +1803,7 @@ async function applyPatch(args, ctx) {
   for (const file of files) {
     assertSkillWritable(file);
     assertCreationTarget(file, ctx);
+    assertDesignSkill(file, ctx, 'patch');
   }
   const cwd = workspace(ctx);
   const timeout = commandTimeoutMs('git apply', args.timeout);

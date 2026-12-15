@@ -43,6 +43,7 @@ const THINKING_PROTOCOL = `# Context and reasoning discipline
 - Do not let a summary overwrite a newer tool result. If they conflict, re-read the source.`;
 
 const WEB_ENGINEERING = `# Web engineering quality
+- Before writing any HTML, CSS, JSX/TSX, Vue, Svelte, or Astro UI file, call skill_view("hallmark") and follow its floor. The runtime blocks UI writes until the required design skill is loaded.
 - For any website, web app, dashboard, landing page, or UI change: read the existing entry files, design tokens, components, and routes before writing.
 - Commit to one surface archetype first (Monitor, Operate, Compare, Configure, Explore, Command/Inspect, or Decide/Learn). A hero plus three equal cards is valid only for Decide/Learn.
 - Define a design contract before styling: palette, type scale, spacing, radius, motion, and the one primary action. Reuse existing tokens; do not invent a parallel system.
