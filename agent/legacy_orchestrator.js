@@ -21,7 +21,7 @@ async function run(input, ctx = {}) {
   stop.init();
   memory.updateUserProfile(input);
   const memData = memory.loadMemory();
-  const relevant = memory.retrieveRelevant(input);
+  const relevant = memory.retrieveRelevant(input, 5, ctx.workspace);
   const profile = memData.profile;
   const skill = memory.findSkill(input);
 
@@ -30,8 +30,7 @@ async function run(input, ctx = {}) {
   log(`[classifier] ${classifierResult}`);
 
   // ── STEP 2: Decider ────────────────────────────────────
-  const recentHistory = memData.short
-    .slice(-3)
+  const recentHistory = memory.shortTermFor(ctx.workspace, 3)
     .map((m) => `user: ${m.input}\nexelyn: ${m.output?.slice(0, 100)}`)
     .join('\n');
 
@@ -83,7 +82,7 @@ async function run(input, ctx = {}) {
     } catch {
       result = { ok: true, output: 'ada that can gue bantu? 😄' };
     }
-    memory.saveShortTerm(input, result.output);
+    memory.saveShortTerm(input, result.output, ctx.workspace);
     return { success: true, output: result.output, steps: [], error: null };
   }
 
@@ -102,7 +101,7 @@ async function run(input, ctx = {}) {
       tone: profile.tone,
       memoryRelevant: relevant,
     });
-    memory.saveShortTerm(input, result.output);
+    memory.saveShortTerm(input, result.output, ctx.workspace);
     return { success: true, output: result.output, steps: [], error: null };
   }
 
@@ -192,7 +191,7 @@ async function run(input, ctx = {}) {
   task.status = 'done';
   state.save(task);
 
-  memory.saveShortTerm(input, finalOutput);
+  memory.saveShortTerm(input, finalOutput, ctx.workspace);
   memory.saveSkill(task, { steps: stepLog, output: finalOutput });
   memory.saveLongTerm({
     type: finalIntent,

@@ -92,19 +92,18 @@ async function run(input, ctx = {}) {
   memory.updateUserProfile(input);
 
   const mem = memory.loadMemory();
-  const relevant = memory.retrieveRelevant(input);
+  const requestedProject = ctx.project || (process.env.EXELYN_PROJECT ? projects.get(process.env.EXELYN_PROJECT) : null);
+  const workspace = ctx.workspace ? path.resolve(ctx.workspace) : projects.primary(requestedProject || projects.active());
+  const relevant = memory.retrieveRelevant(input, 5, workspace);
   const history = Array.isArray(ctx.history)
     ? ctx.history
-    : mem.short
-        .slice(-8)
+    : memory.shortTermFor(workspace, 8)
         .flatMap((item) => [
           { role: 'user', content: item.input || '' },
           { role: 'assistant', content: item.output || '' },
         ]);
 
   try {
-    const requestedProject = ctx.project || (process.env.EXELYN_PROJECT ? projects.get(process.env.EXELYN_PROJECT) : null);
-    const workspace = ctx.workspace ? path.resolve(ctx.workspace) : projects.primary(requestedProject || projects.active());
     const project = requestedProject || (ctx.workspace
       ? { id: 'session', name: 'Session', folders: [{ name: 'root', path: workspace }] }
       : projects.active());
