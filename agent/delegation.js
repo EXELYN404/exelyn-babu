@@ -78,6 +78,8 @@ async function runJob(jobId, ctx = {}) {
       history,
       forceIntent: 'agent',
       isSubagent: true,
+      autoApprove: ctx.autoApprove !== false,
+      approvalMode: ctx.approvalMode || 'auto',
       maxSteps: Math.max(1, Math.min(24, Number(job.maxSteps) || Number(ctx.maxSteps) || 12)),
       model: job.model || ctx.model,
       resume: job.checkpoint || null,

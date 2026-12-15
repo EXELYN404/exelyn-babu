@@ -111,12 +111,24 @@ function release(taskId, owner, status = 'open') {
   return update(taskId, { status, owner: null, lease: null }, 'released');
 }
 
+function matchesContains(criterion, text) {
+  const value = String(criterion || '').trim();
+  if (!value) return false;
+  if (text.toLowerCase().includes(value.toLowerCase())) return true;
+  const functionCheck = value.match(/^(?:fungsi|function)\s+([A-Za-z_$][\w$]*)\s+(?:ada|exists?)$/i);
+  if (functionCheck) {
+    const name = functionCheck[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`\\b(?:function\\s+${name}\\b|(?:const|let|var)\\s+${name}\\s*=|\\b${name}\\s*\\()`).test(text);
+  }
+  return false;
+}
+
 function checkAcceptance(contract, output, evidence = []) {
   const criteria = contract?.acceptance || [];
   const text = `${output || ''}\n${(evidence || []).join('\n')}`;
   return criteria.map((criterion, index) => {
     if (typeof criterion === 'string') {
-      return { index, type: 'contains', value: criterion, ok: text.toLowerCase().includes(criterion.toLowerCase()) };
+      return { index, type: 'contains', value: criterion, ok: matchesContains(criterion, text) };
     }
     if (criterion && typeof criterion === 'object') {
       const type = String(criterion.type || (criterion.regex ? 'regex' : criterion.file ? 'file' : 'contains'));
@@ -129,7 +141,7 @@ function checkAcceptance(contract, output, evidence = []) {
       if (type === 'file') {
         return { index, type, value, ok: (evidence || []).some((item) => String(item).includes(value)) };
       }
-      return { index, type: 'contains', value, ok: text.toLowerCase().includes(value.toLowerCase()) };
+      return { index, type: 'contains', value, ok: matchesContains(value, text) };
     }
     return { index, type: 'unknown', ok: false };
   });

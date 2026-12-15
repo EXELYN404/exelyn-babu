@@ -180,6 +180,19 @@ merged ${branch}`.trim() }, 'merged');
   return { ok: true, branch, card: get(cardId) };
 }
 
+function commitWorkspace(cwd, message) {
+  try {
+    const status = execFileSync('git', ['-C', cwd, 'status', '--porcelain'], { encoding: 'utf8' }).trim();
+    if (!status) return { ok: true, committed: false };
+    execFileSync('git', ['-C', cwd, 'add', '-A'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    execFileSync('git', ['-C', cwd, 'commit', '-m', message], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const hash = execFileSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    return { ok: true, committed: true, hash };
+  } catch (err) {
+    return { ok: false, error: String(err.stderr || err.message).trim().slice(0, 1000) };
+  }
+}
+
 function prepareWorkspace(card) {
   if (card.workspace) return { workspace: card.workspace };
   const base = card.baseWorkspace || ROOT;
@@ -205,16 +218,22 @@ async function runCard(cardId, ctx = {}) {
   update(cardId, { jobId: job.id, ...(prepared.worktree || card.workspace ? { workspace: prepared.workspace } : {}) }, 'job-created');
   const result = await delegation.runJob(job.id, {
     ...ctx,
+    autoApprove: ctx.autoApprove !== false,
+    approvalMode: ctx.approvalMode || 'auto',
     workspace: prepared.workspace,
     onEvent: (event) => {
       if (typeof ctx.onEvent === 'function') ctx.onEvent({ ...event, cardId });
     },
   });
   if (result.ok) {
+    const commit = prepared.worktree || card.workspace
+      ? commitWorkspace(prepared.workspace, `Kanban: ${card.title}`)
+      : { ok: true, committed: false };
     update(cardId, {
       column: 'review',
       lease: null,
       artifacts: result.job?.artifacts || result.result?.savedFiles || [],
+      reviewNotes: commit.committed ? `commit ${commit.hash}` : commit.error ? `commit failed: ${commit.error}` : '',
     }, 'review');
   } else {
     const current = get(cardId);

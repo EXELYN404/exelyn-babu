@@ -11,6 +11,7 @@ process.env.EXELYN_MEMORY_DIR = memoryDir;
 
 const modernLoop = require('../agent/modern_loop');
 const orchestrator = require('../orchestrator');
+const memory = require('../utils/memory_engine');
 const originalRun = modernLoop.run;
 
 test.after(() => {
@@ -52,6 +53,23 @@ test('orchestrator retries a blocked result automatically', async () => {
   assert.equal(result.blocked, false);
   assert.match(result.output, /lolos verifikasi/);
   assert.match(calls[1].history.at(-1).content, /STATUS TURN SEBELUMNYA/);
+});
+
+test('a new session does not replay short-term memory from another workspace', async () => {
+  memory.saveShortTerm('tambahkan fungsi bagi di src/math.js', 'Fungsi bagi selesai.');
+  let captured = null;
+  modernLoop.run = async (input, ctx) => {
+    captured = ctx;
+    return { success: true, blocked: false, output: 'ok', steps: [] };
+  };
+  await orchestrator.run('tambahkan fungsi kali di src/math.js', {
+    history: [],
+    workspace: process.cwd(),
+    autoContinueRounds: 0,
+    autoSkills: false,
+    ambient: false,
+  });
+  assert.deepEqual(captured.history, []);
 });
 
 test('orchestrator keeps recovering through several rounds before reporting a blocker', async () => {

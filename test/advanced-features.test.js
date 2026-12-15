@@ -57,6 +57,11 @@ test('replay inspects, jumps to a step, forks, and time-travels files', () => {
   assert.equal(fork.job.parentId, job.id);
   assert.equal(fork.job.checkpoint.step, 1);
 
+  const traceFork = replay.fork('trace-1', { step: 1 });
+  assert.equal(traceFork.ok, true);
+  assert.equal(traceFork.job.parentId, 'trace-1');
+  assert.equal(traceFork.job.prompt, 'build');
+
   const file = path.join(tmp, 'file.txt');
   fs.writeFileSync(file, 'old', 'utf8');
   checkpoints.create(file, 'edit', { turnId: 'turn-replay' });
@@ -170,6 +175,17 @@ test('blackboard enforces contracts, evidence, and review', () => {
   const approved = blackboard.review(id, 'approve');
   assert.equal(approved.ok, true);
   assert.equal(approved.task.status, 'done');
+});
+
+test('blackboard accepts function-presence criteria from code output', () => {
+  const checks = blackboard.checkAcceptance(
+    { acceptance: ['fungsi bagi ada', 'fungsi kali ada'] },
+    'export function bagi(a, b) { return a / b; }'
+  );
+  assert.equal(checks[0].ok, true);
+  assert.equal(checks[1].ok, false);
+  const viaCall = blackboard.checkAcceptance({ acceptance: ['fungsi bagi ada'] }, 'bagi(10, 2) === 5');
+  assert.equal(viaCall[0].ok, true);
 });
 
 test('self-benchmark stores runs, compares, and gates on pass rate', async () => {

@@ -93,7 +93,7 @@ async function run(input, ctx = {}) {
 
   const mem = memory.loadMemory();
   const relevant = memory.retrieveRelevant(input);
-  const history = Array.isArray(ctx.history) && ctx.history.length
+  const history = Array.isArray(ctx.history)
     ? ctx.history
     : mem.short
         .slice(-8)
@@ -166,7 +166,7 @@ async function run(input, ctx = {}) {
       workingMemory: working,
       ambientContext,
       ambientStatus,
-      autoSkills: ctx.autoSkills !== false,
+      autoSkills: ctx.autoSkills === true || process.env.EXELYN_AUTO_SKILLS === '1',
       dynamicPlan,
       costRoute,
     }, 'turn utama'));
@@ -244,7 +244,7 @@ async function run(input, ctx = {}) {
         createdFiles: result.createdFiles || ctx.createdFiles,
         creationMode: result.creationMode ?? ctx.creationMode,
         creationTarget: result.creationTarget || ctx.creationTarget,
-        autoSkills: ctx.autoSkills !== false,
+        autoSkills: ctx.autoSkills === true || process.env.EXELYN_AUTO_SKILLS === '1',
         costRoute,
       }, `recovery ${round}`));
     }

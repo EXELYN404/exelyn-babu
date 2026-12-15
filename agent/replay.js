@@ -135,29 +135,36 @@ function at(id, step, options = {}) {
 
 function fork(id, options = {}) {
   const job = jobs.get(id);
-  if (!job) return { ok: false, error: `job ${id} not found.` };
+  const data = job ? null : inspect(id);
+  if (!job && !data.ok) return { ok: false, error: data.error };
   const step = asStep(options.step);
-  const checkpointStep = Number(job.checkpoint?.step) || 0;
-  const checkpoint = job.checkpoint && (step == null || checkpointStep <= step) ? { ...job.checkpoint } : null;
-  const warning = job.checkpoint && !checkpoint
-    ? `checkpoint ${job.id} berada in step ${checkpointStep}; fork step ${step} more start, jadi job new start from prompt without checkpoint.`
-    : '';
+  const checkpointStep = Number(job?.checkpoint?.step) || 0;
+  const checkpoint = job?.checkpoint && (step == null || checkpointStep <= step) ? { ...job.checkpoint } : null;
+  const start = data?.events.find((event) => event.event?.type === 'start');
+  const workspaceState = data?.events.find((event) => event.event?.type === 'workspace_state');
+  const prompt = String(options.prompt || job?.prompt || start?.event?.input || '').trim();
+  if (!prompt) return { ok: false, error: `Replay ${id} has no prompt to fork.` };
+  const warning = job
+    ? (job.checkpoint && !checkpoint
+      ? `checkpoint ${job.id} berada in step ${checkpointStep}; fork step ${step} more start, jadi job new start from prompt without checkpoint.`
+      : '')
+    : 'Trace fork starts from the recorded input; no checkpoint was available.';
   const next = jobs.create({
-    type: options.type || job.type || 'delegate',
-    title: options.title || `fork ${job.title || job.id}`.slice(0, 240),
-    prompt: String(options.prompt || job.prompt || ''),
-    priority: job.priority,
-    parentId: job.id,
+    type: options.type || job?.type || 'delegate',
+    title: options.title || `fork ${job?.title || id}`.slice(0, 240),
+    prompt,
+    priority: job?.priority,
+    parentId: job?.id || id,
     deps: [],
-    workspace: options.workspace || job.workspace,
-    model: options.model || job.model,
-    maxAttempts: options.maxAttempts || job.maxAttempts,
-    tags: [...(job.tags || []), 'fork'],
+    workspace: options.workspace || job?.workspace || workspaceState?.event?.root,
+    model: options.model || job?.model,
+    maxAttempts: options.maxAttempts || job?.maxAttempts,
+    tags: [...(job?.tags || []), 'fork'],
     checkpoint,
-    meta: { ...(job.meta || {}), forkedFrom: job.id, forkStep: step, forkedAt: new Date().toISOString() },
+    meta: { ...(job?.meta || {}), forkedFrom: job?.id || id, forkStep: step, forkedAt: new Date().toISOString() },
   });
-  jobs.logEvent(next.id, { type: 'forked', from: job.id, step });
-  return { ok: true, job: next, from: job.id, step, warning: warning || undefined };
+  jobs.logEvent(next.id, { type: 'forked', from: job?.id || id, step });
+  return { ok: true, job: next, from: job?.id || id, step, warning: warning || undefined };
 }
 
 function undo(id) {

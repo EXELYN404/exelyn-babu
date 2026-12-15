@@ -1,5 +1,6 @@
 'use strict';
 
+const path = require('path');
 const store = require('./store');
 const reports = require('./reports');
 const policy = require('./policy');
@@ -17,6 +18,7 @@ const timers = new Map();
 let started = false;
 let startedAt = null;
 let lastFeature = '';
+let defaultWorkspace = null;
 
 function config() {
   return store.getConfig();
@@ -137,7 +139,8 @@ async function runFeature(name, options = {}) {
   }
 }
 
-function start() {
+function start(options = {}) {
+  if (options.workspace) defaultWorkspace = path.resolve(options.workspace);
   if (started) return { ok: true, already: true, startedAt };
   if (!enabled()) return { ok: false, reason: 'autonomy dimatikan (EXELYN_AUTONOMY=0)' };
   const cfg = config();
@@ -154,7 +157,7 @@ function start() {
     if (!section || section.enabled === false) continue;
     const interval = Math.max(30000, Number(section.intervalMs) || 300000);
     const timer = setInterval(() => {
-      runFeature(name, { trigger: 'scheduler' }).catch(() => {});
+      runFeature(name, { trigger: 'scheduler', cwd: defaultWorkspace || undefined }).catch(() => {});
     }, interval);
     timer.unref?.();
     timers.set(name, timer);
@@ -217,7 +220,7 @@ function formatStatus(statusValue) {
   return lines.join('\n');
 }
 
-async function command(args = '') {
+async function command(args = '', options = {}) {
   const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
   const action = (parts.shift() || 'status').toLowerCase();
   if (action === 'status') {
@@ -237,7 +240,13 @@ async function command(args = '') {
   if (action === 'run') {
     const feature = parts[0];
     if (!feature) return { ok: false, title: 'Autonomy', body: 'Use: /autonomy run watchdog|supervisor|janitor|routines|incidents' };
-    const report = await runFeature(feature, { trigger: 'tui', publishBlocked: true, ignorePolicy: false });
+    const report = await runFeature(feature, {
+      ...options,
+      cwd: options.cwd || options.workspace,
+      trigger: 'tui',
+      publishBlocked: true,
+      ignorePolicy: false,
+    });
     return { ok: report.status !== 'failed', title: `Autonomy · ${feature}`, body: reports.render(report), value: report };
   }
   if (action === 'jobs') {

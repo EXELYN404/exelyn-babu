@@ -247,6 +247,55 @@ test('delegation and Kanban workers complete durable work', async () => {
 });
 
 
+test('delegated workers auto-approve tools because they have no approval UI', async () => {
+  const loop = require('../agent/modern_loop');
+  const originalRun = loop.run;
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-worker-approval-'));
+  let captured = null;
+  loop.run = async (prompt, ctx) => {
+    captured = ctx;
+    return { success: true, output: 'ok', savedFiles: [] };
+  };
+  try {
+    const queued = delegation.enqueue('tulis file', { workspace, maxSteps: 1 });
+    const result = await delegation.runJob(queued.job.id, { workspace, maxSteps: 1 });
+    assert.equal(result.ok, true);
+    assert.equal(captured.autoApprove, true);
+    assert.equal(captured.approvalMode, 'auto');
+  } finally {
+    loop.run = originalRun;
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('Kanban commits worktree changes before review so merge keeps the work', async () => {
+  const { execFileSync } = require('child_process');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-kanban-git-'));
+  execFileSync('git', ['init', '-q'], { cwd: base });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: base });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: base });
+  fs.writeFileSync(path.join(base, 'app.js'), 'export const value = 1;\n');
+  execFileSync('git', ['add', '.'], { cwd: base });
+  execFileSync('git', ['commit', '-qm', 'init'], { cwd: base });
+  const originalRun = loop.run;
+  loop.run = async (prompt, ctx) => {
+    fs.writeFileSync(path.join(ctx.workspace, 'app.js'), 'export const value = 2;\n');
+    return { success: true, output: 'ok', savedFiles: ['app.js'] };
+  };
+  try {
+    const card = kanban.create({ title: 'Ubah nilai', prompt: 'ubah nilai', baseWorkspace: base });
+    const result = await kanban.runCard(card.card.id, { isolate: true, maxSteps: 1 });
+    assert.equal(result.ok, true);
+    assert.match(kanban.get(card.card.id).reviewNotes, /^commit [0-9a-f]+$/);
+    const merged = kanban.merge(card.card.id, { cwd: base });
+    assert.equal(merged.ok, true);
+    assert.match(fs.readFileSync(path.join(base, 'app.js'), 'utf8'), /value = 2/);
+  } finally {
+    loop.run = originalRun;
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test('a queued job resumes from its checkpoint messages', async () => {
   const originalChat = provider.chat;
   const originalCall = provider.call;
