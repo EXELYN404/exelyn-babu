@@ -29,6 +29,9 @@ Exelyn treats autonomy as an evidence problem: every expensive action has a dry-
 
 Community: [Telegram](https://t.me/exelynagentcommunity)
 
+### Autonomy kernel
+The kernel starts automatically with the TUI, plain CLI, daemon, and remote server. It turns failed turns, failed verification commands, service outages, and idle maintenance opportunities into durable missions with retries, verification, checkpoints, and a learning record. Missions are deduplicated, bounded by a deadline, and guarded by an autonomy level before any write. A failed command is repaired and re-verified; a repeated failure becomes a recovery skill instead of an endless retry loop.
+
 ### Hyper-Autonomy Engine
 Always-on local routing classifies each turn and selects fast, shadow, swarm, or discovery. Router learning records per-mode outcomes and recommends a safer mode without downgrading high-risk work. Heavy promotion stays fail-closed and budget-gated.
 
@@ -75,6 +78,7 @@ All advanced operations default to read-only or dry-run. Code changes, rollbacks
 
 | Command | Capability |
 | --- | --- |
+| `/autonomy kernel` | Live autonomy kernel status: missions, triggers, guard, learning, and timers |
 | `/hyper` | Route, learning, delivery plan, memory, docs audit, and advanced ops overview |
 | `/hyper learning` | Per-mode success and latency learning |
 | `/hyper delivery <command>` | Dry-run CI repair and delivery plan |
