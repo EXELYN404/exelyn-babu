@@ -1,6 +1,7 @@
 'use strict';
 
 const { spawn, spawnSync } = require('child_process');
+const fs = require('fs');
 
 let dockerCache = null;
 let dockerProbe = null;
@@ -67,7 +68,12 @@ function quote(value) {
 }
 
 async function run(command, options = {}) {
-  const cwd = options.cwd || process.cwd();
+  let cwd = options.cwd || process.cwd();
+  try {
+    if (!fs.existsSync(cwd)) cwd = process.cwd();
+  } catch {
+    cwd = process.cwd();
+  }
   const timeout = Math.max(1000, Number(options.timeout) || 60000);
   const selected = options.fullAccess ? 'process' : (options.backend || await backendAsync());
   const detached = process.platform !== 'win32';

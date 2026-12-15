@@ -23,6 +23,19 @@ test('sandbox falls back to a process backend automatically', async () => {
   }
 });
 
+test('sandbox falls back when the project workspace was removed', async () => {
+  const previous = process.env.EXELYN_SANDBOX;
+  process.env.EXELYN_SANDBOX = 'process';
+  try {
+    const result = await sandbox.run('pwd', { cwd: path.join(os.tmpdir(), 'exelyn-missing-workspace-does-not-exist'), timeout: 5000 });
+    assert.equal(result.code, 0);
+    assert.equal(result.stdout.trim(), process.cwd());
+  } finally {
+    if (previous == null) delete process.env.EXELYN_SANDBOX;
+    else process.env.EXELYN_SANDBOX = previous;
+  }
+});
+
 test('sandbox resolves its backend without blocking the event loop', async () => {
   const previous = process.env.EXELYN_SANDBOX;
   process.env.EXELYN_SANDBOX = 'process';
