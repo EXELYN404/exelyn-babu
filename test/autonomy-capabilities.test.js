@@ -16,6 +16,7 @@ const maintenance = require('../agent/autonomy/maintenance_scout');
 const committee = require('../agent/autonomy/committee');
 const learning = require('../agent/autonomy/learning_loop');
 const selfHealing = require('../agent/autonomy/self_healing');
+const supervisor = require('../agent/autonomy/supervisor');
 
 test.after(() => {
   fs.rmSync(dir, { recursive: true, force: true });
@@ -85,6 +86,15 @@ test('learning loop records success and failure lessons', () => {
   assert.equal(ok.outcome, 'success');
   assert.equal(bad.outcome, 'failure');
   assert.ok(learning.read().length >= 2);
+});
+
+test('supervisor treats a live stale pid as down when its port is closed', async () => {
+  const pidFile = path.join(dir, 'stale.pid');
+  fs.writeFileSync(pidFile, String(process.pid));
+  const checked = await supervisor.check({ name: 'stale', pidFile, port: 59999 });
+  assert.equal(checked.pid, process.pid);
+  assert.equal(checked.port, false);
+  assert.equal(checked.running, false);
 });
 
 test('self-healing is a no-op when no services are configured', async () => {

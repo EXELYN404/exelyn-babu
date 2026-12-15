@@ -71,7 +71,6 @@ async function run(missionInput, options = {}) {
       let timer;
       const timeout = new Promise((resolve) => {
         timer = setTimeout(() => resolve({ success: false, blocked: true, error: 'mission deadline exceeded', steps: [] }), maxMs);
-        timer.unref?.();
       });
       try { result = await Promise.race([work, timeout]); } finally { clearTimeout(timer); }
     } catch (error) {

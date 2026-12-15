@@ -23,6 +23,7 @@ let workspace = null;
 let lease = null;
 let timers = [];
 let running = false;
+let healing = false;
 let triggersRegistered = false;
 let runner = null;
 let stats = { ticks: 0, missions: 0, completed: 0, parked: 0, repairs: 0, maintenance: 0, healed: 0 };
@@ -189,12 +190,18 @@ async function maintenanceTick(options = {}) {
 
 async function selfHealingTick(options = {}) {
   if (testMode() && options.test !== true) return { ok: true, skipped: true };
-  const result = await selfHealing.run({ workspace: options.workspace || workspace, services: options.services });
-  stats.healed += 1;
-  if (result.report && result.report.status !== 'skipped') {
-    try { require('./index').publish(result.report); } catch {}
+  if (healing) return { ok: true, skipped: true, reason: 'self-healing active' };
+  healing = true;
+  try {
+    const result = await selfHealing.run({ workspace: options.workspace || workspace, services: options.services });
+    stats.healed += 1;
+    if (result.report && result.report.status !== 'skipped') {
+      try { require('./index').publish(result.report); } catch {}
+    }
+    return result;
+  } finally {
+    healing = false;
   }
-  return result;
 }
 
 function learningTick() {

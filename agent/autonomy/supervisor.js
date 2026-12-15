@@ -66,7 +66,11 @@ async function check(service) {
   const pid = pidAlive(service.pidFile);
   const port = service.port ? await portOpen(service.port) : null;
   const healthy = service.healthUrl ? await health(service.healthUrl) : null;
-  const running = pid !== false || port === true || healthy === true;
+  // A live PID is not enough when the service exposes a port or health URL:
+  // stale pid files can be reused by unrelated processes after a crash.
+  const running = healthy === true
+    || port === true
+    || (pid !== false && !service.port && !service.healthUrl);
   return { running, pid: pid || null, port, healthy };
 }
 
