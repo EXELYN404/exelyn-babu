@@ -136,3 +136,41 @@ test('contract failure summaries keep the failing assertion', () => {
   assert.match(summary, /Missing expected exception/);
   assert.doesNotMatch(summary, /parses input/);
 });
+
+test('contract tests run Python rules', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-contract-py-'));
+  fs.writeFileSync(path.join(root, 'math_utils.py'), 'def add(a, b):\n    return a - b\n');
+  const testCode = JSON.stringify({
+    file: '.exelyn-contract.test.py',
+    code: 'from math_utils import add\nassert add(2, 3) == 5\nassert add(-1, 1) == 0\n',
+  });
+  try {
+    const result = await contract.run(
+      { input: 'Implementasikan add.\nAturan:\n- add mengembalikan jumlah.\n- add mendukung angka negatif.', savedFiles: ['math_utils.py'], lastMutation: { seq: 1 } },
+      { workspace: root, contractModel: async () => testCode },
+    );
+    assert.equal(result.ok, false);
+    assert.match(result.output, /AssertionError/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('contract tests pass for a correct Python implementation', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-contract-py-pass-'));
+  fs.writeFileSync(path.join(root, 'math_utils.py'), 'def add(a, b):\n    return a + b\n');
+  const testCode = JSON.stringify({
+    file: '.exelyn-contract.test.py',
+    code: 'from math_utils import add\nassert add(2, 3) == 5\nassert add(-1, 1) == 0\n',
+  });
+  try {
+    const result = await contract.run(
+      { input: 'Implementasikan add.\nAturan:\n- add mengembalikan jumlah.\n- add mendukung angka negatif.', savedFiles: ['math_utils.py'], lastMutation: { seq: 1 } },
+      { workspace: root, contractModel: async () => testCode },
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.skipped, false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

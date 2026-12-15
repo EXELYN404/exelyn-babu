@@ -68,3 +68,44 @@ test('acceptance test parser accepts fenced JSON and rejects prose', () => {
   assert.equal(acceptance.parseGenerated('```json\n{"code":"assert.ok(true)"}\n```').code, 'assert.ok(true)');
   assert.equal(acceptance.parseGenerated('no test here'), null);
 });
+
+function pythonWorkspace(source) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-acceptance-py-'));
+  fs.writeFileSync(path.join(root, 'math_utils.py'), source);
+  return root;
+}
+
+const PY_TASK = 'Implementasikan add(a, b).\nContoh:\n- add(2, 3) → 5';
+const PY_TEST = JSON.stringify({
+  file: '.exelyn-acceptance.test.py',
+  code: 'from math_utils import add\nassert add(2, 3) == 5\n',
+});
+
+test('acceptance tests run Python examples', async () => {
+  const root = pythonWorkspace('def add(a, b):\n    return a + b\n');
+  try {
+    const result = await acceptance.run({ input: PY_TASK, savedFiles: ['math_utils.py'] }, {
+      workspace: root,
+      acceptanceModel: async () => PY_TEST,
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.skipped, false);
+    assert.equal(fs.existsSync(path.join(root, '.exelyn-acceptance.test.py')), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('acceptance tests fail Python implementations that ignore examples', async () => {
+  const root = pythonWorkspace('def add(a, b):\n    return a - b\n');
+  try {
+    const result = await acceptance.run({ input: PY_TASK, savedFiles: ['math_utils.py'] }, {
+      workspace: root,
+      acceptanceModel: async () => PY_TEST,
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.output, /AssertionError/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
