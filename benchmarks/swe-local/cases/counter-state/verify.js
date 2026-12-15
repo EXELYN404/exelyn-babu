@@ -1,0 +1,13 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { createCounter } = require('./counter');
+const c = createCounter();
+assert.equal(c.value, 0);
+c.increment();
+c.increment();
+assert.equal(c.value, 2);
+c.decrement();
+assert.equal(c.value, 1);
+c.reset();
+assert.equal(c.value, 0);
+console.log('HIDDEN PASS: counter-state');

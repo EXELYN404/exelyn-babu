@@ -32,5 +32,9 @@ Current cases:
 - `multifile-add` — fix a bug used through a second file.
 - `refactor-rename` — rename a function and update every reference.
 - `api-csv` — implement quoted-field CSV parsing with escaped quotes.
+- `security-path` — reject path traversal and absolute paths.
+- `counter-state` — fix stale primitive state with a getter.
+
+Same-model baseline: OpenHands SDK passed the same seven cases in the local comparison, so this benchmark measures parity, not a universal win.
 
 A fair comparison with another agent must use the same model, step budget, and verifier. This benchmark measures local task completion, not a public leaderboard score.
