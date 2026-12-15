@@ -38,7 +38,7 @@ Target numerik awal:
 - ≥ 95% tool call valid pada kumpulan argumen adversarial.
 - Konteks native turun ≥ 35% pada tugas panjang tanpa kehilangan bukti verifikasi.
 - 10/10 skenario TUI user-level lulus.
-- Regression suite tetap ≥ 819 pass, 0 fail.
+- Regression suite tetap ≥ 821 pass, 0 fail.
 - Waktu penyelesaian tugas benchmark lokal tidak lebih lambat dari baseline Exelyn saat ini.
 
 ## 3. Workstream dan Urutan Eksekusi
@@ -119,6 +119,7 @@ Tujuan: hasil tidak diklaim selesai tanpa bukti.
 - [x] Delegasi dan Kanban auto-approve dengan commit sebelum review.
 - [x] Replay fork dari job maupun trace.
 - [x] Blackboard acceptance yang memahami keberadaan fungsi/file, bukan hanya substring.
+- [x] Targeted impact tests otomatis setelah perubahan file kode; test terkait gagal memblokir final.
 
 ### P6 — TUI User-Level Acceptance
 
@@ -129,7 +130,7 @@ Setiap fitur harus diuji sebagai user:
 3. [x] Delegasikan pekerjaan dan pastikan file hasil ada.
 4. [x] Buat kartu Kanban, review, merge, dan pastikan perubahan tidak hilang.
    - [x] TUI add + review; run headless menghasilkan artifact; merge tercakup di `test/autonomy-final.test.js`.
-5. Jalankan goal panjang dan pastikan tidak terkontaminasi workspace lain.
+5. [x] Jalankan goal panjang dan pastikan tidak terkontaminasi workspace lain.
 6. [x] Uji image/vision dengan teks yang bisa dibaca.
 7. [x] Uji web build dan audit visual.
    - [x] Build + `web_audit` statis; `web_verify` browser nyata melaporkan overflow 300 px, kontras, target size, dan screenshot 390/768/1440 px.
@@ -141,6 +142,7 @@ Setiap fitur harus diuji sebagai user:
 - [x] Vision: `read_image` membaca teks `EXELYN VISION TEST 4821` dari PNG.
 - [x] Replay: trace 6 event tampil; fork membuat sesi baru.
 - [x] Policy/trust: `/policy status` dan `/evolution trust` melaporkan baseline; trust invalid setelah file protected berubah, sesuai desain.
+- [x] Long goal: 5 file + `ringkasan.txt` + verifikasi isi selesai 53 detik; memory isolation A/B tetap terjaga.
 
 Setiap skenario menyimpan:
 - prompt user,
@@ -183,7 +185,7 @@ Yang tetap bisa dikejar tanpa layanan berbayar:
 
 - Semua workstream P1–P5 punya test unit/integration.
 - Semua skenario P6 lulus di TUI nyata.
-- Regression suite 819/819 pass, 0 fail.
+- Regression suite 821/821 pass, 0 fail.
 - Benchmark lokal menunjukkan peningkatan atau setidaknya tidak regresi.
 - Comparison report memisahkan parity, superiority, dan paid gap.
 - Tidak ada secret yang masuk commit atau log publik.
