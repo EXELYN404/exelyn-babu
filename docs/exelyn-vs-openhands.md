@@ -84,6 +84,12 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 - Targeted verification: setelah file kode berubah, test terkait dijalankan otomatis; test gagal memblokir final.
 - Long goal TUI: 5 file + `ringkasan.txt` + verifikasi isi selesai 53 detik; memory isolation A/B tetap terjaga.
 - Local hidden-test benchmark: **7/7** kasus lulus (`bugfix-sum`, `feature-slug`, `multifile-add`, `refactor-rename`, `api-csv`, `security-path`, `counter-state`) dengan model `nvidia/nemotron-3.5-super-vl-120b-a12b`.
+### Fast-build track
+
+- Exelyn dengan `EXELYN_BUILD_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b` dan review `nvidia/nemotron-3.5-super-vl-120b-a12b` lulus `hard-template` dalam **246 detik**. Acceptance gate menangkap implementasi yang belum lengkap dan memaksa perbaikan sebelum final.
+- OpenHands SDK dengan model build yang sama (lightning, tanpa acceptance gate) **tidak menyelesaikan** `hard-template` dalam batas 300 detik.
+- Ini bukan klaim same-model parity: ini menunjukkan routing model + acceptance gate membuat model build murah tetap bisa menyelesaikan tugas yang lebih kompleks. Untuk same-model, kedua agent sama-sama lulus suite lokal.
+
 - Same-model baseline: OpenHands SDK juga **7/7** pada suite awal. Exelyn menambahkan hard suite dan acceptance gate; pada hard suite Exelyn lulus **16/16** kasus yang dijalankan, sedangkan baseline OpenHands diuji pada subset yang sama dan juga lulus. Fokus keunggulan Exelyn ada pada verifikasi contoh, keamanan aksi, audit event, dan routing model.
 - Vision: `read_image` membaca teks `EXELYN VISION TEST 4821` dari PNG.
 - Replay/fork: trace 6 event tampil dan fork membuat sesi baru.
