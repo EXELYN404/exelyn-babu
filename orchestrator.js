@@ -42,9 +42,7 @@ function delay(ms) {
 
 async function runLoop(input, ctx = {}, label = 'initial') {
   const bestOfN = Math.max(1, Math.min(4, Number(process.env.EXELYN_BEST_OF_N) || 1));
-  const verify = [ctx.bestOfNVerify, process.env.EXELYN_VERIFY_COMMAND, ctx.verifyCommand]
-    .find((value) => typeof value === 'string' && value.trim());
-  if (!ctx.isSubagent && !ctx._bestOfN && !ctx.callModel && bestOfN > 1 && verify) {
+  if (!ctx.isSubagent && !ctx._bestOfN && !ctx.callModel && bestOfN > 1) {
     return require('./agent/best_of_n').run(input, ctx, modernLoop.run);
   }
   const attempts = ctx.autoContinue === false ? 1 : Math.max(1, Math.min(4, Number(ctx.loopRetries) || 3));
@@ -313,4 +311,4 @@ async function run(input, ctx = {}) {
   }
 }
 
-module.exports = { run, runLegacy: legacy.run, heavyModelFor };
+module.exports = { run, runLoop, runLegacy: legacy.run, heavyModelFor };
