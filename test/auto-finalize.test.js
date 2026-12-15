@@ -91,3 +91,71 @@ test('a delegated file becomes parent evidence and can be finalized', async () =
     fs.rmSync(workspace, { recursive: true, force: true });
   }
 });
+
+test('auto-final closes stale todos and runs web audit for a web deliverable', async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-web-final-'));
+  let calls = 0;
+  try {
+    const result = await loop.runJson('buat landing page index.html', {
+      workspace,
+      isSubagent: true,
+      maxSteps: 8,
+      autoApprove: true,
+      fullAccess: true,
+      judge: false,
+      autoSkills: false,
+      designLintGate: false,
+      tools: ['skill_view', 'write_file', 'read_file', 'todo_write', 'web_audit'],
+      callModel: async () => {
+        calls += 1;
+        if (calls === 1) return JSON.stringify({ action: 'skill_view', args: { name: 'frontend-design' } });
+        if (calls === 2) {
+          return JSON.stringify({
+            action: 'todo_write',
+            args: { todos: [{ id: 1, content: 'Buat index.html', status: 'pending' }] },
+          });
+        }
+        if (calls === 3) {
+          return JSON.stringify({
+            action: 'write_file',
+            args: { path: 'index.html', content: '<!doctype html><html lang="id"><head><meta name="viewport" content="width=device-width"><title>Kopi</title><style>:focus-visible{outline:2px solid #111}html,body{overflow-x:clip}</style></head><body><h1>Kopi</h1><button type="button">Beli</button></body></html>' },
+          });
+        }
+        return JSON.stringify({ action: 'read_file', args: { path: 'index.html' } });
+      },
+    });
+    assert.equal(result.success, true);
+    assert.match(result.output, /index\.html/);
+    assert.match(result.output, /web_audit/);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('auto-final does not pass a web audit with high findings', async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-web-block-'));
+  let calls = 0;
+  try {
+    const result = await loop.runJson('buat landing page index.html', {
+      workspace,
+      isSubagent: true,
+      maxSteps: 8,
+      autoApprove: true,
+      fullAccess: true,
+      judge: false,
+      autoSkills: false,
+      designLintGate: false,
+      tools: ['skill_view', 'write_file', 'read_file', 'todo_write', 'web_audit'],
+      callModel: async () => {
+        calls += 1;
+        if (calls === 1) return JSON.stringify({ action: 'skill_view', args: { name: 'frontend-design' } });
+        if (calls === 2) return JSON.stringify({ action: 'write_file', args: { path: 'index.html', content: '<!doctype html><html lang="id"><body><img src="hero.png"></body></html>' } });
+        return JSON.stringify({ action: 'read_file', args: { path: 'index.html' } });
+      },
+    });
+    assert.doesNotMatch(String(result.output), /^Selesai\./);
+    assert.match(String(result.output), /WEB GATE|EVIDENCE GATE|stopped the loop/i);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
