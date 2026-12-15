@@ -145,7 +145,7 @@ Balas JSON: {"score":0..1,"reasons":["..."],"missing":["..."]}`;
       provider.call(prompt, {
         systemPrompt: 'You are a strict and factual critic. Reply with valid JSON only.',
         role: 'critic',
-        model: process.env.EXELYN_CRITIC_MODEL || undefined,
+        model: require('./model_router').reviewModel(),
         maxTokens: 500,
         temperature: 0,
       }),

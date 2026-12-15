@@ -28,6 +28,9 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 | Browser verification | browser_use | browser tools + `web_verify` | Setara untuk lokal |
 | Targeted verification | agent chooses tests | `impact_tests` otomatis setelah file kode berubah | Lebih ketat untuk lokal |
 | Code safety gate | security analyzer | `code_review_gate` memblokir eval/secret/shell-exec pada file yang diubah | Lebih ketat untuk lokal |
+| Event sourcing | event-sourced conversation | hash chain di `trace`, `digest`, `fork`, `/replay <id> digest` | Setara untuk replay lokal |
+| Action critic | critic mixin | `action_critic` memblokir command destruktif dan write di luar workspace | Setara untuk lokal |
+| Model routing | LLM profiles | planning/review memakai `MODEL_DEFAULT`/model kuat; eksekusi tetap cepat | Lebih kuat untuk review lokal |
 
 ## Keunggulan Exelyn untuk Use Case Lokal
 
@@ -43,9 +46,9 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 
 | Gap | Dampak | Rencana |
 |---|---|---|
-| Event-sourced conversation | replay/fork belum sekaya OpenHands | pertahankan replay yang ada, tambah event digest |
+| Event-sourced conversation | hash chain, digest, dan fork sudah tersedia | selesai; perluas UI replay bertahap |
 | Context view manipulation | trim/condense belum sekompleks OpenHands | P1 context integrity sudah berjalan; forced 1.600 char selesai |
-| Managed model quality | kualitas jawaban tergantung model | sediakan routing model dan fallback |
+| Managed model quality | kualitas jawaban tergantung model | routing planning/review sudah memakai model kuat; kualitas absolut tetap milik model |
 | Parallel executor | delegasi paralel lokal sudah ada, belum sekelas cloud | perluas worktree merge dan verifier |
 | Plugin ecosystem | OpenHands punya marketplace/plugin | Exelyn punya `plugin_manage`, perluas kompatibilitas |
 | SWE-bench harness | belum dijalankan | `benchmarks/swe-local` + `npm run benchmark:swe-local`; 7/7 lokal lulus; baseline OpenHands 7/7 |
@@ -61,7 +64,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 
 ## Bukti Pengujian Saat Ini
 
-- `npm test`: 823/823 lulus, 0 gagal.
+- `npm test`: 833/833 lulus, 0 gagal.
 - `npm run benchmark:intelligence`: 5/5 kasus lulus.
 - TUI user-level:
   - Perbaikan bug `math.js` + `node test.js`: lulus, output `TESTS PASS`.
