@@ -645,11 +645,38 @@ async function browserAuditInner(url, options = {}) {
       const unfilledCounters = [...document.querySelectorAll('[data-count]')]
         .filter((el) => Number(el.dataset.count) > 0 && Number(String(el.textContent || '').replace(/[^\d.-]/g, '')) === 0)
         .length;
-      const emptyVisuals = [...document.querySelectorAll('.hero-visual, .pixel-frame, [class*="hero-visual"], [class*="pixel-frame"]')]
+      const paintedSvg = (svg, el) => {
+        if (svg.querySelector('image, use, foreignObject')) return true;
+        const stack = [];
+        let node = el;
+        while (node && node !== document.documentElement) {
+          const color = parse(getComputedStyle(node).backgroundColor);
+          if (color && color.a > 0) stack.push(color);
+          node = node.parentElement;
+        }
+        let bg = { r: 10, g: 10, b: 10, a: 1 };
+        for (let i = stack.length - 1; i >= 0; i -= 1) bg = blend(stack[i], bg);
+        const shapes = [...svg.querySelectorAll('path,rect,circle,ellipse,line,polyline,polygon,text')];
+        return shapes.some((shape) => {
+          const style = getComputedStyle(shape);
+          if (Number(style.opacity || 1) <= 0.02) return false;
+          return ['fill', 'stroke'].some((prop) => {
+            const raw = String(style[prop] || '');
+            if (raw.includes('url(')) return true;
+            const color = parse(raw);
+            if (!color || color.a <= 0.02) return false;
+            const fg = color.a < 1 ? blend(color, bg) : color;
+            return ratio(fg, bg) > 1.2;
+          });
+        });
+      };
+      const emptyVisuals = [...document.querySelectorAll('.hero-visual, .hero-preview, .pixel-frame, [data-visual], [class*="hero-visual"], [class*="pixel-frame"]')]
         .filter((el) => {
           const rect = el.getBoundingClientRect();
           if (rect.width < 120 || rect.height < 80) return false;
-          if (el.querySelector('img,svg,canvas,video,picture,iframe')) return false;
+          if (el.querySelector('img,canvas,video,picture,iframe')) return false;
+          const svg = el.querySelector('svg');
+          if (svg) return !paintedSvg(svg, el);
           return String(el.innerText || '').trim().length < 12;
         }).length;
       const desktopToggle = window.innerWidth > 768
@@ -829,7 +856,7 @@ async function designLintGate(state, ctx = {}) {
   const script = skill?.file ? path.join(path.dirname(skill.file), 'scripts', 'sloplint.mjs') : '';
   if (!script || !fs.existsSync(script)) return { ok: true };
   const root = path.resolve(ctx.workspace || process.cwd());
-  let stdout = '';
+  let stdout;
   try {
     ({ stdout } = await execFileAsync(process.execPath, [
       script, root, '--genre', 'modern-minimal', '--scope', 'page', '--stage', 'page', '--json',
