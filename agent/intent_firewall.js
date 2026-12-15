@@ -37,6 +37,7 @@ const PATH_ROOTS = new Set([
 
 function looksLikePath(candidate) {
   if (!candidate || /^https?:/i.test(candidate)) return false;
+  if (/^\d{2,4}(?:\/\d{2,4})+$/.test(candidate)) return false;
   if (/^(?:\.{1,2}\/|\/|~)/.test(candidate)) return true;
   if (/\.[A-Za-z0-9]{1,8}$/.test(candidate)) return true;
   const segments = candidate.split('/').filter(Boolean);

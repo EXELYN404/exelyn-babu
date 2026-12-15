@@ -10,6 +10,7 @@ const web = require('../agent/web_quality');
 const frame = require('../agent/task_frame');
 const workingMemory = require('../utils/working_memory');
 const skills = require('../agent/skills');
+const tools = require('../agent/modern_tools');
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-web-'));
@@ -122,17 +123,18 @@ test('task frame persists into working memory', () => {
 
 test('web task routing prioritizes anti-slop and design QA skills', () => {
   const recommended = skills.recommend('buat landing page SaaS yang tidak generik', 8).map((item) => item.slug);
-  assert.ok(recommended.includes('anti-slop-design'));
-  assert.ok(recommended.includes('design-taste-frontend') || recommended.includes('hallmark'));
+  assert.ok(recommended.includes('design-taste-frontend'));
+  assert.ok(!recommended.includes('hallmark'));
+  assert.ok(!recommended.includes('anti-slop-design'));
   const triggered = skills.triggered('buat landing page SaaS', { limit: 3 }).map((item) => item.slug);
-  assert.ok(triggered.includes('anti-slop-design'));
+  assert.ok(triggered.includes('design-taste-frontend'));
 });
 
 test('agent loop forces web verification before a final answer', async () => {
   const loop = require('../agent/modern_loop');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-web-loop-'));
   const responses = [
-    '{"action":"skill_view","args":{"name":"hallmark"}}',
+    '{"action":"skill_view","args":{"name":"design-taste-frontend"}}',
     '{"action":"write_file","args":{"path":"landing.html","content":"<html><body><img src=\\"hero.png\\"></body></html>"}}',
     '{"action":"final","answer":"Selesai dan sudah diverifikasi."}',
     '{"action":"write_file","args":{"path":"landing.html","content":"<html lang=\\"id\\"><body><h1>Produk</h1><button type=\\"button\\">Mulai</button></body></html>"}}',
@@ -248,5 +250,48 @@ test('browser audit flags an svg hero with no visible paint', async () => {
     assert.ok(report.findings.some((item) => item.rule === 'empty-visual'));
   } finally {
     server.close();
+  }
+}, { timeout: 30000 });
+
+test('static audit treats a hero product table as a visual', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-hero-product-'));
+  fs.writeFileSync(path.join(root, 'index.html'), '<html lang="id"><body><section class="hero"><h1>Axo AI</h1><div class="hero-produk"><table><tbody><tr><td>Baris</td></tr></tbody></table></div></section></body></html>');
+  fs.writeFileSync(path.join(root, 'styles.css'), ':root{--ink:#111}.hero{min-height:100vh}.hero-produk{background:#111;color:#fff}table{width:100%}');
+  const report = web.audit(root, { design: true });
+  assert.equal(report.findings.some((item) => item.rule === 'hero-no-visual'), false);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('web_audit on an entry file audits its folder', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-web-audit-file-'));
+  fs.writeFileSync(path.join(root, 'index.html'), '<html lang="id"><body><h1>Axo AI</h1><div class="status-teks">Siap</div></body></html>');
+  fs.writeFileSync(path.join(root, 'styles.css'), ':root{--ink:#111}h1{font-size:3rem}');
+  const state = {};
+  const out = await tools.execute('web_audit', { path: 'index.html', design: true }, { workspace: root, fullAccess: true, state });
+  assert.match(out, /[1-9]\d* file/);
+  assert.match(out, /unstyled-class/);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('web_verify rejects a port that serves another build', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-wrong-server-'));
+  fs.writeFileSync(path.join(root, 'index.html'), '<html lang="id"><head><title>Local Axo build</title></head><body><h1>Local</h1></body></html>');
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<html><head><title>Other build</title></head><body><h1>Other</h1></body></html>');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const state = {};
+  try {
+    const out = await tools.execute('web_verify', {
+      url: `http://127.0.0.1:${port}/`,
+      viewports: [390],
+    }, { workspace: root, fullAccess: true, state });
+    assert.match(out, /wrong-server/);
+    assert.equal(state.webVerify.ok, false);
+  } finally {
+    server.close();
+    fs.rmSync(root, { recursive: true, force: true });
   }
 }, { timeout: 30000 });

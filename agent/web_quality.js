@@ -301,7 +301,7 @@ function crossFileFindings(files, stack, findings) {
     try { text = fs.readFileSync(item.file, 'utf8'); } catch { continue; }
     const hero = text.match(/<([a-z0-9]+)\b[^>]*class\s*=\s*["'][^"']*\bhero\b[^"']*["'][^>]*>([\s\S]*?)<\/\1>/i);
     if (!hero) continue;
-    if (!/<(?:img|svg|canvas|video|picture|iframe)\b|data-visual|app-frame/i.test(hero[2])) {
+    if (!/<(?:img|svg|canvas|video|picture|iframe|table)\b|data-visual|data-product-ui|app-frame|hero-produk/i.test(hero[2])) {
       findings.push(finding(item.relative, lineAt(text, hero.index), 'medium', 'visual', 'hero-no-visual', 'Hero hanya teks tanpa visual produk; halaman software harus menunjukkan UI atau produk nyata.', 'hero'));
     }
   }
@@ -670,7 +670,7 @@ async function browserAuditInner(url, options = {}) {
           });
         });
       };
-      const emptyVisuals = [...document.querySelectorAll('.hero-visual, .hero-preview, .pixel-frame, [data-visual], [class*="hero-visual"], [class*="pixel-frame"]')]
+      const emptyVisuals = [...document.querySelectorAll('.hero-visual, .hero-preview, .pixel-frame, [data-visual], [class*="hero-visual"], [class*="pixel-frame"], .cara-visual, .apa-visual, [class$="-visual"]')]
         .filter((el) => {
           const rect = el.getBoundingClientRect();
           if (rect.width < 120 || rect.height < 80) return false;
@@ -758,7 +758,7 @@ function latestEvidence(state, tools) {
 function hasDesignSkill(state) {
   const loaded = state && state.loadedSkills;
   if (!loaded) return false;
-  const wanted = ['hallmark'];
+  const wanted = ['design-taste-frontend'];
   if (typeof loaded.has === 'function') return wanted.some((slug) => loaded.has(slug));
   return Array.from(loaded).some((slug) => wanted.includes(String(slug)));
 }
@@ -775,7 +775,7 @@ function gate(state, ctx = {}) {
       kind: 'web',
       message: [
         'DESIGN SKILL GATE: UI files were written without loading the required design skill.',
-        'Call skill_view("hallmark") first, follow its floor and run its sloplint, then run web_audit/web_verify again.',
+        'Call skill_view("design-taste-frontend") first, follow its house rules, then run web_audit/web_verify again.',
         'Do not finalize a UI built from general knowledge.',
       ].join('\n'),
     };
@@ -852,6 +852,7 @@ async function designLintGate(state, ctx = {}) {
   const touched = [...(state?.savedFiles || []), ...(state?.createdFiles || [])];
   const uiTouched = touched.some((file) => /\.(?:html?|css|scss|sass|less|jsx|tsx|vue|svelte|astro)$/i.test(String(file)));
   if (!uiTouched) return { ok: true };
+  // Sloplint is a generic checker; Hallmark's design guidance is paused.
   const skill = require('./skills').find('hallmark');
   const script = skill?.file ? path.join(path.dirname(skill.file), 'scripts', 'sloplint.mjs') : '';
   if (!script || !fs.existsSync(script)) return { ok: true };

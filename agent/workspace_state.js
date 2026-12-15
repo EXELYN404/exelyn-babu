@@ -13,7 +13,6 @@ const QUESTION_ANY = /\b(?:apa|apakah|siapa|mana|kapan|kenapa|mengapa|bagaimana|
 const QUESTION_EMBEDDED = /^(?:kita|kami|saya|aku|we|i)\b[^.!?]*\b(?:apa|apakah|siapa|mana|kapan|kenapa|mengapa|bagaimana|gimana|berapa)\b/i;
 const QUESTION_TAIL = /\b(?:apa|apakah|siapa|mana|kapan|kenapa|mengapa|bagaimana|gimana|berapa)\b\s*\??$/i;
 const QUESTION_POLITE = /^(?:bisa|bisakah|dapat|boleh|tolong|mohon)\b[^?]*\b(?:jelaskan|jelasin|terangkan|uraikan|explain|describe|tell me|contoh|contohnya|arti|maksud|perbedaan|bedanya)\b[^?]*\??/i;
-const IMPERATIVE = /^(?:buat|buatkan|bikin|bikinin|bangun|membangun|scaffold|inisialisasi|init|generate|create|develop|build|start|tulis|tuliskan|perbaiki|fix|ubah|tambahkan|hapus|jalankan|run|write|add|remove|refactor|migrate)\b/i;
 
 function isQuestionRequest(input) {
   const text = String(input || '').trim();
@@ -100,13 +99,18 @@ function projectName(input) {
   return '';
 }
 
+function viewportList(value) {
+  const parts = String(value || '').split('/').filter(Boolean);
+  return parts.length >= 2 && parts.every((part) => /^\d{2,4}$/.test(part));
+}
+
 function explicitProjectPath(input, ctx = {}) {
   const root = rootFor(ctx);
   const text = String(input || '');
   for (const pattern of EXPLICIT_PATH_PATTERNS) {
     const match = text.match(pattern);
     const value = String(match?.[1] || '').trim().replace(/[),.;:]+$/, '');
-    if (!value || /^https?:/i.test(value)) continue;
+    if (!value || /^https?:/i.test(value) || viewportList(value)) continue;
     const absolute = path.resolve(root, value);
     if (absolute !== root && absolute.startsWith(root + path.sep)) return absolute;
   }
@@ -211,6 +215,7 @@ function renderCurrent(ctx = {}, options = {}) {
 
 module.exports = {
   inspect,
+  viewportList,
   render,
   renderCurrent,
   isCreationRequest,
