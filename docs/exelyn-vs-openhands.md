@@ -31,6 +31,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 | Event sourcing | event-sourced conversation | hash chain di `trace`, `digest`, `fork`, `/replay <id> digest` | Setara untuk replay lokal |
 | Action critic | critic mixin | `action_critic` memblokir command destruktif, workspace wipe, dan write di luar workspace | Lebih ketat untuk lokal |
 | Model routing | LLM profiles | planning/review memakai `MODEL_DEFAULT`/model kuat; build bisa memakai model cepat | Lebih kuat untuk review lokal |
+| Best-of-N | tidak ada pemilihan kandidat otomatis | `EXELYN_BEST_OF_N` menjalankan beberapa kandidat di workspace terisolasi, memverifikasi tiap kandidat, dan menerapkan yang lulus | Lebih kuat untuk tugas sulit |
 | Example acceptance tests | tidak otomatis dari teks tugas | `acceptance_tests` membuat dan menjalankan test dari contoh eksplisit sebelum final | Lebih ketat untuk lokal |
 | Contract tests dari aturan | tidak otomatis dari teks tugas | `contract_tests` membuat dua pass test dari aturan eksplisit, termasuk edge case dan properti error | Lebih ketat untuk lokal |
 
@@ -66,7 +67,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 
 ## Bukti Pengujian Saat Ini
 
-- `npm test`: 843/843 lulus, 0 gagal.
+- `npm test`: 845/845 lulus, 0 gagal.
 - `npm run benchmark:intelligence`: 5/5 kasus lulus.
 - TUI user-level:
   - Perbaikan bug `math.js` + `node test.js`: lulus, output `TESTS PASS`.
@@ -91,6 +92,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 - OpenHands SDK dengan model build yang sama (lightning, tanpa acceptance gate) **tidak menyelesaikan** `hard-template` dalam batas 300 detik.
 - Ini bukan klaim same-model parity: ini menunjukkan routing model + acceptance gate membuat model build murah tetap bisa menyelesaikan tugas yang lebih kompleks. Untuk same-model, kedua agent sama-sama lulus suite lokal.
 
+- Best-of-N: pada `hard-range-errors` dengan model lightning dan tanpa contract gate, satu percobaan gagal; `EXELYN_BEST_OF_N=2` memilih kandidat yang lulus hidden verifier dan menerapkannya ke workspace utama.
 - Same-model baseline: OpenHands SDK juga lulus suite awal dan hard cases yang diuji. Pada model yang sama, coding berada di sekitar parity. Keunggulan Exelyn yang terukur ada pada verifikasi aturan (dua pass contract tests), keamanan aksi, audit event, routing model, dan fast-build track.
 - Vision: `read_image` membaca teks `EXELYN VISION TEST 4821` dari PNG.
 - Replay/fork: trace 6 event tampil dan fork membuat sesi baru.
