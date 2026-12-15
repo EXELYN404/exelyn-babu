@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const http = require('node:http');
 const web = require('../agent/web_quality');
 const frame = require('../agent/task_frame');
 const workingMemory = require('../utils/working_memory');
@@ -223,3 +224,29 @@ test('design audit rejects a parallel class system that misses app classes', () 
   assert.ok(report.findings.some((item) => item.rule === 'design-selector-coverage'));
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('browser audit flags an svg hero with no visible paint', async () => {
+  const html = [
+    '<!doctype html><html><head><meta charset="utf-8"><title>Broken visual</title>',
+    '<style>body{background:#0a0a0a;color:#fff;font-family:sans-serif}',
+    '.hero-preview{width:600px;height:320px;background:rgba(17,17,17,.5);border:1px solid rgba(255,255,255,.1)}</style></head>',
+    '<body><section class="hero"><div class="hero-preview">',
+    '<svg viewBox="0 0 640 360"><rect x="24" y="24" width="592" height="292" fill="var(--glass-bg)" stroke="var(--glass-border)"/>',
+    '<polyline points="120,260 180,200 240,240" stroke="var(--accent)" stroke-width="3" fill="none"/>',
+    '<text x="108" y="88" fill="var(--text-muted)">Metrik harian</text></svg>',
+    '</div></section></body></html>',
+  ].join('');
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(html);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const report = await web.browserAudit(`http://127.0.0.1:${port}/`, { viewports: [1440] });
+    assert.equal(report.ok, false);
+    assert.ok(report.findings.some((item) => item.rule === 'empty-visual'));
+  } finally {
+    server.close();
+  }
+}, { timeout: 30000 });
