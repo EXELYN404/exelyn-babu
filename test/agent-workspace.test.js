@@ -312,3 +312,20 @@ test('new project turn writes to an explicit target without guard conflicts', as
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('viewport lists are not treated as project paths', () => {
+  const dir = tempWorkspace();
+  try {
+    const prompt = 'Buat website SaaS Axo AI. Tampilkan antarmuka query di hero. Verifikasi di 390/768/1440.';
+    const state = workspaceState.inspect({ workspace: dir });
+    assert.equal(workspaceState.isNewProjectRequest(prompt), true);
+    assert.equal(
+      workspaceState.creationTarget(prompt, { workspace: dir, workspaceState: state }),
+      dir,
+    );
+    assert.equal(workspaceState.viewportList('390/768/1440'), true);
+    assert.equal(workspaceState.viewportList('sandbox/project-board'), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

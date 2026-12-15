@@ -534,12 +534,17 @@ const CORE_SKILLS = [
 
 const WEB_ROUTING = /\b(?:website|web app|webapp|frontend|front-end|landing|dashboard|ui|ux|antarmuka|tampilan|design system|tailwind|react|next\.?js|vue|svelte|astro|html|css|scss|component|komponen|responsive|a11y|aksesibilitas|accessibility|seo|anti.slop|hallmark|impeccable|taste|figma|wireframe|prototype|mockup)\b/i;
 const SECURITY_ROUTING = /\b(?:security|keamanan|vulnerability|celah|xss|csrf|sqli|auth|authentication|authorization|pentest|secret|owasp)\b/i;
-const WEB_DESIGN_PRIORITY = ['hallmark', 'anti-slop-design', 'design-taste-frontend', 'frontend-design'];
+const WEB_DESIGN_PRIORITY = ['design-taste-frontend', 'frontend-design'];
 // Template-factory and copy-a-brand catalogs are not design direction. Keep them
 // out of web routing so a SaaS build starts from the brief, not a stock layout.
 const WEB_SLOP_SKILLS = new Set(['landing-page-generator', 'popular-web-designs']);
+const WEB_PAUSED_SKILLS = new Set(['hallmark', 'anti-slop-design']);
+
+function webSkillAllowed(skill) {
+  return !WEB_SLOP_SKILLS.has(skill.slug) && !WEB_PAUSED_SKILLS.has(skill.slug);
+}
 const WEB_BOOST = new Map([
-  ['hallmark', 40], ['anti-slop-design', 26], ['design-taste-frontend', 18], ['frontend-design', 12],
+  ['design-taste-frontend', 40], ['frontend-design', 12],
   ['claude-design', 8], ['design-qa', 20], ['impeccable', 18], ['frontend-quality', 18],
   ['web-artifacts-builder', 8], ['frontend-development', 10],
   ['webapp-testing', 16], ['dogfood', 14], ['playwright-pro', 12], ['pw', 10],
@@ -670,7 +675,7 @@ function recommend(query, limit = 8) {
   const hit = recommendCache.get(cacheKey);
   if (hit && Date.now() - hit.at < 30000) return hit.value.slice();
   const isWeb = webRouting(query);
-  const pool = isWeb ? list().filter((skill) => !WEB_SLOP_SKILLS.has(skill.slug)) : list();
+  const pool = isWeb ? list().filter(webSkillAllowed) : list();
   const ranked = bm25Rank(pool, query, skillSearchText, { limit: Math.max(limit, 12) });
   let value = ranked;
   if (isWeb) {
@@ -784,12 +789,12 @@ function triggered(query, ctx = {}) {
   const direct = list()
     .filter((skill) => visible(skill, ctx) && skill.triggers.length)
     .filter((skill) => skill.slug !== 'web-quality')
-    .filter((skill) => !isWeb || !WEB_SLOP_SKILLS.has(skill.slug))
+    .filter((skill) => !isWeb || webSkillAllowed(skill))
     .filter((skill) => skill.triggers.some((trigger) => tokenMatches(query, trigger)));
   const limit = Math.max(1, Number(ctx.limit) || 3);
   if (!isWeb) return direct.slice(0, limit);
   const preferredSlugs = SECURITY_ROUTING.test(String(query || ''))
-    ? ['web-pentest', 'security-and-hardening', 'security', 'webapp-testing', 'anti-slop-design', 'design-qa']
+    ? ['web-pentest', 'security-and-hardening', 'security', 'webapp-testing', 'design-taste-frontend', 'design-qa']
     : [...WEB_DESIGN_PRIORITY, 'claude-design', 'design-qa', 'webapp-testing'];
   const preferred = preferredSlugs
     .map((slug) => exact(slug) || find(slug))
@@ -828,7 +833,7 @@ function promptBlock(query, ctx = {}) {
   const isWeb = webRouting(query);
   const candidates = list()
     .filter((skill) => promptVisible(skill, ctx))
-    .filter((skill) => !isWeb || !WEB_SLOP_SKILLS.has(skill.slug));
+    .filter((skill) => !isWeb || webSkillAllowed(skill));
   const bySlug = new Map(candidates.map((skill) => [skill.slug, skill]));
   const ordered = [];
   const leading = isWeb ? [...WEB_DESIGN_PRIORITY, ...CORE_SKILLS] : CORE_SKILLS;

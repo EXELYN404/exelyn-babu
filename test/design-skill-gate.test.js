@@ -13,15 +13,16 @@ function workspace() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-design-gate-'));
 }
 
-test('web routing puts hallmark first and drops template catalogs', () => {
+test('web routing puts the taste skill first and pauses old design skills', () => {
   const recommended = skills.recommend('buat website SaaS style pixel glassmorphism hitam putih', 8).map((item) => item.slug);
-  assert.equal(recommended[0], 'hallmark');
-  assert.ok(recommended.includes('anti-slop-design'));
+  assert.equal(recommended[0], 'design-taste-frontend');
+  assert.ok(!recommended.includes('hallmark'));
+  assert.ok(!recommended.includes('anti-slop-design'));
   assert.ok(!recommended.includes('landing-page-generator'));
   assert.ok(!recommended.includes('popular-web-designs'));
 
   const triggered = skills.triggered('buat website SaaS style pixel glassmorphism hitam putih', { limit: 3 }).map((item) => item.slug);
-  assert.equal(triggered[0], 'hallmark');
+  assert.equal(triggered[0], 'design-taste-frontend');
 });
 
 test('UI writes are blocked until a design skill is loaded', async () => {
@@ -42,7 +43,7 @@ test('UI writes are blocked until a design skill is loaded', async () => {
   );
   assert.equal(fs.existsSync(path.join(root, 'index.html')), false);
 
-  ctx.state.loadedSkills.add('hallmark');
+  ctx.state.loadedSkills.add('design-taste-frontend');
   const result = await tools.execute('write_file', { path: 'index.html', content: html }, ctx);
   assert.match(result, /File written: index\.html/);
   assert.equal(fs.existsSync(path.join(root, 'index.html')), true);
@@ -62,7 +63,7 @@ test('final web gate blocks UI built without a design skill', () => {
   assert.equal(blocked.ok, false);
   assert.match(blocked.message, /DESIGN SKILL GATE/);
 
-  state.loadedSkills = new Set(['hallmark']);
+  state.loadedSkills = new Set(['design-taste-frontend']);
   assert.equal(web.gate(state, {}).ok, true);
 });
 
@@ -73,7 +74,7 @@ test('final web gate re-audits the current UI instead of trusting a stale report
   const state = {
     input: 'buat website SaaS style pixel glassmorphism hitam putih',
     savedFiles: ['index.html', 'styles.css'],
-    loadedSkills: new Set(['hallmark']),
+    loadedSkills: new Set(['design-taste-frontend']),
     webAudit: { ok: true, blocking: [], summary: 'clean' },
     webVerify: { ok: true, blocking: [], summary: 'clean' },
     observations: [{ tool: 'web_verify' }],
@@ -84,13 +85,13 @@ test('final web gate re-audits the current UI instead of trusting a stale report
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('hallmark sloplint blocks a sloppy UI before final', async () => {
+test('generic sloplint blocks a sloppy UI before final', async () => {
   const root = workspace();
   fs.writeFileSync(path.join(root, 'index.html'), '<!doctype html><html lang="en"><body><h1>SaaS — now</h1><span>📱</span><a href="#">Start</a></body></html>');
   const state = {
     input: 'buat website SaaS style pixel glassmorphism hitam putih',
     savedFiles: ['index.html'],
-    loadedSkills: new Set(['hallmark']),
+    loadedSkills: new Set(['design-taste-frontend']),
   };
   const result = await web.designLintGate(state, { workspace: root });
   assert.equal(result.ok, false);

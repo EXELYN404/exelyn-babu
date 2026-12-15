@@ -1003,7 +1003,7 @@ PROTOCOL
 - Keep working until the task is complete. Do NOT answer final while any todo is pending or in progress.
 - The TODO section is the only active todo list for this turn. Do not copy todos from conversation history.
 - You MUST scan AVAILABLE SKILLS. If a skill is relevant, call skill_view(name) or invoke_skill(name) and follow its procedure before answering. Do not rely on general knowledge when a skill is available.
-- WEB BUILD: before writing any HTML/CSS/JSX/TSX/Vue/Svelte/Astro file, call skill_view("hallmark") and follow its floor. The write gate blocks UI files until the required design skill is loaded.
+- WEB BUILD: before writing any HTML/CSS/JSX/TSX/Vue/Svelte/Astro file, call skill_view("design-taste-frontend") and follow its house rules. The write gate blocks UI files until the required design skill is loaded.
 - MEMORY: call memory_save for remember/save requests; never write MEMORY.md directly.
 - If SKILL PRELOAD or SKILL TRIGGERED matches, follow its procedure. Do not ignore a skill and repeat the same tool.
 - Update a todo only when its status actually changes. If a tool repeats, change strategy and do not reuse the same arguments.
@@ -2138,7 +2138,7 @@ function nativeSystemPrompt(ctx) {
       'When the acceptance criteria and verification are satisfied, call finish with the final user-facing result. If finish is rejected, repair the missing evidence and call it again.',
       'The TODO section is the only active todo list for this turn. Do not copy todos from conversation history.',
       'You MUST scan AVAILABLE SKILLS. If a skill is relevant, call skill_view(name) or invoke_skill(name) and follow its procedure before answering.',
-      'WEB BUILD: before writing any HTML/CSS/JSX/TSX/Vue/Svelte/Astro file, call skill_view("hallmark") and follow its floor. The write gate blocks UI files until the required design skill is loaded.',
+      'WEB BUILD: before writing any HTML/CSS/JSX/TSX/Vue/Svelte/Astro file, call skill_view("design-taste-frontend") and follow its house rules. The write gate blocks UI files until the required design skill is loaded.',
       'MEMORY: call memory_save for remember/save requests; never write MEMORY.md directly.',
       'If SKILL PRELOAD or SKILL TRIGGERED matches, follow its procedure. Do not ignore a skill and repeat the same tool.',
       ctx.planOnly ? 'PLAN-ONLY MODE: do not call tools. Answer with a concrete, ordered plan.' : '',

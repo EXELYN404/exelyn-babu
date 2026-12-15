@@ -235,7 +235,7 @@ function assertCreationTarget(file, ctx = {}) {
 }
 
 const DESIGN_UI_EXTENSIONS = new Set(['.html', '.htm', '.css', '.scss', '.sass', '.less', '.jsx', '.tsx', '.vue', '.svelte', '.astro']);
-const DESIGN_SKILLS = new Set(['hallmark']);
+const DESIGN_SKILLS = new Set(['design-taste-frontend']);
 
 function hasDesignSkill(state) {
   const loaded = state && state.loadedSkills;
@@ -249,7 +249,7 @@ function assertDesignSkill(file, ctx = {}, action = 'write') {
   if (!DESIGN_UI_EXTENSIONS.has(path.extname(String(file || '')).toLowerCase())) return;
   const webBuild = Boolean(ctx.taskFrame?.webBuild) || require('./web_quality').isWebBuildTask(ctx.input || ctx.taskFrame?.goal || '');
   if (!webBuild || hasDesignSkill(ctx.state)) return;
-  throw new Error(`DESIGN SKILL GATE: ${action} ${rel(file, ctx)} is a UI file, but the required design skill has not been loaded. Call skill_view("hallmark") first, follow its floor and run its sloplint, then retry. Do not write UI from general knowledge.`);
+  throw new Error(`DESIGN SKILL GATE: ${action} ${rel(file, ctx)} is a UI file, but the required design skill has not been loaded. Call skill_view("design-taste-frontend") first, follow its house rules, then retry. Do not write UI from general knowledge.`);
 }
 
 async function writeFile(args, ctx) {
@@ -767,7 +767,10 @@ async function securityScan(args, ctx = {}) {
 
 function webAudit(args = {}, ctx = {}) {
   const quality = require('./web_quality');
-  const root = safePath(args.path || '.', ctx);
+  let root = safePath(args.path || '.', ctx);
+  try {
+    if (fs.statSync(root).isFile()) root = path.dirname(root);
+  } catch {}
   const input = String(ctx.state?.input || ctx.input || '');
   const design = args.design === true || /\b(?:redesign|desain\s+ulang|restyle|anti[.\s-]?slop|generic|templated|distinctive|editorial|polish)\b/i.test(input);
   const report = quality.audit(root, {
@@ -781,8 +784,37 @@ function webAudit(args = {}, ctx = {}) {
 
 async function webVerify(args = {}, ctx = {}) {
   const quality = require('./web_quality');
+  const viewports = Array.isArray(args.viewports) && args.viewports.length ? args.viewports : [390, 768, 1440];
+  const root = safePath(args.path || '.', ctx);
+  const localIndex = path.join(root, 'index.html');
+  if (args.url && fs.existsSync(localIndex)) {
+    try {
+      const localTitle = (fs.readFileSync(localIndex, 'utf8').match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
+      const response = await fetch(args.url, { signal: AbortSignal.timeout(Math.min(Number(args.timeout) || 8000, 15000)) });
+      const remoteTitle = (await response.text()).match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '';
+      const norm = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+      if (norm(localTitle) && norm(remoteTitle) && norm(localTitle) !== norm(remoteTitle)) {
+        const report = {
+          ok: false,
+          score: 0,
+          url: args.url,
+          viewports,
+          summary: `URL serves "${norm(remoteTitle)}", not the workspace page "${norm(localTitle)}".`,
+          findings: [{
+            severity: 'high',
+            category: 'verification',
+            rule: 'wrong-server',
+            message: `Start a server in ${root} on a free port, then verify that URL. The current port is serving another build.`,
+          }],
+          screenshots: [],
+        };
+        if (ctx.state) ctx.state.webVerify = report;
+        return quality.formatBrowser(report);
+      }
+    } catch {}
+  }
   const report = await quality.browserAudit(args.url, {
-    viewports: args.viewports,
+    viewports,
     timeout: args.timeout,
     output: args.output,
   });
