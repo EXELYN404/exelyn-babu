@@ -22,7 +22,7 @@ Options:
 - `--judge` — enable the independent judge during the run.
 - `--keep` — keep the temporary workspace for inspection.
 - `--verify-timeout <ms>` — hidden-test timeout.
-- `--best-of-n <n>` — run up to four isolated candidates and apply the first verified winner.
+- `--best-of-n <n>` — run isolated candidates until one passes, then apply that winner. Set `EXELYN_BEST_OF_N_EAGER=0` to run all configured candidates.
 
 The verifier is copied into the workspace only after the agent finishes. A case passes only when the hidden verifier exits 0; the agent's own success claim is not enough.
 

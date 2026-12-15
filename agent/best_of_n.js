@@ -96,6 +96,7 @@ async function run(input, ctx = {}, runOne) {
   const customEvaluate = typeof ctx.bestOfNEvaluate === 'function';
   if (count <= 1 || (!command && !customEvaluate) || typeof runOne !== 'function') return runOne(input, ctx);
   const candidates = [];
+  const eager = String(process.env.EXELYN_BEST_OF_N_EAGER || '1') !== '0';
   const started = Date.now();
   try {
     for (let index = 0; index < count; index += 1) {
@@ -126,6 +127,7 @@ async function run(input, ctx = {}, runOne) {
         durationMs: Date.now() - begin,
         score: (check.ok ? 100 : 0) + (result?.success ? 10 : 0) + Math.min(9, (result?.savedFiles || []).length),
       });
+      if (eager && check.ok) break;
     }
     candidates.sort((a, b) => b.score - a.score || a.durationMs - b.durationMs);
     const winner = candidates[0];
@@ -133,7 +135,8 @@ async function run(input, ctx = {}, runOne) {
     return {
       ...(winner.result || { success: false, output: winner.error || 'best-of-n produced no result.', steps: [] }),
       bestOfN: {
-        attempts: count,
+        attempts: candidates.length,
+        configuredAttempts: count,
         chosen: winner.index + 1,
         durationMs: Date.now() - started,
         appliedFiles: copied,
