@@ -1068,6 +1068,19 @@ async function completionGate(state, ctx, step, answer = '') {
       ].filter(Boolean).join('\n'),
     };
   }
+  const contractTests = await require('./contract_tests').run(state, ctx);
+  if (!contractTests.ok) {
+    return {
+      ok: false,
+      kind: 'contract_tests',
+      message: [
+        'CONTRACT TESTS failed: the implementation does not satisfy the explicit rules in the task.',
+        contractTests.command ? `Command: ${contractTests.command}` : '',
+        contractTests.output ? contractTests.output : '',
+        'Fix the failing rule, rerun the contract test, and then answer final.',
+      ].filter(Boolean).join('\n'),
+    };
+  }
   const codeReview = require('./code_review_gate').check(state, ctx);
   if (!codeReview.ok) return codeReview;
   thinking.sync(state, ctx);
@@ -1139,6 +1152,10 @@ function recordGate(state, ctx, step, gate) {
     state.observations.push({ step, tool: 'acceptance_gate', args: {}, result: gate.message });
     state.mustAct = true;
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'acceptance', message: gate.message, step });
+  } else if (gate.kind === 'contract_tests') {
+    state.observations.push({ step, tool: 'contract_tests_gate', args: {}, result: gate.message });
+    state.mustAct = true;
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'contract_tests', message: gate.message, step });
   } else if (gate.kind === 'stop') {
     state.observations.push({ step, tool: 'stop_gate', args: {}, result: gate.message });
     state.mustAct = true;

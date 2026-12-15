@@ -1,0 +1,18 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { parseRange } = require('./range');
+assert.deepEqual(parseRange('1-3,5'), [1, 2, 3, 5]);
+assert.deepEqual(parseRange(''), []);
+assert.deepEqual(parseRange('1-3,2-4'), [1, 2, 3, 4]);
+assert.deepEqual(parseRange('1-2,3-4'), [1, 2, 3, 4]);
+assert.deepEqual(parseRange(' 1 - 3 , 5 '), [1, 2, 3, 5]);
+assert.deepEqual(parseRange('3,1,2'), [1, 2, 3]);
+assert.deepEqual(parseRange('1-3,2-4,5'), [1, 2, 3, 4, 5]);
+assert.throws(() => parseRange('5-3'));
+assert.deepEqual(parseRange('0'), [0]);
+assert.throws(() => parseRange('1001'));
+assert.throws(() => parseRange('-1001'));
+assert.deepEqual(parseRange('-5--1'), [-5, -4, -3, -2, -1]);
+assert.deepEqual(parseRange('-3,1'), [-3, 1]);
+assert.deepEqual(parseRange('-5--1,0,2'), [-5, -4, -3, -2, -1, 0, 2]);
+console.log('HIDDEN PASS: hard-range');
