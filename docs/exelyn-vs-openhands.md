@@ -27,6 +27,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 | Security | shell parser + risk analyzer | `security_analyzer`, safety rails | Setara untuk lokal |
 | Browser verification | browser_use | browser tools + `web_verify` | Setara untuk lokal |
 | Targeted verification | agent chooses tests | `impact_tests` otomatis setelah file kode berubah | Lebih ketat untuk lokal |
+| Code safety gate | security analyzer | `code_review_gate` memblokir eval/secret/shell-exec pada file yang diubah | Lebih ketat untuk lokal |
 
 ## Keunggulan Exelyn untuk Use Case Lokal
 
@@ -47,7 +48,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 | Managed model quality | kualitas jawaban tergantung model | sediakan routing model dan fallback |
 | Parallel executor | delegasi paralel lokal sudah ada, belum sekelas cloud | perluas worktree merge dan verifier |
 | Plugin ecosystem | OpenHands punya marketplace/plugin | Exelyn punya `plugin_manage`, perluas kompatibilitas |
-| SWE-bench harness | belum dijalankan | `benchmarks/swe-local` + `npm run benchmark:swe-local`; 5/5 lokal lulus |
+| SWE-bench harness | belum dijalankan | `benchmarks/swe-local` + `npm run benchmark:swe-local`; 7/7 lokal lulus; baseline OpenHands 7/7 |
 
 ## Tidak Bisa Disamakan Hanya dengan Kode (Berbayar/Platform)
 
@@ -60,7 +61,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 
 ## Bukti Pengujian Saat Ini
 
-- `npm test`: 821/821 lulus, 0 gagal.
+- `npm test`: 823/823 lulus, 0 gagal.
 - `npm run benchmark:intelligence`: 5/5 kasus lulus.
 - TUI user-level:
   - Perbaikan bug `math.js` + `node test.js`: lulus, output `TESTS PASS`.
@@ -78,7 +79,8 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 - Repair kode TUI: `math.js` diperbaiki, `math.test.js` lulus, final 34 detik.
 - Targeted verification: setelah file kode berubah, test terkait dijalankan otomatis; test gagal memblokir final.
 - Long goal TUI: 5 file + `ringkasan.txt` + verifikasi isi selesai 53 detik; memory isolation A/B tetap terjaga.
-- Local hidden-test benchmark: **5/5** kasus lulus (`bugfix-sum`, `feature-slug`, `multifile-add`, `refactor-rename`, `api-csv`) dengan model `nvidia/nemotron-3.5-super-vl-120b-a12b`.
+- Local hidden-test benchmark: **7/7** kasus lulus (`bugfix-sum`, `feature-slug`, `multifile-add`, `refactor-rename`, `api-csv`, `security-path`, `counter-state`) dengan model `nvidia/nemotron-3.5-super-vl-120b-a12b`.
+- Same-model baseline: OpenHands SDK juga **7/7** pada benchmark yang sama; ini parity untuk coding murni, bukan klaim unggul.
 - Vision: `read_image` membaca teks `EXELYN VISION TEST 4821` dari PNG.
 - Replay/fork: trace 6 event tampil dan fork membuat sesi baru.
 - Policy/trust: `/policy status` dan `/evolution trust` berjalan; trust invalid setelah file protected berubah, sesuai desain.

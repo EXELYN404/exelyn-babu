@@ -38,7 +38,7 @@ Target numerik awal:
 - ≥ 95% tool call valid pada kumpulan argumen adversarial.
 - Konteks native turun ≥ 35% pada tugas panjang tanpa kehilangan bukti verifikasi.
 - 10/10 skenario TUI user-level lulus.
-- Regression suite tetap ≥ 821 pass, 0 fail.
+- Regression suite tetap ≥ 823 pass, 0 fail.
 - Waktu penyelesaian tugas benchmark lokal tidak lebih lambat dari baseline Exelyn saat ini.
 
 ## 3. Workstream dan Urutan Eksekusi
@@ -56,7 +56,7 @@ Target numerik awal:
   - delegasi paralel,
   - verifikasi web/visual.
 - [x] Buat harness TUI berbasis PTY yang menjalankan prompt seperti user dan menyimpan screen log, artefak, dan screenshot.
-- [x] Buat benchmark hidden-test `benchmarks/swe-local/` + `scripts/swe-local-bench.js`; 5/5 kasus lulus dengan model yang sama.
+- [x] Buat benchmark hidden-test `benchmarks/swe-local/` + `scripts/swe-local-bench.js`; 7/7 kasus lulus dengan model yang sama; baseline OpenHands juga 7/7.
 
 ### P1 — Context Integrity
 
@@ -120,6 +120,7 @@ Tujuan: hasil tidak diklaim selesai tanpa bukti.
 - [x] Delegasi dan Kanban auto-approve dengan commit sebelum review.
 - [x] Replay fork dari job maupun trace.
 - [x] Blackboard acceptance yang memahami keberadaan fungsi/file, bukan hanya substring.
+- [x] Code review gate untuk eval, secret hardcoded, dan shell-exec pada file yang diubah.
 - [x] Targeted impact tests otomatis setelah perubahan file kode; test terkait gagal memblokir final.
 
 ### P6 — TUI User-Level Acceptance
@@ -186,7 +187,7 @@ Yang tetap bisa dikejar tanpa layanan berbayar:
 
 - Semua workstream P1–P5 punya test unit/integration.
 - Semua skenario P6 lulus di TUI nyata.
-- Regression suite 821/821 pass, 0 fail.
+- Regression suite 823/823 pass, 0 fail.
 - Benchmark lokal menunjukkan peningkatan atau setidaknya tidak regresi.
 - Comparison report memisahkan parity, superiority, dan paid gap.
 - Tidak ada secret yang masuk commit atau log publik.

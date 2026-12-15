@@ -1055,6 +1055,8 @@ async function completionGate(state, ctx, step, answer = '') {
   }
   const verification = await runVerification(state, ctx, step);
   if (!verification.ok) return verification;
+  const codeReview = require('./code_review_gate').check(state, ctx);
+  if (!codeReview.ok) return codeReview;
   thinking.sync(state, ctx);
   const contract = taskContract.gate(state, ctx);
   if (!contract.ok) return contract;
@@ -1116,6 +1118,10 @@ function recordGate(state, ctx, step, gate) {
     state.observations.push({ step, tool: 'contract_gate', args: {}, result: gate.message });
     state.mustAct = true;
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'contract', message: gate.message, step });
+  } else if (gate.kind === 'code_review') {
+    state.observations.push({ step, tool: 'code_review_gate', args: {}, result: gate.message });
+    state.mustAct = true;
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'code_review', message: gate.message, step });
   } else if (gate.kind === 'stop') {
     state.observations.push({ step, tool: 'stop_gate', args: {}, result: gate.message });
     state.mustAct = true;
