@@ -1,0 +1,11 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { chunk } = require('./chunk');
+const input = [1, 2, 3, 4, 5];
+assert.deepEqual(chunk(input, 2), [[1, 2], [3, 4], [5]]);
+assert.deepEqual(input, [1, 2, 3, 4, 5]);
+assert.deepEqual(chunk([], 3), []);
+assert.deepEqual(chunk([1], 5), [[1]]);
+assert.throws(() => chunk([1], 0));
+assert.throws(() => chunk([1], 1.5));
+console.log('HIDDEN PASS: hard-chunk');

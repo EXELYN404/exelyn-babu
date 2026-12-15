@@ -37,10 +37,11 @@ test('model router sends planning and review to the strong configured model', ()
   });
 });
 
-test('explicit review and plan overrides win', () => {
-  withEnv({ EXELYN_REVIEW_MODEL: 'review/only', EXELYN_PLAN_MODEL: 'plan/only' }, () => {
+test('explicit review, plan, and build overrides win', () => {
+  withEnv({ EXELYN_REVIEW_MODEL: 'review/only', EXELYN_PLAN_MODEL: 'plan/only', EXELYN_BUILD_MODEL: 'build/only' }, () => {
     assert.equal(modelRouter.reviewModel(), 'review/only');
     assert.equal(modelRouter.planModel({ input: 'apa saja' }), 'plan/only');
+    assert.equal(modelRouter.buildModel(), 'build/only');
   });
 });
 

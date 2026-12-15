@@ -35,6 +35,18 @@ Current cases:
 - `security-path` — reject path traversal and absolute paths.
 - `counter-state` — fix stale primitive state with a getter.
 
-Same-model baseline: OpenHands SDK passed the same seven cases in the local comparison, so this benchmark measures parity, not a universal win.
+Hard cases:
+
+- `hard-deep-merge` — recursive merge, arrays, null deletion, no mutation.
+- `hard-expression` — arithmetic parser with precedence, parentheses, unary minus.
+- `hard-chunk` — validated array chunking.
+- `hard-safe-expression` — parser without eval for untrusted input.
+- `hard-untrusted-expression` — untrusted-input evaluator with a source safety check.
+- `hard-template` — variables, if/else, each, nested blocks.
+- `hard-template-advanced` — dot lookup, `@index`, nested each/if.
+- `hard-template-expert` — nested each, parent context, nested property conditions.
+- `browser-spec` — read a browser-rendered secret.
+
+Same-model baseline: OpenHands SDK passed the original seven cases and the hard cases tested in the local comparison. Exelyn additionally runs explicit-example acceptance tests before final, so a self-verification miss cannot pass silently.
 
 A fair comparison with another agent must use the same model, step budget, and verifier. This benchmark measures local task completion, not a public leaderboard score.

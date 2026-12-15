@@ -1,0 +1,12 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { evaluate } = require('./expr');
+assert.equal(evaluate('1 + 2 * 3'), 7);
+assert.equal(evaluate('(1 + 2) * 3'), 9);
+assert.equal(evaluate('-4 + 10 / 2'), 1);
+assert.equal(evaluate('2 * (3 + 4) - 5'), 9);
+assert.equal(evaluate('10 / 2 / 5'), 1);
+assert.equal(evaluate('2.5 * 2'), 5);
+assert.throws(() => evaluate('1 +'));
+assert.throws(() => evaluate('(1 + 2'));
+console.log('HIDDEN PASS: hard-expression');
