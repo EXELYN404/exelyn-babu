@@ -44,6 +44,8 @@ function buildPrompt(state, answer) {
     .join('\n');
   const contract = state.taskContract || {};
   const memory = state.workingMemory || {};
+  const frame = state.taskFrame || {};
+  const acceptance = Array.isArray(frame.acceptance) ? frame.acceptance : [];
   return `You are an independent judge for a software agent task.
 
 TASK USER (verbatim):
@@ -59,6 +61,9 @@ TASK CONTRACT:
 ${contract.newProject ? `NEW PROJECT at ${contract.target || '(target unknown)'}. Existing files do not count; new files under the target and a passing verification are required.` : '(not a new project)'}
 Created files this turn: ${(state.createdFiles || []).join(', ') || '(none)'}
 
+ACCEPTANCE CRITERIA:
+${acceptance.length ? acceptance.map((item, index) => `${index + 1}. ${item}`).join('\n') : '(none beyond the task text)'}
+
 JAWABAN FINAL:
 ${answer}
 
@@ -68,7 +73,7 @@ ${steps || '(none)'}
 OBSERVASI TERAKHIR:
 ${observations || '(none)'}
 
-Judge whether the answer actually completes the task based on the evidence above. Do not judge writing style. Do not invent results. If the task is ordinary conversation, pass.
+Judge whether the answer actually completes the task based on the evidence above. Check every acceptance criterion and list any that are unmet. Do not judge writing style. Do not invent results. If the task is ordinary conversation, pass.
 
 Balas HANYA JSON:
 {"verdict":"pass"|"fail","reason":"...","missing":["..."]}`;

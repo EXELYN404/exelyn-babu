@@ -192,31 +192,60 @@ function searchFiles(args, ctx) {
   const query = String(args.query || '').trim();
   if (!query) throw new Error('query is required.');
   const dir = safePath(args.path || '.', ctx);
-  let regex;
-  try {
-    regex = new RegExp(query, args.case_sensitive ? 'g' : 'gi');
-  } catch {
-    regex = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), args.case_sensitive ? 'g' : 'gi');
-  }
-  const results = [];
-  walk(dir, 8, (full, entry) => {
-    if (!entry.isFile()) return;
-    const ext = path.extname(full).toLowerCase();
-    if (!ext || ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.zip', '.pdf', '.apk', '.ico', '.woff', '.woff2'].includes(ext)) return;
-    let content;
+  const flags = args.case_sensitive ? 'g' : 'gi';
+  const compile = (value) => {
     try {
-      if (fs.statSync(full).size > 512 * 1024) return;
-      content = fs.readFileSync(full, 'utf8');
+      return new RegExp(value, flags);
     } catch {
-      return;
+      return new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags);
     }
-    content.split('\n').forEach((line, index) => {
-      regex.lastIndex = 0;
-      if (regex.test(line)) results.push(`${rel(full, ctx)}:${index + 1}: ${line.trim().slice(0, 240)}`);
-    });
-    if (results.length >= 100) return false;
-  }, ctx);
-  if (results.length) return cap(results.join('\n'));
+  };
+  const collect = (regex) => {
+    const results = [];
+    walk(dir, 8, (full, entry) => {
+      if (!entry.isFile()) return;
+      const ext = path.extname(full).toLowerCase();
+      if (!ext || ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.zip', '.pdf', '.apk', '.ico', '.woff', '.woff2'].includes(ext)) return;
+      let content;
+      try {
+        if (fs.statSync(full).size > 512 * 1024) return;
+        content = fs.readFileSync(full, 'utf8');
+      } catch {
+        return;
+      }
+      content.split('\n').forEach((line, index) => {
+        regex.lastIndex = 0;
+        if (regex.test(line)) results.push(`${rel(full, ctx)}:${index + 1}: ${line.trim().slice(0, 240)}`);
+      });
+      if (results.length >= 100) return false;
+    }, ctx);
+    return results;
+  };
+  if (/[*?]/.test(query)) {
+    const glob = new RegExp(`^${query.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i');
+    const paths = [];
+    walk(dir, 8, (full, entry) => {
+      if (!entry.isFile()) return;
+      if (glob.test(rel(full, ctx)) || glob.test(path.basename(full))) paths.push(rel(full, ctx));
+      if (paths.length >= 100) return false;
+    }, ctx);
+    if (paths.length) return cap(`Files matching "${query}":\n${paths.join('\n')}`);
+  }
+  let results = collect(compile(query));
+  let mode = 'exact';
+  if (!results.length && /\s/.test(query)) {
+    const terms = query.split(/\s+/).map((term) => term.trim()).filter(Boolean);
+    if (terms.length > 1) {
+      const escaped = terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+      results = collect(compile(escaped.join('.*')));
+      mode = 'all-terms';
+      if (!results.length) {
+        results = collect(compile(escaped.join('|')));
+        mode = 'any-term';
+      }
+    }
+  }
+  if (results.length) return cap(`${mode === 'exact' ? '' : `Search mode: ${mode}\n`}${results.join('\n')}`);
   const state = workspaceState.inspect(ctx);
   return state.empty
     ? `Empty workspace: ${state.root} (0 files). There is nothing to search. Do not repeat search_files; start with write_file.`
