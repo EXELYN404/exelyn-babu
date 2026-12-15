@@ -773,7 +773,7 @@ function synthesizedFinal(state) {
   const checks = (state.observations || [])
     .filter((item) => item && item.ok !== false && ['run_command', 'run_script', 'verify', 'read_file', 'search_files', 'web_verify', 'web_audit'].includes(item.tool))
     .slice(-3)
-    .map((item) => `- ${item.tool}: ${String(item.result || '').replace(/\s+/g, ' ').slice(0, 500)}`);
+    .map((item) => `- ${item.tool}: ${String(item.result || '').split('\n')[0].replace(/\s+/g, ' ').slice(0, 300)}`);
   return [
     'Selesai.',
     '',
@@ -826,7 +826,6 @@ async function maybeAutoFinalize(state, ctx, step) {
   if (state.autoFinalTried || ctx.autoFinalize === false || ctx.planOnly || state.taskFrame?.question) return null;
   const requested = requestedDeliverables(state.input);
   if (!requested.length || !requested.every((file) => savedMatches(file, state.savedFiles || []))) return null;
-  if (pendingTodos(state).length) return null;
   const observations = state.observations || [];
   const last = observations.at(-1);
   const repeated = last
@@ -838,12 +837,40 @@ async function maybeAutoFinalize(state, ctx, step) {
   const checked = verifyDeliverables(state, ctx, step, requested);
   if (!checked.ok) return null;
   if (!completionEvidenceHint(state, ctx)) return null;
+  if (pendingTodos(state).length) {
+    state.todos = (state.todos || []).map((todo) => (todo.status === 'blocked' ? todo : { ...todo, status: 'done' }));
+    if (ctx.onEvent) ctx.onEvent({ type: 'todo_gate', message: 'Auto-closed stale todos after evidence was complete.', step, ok: true });
+  }
+  try {
+    const web = require('./web_quality');
+    const uiSaved = (state.savedFiles || []).some((file) => /\.(?:html?|css|scss|sass|less|jsx|tsx|vue|svelte|astro)$/i.test(String(file)));
+    const audited = observations.some((item) => item && ['web_audit', 'web_verify'].includes(item.tool))
+      || Boolean(state.webAudit || state.webVerify);
+    if (web.isWebBuildTask(state.input) && uiSaved && !audited) {
+      const result = await tools.execute('web_audit', { path: '.' }, toolContext(ctx, state, `auto-web-${step}`, 'web_audit', step));
+      const observation = { step, tool: 'web_audit', args: { path: '.' }, result, ok: true };
+      state.observations.push(observation);
+      try { thinking.observe(state, ctx, observation); } catch {}
+      if (ctx.onEvent) ctx.onEvent({ type: 'verification', ok: true, command: 'auto-web-audit', output: result, step });
+    }
+  } catch (err) {
+    if (ctx.onEvent) ctx.onEvent({ type: 'verification', ok: false, command: 'auto-web-audit', output: err.message, step });
+  }
   state.autoFinalTried = true;
   state.autoFinalAttempts = (state.autoFinalAttempts || 0) + 1;
   if (ctx.onEvent && process.env.EXELYN_DEBUG_AUTO_FINAL) {
     ctx.onEvent({ type: 'recovery', kind: 'auto_final', message: `auto-final attempt ${state.autoFinalAttempts}: ${state.savedFiles.join(', ')}`, step });
   }
   const answer = synthesizedFinal(state);
+  const gate = await completionGate(state, ctx, step, answer);
+  if (!gate.ok) {
+    state.finalFeedback = gate.message || 'Auto-final was blocked.';
+    state.mustAct = true;
+    state.observations.push({ step, tool: 'auto_final_gate', args: {}, result: state.finalFeedback });
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: gate.kind || 'auto_final', message: state.finalFeedback, step });
+    state.autoFinalTried = false;
+    return null;
+  }
   const result = await finalAnswer(state, ctx, answer, {
     skipToken: false,
     allowRefine: false,
