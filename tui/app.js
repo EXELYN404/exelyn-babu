@@ -302,8 +302,8 @@ class App {
       },
     });
     try {
-      autonomy.start();
-      if (!/^(0|false|off|no)$/i.test(String(process.env.EXELYN_AUTONOMY || ''))) autonomyEngine.start();
+      autonomy.start({ workspace: this.currentWorkspace() });
+      if (!/^(0|false|off|no)$/i.test(String(process.env.EXELYN_AUTONOMY || ''))) autonomyEngine.start({ workspace: this.currentWorkspace() });
     } catch (err) {
       this.showToast(`Autonomy failed to start: ${redactSecrets(err.message)}`, 'warn', 5000);
     }
@@ -4619,14 +4619,14 @@ class App {
       ]);
     }
     if (sub === 'memory') {
-      const result = require('../agent/hyper_autonomy/memory_consolidator').run({ workspace: process.cwd(), max: 50 });
+      const result = require('../agent/hyper_autonomy/memory_consolidator').run({ workspace: this.currentWorkspace(), max: 50 });
       return this.openBody('Memory Consolidation', [
         `kept ${result.kept} · removed ${result.removed} · dry-run ${result.dryRun ? 'yes' : 'no'}`,
         JSON.stringify(result.entries.slice(-5), null, 2),
       ]);
     }
     if (sub === 'docs') {
-      const result = require('../agent/hyper_autonomy/docs_sync').audit({ root: process.cwd() });
+      const result = require('../agent/hyper_autonomy/docs_sync').audit({ root: this.currentWorkspace() });
       return this.openBody('Docs Audit', result.ok
         ? [`checked ${result.checked} paths across ${result.docs} docs · ok`]
         : result.missing.map((item) => `${item.doc}: ${item.target}`));
@@ -4712,6 +4712,14 @@ class App {
       return this.showToast(`autonomic ${sub}`, 'success');
     }
     if (sub === 'trust') {
+      if (id === 'refresh') {
+        const lock = trust.refresh();
+        return this.openBody('Trust Kernel', [
+          `refreshed ${lock.createdAt} · protected ${Object.keys(lock.files || {}).length}`,
+          '',
+          c.faint('The current protected files are now the trusted baseline.'),
+        ]);
+      }
       const value = trust.status();
       return this.openBody('Trust Kernel', [
         `protected ${value.protectedCount} · valid ${value.ok ? 'yes' : 'no'}`,
@@ -4719,6 +4727,7 @@ class App {
         value.missing?.length ? `missing: ${value.missing.join(', ')}` : '',
         '',
         c.faint('A changed trust kernel blocks automatic red-zone evolution. Review it manually.'),
+        c.faint('Use /evolution trust refresh after reviewing the changed files.'),
       ].filter(Boolean));
     }
     if (sub === 'approve' || sub === 'reject') {
@@ -5640,7 +5649,7 @@ class App {
         { label: 'Recover', description: 'recover jobs and cards', action: 'open-command', value: 'engine', args: 'recover' },
       ]);
     }
-    if (action === 'start') autonomyEngine.start();
+    if (action === 'start') autonomyEngine.start({ workspace: this.currentWorkspace() });
     else if (action === 'stop') autonomyEngine.stop();
     else if (action === 'recover') {
       const result = autonomyEngine.recover();
@@ -6065,7 +6074,7 @@ class App {
     this.autonomyManual = true;
     let result;
     try {
-      result = await autonomy.command(args);
+      result = await autonomy.command(args, { workspace: this.currentWorkspace() });
       if (result && result.body) {
         this.addMessage({ role: 'assistant', name: 'Exelyn Autonomy', content: result.body, autonomyReport: true });
         this.state.scroll = 0;

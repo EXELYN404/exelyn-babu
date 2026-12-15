@@ -152,6 +152,20 @@ test('janitor clean run is quiet instead of a success report', async () => {
   assert.equal(reports.shouldNotify(report), false);
 });
 
+test('autonomy command scopes feature execution to the TUI workspace', async () => {
+  const cwd = path.join(tmp, 'workspace-command');
+  fs.mkdirSync(cwd, { recursive: true });
+  fs.writeFileSync(path.join(cwd, 'notes.txt'), 'hello\n');
+  const result = await autonomy.command('run janitor', {
+    workspace: cwd,
+    audit: false,
+    config: { largeFileMb: 100 },
+  });
+  assert.equal(result.ok, true);
+  assert.match(result.body, /Workspace bersih/);
+  assert.doesNotMatch(result.body, /workspace\/project\/exelyn-babu/);
+});
+
 test('scheduled clean janitor records a quiet job without a report', async () => {
   const cwd = path.join(tmp, 'janitor-quiet-job');
   fs.mkdirSync(cwd, { recursive: true });
