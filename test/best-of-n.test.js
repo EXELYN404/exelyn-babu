@@ -35,6 +35,16 @@ test('best-of-n picks and applies the verified candidate', async () => {
   }
 });
 
+test('best-of-n detects a package test command', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-best-detect-'));
+  try {
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { test: 'node check.js' } }));
+    assert.equal(bestOfN.detectVerifyCommand(root), 'npm test');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('best-of-n stays single without a verification command', async () => {
   const root = workspace();
   const previous = process.env.EXELYN_BEST_OF_N;

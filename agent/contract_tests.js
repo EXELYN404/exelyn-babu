@@ -8,11 +8,23 @@ const modelRouter = require('./model_router');
 const acceptance = require('./acceptance_tests');
 
 const RULE = /(?:aturan|dukungan|fitur|persyaratan|requirement|must|harus|jangan|never|support|edge case|valid|invalid)/i;
-const BULLET = /^\s*[-*]\s+\S+/gm;
+const RULE_LINE = /^\s*(?:[-*•]|\d+[.)])\s+(.+)$/gm;
+
+function extractRules(task = '') {
+  const text = String(task || '');
+  const rules = [];
+  let match;
+  RULE_LINE.lastIndex = 0;
+  while ((match = RULE_LINE.exec(text))) {
+    const rule = match[1].replace(/\s+/g, ' ').trim();
+    if (rule.length >= 3 && rule.length <= 300) rules.push(rule);
+  }
+  return [...new Set(rules)].slice(0, 40);
+}
 
 function hasContract(task = '') {
   const text = String(task || '');
-  return RULE.test(text) && (text.match(BULLET) || []).length >= 2;
+  return RULE.test(text) && extractRules(text).length >= 2;
 }
 
 function buildPrompt(task, files, variant = 'requirements') {
@@ -33,6 +45,8 @@ function buildPrompt(task, files, variant = 'requirements') {
     'Prefer several small tests with descriptive names so one failure identifies one rule.',
     'When a rule names an error property or exact value (for example `code`), assert it explicitly.',
     'Return JSON only: {"file":"relative-test-path.js","code":"...test source..."} or {"skip":true,"reason":"..."}',
+    '',
+    `RULES (cover every one):\n${extractRules(task).map((rule, index) => `${index + 1}. ${rule}`).join('\n')}`,
     '',
     `TASK:\n${String(task || '').slice(0, 8000)}`,
     '',
@@ -67,6 +81,23 @@ function cacheKey(state = {}) {
 
 function isInfrastructureFailure(output = '') {
   return /Cannot find module|ERR_MODULE_NOT_FOUND|SyntaxError|Unexpected token|ReferenceError: require is not defined/i.test(String(output));
+}
+
+function summarizeFailure(output = '') {
+  const lines = String(output || '').split('\n');
+  const picked = [];
+  for (let index = 0; index < lines.length && picked.length < 18; index += 1) {
+    const line = lines[index].trimEnd();
+    if (/^(?:✖|not ok|AssertionError|TypeError|RangeError|ReferenceError|SyntaxError|Error:)/.test(line.trim())) {
+      picked.push(line);
+      for (let next = index + 1; next < Math.min(lines.length, index + 5); next += 1) {
+        if (/^\s*$/.test(lines[next])) break;
+        picked.push(lines[next].trimEnd());
+      }
+    }
+  }
+  if (!picked.length) return String(output || '').trim().slice(-1800);
+  return picked.slice(0, 18).join('\n').slice(0, 2400);
 }
 
 async function run(state = {}, ctx = {}) {
@@ -110,6 +141,7 @@ async function run(state = {}, ctx = {}) {
         file: path.relative(root, target).replace(/\\/g, '/'),
         command: `node --test ${path.relative(root, target).replace(/\\/g, '/')}`,
         output: output.slice(-10000),
+        summary: summarizeFailure(output),
         passes: executed,
         reason: infrastructure ? 'Generated contract test could not load the module.' : undefined,
       };
@@ -129,4 +161,4 @@ async function run(state = {}, ctx = {}) {
   }
 }
 
-module.exports = { hasContract, buildPrompt, generate, run, codeFiles, isInfrastructureFailure };
+module.exports = { hasContract, extractRules, buildPrompt, generate, run, codeFiles, isInfrastructureFailure, summarizeFailure };

@@ -15,6 +15,30 @@ function verifyCommand(ctx = {}) {
   return String(ctx.bestOfNVerify || process.env.EXELYN_VERIFY_COMMAND || ctx.verifyCommand || '').trim();
 }
 
+function detectVerifyCommand(root) {
+  const packageFile = path.join(root, 'package.json');
+  if (fs.existsSync(packageFile)) {
+    try {
+      const scripts = JSON.parse(fs.readFileSync(packageFile, 'utf8')).scripts || {};
+      if (scripts.test && !/no test specified/i.test(scripts.test)) return 'npm test';
+    } catch {}
+  }
+  if (fs.existsSync(path.join(root, 'pytest.ini'))) return 'pytest -q';
+  if (fs.existsSync(path.join(root, 'pyproject.toml'))) {
+    try {
+      if (/\[tool\.pytest/.test(fs.readFileSync(path.join(root, 'pyproject.toml'), 'utf8'))) return 'pytest -q';
+    } catch {}
+  }
+  if (fs.existsSync(path.join(root, 'Cargo.toml'))) return 'cargo test';
+  if (fs.existsSync(path.join(root, 'go.mod'))) return 'go test ./...';
+  if (fs.existsSync(path.join(root, 'Makefile'))) {
+    try {
+      if (/^test:/m.test(fs.readFileSync(path.join(root, 'Makefile'), 'utf8'))) return 'make test';
+    } catch {}
+  }
+  return '';
+}
+
 function copyWorkspace(root) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-best-'));
   fs.cpSync(root, temp, {
@@ -67,10 +91,10 @@ async function evaluate(workspace, command, ctx) {
 
 async function run(input, ctx = {}, runOne) {
   const count = attempts();
-  const command = verifyCommand(ctx);
+  const root = path.resolve(ctx.workspace || process.cwd());
+  const command = verifyCommand(ctx) || detectVerifyCommand(root);
   const customEvaluate = typeof ctx.bestOfNEvaluate === 'function';
   if (count <= 1 || (!command && !customEvaluate) || typeof runOne !== 'function') return runOne(input, ctx);
-  const root = path.resolve(ctx.workspace || process.cwd());
   const candidates = [];
   const started = Date.now();
   try {
@@ -129,4 +153,4 @@ async function run(input, ctx = {}, runOne) {
   }
 }
 
-module.exports = { run, attempts, verifyCommand, copyWorkspace, applyFiles, evaluate };
+module.exports = { run, attempts, verifyCommand, detectVerifyCommand, copyWorkspace, applyFiles, evaluate };
