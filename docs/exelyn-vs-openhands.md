@@ -59,7 +59,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 
 ## Bukti Pengujian Saat Ini
 
-- `npm test`: 817/817 lulus, 0 gagal.
+- `npm test`: 819/819 lulus, 0 gagal.
 - `npm run benchmark:intelligence`: 5/5 kasus lulus.
 - TUI user-level:
   - Perbaikan bug `math.js` + `node test.js`: lulus, output `TESTS PASS`.
@@ -72,6 +72,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 - Project baru TUI: `package.json`, `index.js`, `test.js` dibuat; `npm test` exit 0 dan judge lulus dalam 47 detik.
 - Delegasi TUI: subagent membuat `halo.txt` 18 byte; parent memakai hasil itu sebagai bukti dan auto-final, bukan mengulang verifikasi tanpa akhir.
 - Kanban: card `kanban.txt` berhasil dibuat, pindah ke review, dan TUI approve memindahkannya ke done; artifact tersimpan.
+- Web build: `web_audit` dijalankan otomatis setelah file UI tersimpan; temuan high menolak final, bukan lolos sebagai "Selesai".
 
 ## Arah Superioritas
 

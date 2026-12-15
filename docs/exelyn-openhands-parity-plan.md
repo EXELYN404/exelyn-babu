@@ -38,7 +38,7 @@ Target numerik awal:
 - ≥ 95% tool call valid pada kumpulan argumen adversarial.
 - Konteks native turun ≥ 35% pada tugas panjang tanpa kehilangan bukti verifikasi.
 - 10/10 skenario TUI user-level lulus.
-- Regression suite tetap ≥ 817 pass, 0 fail.
+- Regression suite tetap ≥ 819 pass, 0 fail.
 - Waktu penyelesaian tugas benchmark lokal tidak lebih lambat dari baseline Exelyn saat ini.
 
 ## 3. Workstream dan Urutan Eksekusi
@@ -132,6 +132,7 @@ Setiap fitur harus diuji sebagai user:
 5. Jalankan goal panjang dan pastikan tidak terkontaminasi workspace lain.
 6. Uji image/vision dengan teks yang bisa dibaca.
 7. Uji web build dan audit visual.
+   - [x] Build + `web_audit` statis; audit high memblokir final. Render visual/browser belum.
 8. [x] Uji recovery setelah test gagal.
 9. Uji replay/fork.
 10. Uji trust kernel dan policy.
@@ -179,7 +180,7 @@ Yang tetap bisa dikejar tanpa layanan berbayar:
 
 - Semua workstream P1–P5 punya test unit/integration.
 - Semua skenario P6 lulus di TUI nyata.
-- Regression suite 817/817 pass, 0 fail.
+- Regression suite 819/819 pass, 0 fail.
 - Benchmark lokal menunjukkan peningkatan atau setidaknya tidak regresi.
 - Comparison report memisahkan parity, superiority, dan paid gap.
 - Tidak ada secret yang masuk commit atau log publik.
