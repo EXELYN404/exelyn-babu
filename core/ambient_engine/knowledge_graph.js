@@ -2,7 +2,10 @@
 
 const fs = require("fs");
 const path = require("path");
-const { DatabaseSync } = require("node:sqlite");
+let DatabaseSync = null;
+try {
+  ({ DatabaseSync } = require("node:sqlite"));
+} catch {}
 const config = require("./config");
 
 const STOP_WORDS = new Set([
@@ -143,6 +146,7 @@ class KnowledgeGraph {
 
   open() {
     if (this.db) return this;
+    if (!DatabaseSync) throw new Error("The ambient engine requires node:sqlite (Node 22+).");
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     this.db = new DatabaseSync(this.file);
     this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=3000;");

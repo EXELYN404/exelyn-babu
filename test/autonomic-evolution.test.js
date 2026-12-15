@@ -27,6 +27,15 @@ const queue = require('../agent/autonomic/evolution_queue');
 const telemetry = require('../agent/autonomic/telemetry');
 const guardian = require('../agent/autonomic/guardian');
 
+const sqliteAvailable = (() => {
+  try {
+    require('node:sqlite');
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
 function git(args) {
   return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
@@ -114,7 +123,7 @@ test('autonomic core starts automatically and writes telemetry and self-model', 
   const status = core.status();
   assert.equal(status.enabled, true);
   assert.equal(status.started, true);
-  assert.equal(status.telemetry.health.sqlite, true);
+  assert.equal(status.telemetry.health.sqlite, sqliteAvailable);
   assert.ok(fs.existsSync(paths.FILES.selfModel));
   assert.ok(fs.existsSync(paths.FILES.changelog));
   assert.ok(status.policy.red.length > 0);

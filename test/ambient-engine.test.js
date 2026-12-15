@@ -6,10 +6,25 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
-const { AmbientEngine } = require("../core/ambient_engine");
-const { KnowledgeGraph, parseFile } = require("../core/ambient_engine/knowledge_graph");
 const { installGitHooks } = require("../core/ambient_engine/git_hooks");
 const manager = require("../core/ambient_engine/daemon_manager");
+
+const sqliteAvailable = (() => {
+  try {
+    require("node:sqlite");
+    return true;
+  } catch {
+    return false;
+  }
+})();
+let AmbientEngine;
+let KnowledgeGraph;
+let parseFile;
+if (sqliteAvailable) {
+  ({ AmbientEngine } = require("../core/ambient_engine"));
+  ({ KnowledgeGraph, parseFile } = require("../core/ambient_engine/knowledge_graph"));
+}
+const graphTest = { skip: sqliteAvailable ? false : "node:sqlite is unavailable on this Node version" };
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "exelyn-ambient-test-"));
@@ -29,7 +44,7 @@ function fixture() {
   return root;
 }
 
-test("AST graph indexes symbols, endpoints, imports, features, and FTS", () => {
+test("AST graph indexes symbols, endpoints, imports, features, and FTS", graphTest, () => {
   const root = fixture();
   const state = path.join(root, "state");
   process.env.EXELYN_AMBIENT_STATE_DIR = state;
@@ -51,7 +66,7 @@ test("AST graph indexes symbols, endpoints, imports, features, and FTS", () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test("cold start, watcher mutation, snapshot update, and deletion", async () => {
+test("cold start, watcher mutation, snapshot update, and deletion", graphTest, async () => {
   const root = fixture();
   process.env.EXELYN_AMBIENT_STATE_DIR = path.join(root, "state");
   process.env.EXELYN_AMBIENT_DEBOUNCE_MS = "250";
@@ -111,7 +126,7 @@ test("git hooks install once and remain executable", () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test("daemon manager uses a single pid lock and stops cleanly", async () => {
+test("daemon manager uses a single pid lock and stops cleanly", graphTest, async () => {
   const root = fixture();
   const state = path.join(root, "state");
   process.env.EXELYN_AMBIENT_STATE_DIR = state;
