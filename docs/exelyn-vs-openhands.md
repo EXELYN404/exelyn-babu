@@ -73,6 +73,9 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 - Delegasi TUI: subagent membuat `halo.txt` 18 byte; parent memakai hasil itu sebagai bukti dan auto-final, bukan mengulang verifikasi tanpa akhir.
 - Kanban: card `kanban.txt` berhasil dibuat, pindah ke review, dan TUI approve memindahkannya ke done; artifact tersimpan.
 - Web build: `web_audit` dijalankan otomatis setelah file UI tersimpan; temuan high menolak final, bukan lolos sebagai "Selesai".
+- Vision: `read_image` membaca teks `EXELYN VISION TEST 4821` dari PNG.
+- Replay/fork: trace 6 event tampil dan fork membuat sesi baru.
+- Policy/trust: `/policy status` dan `/evolution trust` berjalan; trust invalid setelah file protected berubah, sesuai desain.
 
 ## Arah Superioritas
 

@@ -127,17 +127,20 @@ Setiap fitur harus diuji sebagai user:
 1. [x] Buat project baru dari TUI.
 2. [x] Perbaiki bug multi-file dan jalankan test.
 3. [x] Delegasikan pekerjaan dan pastikan file hasil ada.
-4. Buat kartu Kanban, review, merge, dan pastikan perubahan tidak hilang.
+4. [x] Buat kartu Kanban, review, merge, dan pastikan perubahan tidak hilang.
    - [x] TUI add + review; run headless menghasilkan artifact; merge tercakup di `test/autonomy-final.test.js`.
 5. Jalankan goal panjang dan pastikan tidak terkontaminasi workspace lain.
-6. Uji image/vision dengan teks yang bisa dibaca.
+6. [x] Uji image/vision dengan teks yang bisa dibaca.
 7. Uji web build dan audit visual.
    - [x] Build + `web_audit` statis; audit high memblokir final. Render visual/browser belum.
 8. [x] Uji recovery setelah test gagal.
-9. Uji replay/fork.
-10. Uji trust kernel dan policy.
+9. [x] Uji replay/fork.
+10. [x] Uji trust kernel dan policy.
 
 - [x] Isolasi memori: sesi A dan B di workspace berbeda tidak saling mewarisi konteks.
+- [x] Vision: `read_image` membaca teks `EXELYN VISION TEST 4821` dari PNG.
+- [x] Replay: trace 6 event tampil; fork membuat sesi baru.
+- [x] Policy/trust: `/policy status` dan `/evolution trust` melaporkan baseline; trust invalid setelah file protected berubah, sesuai desain.
 
 Setiap skenario menyimpan:
 - prompt user,
