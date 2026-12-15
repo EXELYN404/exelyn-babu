@@ -10,6 +10,11 @@ metadata:
     tags: [pdf, documents, forms, ocr, text-extraction, reportlab, pypdf, pdfplumber, pymupdf, marker]
     category: productivity
     related_skills: [microsoft-office]
+triggers:
+- pdf
+- file pdf
+- dokumen pdf
+- laporan pdf
 ---
 
 # PDF Skill

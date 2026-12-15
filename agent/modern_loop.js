@@ -81,10 +81,15 @@ function fastContext(input, ctx = {}) {
   if (!fast) return { ...ctx, fast: false };
   if (Array.isArray(ctx.tools)) return { ...ctx, fast: true, tools: ctx.tools };
   if (needsActionTools(effectiveInput(input, ctx.history))) return { ...ctx, fast: true };
+  const text = effectiveInput(input, ctx.history);
+  const extra = [];
+  if (/\b(git|branch|commit|diff|status|repo|stage|push|pull|checkout|stash)\b/i.test(text)) {
+    extra.push('git_status', 'git_diff', 'git_branch', 'git_log', 'git_show', 'git_remote', 'git_add', 'git_commit', 'git_checkout', 'git_stash');
+  }
   return {
     ...ctx,
     fast: true,
-    tools: FAST_TOOLS,
+    tools: [...FAST_TOOLS, ...extra],
   };
 }
 function freeProfileEnabled(ctx = {}) {
@@ -975,7 +980,7 @@ function buildPrompt(state, ctx) {
   const contextFiles = compact ? '' : loadContextFiles(project ? projects.primary(project) : ROOT);
   const allowed = Array.isArray(ctx.tools) ? ctx.tools : null;
   const skillContext = skillVisibilityContext({ ...ctx, tools: allowed || ctx.tools });
-  const skillLimit = compact ? 6 : (ctx.autoContext ? 6 : 12);
+  const skillLimit = compact ? 5 : (ctx.autoContext ? 6 : 12);
   const skillIndex = skills.promptBlock(state.input, { ...skillContext, limit: skillLimit, descriptionLimit: compact ? 100 : 90 });
   const recommendedSkills = recommendSkillsText({ ...ctx, input: state.input }, compact ? 2 : 5, compact ? 120 : 160);
   const triggeredSkills = skills.triggeredBlock(state.input, { ...skillContext, limit: 3, maxChars: compact ? 1600 : 1800 });
@@ -1003,7 +1008,7 @@ PROTOCOL
 - Keep working until the task is complete. Do NOT answer final while any todo is pending or in progress.
 - The TODO section is the only active todo list for this turn. Do not copy todos from conversation history.
 - You MUST scan AVAILABLE SKILLS. If a skill is relevant, call skill_view(name) or invoke_skill(name) and follow its procedure before answering. Do not rely on general knowledge when a skill is available.
-- WEB BUILD: before writing any HTML/CSS/JSX/TSX/Vue/Svelte/Astro file, call skill_view("design-taste-frontend") and follow its house rules. The write gate blocks UI files until the required design skill is loaded.
+- WEB BUILD: before writing any HTML/CSS/JSX/TSX/Vue/Svelte/Astro file, call skill_view("frontend-design") and follow its house rules. The write gate blocks UI files until the required design skill is loaded.
 - MEMORY: call memory_save for remember/save requests; never write MEMORY.md directly.
 - If SKILL PRELOAD or SKILL TRIGGERED matches, follow its procedure. Do not ignore a skill and repeat the same tool.
 - Update a todo only when its status actually changes. If a tool repeats, change strategy and do not reuse the same arguments.
@@ -1537,7 +1542,38 @@ async function refreshMcpQuickly() {
   }
 }
 
+function redirectGitTool(name, args, ctx) {
+  if (name !== 'run_command') return null;
+  const command = String(args && args.command || '').trim();
+  if (!/^git\s+/.test(command) || /[;&|]/.test(command)) return null;
+  const rest = command.replace(/^git\s+/, '');
+  const first = rest.split(/\s+/)[0];
+  const target = ({ status: 'git_status', diff: 'git_diff', branch: 'git_branch', log: 'git_log', show: 'git_show', remote: 'git_remote' })[first];
+  if (!target) return null;
+  if (Array.isArray(ctx.tools) && !ctx.tools.includes(target)) return null;
+  const next = {};
+  if (target === 'git_diff') {
+    if (/--(cached|staged)\b/.test(rest)) next.staged = true;
+    if (/--stat\b/.test(rest)) next.stat = true;
+  }
+  if (target === 'git_log') {
+    const match = rest.match(/(?:-n\s*|\s-)(\d+)/);
+    if (match) next.limit = Number(match[1]);
+  }
+  if (target === 'git_show') {
+    const ref = rest.split(/\s+/).slice(1).find((part) => !part.startsWith('-'));
+    if (ref) next.ref = ref;
+  }
+  return { name: target, args: next, reason: `${command} -> ${target}` };
+}
+
 async function executeWithTimeout(name, args, ctx) {
+  const redirected = redirectGitTool(name, args, ctx);
+  if (redirected) {
+    if (ctx.audit) ctx.audit({ type: 'tool_redirect', from: name, to: redirected.name, reason: redirected.reason });
+    name = redirected.name;
+    args = redirected.args;
+  }
   let timer;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`Tool ${name} timed out after ${toolTimeoutMs(ctx)} ms.`)), toolTimeoutMs(ctx));
@@ -2138,7 +2174,7 @@ function nativeSystemPrompt(ctx) {
       'When the acceptance criteria and verification are satisfied, call finish with the final user-facing result. If finish is rejected, repair the missing evidence and call it again.',
       'The TODO section is the only active todo list for this turn. Do not copy todos from conversation history.',
       'You MUST scan AVAILABLE SKILLS. If a skill is relevant, call skill_view(name) or invoke_skill(name) and follow its procedure before answering.',
-      'WEB BUILD: before writing any HTML/CSS/JSX/TSX/Vue/Svelte/Astro file, call skill_view("design-taste-frontend") and follow its house rules. The write gate blocks UI files until the required design skill is loaded.',
+      'WEB BUILD: before writing any HTML/CSS/JSX/TSX/Vue/Svelte/Astro file, call skill_view("frontend-design") and follow its house rules. The write gate blocks UI files until the required design skill is loaded.',
       'MEMORY: call memory_save for remember/save requests; never write MEMORY.md directly.',
       'If SKILL PRELOAD or SKILL TRIGGERED matches, follow its procedure. Do not ignore a skill and repeat the same tool.',
       ctx.planOnly ? 'PLAN-ONLY MODE: do not call tools. Answer with a concrete, ordered plan.' : '',
@@ -3085,7 +3121,8 @@ async function runSimpleChat(input, ctx = {}) {
     if (ctx.onEvent) ctx.onEvent({ type: 'assistant_reset', step: 1 });
   };
   try {
-    if (typeof provider.chat === 'function' && provider.supportsNativeTools()) {
+    const customModel = typeof ctx.callModel === 'function';
+    if (!customModel && typeof provider.chat === 'function' && provider.supportsNativeTools()) {
       const messages = [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: prompt },

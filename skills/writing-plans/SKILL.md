@@ -6,6 +6,15 @@ version: 1.0.0
 author: obra/superpowers
 source: https://github.com/obra/superpowers/blob/main/skills/writing-plans/SKILL.md
 license: MIT
+triggers:
+- rencanakan
+- rencana
+- plan
+- planning
+- langkah implementasi
+- implementation plan
+- spec
+- desain fitur
 ---
 
 > Imported from obra/superpowers (MIT) for Exelyn Babu. Source: https://github.com/obra/superpowers/blob/main/skills/writing-plans/SKILL.md

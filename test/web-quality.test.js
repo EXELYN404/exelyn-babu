@@ -123,18 +123,19 @@ test('task frame persists into working memory', () => {
 
 test('web task routing prioritizes anti-slop and design QA skills', () => {
   const recommended = skills.recommend('buat landing page SaaS yang tidak generik', 8).map((item) => item.slug);
-  assert.ok(recommended.includes('design-taste-frontend'));
+  assert.equal(recommended[0], 'frontend-design');
   assert.ok(!recommended.includes('hallmark'));
   assert.ok(!recommended.includes('anti-slop-design'));
+  assert.ok(!recommended.includes('design-taste-frontend'));
   const triggered = skills.triggered('buat landing page SaaS', { limit: 3 }).map((item) => item.slug);
-  assert.ok(triggered.includes('design-taste-frontend'));
+  assert.ok(triggered.includes('frontend-design'));
 });
 
 test('agent loop forces web verification before a final answer', async () => {
   const loop = require('../agent/modern_loop');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-web-loop-'));
   const responses = [
-    '{"action":"skill_view","args":{"name":"design-taste-frontend"}}',
+    '{"action":"skill_view","args":{"name":"frontend-design"}}',
     '{"action":"write_file","args":{"path":"landing.html","content":"<html><body><img src=\\"hero.png\\"></body></html>"}}',
     '{"action":"final","answer":"Selesai dan sudah diverifikasi."}',
     '{"action":"write_file","args":{"path":"landing.html","content":"<html lang=\\"id\\"><body><h1>Produk</h1><button type=\\"button\\">Mulai</button></body></html>"}}',

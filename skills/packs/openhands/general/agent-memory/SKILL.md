@@ -3,6 +3,10 @@ name: agent-memory
 description: Persist and retrieve repository-specific knowledge using AGENTS.md files. Use when you want to save important information about a codebase (build commands, code style, workflows) for future sessions.
 triggers:
 - /remember
+- ingat
+- memori
+- memory
+- catat konteks
 ---
 
 * Repository memory: Use AGENTS.md in each repository root to store and access important information.

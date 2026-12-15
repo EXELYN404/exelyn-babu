@@ -758,7 +758,7 @@ function latestEvidence(state, tools) {
 function hasDesignSkill(state) {
   const loaded = state && state.loadedSkills;
   if (!loaded) return false;
-  const wanted = ['design-taste-frontend'];
+  const wanted = ['frontend-design'];
   if (typeof loaded.has === 'function') return wanted.some((slug) => loaded.has(slug));
   return Array.from(loaded).some((slug) => wanted.includes(String(slug)));
 }
@@ -775,7 +775,7 @@ function gate(state, ctx = {}) {
       kind: 'web',
       message: [
         'DESIGN SKILL GATE: UI files were written without loading the required design skill.',
-        'Call skill_view("design-taste-frontend") first, follow its house rules, then run web_audit/web_verify again.',
+        'Call skill_view("frontend-design") first, follow its house rules, then run web_audit/web_verify again.',
         'Do not finalize a UI built from general knowledge.',
       ].join('\n'),
     };

@@ -143,7 +143,8 @@ function nativeEntries() {
 }
 
 function skillEntries() {
-  return require('./skills').list().map((skill) => ({
+  const includeAuto = process.env.EXELYN_USE_AUTO_SKILLS === '1';
+  return require('./skills').list().filter((skill) => includeAuto || !skill.auto).map((skill) => ({
     id: `skill:${skill.slug}`,
     kind: 'skill',
     name: skill.name,
@@ -328,6 +329,16 @@ function select(query, options = {}) {
   for (const name of essential) push(all.find((entry) => entry.name === name));
   if (WEB_QUERY.test(String(query || ''))) {
     for (const name of WEB_TOOLS) push(all.find((entry) => entry.name === name));
+  }
+  const intent = String(query || '');
+  if (/\b(memory|memori|ingat|remember|recall|preferensi)\b/i.test(intent)) {
+    for (const name of ['memory_save', 'memory_search', 'memory_read']) push(all.find((entry) => entry.name === name));
+  }
+  if (/\b(git|branch|commit|diff|status|repo)\b/i.test(intent)) {
+    for (const name of ['git_status', 'git_diff', 'git_branch']) push(all.find((entry) => entry.name === name));
+  }
+  if (/\b(background|lama|long|build|server|watch)\b/i.test(intent)) {
+    for (const name of ['command_status', 'command_output']) push(all.find((entry) => entry.name === name));
   }
   if (options.tradingMode) {
     for (const name of TRADING_TOOL_NAMES) push(all.find((entry) => entry.name === name));
