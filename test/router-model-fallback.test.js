@@ -10,10 +10,14 @@ function withGroq(fn) {
   const previousGroq = process.env.GROQ_API_KEY;
   const previousNvidia = process.env.NVIDIA_API_KEY;
   const previousRetries = process.env.EXELYN_PROVIDER_RETRIES;
+  const previousModel = process.env.EXELYN_MODEL;
+  const previousDefault = process.env.MODEL_DEFAULT;
   process.env.AI_PROVIDER = 'groq';
   process.env.EXELYN_PROVIDER_RETRIES = '1';
   process.env.GROQ_API_KEY = 'test-groq-key';
   delete process.env.NVIDIA_API_KEY;
+  delete process.env.EXELYN_MODEL;
+  delete process.env.MODEL_DEFAULT;
   return Promise.resolve()
     .then(fn)
     .finally(() => {
@@ -25,6 +29,10 @@ function withGroq(fn) {
       else process.env.NVIDIA_API_KEY = previousNvidia;
       if (previousRetries === undefined) delete process.env.EXELYN_PROVIDER_RETRIES;
       else process.env.EXELYN_PROVIDER_RETRIES = previousRetries;
+      if (previousModel === undefined) delete process.env.EXELYN_MODEL;
+      else process.env.EXELYN_MODEL = previousModel;
+      if (previousDefault === undefined) delete process.env.MODEL_DEFAULT;
+      else process.env.MODEL_DEFAULT = previousDefault;
     });
 }
 
@@ -34,8 +42,10 @@ function withNvidia(fn) {
   const previousNvidia = process.env.NVIDIA_API_KEY;
   const previousGroq = process.env.GROQ_API_KEY;
   const previousRetries = process.env.EXELYN_PROVIDER_RETRIES;
+  const previousDefault = process.env.MODEL_DEFAULT;
   process.env.AI_PROVIDER = 'nvidia';
   process.env.EXELYN_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
+  delete process.env.MODEL_DEFAULT;
   process.env.NVIDIA_API_KEY = 'test-nvidia-key';
   process.env.EXELYN_PROVIDER_RETRIES = '3';
   delete process.env.GROQ_API_KEY;
@@ -52,6 +62,8 @@ function withNvidia(fn) {
       else process.env.GROQ_API_KEY = previousGroq;
       if (previousRetries === undefined) delete process.env.EXELYN_PROVIDER_RETRIES;
       else process.env.EXELYN_PROVIDER_RETRIES = previousRetries;
+      if (previousDefault === undefined) delete process.env.MODEL_DEFAULT;
+      else process.env.MODEL_DEFAULT = previousDefault;
     });
 }
 
@@ -111,9 +123,11 @@ test('router.chatStream falls through a slow model to the next model', () => wit
 test('router.call prefers a fast model for small tasks when the configured model is slow', async () => {
   const previousProvider = process.env.AI_PROVIDER;
   const previousModel = process.env.EXELYN_MODEL;
+  const previousDefault = process.env.MODEL_DEFAULT;
   const previousKey = process.env.NVIDIA_API_KEY;
   process.env.AI_PROVIDER = 'nvidia';
   process.env.EXELYN_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
+  delete process.env.MODEL_DEFAULT;
   process.env.NVIDIA_API_KEY = 'test-nvidia-key';
   const nvidia = require('../provider/nvidia');
   const original = nvidia.call;
@@ -131,6 +145,8 @@ test('router.call prefers a fast model for small tasks when the configured model
     else process.env.AI_PROVIDER = previousProvider;
     if (previousModel === undefined) delete process.env.EXELYN_MODEL;
     else process.env.EXELYN_MODEL = previousModel;
+    if (previousDefault === undefined) delete process.env.MODEL_DEFAULT;
+    else process.env.MODEL_DEFAULT = previousDefault;
     if (previousKey === undefined) delete process.env.NVIDIA_API_KEY;
     else process.env.NVIDIA_API_KEY = previousKey;
   }

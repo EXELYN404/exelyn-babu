@@ -63,7 +63,18 @@ test('stream fails fast when no provider has an API key', async () => {
 });
 
 test('resolveModel returns the provider default model', () => {
-  assert.equal(router.resolveModel('nvidia', 'chatter'), 'nvidia/nemotron-3.5-lightning-30b-a3b');
+  const previousModel = process.env.EXELYN_MODEL;
+  const previousDefault = process.env.MODEL_DEFAULT;
+  delete process.env.EXELYN_MODEL;
+  delete process.env.MODEL_DEFAULT;
+  try {
+    assert.equal(router.resolveModel('nvidia', 'chatter'), 'nvidia/nemotron-3.5-lightning-30b-a3b');
+  } finally {
+    if (previousModel === undefined) delete process.env.EXELYN_MODEL;
+    else process.env.EXELYN_MODEL = previousModel;
+    if (previousDefault === undefined) delete process.env.MODEL_DEFAULT;
+    else process.env.MODEL_DEFAULT = previousDefault;
+  }
 });
 
 test('the removed exelyn-auto alias falls back to the provider default', () => {
@@ -81,8 +92,12 @@ test('the removed exelyn-auto alias falls back to the provider default', () => {
 test('removed alias is ignored even when passed explicitly', async () => {
   const prevProvider = process.env.AI_PROVIDER;
   const prevKey = process.env.NVIDIA_API_KEY;
+  const prevDefault = process.env.MODEL_DEFAULT;
+  const prevModel = process.env.EXELYN_MODEL;
   process.env.AI_PROVIDER = 'nvidia';
   process.env.NVIDIA_API_KEY = 'test-nvidia-key';
+  delete process.env.MODEL_DEFAULT;
+  delete process.env.EXELYN_MODEL;
   const nvidia = require('../provider/nvidia');
   const original = nvidia.chat;
   let seen = null;
@@ -99,6 +114,10 @@ test('removed alias is ignored even when passed explicitly', async () => {
     else process.env.AI_PROVIDER = prevProvider;
     if (prevKey === undefined) delete process.env.NVIDIA_API_KEY;
     else process.env.NVIDIA_API_KEY = prevKey;
+    if (prevDefault === undefined) delete process.env.MODEL_DEFAULT;
+    else process.env.MODEL_DEFAULT = prevDefault;
+    if (prevModel === undefined) delete process.env.EXELYN_MODEL;
+    else process.env.EXELYN_MODEL = prevModel;
   }
 });
 

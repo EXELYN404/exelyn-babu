@@ -7,6 +7,12 @@ metadata:
   version: 1.0.0
   build_pattern: "Tencent TencentDB-Agent-Memory's tiering concept rebuilt natively on Claude Code hooks; deterministic recurrence gates, no LLM, no database"
   distinct_from: "llm-wiki (a vault you write on purpose; this writes itself from sessions); skillopt-sleep (replays tasks to improve a skill; this extracts facts to remember); memory-engineering (audits and prices any memory system; this IS one, and is a legitimate subject of that audit)"
+triggers:
+- /remember
+- ingat
+- memori
+- memory
+- catat konteks
 ---
 
 # Agent Memory — promotion is earned, not asserted

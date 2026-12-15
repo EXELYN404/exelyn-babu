@@ -92,7 +92,7 @@ function beginTurn(input, ctx = {}) {
     agentIdentity: card,
     capabilityToken: token,
     runtimeContract: contract,
-    autoSkills: ctx.autoSkills !== false,
+    autoSkills: ctx.autoSkills === true || process.env.EXELYN_AUTO_SKILLS === '1',
   };
   attest.record({
     type: 'runtime_start',

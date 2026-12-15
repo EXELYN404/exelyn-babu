@@ -131,6 +131,18 @@ function parseBlock(lines, start, indent) {
     while (next < lines.length && !lines[next].trim()) next += 1;
     if (next >= lines.length) { object[key] = ''; index += 1; continue; }
     const nextIndent = (lines[next].match(/^\s*/) || [''])[0].length;
+    if (lines[next].trim().startsWith('- ') && nextIndent >= lineIndent) {
+      const list = [];
+      index = next;
+      while (index < lines.length) {
+        const item = lines[index].match(/^(\s*)-\s+(.*)$/);
+        if (!item || item[1].length < nextIndent) break;
+        list.push(parseValue(item[2]));
+        index += 1;
+      }
+      object[key] = list;
+      continue;
+    }
     if (nextIndent <= lineIndent) { object[key] = ''; index += 1; continue; }
     if (lines[next].trim().startsWith('- ')) {
       const list = [];
@@ -534,17 +546,17 @@ const CORE_SKILLS = [
 
 const WEB_ROUTING = /\b(?:website|web app|webapp|frontend|front-end|landing|dashboard|ui|ux|antarmuka|tampilan|design system|tailwind|react|next\.?js|vue|svelte|astro|html|css|scss|component|komponen|responsive|a11y|aksesibilitas|accessibility|seo|anti.slop|hallmark|impeccable|taste|figma|wireframe|prototype|mockup)\b/i;
 const SECURITY_ROUTING = /\b(?:security|keamanan|vulnerability|celah|xss|csrf|sqli|auth|authentication|authorization|pentest|secret|owasp)\b/i;
-const WEB_DESIGN_PRIORITY = ['design-taste-frontend', 'frontend-design'];
+const WEB_DESIGN_PRIORITY = ['frontend-design'];
 // Template-factory and copy-a-brand catalogs are not design direction. Keep them
 // out of web routing so a SaaS build starts from the brief, not a stock layout.
 const WEB_SLOP_SKILLS = new Set(['landing-page-generator', 'popular-web-designs']);
-const WEB_PAUSED_SKILLS = new Set(['hallmark', 'anti-slop-design']);
+const WEB_PAUSED_SKILLS = new Set(['hallmark', 'anti-slop-design', 'design-taste-frontend']);
 
 function webSkillAllowed(skill) {
   return !WEB_SLOP_SKILLS.has(skill.slug) && !WEB_PAUSED_SKILLS.has(skill.slug);
 }
 const WEB_BOOST = new Map([
-  ['design-taste-frontend', 40], ['frontend-design', 12],
+  ['frontend-design', 40],
   ['claude-design', 8], ['design-qa', 20], ['impeccable', 18], ['frontend-quality', 18],
   ['web-artifacts-builder', 8], ['frontend-development', 10],
   ['webapp-testing', 16], ['dogfood', 14], ['playwright-pro', 12], ['pw', 10],
@@ -712,6 +724,7 @@ function disabledSkills() {
 
 function visible(skill, ctx = {}) {
   if (!skill || skill.legacy) return false;
+  if (skill.auto && ctx.includeAutoSkills !== true && process.env.EXELYN_USE_AUTO_SKILLS !== '1') return false;
   if (disabledSkills().has(skill.slug) || disabledSkills().has(skill.name)) return false;
   if (Array.isArray(skill.platforms) && skill.platforms.length) {
     const platform = String(ctx.platform || currentPlatform()).toLowerCase();
@@ -794,7 +807,7 @@ function triggered(query, ctx = {}) {
   const limit = Math.max(1, Number(ctx.limit) || 3);
   if (!isWeb) return direct.slice(0, limit);
   const preferredSlugs = SECURITY_ROUTING.test(String(query || ''))
-    ? ['web-pentest', 'security-and-hardening', 'security', 'webapp-testing', 'design-taste-frontend', 'design-qa']
+    ? ['web-pentest', 'security-and-hardening', 'security', 'webapp-testing', 'frontend-design', 'design-qa']
     : [...WEB_DESIGN_PRIORITY, 'claude-design', 'design-qa', 'webapp-testing'];
   const preferred = preferredSlugs
     .map((slug) => exact(slug) || find(slug))

@@ -12,6 +12,18 @@ failures: 0
 quality: 1
 last_used: "2026-12-13T06:21:30.233Z"
 updated: "2026-12-13T06:21:30.233Z"
+triggers:
+- bug
+- error
+- crash
+- blank
+- gagal
+- rusak
+- debug
+- akar masalah
+- halaman blank
+- test failure
+- unexpected behavior
 ---
 > Imported from obra/superpowers (MIT) for Exelyn Babu. Source: https://github.com/obra/superpowers/blob/main/skills/systematic-debugging/SKILL.md
 

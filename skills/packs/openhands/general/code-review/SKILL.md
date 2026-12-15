@@ -4,6 +4,12 @@ description: Review code changes for material correctness, security, compatibili
 triggers:
 - /codereview
 - /codereview-roasted
+- review kode
+- code review
+- review
+- audit kode
+- temuan
+- pull request review
 ---
 
 # Code review

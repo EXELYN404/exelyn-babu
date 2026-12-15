@@ -235,7 +235,7 @@ function assertCreationTarget(file, ctx = {}) {
 }
 
 const DESIGN_UI_EXTENSIONS = new Set(['.html', '.htm', '.css', '.scss', '.sass', '.less', '.jsx', '.tsx', '.vue', '.svelte', '.astro']);
-const DESIGN_SKILLS = new Set(['design-taste-frontend']);
+const DESIGN_SKILLS = new Set(['frontend-design']);
 
 function hasDesignSkill(state) {
   const loaded = state && state.loadedSkills;
@@ -249,7 +249,7 @@ function assertDesignSkill(file, ctx = {}, action = 'write') {
   if (!DESIGN_UI_EXTENSIONS.has(path.extname(String(file || '')).toLowerCase())) return;
   const webBuild = Boolean(ctx.taskFrame?.webBuild) || require('./web_quality').isWebBuildTask(ctx.input || ctx.taskFrame?.goal || '');
   if (!webBuild || hasDesignSkill(ctx.state)) return;
-  throw new Error(`DESIGN SKILL GATE: ${action} ${rel(file, ctx)} is a UI file, but the required design skill has not been loaded. Call skill_view("design-taste-frontend") first, follow its house rules, then retry. Do not write UI from general knowledge.`);
+  throw new Error(`DESIGN SKILL GATE: ${action} ${rel(file, ctx)} is a UI file, but the required design skill has not been loaded. Call skill_view("frontend-design") first, follow its house rules, then retry. Do not write UI from general knowledge.`);
 }
 
 async function writeFile(args, ctx) {
@@ -3414,7 +3414,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'browser_upload',
-    description: 'Attach local files to a file input.',
+    description: 'Upload local files to a browser page file input (attach file in browser form).',
     args: '{"selector":"input[type=file]","files":["/path/file.pdf"]}',
     risk: 'exec',
     approval: true,
@@ -3639,9 +3639,9 @@ const EXTRA_TOOLS = [
 
   tool('git_log', 'git', 'Log commit terakhir.', '{"limit":15}', 'read', gitLog),
   tool('git_show', 'git', 'Tampilkan commit/tag.', '{"ref":"HEAD"}', 'read', gitShow),
-  tool('git_branch', 'git', 'List branches.', '{}', 'read', gitBranch),
-  tool('git_remote', 'git', 'List remotes.', '{}', 'read', gitRemote),
-  tool('git_add', 'git', 'Stage file. Butuh approval.', '{"paths":["."]}', 'write', gitAdd),
+  tool('git_branch', 'git', 'List git branches in the repository.', '{}', 'read', gitBranch),
+  tool('git_remote', 'git', 'List git remotes and origin URLs in the repository.', '{}', 'read', gitRemote),
+  tool('git_add', 'git', 'Stage git files for commit (git add). Butuh approval.', '{"paths":["."]}', 'write', gitAdd),
   tool('git_commit', 'git', 'Commit staged changes. Butuh approval.', '{"message":"..."}', 'write', gitCommit),
   tool('git_checkout', 'git', 'Checkout branch/ref. Butuh approval.', '{"ref":"main"}', 'write', gitCheckout),
   tool('git_stash', 'git', 'Operasi git stash. Butuh approval.', '{"action":"list"}', 'write', gitStash),
@@ -3658,7 +3658,7 @@ const EXTRA_TOOLS = [
   tool('skill_search', 'skills', 'Search skills by text.', '{"query":"...","limit":20}', 'read', skillSearch, { cache: false }),
   tool('skill_install', 'skills', 'Install a skill from the catalog, URL, or path. Requires approval.', '{"source":"systematic-debugging"}', 'write', skillInstall),
   tool('skill_export', 'skills', 'Export a skill as markdown.', '{"name":"..."}', 'read', skillExport, { cache: false }),
-  tool('skill_bundle_list', 'skills', 'List skill bundles.', '{}', 'read', skillBundleList, { cache: false }),
+  tool('skill_bundle_list', 'skills', 'List all installed skill bundles (catalog groups).', '{}', 'read', skillBundleList, { cache: false }),
   tool('skill_bundle_view', 'skills', 'Read every skill in a bundle.', '{"name":"engineering"}', 'read', skillBundleView, { cache: false }),
 
   tool('scratch_write', 'file', 'Write a temporary file in this turn scratch. Scratch files are cleaned automatically after a successful turn.', '{"path":"test.js","content":"..."}', 'write', scratchWrite, { cache: false }),

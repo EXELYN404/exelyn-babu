@@ -400,6 +400,7 @@ test('json loop keeps extending past the old 120-step ceiling', async () => {
   const result = await loop.run('buat file hitung.py', {
     fast: true,
     autoSkills: false,
+    judge: false,
     lsp: false,
     codingGate: false,
     workspace: process.cwd(),

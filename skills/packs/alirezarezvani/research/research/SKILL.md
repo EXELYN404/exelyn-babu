@@ -1,6 +1,14 @@
 ---
 name: research
 description: "Use for any research request that doesn't clearly match a research specialist ('research X', 'look into Y'). Routes with classifier.py to pulse, grants, litreview, syllabus, patent, dossier or deepread, or runs its own cited search."
+triggers:
+- riset
+- research
+- cari berita
+- berita terbaru
+- informasi terbaru
+- web search
+- cari di web
 ---
 
 # Research — Hybrid Router + Fallback

@@ -2,6 +2,14 @@
 name: docx
 description: "Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx files) or Word templates (.dotx files). Triggers include: any mention of 'Word doc', 'word document', '.docx', '.dotx', or requests to produce professional documents with formatting like tables of contents, headings, page numbers, or letterheads. Also use when extracting or reorganizing content from .docx or .dotx files, inserting or replacing images in documents, performing find-and-replace in Word files, working with tracked changes or comments, or converting content into a polished Word document. If the user asks for a 'report', 'memo', 'letter', 'template', or similar deliverable as a Word or .docx file, use this skill. Do NOT use for PDFs, spreadsheets, Google Docs, or general coding tasks unrelated to document generation."
 license: Complete terms in LICENSE.txt
+triggers:
+- dokumen word
+- file word
+- word
+- docx
+- surat
+- proposal
+- memo
 ---
 
 # DOCX creation, editing, and analysis
@@ -15,6 +23,30 @@ A `.docx` is a ZIP archive of XML files. Choose your approach by task:
 | **Read** content | `pandoc -t markdown file.docx` |
 
 > Script paths below are relative to this skill's directory.
+
+## Exact working template (verified with docx v9)
+
+Copy this structure instead of exploring the API. `sections` is required; `new Document()` with no options throws `options.sections is not iterable`.
+
+```js
+const fs = require('fs');
+const { Document, Packer, Paragraph, TextRun, HeadingLevel } = require('docx');
+
+const doc = new Document({
+  sections: [{
+    properties: {},
+    children: [
+      new Paragraph({ text: 'Judul Dokumen', heading: HeadingLevel.HEADING_1 }),
+      new Paragraph({ children: [new TextRun('Isi paragraf pertama.')] }),
+      new Paragraph({ children: [new TextRun('Isi paragraf kedua.')] }),
+    ],
+  }],
+});
+
+Packer.toBuffer(doc).then((buf) => fs.writeFileSync('output.docx', buf));
+```
+
+If `require('docx')` fails, run `npm install docx` once, then rerun the same script. Do not inspect the package or try alternate constructors; this template is verified.
 
 ## Creating with docx-js — gotchas
 

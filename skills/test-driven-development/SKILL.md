@@ -6,6 +6,14 @@ version: 1.0.0
 author: obra/superpowers
 source: https://github.com/obra/superpowers/blob/main/skills/test-driven-development/SKILL.md
 license: MIT
+triggers:
+- unit test
+- tes
+- test
+- tdd
+- pengujian
+- test case
+- tulis test
 ---
 
 > Imported from obra/superpowers (MIT) for Exelyn Babu. Source: https://github.com/obra/superpowers/blob/main/skills/test-driven-development/SKILL.md
