@@ -9,8 +9,8 @@ const sandbox = require('./sandbox');
 const EXCLUDED = new Set(['.git', 'node_modules', '.exelyn', 'output', 'logs']);
 const EXCLUDED_FILE = /^\.exelyn-(?:acceptance|contract)\.test\.(?:js|py)$|^\.env$/;
 
-function attempts() {
-  return Math.max(1, Math.min(4, Number(process.env.EXELYN_BEST_OF_N) || 1));
+function attempts(ctx = {}) {
+  return Math.max(1, Math.min(4, Number(ctx.bestOfNAttempts) || Number(process.env.EXELYN_BEST_OF_N) || 1));
 }
 
 function verifyCommand(ctx = {}) {
@@ -123,7 +123,7 @@ async function evaluate(workspace, command, ctx) {
 }
 
 async function run(input, ctx = {}, runOne) {
-  const count = attempts();
+  const count = attempts(ctx);
   const root = path.resolve(ctx.workspace || process.cwd());
   const command = verifyCommand(ctx) || detectVerifyCommand(root);
   const customEvaluate = typeof ctx.bestOfNEvaluate === 'function';
