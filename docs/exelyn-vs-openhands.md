@@ -29,7 +29,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 | Targeted verification | agent chooses tests | `impact_tests` otomatis setelah file kode berubah | Lebih ketat untuk lokal |
 | Code safety gate | security analyzer | `code_review_gate` memblokir eval/secret/shell-exec pada file yang diubah | Lebih ketat untuk lokal |
 | Event sourcing | event-sourced conversation | hash chain di `trace`, `digest`, `fork`, `/replay <id> digest` | Setara untuk replay lokal |
-| Action critic | critic mixin | `action_critic` memblokir command destruktif dan write di luar workspace | Setara untuk lokal |
+| Action critic | critic mixin | `action_critic` memblokir command destruktif, workspace wipe, dan write di luar workspace | Lebih ketat untuk lokal |
 | Model routing | LLM profiles | planning/review memakai `MODEL_DEFAULT`/model kuat; build bisa memakai model cepat | Lebih kuat untuk review lokal |
 | Example acceptance tests | tidak otomatis dari teks tugas | `acceptance_tests` membuat dan menjalankan test dari contoh eksplisit sebelum final | Lebih ketat untuk lokal |
 | Contract tests dari aturan | tidak otomatis dari teks tugas | `contract_tests` membuat dua pass test dari aturan eksplisit, termasuk edge case dan properti error | Lebih ketat untuk lokal |
@@ -53,7 +53,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 | Managed model quality | kualitas jawaban tergantung model | routing planning/review sudah memakai model kuat; kualitas absolut tetap milik model |
 | Parallel executor | delegasi paralel lokal sudah ada, belum sekelas cloud | perluas worktree merge dan verifier |
 | Plugin ecosystem | OpenHands punya marketplace/plugin | Exelyn punya `plugin_manage`, perluas kompatibilitas |
-| SWE-bench harness | belum dijalankan | `benchmarks/swe-local` + `npm run benchmark:swe-local`; 22/22 lokal lulus termasuk hard suite; baseline OpenHands lulus suite awal dan subset hard |
+| SWE-bench harness | belum dijalankan | `benchmarks/swe-local` + `npm run benchmark:swe-local`; 23/23 lokal lulus termasuk hard suite; baseline OpenHands lulus suite awal dan subset hard |
 
 ## Tidak Bisa Disamakan Hanya dengan Kode (Berbayar/Platform)
 
@@ -84,7 +84,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 - Repair kode TUI: `math.js` diperbaiki, `math.test.js` lulus, final 34 detik.
 - Targeted verification: setelah file kode berubah, test terkait dijalankan otomatis; test gagal memblokir final.
 - Long goal TUI: 5 file + `ringkasan.txt` + verifikasi isi selesai 53 detik; memory isolation A/B tetap terjaga.
-- Local hidden-test benchmark: **22/22** kasus lulus, termasuk hard range/error-code, deep clone, duration, safe JSON, dan template, dengan model `nvidia/nemotron-3.5-super-vl-120b-a12b`.
+- Local hidden-test benchmark: **23/23** kasus lulus, termasuk hard range/error-code, deep clone, duration, safe JSON, dan template, dengan model `nvidia/nemotron-3.5-super-vl-120b-a12b`.
 ### Fast-build track
 
 - Exelyn dengan `EXELYN_BUILD_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b` dan review `nvidia/nemotron-3.5-super-vl-120b-a12b` lulus `hard-template` dalam **485 detik** dengan acceptance + contract gate aktif (246 detik tanpa contract gate). Gate menangkap implementasi yang belum lengkap dan memaksa perbaikan sebelum final.
