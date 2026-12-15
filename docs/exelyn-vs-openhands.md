@@ -47,7 +47,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 | Managed model quality | kualitas jawaban tergantung model | sediakan routing model dan fallback |
 | Parallel executor | delegasi paralel lokal sudah ada, belum sekelas cloud | perluas worktree merge dan verifier |
 | Plugin ecosystem | OpenHands punya marketplace/plugin | Exelyn punya `plugin_manage`, perluas kompatibilitas |
-| SWE-bench harness | belum dijalankan | siapkan benchmark lokal yang reproducible |
+| SWE-bench harness | belum dijalankan | `benchmarks/swe-local` + `npm run benchmark:swe-local`; 5/5 lokal lulus |
 
 ## Tidak Bisa Disamakan Hanya dengan Kode (Berbayar/Platform)
 
@@ -78,6 +78,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 - Repair kode TUI: `math.js` diperbaiki, `math.test.js` lulus, final 34 detik.
 - Targeted verification: setelah file kode berubah, test terkait dijalankan otomatis; test gagal memblokir final.
 - Long goal TUI: 5 file + `ringkasan.txt` + verifikasi isi selesai 53 detik; memory isolation A/B tetap terjaga.
+- Local hidden-test benchmark: **5/5** kasus lulus (`bugfix-sum`, `feature-slug`, `multifile-add`, `refactor-rename`, `api-csv`) dengan model `nvidia/nemotron-3.5-super-vl-120b-a12b`.
 - Vision: `read_image` membaca teks `EXELYN VISION TEST 4821` dari PNG.
 - Replay/fork: trace 6 event tampil dan fork membuat sesi baru.
 - Policy/trust: `/policy status` dan `/evolution trust` berjalan; trust invalid setelah file protected berubah, sesuai desain.

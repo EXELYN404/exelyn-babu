@@ -56,6 +56,7 @@ Target numerik awal:
   - delegasi paralel,
   - verifikasi web/visual.
 - [x] Buat harness TUI berbasis PTY yang menjalankan prompt seperti user dan menyimpan screen log, artefak, dan screenshot.
+- [x] Buat benchmark hidden-test `benchmarks/swe-local/` + `scripts/swe-local-bench.js`; 5/5 kasus lulus dengan model yang sama.
 
 ### P1 — Context Integrity
 
