@@ -832,7 +832,8 @@ async function maybeAutoFinalize(state, ctx, step) {
   const repeated = last
     ? observations.filter((item) => item.tool === last.tool && JSON.stringify(item.args || {}) === JSON.stringify(last.args || {})).length
     : 0;
-  if ((state.recoveryAttempts || 0) < 1 && repeated < 3) return null;
+  const delegated = observations.some((item) => item && item.tool === 'delegate_task' && item.ok !== false);
+  if (!ctx.isSubagent && !delegated && (state.recoveryAttempts || 0) < 1 && repeated < 3) return null;
   if ((state.autoFinalAttempts || 0) >= 3) return null;
   const checked = verifyDeliverables(state, ctx, step, requested);
   if (!checked.ok) return null;
@@ -1796,6 +1797,9 @@ async function recordMutation(state, ctx, name, args, result, messages = null) {
     added.push(...resultMutationPaths(name, result));
   } else if (MUTATION_TOOLS.has(name) && args?.path) {
     added.push(String(args.path));
+  } else if (name === 'delegate_task' || name === 'delegate_parallel') {
+    const match = /\[SUBAGENT RESULT\][^\n]*\bfiles=([^\n]+)/i.exec(String(result || ''));
+    if (match) added.push(...match[1].split(' · ')[0].split(',').map((item) => item.trim()).filter(Boolean));
   }
   if (name === 'run_command' && /^File written:/i.test(String(result || '')) && args?.path) added.push(String(args.path));
   const commandMutation = name === 'run_script'
