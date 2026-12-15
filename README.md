@@ -97,7 +97,7 @@ exelyn-babu           # TUI
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.22.0/install-v2.22.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.0/install-v2.23.0.sh | bash
 ```
 
 From source:
@@ -122,7 +122,7 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/ins
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.22.0/install-v2.22.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.0/install-v2.23.0.sh | bash
 ```
 
 For a source checkout:
@@ -140,3 +140,10 @@ Join the Telegram community for releases, demos, and implementation notes: [t.me
 ## License
 
 MIT. See [LICENSE](./LICENSE).
+
+## About Exelyn Research
+
+**EXELYN BABU** is developed by **Exelyn Research**, an independent AI research and engineering organization building self-verifying autonomous agents and self-healing software infrastructure.
+
+- **Research & Articles:** Read our introductory note on [Medium](https://exelynresearch.medium.com/exelyn-research-moving-beyond-prompt-driven-ai-to-self-verifying-autonomous-systems-5a172bfcce78) and [Dev.to](https://dev.to/exelyn-research/exelyn-research-moving-beyond-prompt-driven-ai-to-self-verifying-autonomous-systems-4dm0).
+- **Community:** Join our discussions on [Telegram](https://t.me/exelynagentcommunity).

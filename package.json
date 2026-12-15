@@ -1,7 +1,7 @@
 {
   "name": "exelyn-babu",
-  "version": "2.22.0",
-  "description": "EXELYN BABU \u2014 terminal-native autonomous coding agent with evidence-gated incident replay, flake court, behavioral drift, and self-healing delivery.",
+  "version": "2.23.0",
+  "description": "EXELYN BABU — terminal-native autonomous coding agent with evidence-gated incident replay, flake court, behavioral drift, and self-healing delivery.",
   "homepage": "https://t.me/exelynagentcommunity",
   "repository": {
     "type": "git",
