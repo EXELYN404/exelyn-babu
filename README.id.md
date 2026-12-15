@@ -97,7 +97,7 @@ exelyn-babu           # TUI
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.22.0/install-v2.22.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.0/install-v2.23.0.sh | bash
 ```
 
 Dari source:
@@ -122,7 +122,7 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/ins
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.22.0/install-v2.22.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.0/install-v2.23.0.sh | bash
 ```
 
 Untuk checkout source:
@@ -140,3 +140,10 @@ Gabung komunitas Telegram untuk rilis, demo, dan catatan implementasi: [t.me/exe
 ## Lisensi
 
 MIT. Lihat [LICENSE](./LICENSE).
+
+## Tentang Exelyn Research
+
+**EXELYN BABU** dikembangkan oleh **Exelyn Research**, organisasi riset dan rekayasa AI independen yang membangun agen otonom yang memverifikasi hasil kerjanya sendiri serta infrastruktur perangkat lunak yang mampu memulihkan diri.
+
+- **Riset & Artikel:** Baca catatan pengantar kami di [Medium](https://exelynresearch.medium.com/exelyn-research-moving-beyond-prompt-driven-ai-to-self-verifying-autonomous-systems-5a172bfcce78) dan [Dev.to](https://dev.to/exelyn-research/exelyn-research-moving-beyond-prompt-driven-ai-to-self-verifying-autonomous-systems-4dm0).
+- **Komunitas:** Bergabung dalam diskusi kami di [Telegram](https://t.me/exelynagentcommunity).
