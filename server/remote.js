@@ -349,6 +349,7 @@ function createServer(options = {}) {
 }
 
 async function start(options = {}) {
+  try { require('../agent/autonomy/kernel').start({ workspace: process.cwd() }); } catch {}
   try { require('../agent/autonomic/core').start({ workspace: process.cwd() }); } catch {}
   try { require('../agent/hyper_autonomy/core').start({ workspace: process.cwd() }); } catch {}
   const { server, host, port } = await createServer(options);

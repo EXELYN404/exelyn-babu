@@ -372,7 +372,7 @@ async function plainMain() {
   }
 
   try {
-    const auto = require('./agent/autonomy').start();
+    const auto = require('./agent/autonomy/kernel').start({ workspace: process.cwd() });
     if (auto.ok && auto.features?.length) {
       console.log(`${c.green}[autonomy] active: ${auto.features.join(', ')}${c.reset}`);
     }
