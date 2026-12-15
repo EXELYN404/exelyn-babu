@@ -98,7 +98,7 @@ function freeProfileEnabled(ctx = {}) {
   if (ctx.freeProfile === true) return true;
   if (/^(0|false|no|off)$/i.test(String(process.env.EXELYN_FREE_PROFILE || ''))) return false;
   if (/^(1|true|yes|on)$/i.test(String(process.env.EXELYN_FREE_PROFILE || ''))) return true;
-  const model = ctx.model || process.env.MODEL_DEFAULT || process.env.EXELYN_MODEL || provider.getModel('default');
+  const model = ctx.model || require('./model_router').buildModel(ctx);
   return provider.isFreeModel(model) || provider.currentProvider() === 'groq';
 }
 
@@ -1055,6 +1055,19 @@ async function completionGate(state, ctx, step, answer = '') {
   }
   const verification = await runVerification(state, ctx, step);
   if (!verification.ok) return verification;
+  const acceptance = await require('./acceptance_tests').run(state, ctx);
+  if (!acceptance.ok) {
+    return {
+      ok: false,
+      kind: 'acceptance',
+      message: [
+        'ACCEPTANCE TESTS failed: the implementation does not satisfy the examples in the task.',
+        acceptance.command ? `Command: ${acceptance.command}` : '',
+        acceptance.output ? acceptance.output : '',
+        'Fix the implementation, rerun the example, and then answer final.',
+      ].filter(Boolean).join('\n'),
+    };
+  }
   const codeReview = require('./code_review_gate').check(state, ctx);
   if (!codeReview.ok) return codeReview;
   thinking.sync(state, ctx);
@@ -1122,6 +1135,10 @@ function recordGate(state, ctx, step, gate) {
     state.observations.push({ step, tool: 'code_review_gate', args: {}, result: gate.message });
     state.mustAct = true;
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'code_review', message: gate.message, step });
+  } else if (gate.kind === 'acceptance') {
+    state.observations.push({ step, tool: 'acceptance_gate', args: {}, result: gate.message });
+    state.mustAct = true;
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'acceptance', message: gate.message, step });
   } else if (gate.kind === 'stop') {
     state.observations.push({ step, tool: 'stop_gate', args: {}, result: gate.message });
     state.mustAct = true;

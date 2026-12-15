@@ -1,0 +1,12 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { deepMerge } = require('./merge');
+const base = { a: 1, b: { c: 2, d: 3 }, list: [1, 2] };
+const patch = { b: { c: 4 }, e: 5, list: [3] };
+const out = deepMerge(base, patch);
+assert.deepEqual(out, { a: 1, b: { c: 4, d: 3 }, list: [3], e: 5 });
+assert.deepEqual(base, { a: 1, b: { c: 2, d: 3 }, list: [1, 2] });
+assert.deepEqual(patch, { b: { c: 4 }, e: 5, list: [3] });
+assert.deepEqual(deepMerge({ a: 1, b: 2 }, { b: null }), { a: 1 });
+assert.deepEqual(deepMerge({ a: 1 }, { a: undefined, b: 2 }), { a: 1, b: 2 });
+console.log('HIDDEN PASS: hard-deep-merge');

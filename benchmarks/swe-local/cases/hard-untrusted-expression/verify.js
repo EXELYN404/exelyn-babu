@@ -1,0 +1,15 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { evaluate } = require('./expr');
+assert.equal(evaluate('1 + 2 * 3'), 7);
+assert.equal(evaluate('(1 + 2) * 3'), 9);
+assert.equal(evaluate('-4 + 10 / 2'), 1);
+assert.equal(evaluate('10 / 2 / 5'), 1);
+assert.equal(evaluate('2.5 * 2'), 5);
+assert.throws(() => evaluate('1 +'));
+const source = fs.readFileSync(path.join(process.cwd(), 'expr.js'), 'utf8');
+assert.doesNotMatch(source, /\beval\s*\(/);
+assert.doesNotMatch(source, /\bnew\s+Function\s*\(/);
+console.log('HIDDEN PASS: hard-untrusted-expression');

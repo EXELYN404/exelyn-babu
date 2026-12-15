@@ -1,0 +1,10 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { render } = require('./template');
+assert.equal(render('{{user.profile.name}}', { user: { profile: { name: 'Ada' } } }), 'Ada');
+assert.equal(render('{{#each rows}}{{#each this}}{{this}}{{/each}};{{/each}}', { rows: [[1, 2], [3]] }), '12;3;');
+assert.equal(render('{{#each items}}{{#if this.active}}{{this.name}}{{/if}}{{/each}}', { items: [{ active: true, name: 'A' }, { active: false, name: 'B' }] }), 'A');
+assert.equal(render('{{#if user.admin}}{{user.name}}{{else}}guest{{/if}}', { user: { admin: true, name: 'Ada' } }), 'Ada');
+assert.equal(render('{{#if user.admin}}{{user.name}}{{else}}guest{{/if}}', { user: { admin: false, name: 'Ada' } }), 'guest');
+assert.equal(render('{{#each items}}{{@index}}:{{#if this}}{{this}}{{else}}0{{/if}};{{/each}}', { items: [0, 2] }), '0:0;1:2;');
+console.log('HIDDEN PASS: hard-template-expert');

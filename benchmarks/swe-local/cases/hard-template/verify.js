@@ -1,0 +1,11 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { render } = require('./template');
+assert.equal(render('Halo {{name}}', { name: 'Ada' }), 'Halo Ada');
+assert.equal(render('Halo {{missing}}', {}), 'Halo ');
+assert.equal(render('{{#if ok}}ya{{else}}tidak{{/if}}', { ok: true }), 'ya');
+assert.equal(render('{{#if ok}}ya{{else}}tidak{{/if}}', { ok: false }), 'tidak');
+assert.equal(render('{{#each items}}[{{this}}]{{/each}}', { items: [1, 2] }), '[1][2]');
+assert.equal(render('{{#each items}}{{#if this}}Y{{else}}N{{/if}}{{/each}}', { items: [1, 0, 2] }), 'YNY');
+assert.equal(render('A{{#if ok}}B{{#each items}}{{this}}{{/each}}C{{/if}}D', { ok: true, items: [1, 2] }), 'AB12CD');
+console.log('HIDDEN PASS: hard-template');
