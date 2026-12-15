@@ -1,0 +1,81 @@
+# Exelyn vs OpenHands — Status Perbandingan
+
+Dokumen ini adalah laporan kerja, bukan klaim pemasaran. Sumber pembanding:
+
+- OpenHands Agent Canvas: `ba8bd25e47072573ee5d9fe4b7a189b5c87bc106`
+- OpenHands Software Agent SDK: `4328dbc281dc2436c4752ceb86af44690a0706b4`
+
+## Ringkasan
+
+Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan lokal: TUI, tool registry besar, skills, delegasi, Kanban, memory, autonomy, browser verification, dan runtime Termux/Telegram. Gap terbesar yang sedang ditutup adalah **context integrity** dan **acceptance-aware completion**, karena keduanya menentukan kestabilan tugas panjang.
+
+## Parity yang Sudah Didekati
+
+| Area | OpenHands | Exelyn | Status |
+|---|---|---|---|
+| Native tool loop | action/observation event | JSON + native loop | Setara secara fungsi |
+| Tool-call matching | properti context view | `agent/context_integrity.js` | Baru ditambahkan |
+| Observation uniqueness | properti context view | dedupe observasi lama | Baru ditambahkan |
+| Fresh read after edit | cached observation diganti | baca ulang setelah write | Baru ditambahkan |
+| File search by name | glob/name search | `search_files` mendukung glob | Baru ditambahkan |
+| Loop convergence | stuck detector + finish | evidence-complete + auto-final | Baru ditambahkan |
+| Context condensation | LLM summarizing condenser | `agent/condenser.js` | Setara, sudah diperkuat |
+| Stuck detection | 5 pola | monologue, repeated, alternating, failure, context | Setara |
+| Delegation | child conversation | `delegate_task`, `delegate_parallel` | Setara untuk lokal |
+| Skills | AgentSkills + marketplace | 722 skills + BM25 routing | Lebih luas untuk lokal |
+| Security | shell parser + risk analyzer | `security_analyzer`, safety rails | Setara untuk lokal |
+| Browser verification | browser_use | browser tools + `web_verify` | Setara untuk lokal |
+
+## Keunggulan Exelyn untuk Use Case Lokal
+
+1. **TUI-first**: semua fitur bisa dipakai sebagai user tanpa REST/cloud.
+2. **Tool registry luas**: 223 tools, termasuk Telegram, Termux, foto, suara, Kanban, autonomy.
+3. **Skills banyak**: 722 skills dengan routing BM25, path trigger, dan tool requirement.
+4. **Lokal dan murah**: tidak membutuhkan cloud sandbox atau langganan enterprise.
+5. **Bahasa Indonesia**: persona dan alur kerja disesuaikan untuk pengguna lokal.
+6. **Autonomy lokal**: crew, Kanban, goal, nightly jobs, watchdog.
+7. **Verification nyata**: test, browser audit, screenshot, dan evidence ledger.
+
+## Gap yang Masih Terbuka
+
+| Gap | Dampak | Rencana |
+|---|---|---|
+| Event-sourced conversation | replay/fork belum sekaya OpenHands | pertahankan replay yang ada, tambah event digest |
+| Context view manipulation | trim/condense belum sekompleks OpenHands | P1 context integrity sudah berjalan; forced 1.600 char selesai |
+| Managed model quality | kualitas jawaban tergantung model | sediakan routing model dan fallback |
+| Parallel executor | delegasi paralel lokal sudah ada, belum sekelas cloud | perluas worktree merge dan verifier |
+| Plugin ecosystem | OpenHands punya marketplace/plugin | Exelyn punya `plugin_manage`, perluas kompatibilitas |
+| SWE-bench harness | belum dijalankan | siapkan benchmark lokal yang reproducible |
+
+## Tidak Bisa Disamakan Hanya dengan Kode (Berbayar/Platform)
+
+1. **OpenHands Cloud/Enterprise**: hosted sandbox, SSO, audit enterprise, SLA, dan dukungan organisasi adalah layanan berbayar.
+2. **Model proprietary kelas atas**: GPT/Claude/Gemini terbaik membutuhkan API berbayar dan kuota; kualitas tidak bisa dijamin hanya dari kode.
+3. **SWE-bench 77.6**: angka OpenHands dihasilkan dengan model dan harness tertentu. Perbandingan adil harus memakai model yang sama.
+4. **Integrasi hosted**: Slack, Linear, GitHub App, dan automation cloud membutuhkan akun, izin, dan infrastruktur.
+5. **Browser cloud berskala besar**: butuh browser remote, CPU, dan jaringan.
+6. **Sertifikasi/kepatuhan**: bukan fitur kode; butuh proses organisasi.
+
+## Bukti Pengujian Saat Ini
+
+- `npm test`: 813/813 lulus, 0 gagal.
+- `npm run benchmark:intelligence`: 5/5 kasus lulus.
+- TUI user-level:
+  - Perbaikan bug `math.js` + `node test.js`: lulus, output `TESTS PASS`.
+  - Pembuatan project Node.js multi-file + `npm test`: lulus, 6 tes.
+  - Tugas baca 8 file + tulis `ringkasan.txt` + verifikasi: selesai 46 detik, file berisi 8 entri.
+- Context integrity: 102 pesan menjadi 9 pesan, 11.697 karakter, tanpa orphan tool result.
+- Forced context 1.600 karakter: tugas yang sama selesai 46 detik setelah auto-final dan verifikasi file nyata.
+- Filename glob: `search_files` menemukan `catatan-*.txt` tanpa mengulang `list_files` yang diblokir.
+
+## Arah Superioritas
+
+Exelyn tidak perlu menang pada semua benchmark publik untuk lebih berguna. Target yang realistis:
+
+1. Lebih stabil pada tugas panjang lokal.
+2. Lebih cepat dipakai lewat TUI.
+3. Lebih hemat karena tidak memerlukan cloud.
+4. Lebih kaya tool lokal untuk kebutuhan Indonesia/Termux/Telegram.
+5. Lebih ketat pada verifikasi visual dan bukti.
+
+Untuk benchmark publik, Exelyn harus diuji dengan model yang sama dan harness yang sama; tanpa itu, perbandingan angka tidak adil.

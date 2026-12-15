@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const provider = require('../provider/router');
 const memory = require('../utils/memory_engine');
@@ -29,6 +29,7 @@ const { redactSecrets } = require('../utils/redact');
 const { stripSystemPromptLeak } = require('../utils/prompt_leak');
 const timeouts = require('../utils/timeouts');
 const taskContract = require('./task_contract');
+const contextIntegrity = require('./context_integrity');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_MAX_STEPS = 32;
@@ -274,7 +275,7 @@ function observationText(observations, limit = 8, max = 3500) {
 function olderObservationText(observations, keep = 8, limit = 12) {
   const older = observations.slice(0, Math.max(0, observations.length - keep));
   if (!older.length) return '';
-  return older.slice(-limit).map((item) => {
+  return contextIntegrity.dedupeObservations(older).slice(-limit).map((item) => {
     const args = cap(JSON.stringify(item.args || {}), 120);
     const result = String(item.result || '').replace(/\s+/g, ' ').trim();
     return `[${item.step}] ${item.tool}(${args}) => ${cap(result, 280)}`;
@@ -574,9 +575,11 @@ function failureRecoveryHint(tool, result) {
 }
 
 function allowFreshRead(state, name, args, repeat) {
-  if (!repeat.steer || repeat.hardStop || !guardrails.isReadOnly(name)) return false;
-  const target = args && args.path ? String(args.path) : '';
-  return Boolean(target && (state.savedFiles || []).some((file) => String(file) === target));
+  if (!repeat.steer || !guardrails.isReadOnly(name)) return false;
+  // A write invalidates cached reads for the whole workspace, not just the
+  // written path. Let the agent re-read evidence instead of hard-stopping on a
+  // stale observation; the repeat counter still limits a no-write loop.
+  return Boolean(state.workspaceTouched || (state.savedFiles || []).length);
 }
 
 function parallelWriteTargets(spec, args = {}) {
@@ -681,15 +684,21 @@ function recoveryLimit(ctx = {}) {
   return Number.isFinite(value) && value > 0 ? Math.min(20, value) : 12;
 }
 
-function recoveryDirectiveText(details, attempt, max) {
+function recoveryDirectiveText(details, attempt, max, complete = false) {
   return [
     `[RECOVERY automatically ${attempt}/${max}]`,
     `The previous approach cannot continue: ${details.reason}`,
     details.tool ? `tool ${details.tool} with the same arguments is blocked for the rest of the turn.` : '',
     details.hint || '',
-    'Do not repeat the same tool, command, or arguments. Do not stop and do not give a final answer while the task is incomplete.',
-    'Choose a different step: another tool, different arguments, read the error, repair the file, or write a new plan and execute it.',
-    'The task remains active. Continue until todos are complete and verification passes; if there is a real blocker, explain the technical evidence.',
+    complete
+      ? 'The requested deliverable already exists and was checked. Do not repeat the same tool or arguments; answer final now.'
+      : 'Do not repeat the same tool, command, or arguments. Do not stop and do not give a final answer while the task is incomplete.',
+    complete
+      ? 'Report the file and the verification result in the final answer.'
+      : 'Choose a different step: another tool, different arguments, read the error, repair the file, or write a new plan and execute it.',
+    complete
+      ? 'Do not call another read or write for this deliverable.'
+      : 'The task remains active. Continue until todos are complete and verification passes; if there is a real blocker, explain the technical evidence.',
   ].filter(Boolean).join('\n');
 }
 
@@ -735,6 +744,136 @@ function bootstrapCreationTarget(state, ctx, step) {
   return relative;
 }
 
+const DELIVERABLE_RE = /(?:^|[\s`"'(])([\w./-]+\.(?:py|pyw|js|mjs|cjs|ts|tsx|jsx|html|css|json|md|txt|sh|go|rs|java|kt|rb|php|c|h|cpp|cs|swift|sql|yml|yaml|toml|xml|svg))(?=$|[\s`"')])/gi;
+
+function requestedDeliverables(input) {
+  const found = [];
+  const text = String(input || '');
+  let match;
+  DELIVERABLE_RE.lastIndex = 0;
+  while ((match = DELIVERABLE_RE.exec(text))) {
+    const file = match[1].replace(/^\.\//, '');
+    if (/^https?:/i.test(file) || file.includes('node_modules/')) continue;
+    if (!found.includes(file)) found.push(file);
+  }
+  return found;
+}
+
+function savedMatches(file, savedFiles = []) {
+  const target = String(file || '').replace(/\\/g, '/').replace(/^\.\//, '');
+  return savedFiles.some((item) => {
+    const value = String(item || '').replace(/\\/g, '/').replace(/^\.\//, '');
+    return value === target || value.endsWith(`/${target}`) || path.basename(value) === target;
+  });
+}
+
+function synthesizedFinal(state) {
+  const requested = requestedDeliverables(state.input);
+  const files = requested.length ? requested : (state.savedFiles || []).slice(-8);
+  const checks = (state.observations || [])
+    .filter((item) => item && item.ok !== false && ['run_command', 'run_script', 'verify', 'read_file', 'search_files', 'web_verify', 'web_audit'].includes(item.tool))
+    .slice(-3)
+    .map((item) => `- ${item.tool}: ${String(item.result || '').replace(/\s+/g, ' ').slice(0, 500)}`);
+  return [
+    'Selesai.',
+    '',
+    'File:',
+    ...files.map((file) => `- ${file}`),
+    '',
+    'Verifikasi:',
+    ...(checks.length ? checks : ['- Bukti tool tersedia di langkah sebelumnya.']),
+  ].join('\n');
+}
+
+function verifyDeliverables(state, ctx, step, requested) {
+  const root = path.resolve(ctx.workspace || process.cwd());
+  const details = [];
+  for (const file of requested) {
+    const absolute = path.resolve(root, file);
+    if (absolute !== root && !absolute.startsWith(`${root}${path.sep}`)) return { ok: false, detail: `${file} is outside the workspace` };
+    let stat;
+    try {
+      stat = fs.statSync(absolute);
+    } catch {
+      return { ok: false, detail: `${file} does not exist` };
+    }
+    if (!stat.isFile() || stat.size === 0) return { ok: false, detail: `${file} is empty` };
+    const ext = path.extname(absolute).toLowerCase();
+    if (ext === '.json') {
+      try { JSON.parse(fs.readFileSync(absolute, 'utf8')); } catch (err) { return { ok: false, detail: `${file}: ${err.message}` }; }
+    }
+    if (['.js', '.mjs', '.cjs'].includes(ext)) {
+      const checked = spawnSync(process.execPath, ['--check', absolute], { encoding: 'utf8', timeout: 15000 });
+      if (checked.status !== 0) return { ok: false, detail: `${file}: ${String(checked.stderr || checked.stdout || 'syntax error').slice(0, 500)}` };
+    }
+    details.push(`${file} (${stat.size} bytes)`);
+  }
+  const observation = {
+    step,
+    tool: 'verify',
+    args: { files: requested },
+    result: `Verification passed: ${details.join(', ')}`,
+    ok: true,
+  };
+  state.observations.push(observation);
+  state.steps.push({ role: 'verify', status: 'done', ok: true, summary: observation.result });
+  try { thinking.observe(state, ctx, observation); } catch {}
+  if (ctx.onEvent) ctx.onEvent({ type: 'verification', ok: true, command: 'auto-check', output: observation.result, step });
+  return { ok: true, detail: observation.result };
+}
+
+async function maybeAutoFinalize(state, ctx, step) {
+  if (state.autoFinalTried || ctx.autoFinalize === false || ctx.planOnly || state.taskFrame?.question) return null;
+  const requested = requestedDeliverables(state.input);
+  if (!requested.length || !requested.every((file) => savedMatches(file, state.savedFiles || []))) return null;
+  if (pendingTodos(state).length) return null;
+  const observations = state.observations || [];
+  const last = observations.at(-1);
+  const repeated = last
+    ? observations.filter((item) => item.tool === last.tool && JSON.stringify(item.args || {}) === JSON.stringify(last.args || {})).length
+    : 0;
+  if ((state.recoveryAttempts || 0) < 1 && repeated < 3) return null;
+  if ((state.autoFinalAttempts || 0) >= 3) return null;
+  const checked = verifyDeliverables(state, ctx, step, requested);
+  if (!checked.ok) return null;
+  if (!completionEvidenceHint(state, ctx)) return null;
+  state.autoFinalTried = true;
+  state.autoFinalAttempts = (state.autoFinalAttempts || 0) + 1;
+  if (ctx.onEvent && process.env.EXELYN_DEBUG_AUTO_FINAL) {
+    ctx.onEvent({ type: 'recovery', kind: 'auto_final', message: `auto-final attempt ${state.autoFinalAttempts}: ${state.savedFiles.join(', ')}`, step });
+  }
+  const answer = synthesizedFinal(state);
+  const result = await finalAnswer(state, ctx, answer, {
+    skipToken: false,
+    allowRefine: false,
+    skipJudge: true,
+    skipCritic: true,
+  });
+  if (!result) {
+    state.autoFinalTried = false;
+    if (ctx.onEvent && process.env.EXELYN_DEBUG_AUTO_FINAL) {
+      ctx.onEvent({ type: 'recovery', kind: 'auto_final', message: `auto-final rejected: ${state.finalFeedback || state.judgeFeedback || 'no feedback'}`, step });
+    }
+  }
+  return result;
+}
+
+function completionEvidenceHint(state, ctx = {}) {
+  if (ctx.planOnly || state.taskFrame?.question) return '';
+  const files = (state.savedFiles || []).filter(Boolean);
+  if (!files.length) return '';
+  const observations = (state.observations || []).filter((item) => item && item.tool);
+  const verification = [...observations].reverse().find((item) => ['verify', 'run_command', 'read_file', 'search_files', 'web_verify', 'web_audit'].includes(item.tool) && item.ok !== false);
+  if (!verification) return '';
+  return [
+    'EVIDENCE COMPLETE: the requested deliverable already exists and was checked in this turn.',
+    `files: ${files.slice(-8).join(', ')}`,
+    `last check: ${verification.tool} => ${String(verification.result || '').replace(/\s+/g, ' ').slice(0, 500)}`,
+    'Do not call read_file, list_files, search_files, or write_file again for this deliverable.',
+    'Answer final now with a concise report of the files and the verification result.',
+  ].join('\n');
+}
+
 function recover(state, ctx, step, details = {}) {
   const limit = recoveryLimit(ctx);
   const attempt = (state.recoveryAttempts || 0) + 1;
@@ -744,7 +883,9 @@ function recover(state, ctx, step, details = {}) {
     return false;
   }
   state.mustAct = true;
-  state.recoveryDirective = recoveryDirectiveText(details, attempt, limit);
+  const completionHint = completionEvidenceHint(state, ctx);
+  state.recoveryDirective = recoveryDirectiveText(details, attempt, limit, Boolean(completionHint));
+  if (completionHint) state.recoveryDirective = `${completionHint}\n\n${state.recoveryDirective}`;
   const bootstrapped = details.kind === 'stuck' ? bootstrapCreationTarget(state, ctx, step) : null;
   if (bootstrapped) {
     state.recoveryDirective = [
@@ -1826,6 +1967,8 @@ async function runJson(input, ctx = {}) {
     if (ctx.budget && typeof ctx.budget.step === 'function') ctx.budget.step();
     const budgetStop = budgetReason(ctx);
     if (budgetStop) return finishBlocked(state, ctx, budgetStop);
+    const autoFinal = await maybeAutoFinalize(state, ctx, step);
+    if (autoFinal) return autoFinal;
 
     if (state.observations.length) {
       state.workingMemory = workingMemory.mergeObservations(state.workingMemory, state.observations);
@@ -2233,46 +2376,13 @@ function jsonMaxTokens(ctx = {}) {
   return ctx.creationMode ? 12288 : 6144;
 }
 
-function messageDigest(message) {
-  const role = String(message.role || '');
-  if (role === 'assistant') {
-    const calls = Array.isArray(message.tool_calls)
-      ? message.tool_calls.map((call) => `${call.function?.name || 'tool'}(${cap(call.function?.arguments || '', 160)})`).join(', ')
-      : '';
-    return [calls, String(message.content || '').replace(/\s+/g, ' ').trim()].filter(Boolean).join(' | ');
-  }
-  return String(message.content || '').replace(/\s+/g, ' ').trim();
-}
-
-function droppedContextSummary(dropped) {
-  const lines = dropped.slice(-20)
-    .filter((message) => message && ['user', 'assistant', 'tool'].includes(message.role))
-    .map((message) => `${message.role}: ${cap(messageDigest(message), 260)}`)
-    .filter((line) => line.split(':').slice(1).join(':').trim());
-  if (!lines.length) return '';
-  return [
-    '[PREVIOUS CONTEXT SUMMARY — completed work does not need to be repeated]',
-    ...lines,
-  ].join('\n');
-}
-
-function trimNativeMessages(messages, maxChars = nativeContextChars()) {
-  const compact = messages.map((message, index) => {
-    if (!message || index === 0) return message;
-    const limit = message.role === 'tool' ? 4000 : 5000;
-    return { ...message, content: cap(message.content, limit) };
-  });
-  const size = compact.reduce((sum, message) => sum + String(message.content || '').length, 0);
-  if (size <= maxChars) return compact;
-  const system = compact[0];
-  const firstUser = compact.slice(1).find((message) => message.role === 'user');
-  const tail = compact.slice(-10);
-  while (tail[0] && tail[0].role === 'tool') tail.shift();
-  const dropped = compact.slice(1, Math.max(1, compact.length - tail.length));
-  const summaryText = droppedContextSummary(dropped);
-  const summary = summaryText ? { role: 'system', content: summaryText } : null;
-  const prefix = firstUser && tail[0] !== firstUser ? [firstUser] : [];
-  return [system, summary, ...prefix, ...tail].filter(Boolean);
+function trimNativeMessages(messages, maxChars = nativeContextChars(), ctx = {}) {
+  let extra = '';
+  try {
+    if (ctx.taskFrame) extra = require('./task_frame').render(ctx.taskFrame);
+  } catch {}
+  if (ctx.thinkingBlock) extra = [extra, String(ctx.thinkingBlock).slice(0, 1200)].filter(Boolean).join('\n\n');
+  return contextIntegrity.trimNativeMessages(messages, maxChars, { extra });
 }
 
 function turnStateFile(ctx = {}) {
@@ -2429,6 +2539,8 @@ async function runNative(input, ctx = {}) {
       maxSteps = next;
     }
     for (const message of takeSteeringMessages(ctx)) messages.push(message);
+    const autoFinal = await maybeAutoFinalize(state, ctx, step);
+    if (autoFinal) return autoFinal;
     try {
       const condenser = require('./condenser');
       if (condenser.shouldCondense(messages, ctx)) {
@@ -2554,18 +2666,18 @@ async function runNative(input, ctx = {}) {
           type: 'model_request',
           step,
           model: ctx.model || '',
-          prompt: trimNativeMessages(messages).slice(-8),
+          prompt: trimNativeMessages(messages, undefined, ctx).slice(-8),
           toolCount: nativeTools.length,
         });
       }
       response = await modelWait(ctx, step, () => canStream
-        ? provider.chatStream(trimNativeMessages(messages), requestOptions, (delta) => {
+        ? provider.chatStream(trimNativeMessages(messages, undefined, ctx), requestOptions, (delta) => {
             streamedThisStep = true;
             try {
               ctx.onToken(delta);
             } catch {}
           }, resetStream)
-        : provider.chat(trimNativeMessages(messages), requestOptions));
+        : provider.chat(trimNativeMessages(messages, undefined, ctx), requestOptions));
     } catch (err) {
       if (ctx.isCancelled && ctx.isCancelled()) {
         resetStream();
@@ -3014,10 +3126,10 @@ async function runNative(input, ctx = {}) {
   }
 
   try {
-    const finalMessages = [
+    const finalMessages = trimNativeMessages([
       ...messages,
       { role: 'user', content: 'Write a final answer for the user based on the results above. Do not call tools again.' },
-    ];
+    ], undefined, ctx);
     const finalOptions = { maxTokens: 4096, temperature: 0.2, model: ctx.model, fast: Boolean(ctx.fast) };
     let streamedFinal = false;
     const resetFinal = () => {

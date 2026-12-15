@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const contextIntegrity = require('./context_integrity');
 
 const CACHE = new Map();
 
@@ -216,7 +217,7 @@ async function condense(messages, ctx = {}) {
     content: `${summary}${taskFrame ? `\n\n${taskFrame}` : ''}${thinking ? `\n\n${thinking}` : ''}\n\n[CONDENSATION${ctx.boundary ? ' TASK BOUNDARY' : ''} ${parts.dropped.length} old messages; ${chars} chars -> ${summary.length} chars]`,
     condensed: true,
   };
-  const next = [parts.system, summaryMessage, ...parts.prefix, ...parts.tail].filter(Boolean);
+  const next = contextIntegrity.sanitizeToolPairs([parts.system, summaryMessage, ...parts.prefix, ...parts.tail].filter(Boolean));
   if (ctx.state) {
     ctx.state.condensations = Array.isArray(ctx.state.condensations) ? ctx.state.condensations : [];
     ctx.state.condensations.push({

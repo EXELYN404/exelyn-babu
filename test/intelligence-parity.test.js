@@ -84,7 +84,12 @@ test('context condenser preserves the system prompt, first user request, and rec
     for (let index = 0; index < 30; index += 1) {
       messages.push({ role: index % 2 ? 'assistant' : 'user', content: `${index}:${'x'.repeat(2000)}` });
     }
-    messages.push({ role: 'tool', tool_call_id: 't1', content: 'latest tool result' });
+    messages.push({
+      role: 'assistant',
+      content: null,
+      tool_calls: [{ id: 't1', type: 'function', function: { name: 'read_file', arguments: '{}' } }],
+    });
+    messages.push({ role: 'tool', tool_call_id: 't1', name: 'read_file', content: 'latest tool result' });
     const result = await condenser.condense(messages, { condenser: true });
     assert.equal(result.changed, true);
     assert.ok(result.dropped > 0);
