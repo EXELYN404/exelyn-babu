@@ -1,0 +1,14 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { parseRange } = require('./range');
+assert.deepEqual(parseRange('1-3,5'), [1, 2, 3, 5]);
+assert.deepEqual(parseRange(''), []);
+assert.deepEqual(parseRange('1-3,2-4'), [1, 2, 3, 4]);
+const code = (fn, expected, Type = RangeError, message) => assert.throws(fn, (err) => err instanceof Type && err.code === expected && (message == null || err.message === message));
+code(() => parseRange('5-3'), 'DESCENDING', RangeError, 'Rentang menurun: 5-3');
+code(() => parseRange('1001'), 'OUT_OF_BOUNDS', RangeError, 'Di luar batas: 1001');
+code(() => parseRange('-1001'), 'OUT_OF_BOUNDS', RangeError, 'Di luar batas: -1001');
+code(() => parseRange('1-5/0'), 'INVALID_STEP', TypeError, 'Langkah tidak valid: 0');
+code(() => parseRange('1-5/-2'), 'INVALID_STEP', TypeError, 'Langkah tidak valid: -2');
+code(() => parseRange('1-5/1.5'), 'INVALID_STEP', TypeError, 'Langkah tidak valid: 1.5');
+console.log('HIDDEN PASS: hard-range-errors');

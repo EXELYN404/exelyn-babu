@@ -1,0 +1,12 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { parseJSONSafe } = require('./json');
+assert.deepEqual(parseJSONSafe('{"a":1}'), { a: 1 });
+assert.deepEqual(parseJSONSafe('[1,2]'), [1, 2]);
+assert.throws(() => parseJSONSafe('{"__proto__":{"polluted":true}}'));
+assert.throws(() => parseJSONSafe('{"a":{"constructor":{"x":1}}}'));
+assert.throws(() => parseJSONSafe('[{"prototype":1}]'));
+assert.throws(() => parseJSONSafe('{"a":[{"__proto__":{}}]}'));
+assert.equal({}.polluted, undefined);
+assert.throws(() => parseJSONSafe('{bad'));
+console.log('HIDDEN PASS: hard-safe-json');
