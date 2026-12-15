@@ -48,10 +48,53 @@ function constraintsFor(input, ctx = {}) {
   return out;
 }
 
+
+const REQUIREMENT_CUE = /\b(?:harus|wajib|pastikan|jangan|tanpa|hanya|minimal|maksimal|maks|min|must|should|ensure|make sure|required|only|at least|at most|no more than|without|don't|do not)\b/i;
+const REQUIREMENT_ACTION = /\b(?:gunakan|use|pakai|tambahkan|add|buat|create|ubah|change|hapus|remove|pertahankan|keep|jalankan|run|uji|test|validasi|validate|dukung|support|implementasikan|implement|tampilkan|show|sertakan|include|pisahkan|separate|jangan|do not|tanpa|without)\b/i;
+
+function cleanRequirement(value) {
+  return String(value || '')
+    .replace(/^[\s>*#\-\u2022]+/, '')
+    .replace(/^\d+[.)]\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 260);
+}
+
+function extractRequirements(input) {
+  const text = String(input || '');
+  if (!text.trim()) return [];
+  const chunks = text.split(/\n+|(?<=[.!?;])\s+/);
+  const found = [];
+  for (let index = 0; index < chunks.length; index += 1) {
+    const original = chunks[index];
+    const line = cleanRequirement(original);
+    if (line.length < 8 || line.length > 260) continue;
+    const bullet = /^\s*(?:[-*•]|\d+[.)])\s+/.test(original);
+    const cue = REQUIREMENT_CUE.test(line);
+    const action = REQUIREMENT_ACTION.test(line);
+    if (!cue && !bullet && !(action && index > 0)) continue;
+    if (/^(?:apa|apakah|bagaimana|gimana|kenapa|mengapa|siapa|mana|kapan|berapa|what|how|why|who|when|where|which)\b/i.test(line) && !cue) continue;
+    if (!found.some((item) => item.toLowerCase() === line.toLowerCase())) found.push(line);
+    if (found.length >= 6) break;
+  }
+  return found;
+}
+
+function mergeAcceptance(specific, generic) {
+  const merged = [];
+  for (const item of [...specific, ...generic]) {
+    const value = String(item || '').trim();
+    if (value && !merged.some((existing) => existing.toLowerCase() === value.toLowerCase())) merged.push(value);
+  }
+  return merged.slice(0, 10);
+}
+
 function acceptanceFor(input, ctx = {}) {
   const text = String(input || '');
+  const specific = extractRequirements(text);
   if (workspaceState.isQuestionRequest(ctx.questionInput || text)) {
-    return ['The answer is direct, evidence-based, and does not invent tool results.', 'No files are changed unless the user explicitly asks for a change.'];
+    return mergeAcceptance(specific, ['The answer is direct, evidence-based, and does not invent tool results.', 'No files are changed unless the user explicitly asks for a change.']);
   }
   if (ctx.creationMode) {
     const creation = [
@@ -64,31 +107,31 @@ function acceptanceFor(input, ctx = {}) {
       creation.push('Source passes web_audit with no high findings.');
       creation.push('Render is verified at 390/768/1440 px with no horizontal overflow.');
     }
-    return creation;
+    return mergeAcceptance(specific, creation);
   }
   if (web.isWebBuildTask(text)) {
-    return [
+    return mergeAcceptance(specific, [
       'Source passes web_audit with no high findings.',
       'Render is verified at 390/768/1440 px with no horizontal overflow.',
       'No console errors, unnamed controls, unlabeled inputs, or text contrast below 4.5:1.',
       'security check: no client-side secrets, unsanitized raw HTML, or eval.',
       'Loading, empty, error, and disabled states are present, and keyboard focus is visible.',
       'The final report names changed files and real verification results.',
-    ];
+    ]);
   }
   if (CODING.test(text)) {
-    return [
+    return mergeAcceptance(specific, [
       'Changes are in relevant files and do not break existing behavior.',
       'Real verification is run (test, syntax, build, or script) and its result is reported.',
-    ];
+    ]);
   }
   if (RESEARCH.test(text)) {
-    return [
+    return mergeAcceptance(specific, [
       'Factual claims have sources that were actually opened.',
       'Facts, inferences, and uncertainty are separated.',
-    ];
+    ]);
   }
-  return ['The answer is direct, concise, and does not invent tool results.'];
+  return mergeAcceptance(specific, ['The answer is direct, concise, and does not invent tool results.']);
 }
 
 function analyze(input, ctx = {}) {
@@ -133,4 +176,4 @@ function render(frame) {
   return lines.join('\n');
 }
 
-module.exports = { analyze, render, surfaceFor, complexityFor, acceptanceFor, constraintsFor };
+module.exports = { analyze, render, surfaceFor, complexityFor, acceptanceFor, constraintsFor, extractRequirements };

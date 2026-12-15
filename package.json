@@ -63,6 +63,7 @@
     "benchmark:gate": "node scripts/benchmark-gate.js",
     "benchmark:run": "node scripts/benchmark-gate.js --run --update-baseline",
     "benchmark:long": "node scripts/long-horizon-bench.js",
+    "benchmark:intelligence": "node scripts/agent-intelligence-bench.js",
     "x:backlog": "python3 scripts/x_auto_showcase/backlog_scanner.py",
     "x:dry": "python3 scripts/x_auto_showcase/publisher.py --dry-run",
     "x:publish": "python3 scripts/x_auto_showcase/publisher.py --mode auto",
