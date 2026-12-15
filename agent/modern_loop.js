@@ -1076,7 +1076,7 @@ async function completionGate(state, ctx, step, answer = '') {
       message: [
         'CONTRACT TESTS failed: the implementation does not satisfy the explicit rules in the task.',
         contractTests.command ? `Command: ${contractTests.command}` : '',
-        contractTests.output ? contractTests.output : '',
+        contractTests.summary || contractTests.output || '',
         'Fix the failing rule, rerun the contract test, and then answer final.',
       ].filter(Boolean).join('\n'),
     };
