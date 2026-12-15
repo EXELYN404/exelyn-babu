@@ -1,0 +1,55 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const bestOfN = require('../agent/best_of_n');
+
+function workspace() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-best-test-'));
+  fs.writeFileSync(path.join(root, 'app.js'), "module.exports = 'bad';\n");
+  fs.writeFileSync(path.join(root, 'check.js'), "const fs=require('fs');process.exit(fs.readFileSync('app.js','utf8').includes('good')?0:1);\n");
+  return root;
+}
+
+test('best-of-n picks and applies the verified candidate', async () => {
+  const root = workspace();
+  const previous = process.env.EXELYN_BEST_OF_N;
+  process.env.EXELYN_BEST_OF_N = '2';
+  try {
+    const result = await bestOfN.run('make app good', { workspace: root, bestOfNVerify: 'node check.js' }, async (input, ctx) => {
+      const value = path.basename(ctx.workspace).includes('exelyn-best-') && !ctx.workspace.startsWith(root) ? 'good' : 'bad';
+      fs.writeFileSync(path.join(ctx.workspace, 'app.js'), `module.exports = '${value}';\n`);
+      return { success: true, output: value, savedFiles: ['app.js'], steps: [] };
+    });
+    assert.equal(result.output, 'good');
+    assert.equal(result.bestOfN.attempts, 2);
+    assert.equal(result.bestOfN.chosen, 2);
+    assert.match(fs.readFileSync(path.join(root, 'app.js'), 'utf8'), /good/);
+  } finally {
+    if (previous == null) delete process.env.EXELYN_BEST_OF_N;
+    else process.env.EXELYN_BEST_OF_N = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('best-of-n stays single without a verification command', async () => {
+  const root = workspace();
+  const previous = process.env.EXELYN_BEST_OF_N;
+  process.env.EXELYN_BEST_OF_N = '3';
+  let calls = 0;
+  try {
+    const result = await bestOfN.run('make app good', { workspace: root }, async () => {
+      calls += 1;
+      return { success: true, output: 'single', savedFiles: [], steps: [] };
+    });
+    assert.equal(result.output, 'single');
+    assert.equal(calls, 1);
+  } finally {
+    if (previous == null) delete process.env.EXELYN_BEST_OF_N;
+    else process.env.EXELYN_BEST_OF_N = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

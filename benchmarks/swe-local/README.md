@@ -22,6 +22,7 @@ Options:
 - `--judge` — enable the independent judge during the run.
 - `--keep` — keep the temporary workspace for inspection.
 - `--verify-timeout <ms>` — hidden-test timeout.
+- `--best-of-n <n>` — run up to four isolated candidates and apply the first verified winner.
 
 The verifier is copied into the workspace only after the agent finishes. A case passes only when the hidden verifier exits 0; the agent's own success claim is not enough.
 
@@ -56,6 +57,8 @@ Hard cases:
 
 Fast-build track: Exelyn with `EXELYN_BUILD_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b` and a strong review model passed `hard-template` in 485s with acceptance + contract gates (246s without contract gates). The same lightning model without the gates did not finish the case within 300s in the OpenHands SDK baseline.
 
-Same-model baseline: OpenHands SDK passed the original seven cases and the hard cases tested in the local comparison. Exelyn additionally runs explicit-example acceptance tests and two-pass contract tests before final, so a self-verification miss or an uncovered rule cannot pass silently.
+Best-of-N track: with `EXELYN_BEST_OF_N=2` and the hidden verifier as the selection command, Exelyn recovered `hard-range-errors` with the lightning model after a single attempt failed. The winner was copied back only after the hidden verifier passed.
+
+Same-model baseline: OpenHands SDK passed the original seven cases and the hard cases tested in the local comparison. Exelyn additionally runs explicit-example acceptance tests and two-pass contract tests before final, so a self-verification miss or an uncovered rule cannot pass silently. With `--best-of-n`, Exelyn can recover from a failed single attempt by selecting a verified candidate from an isolated workspace.
 
 A fair comparison with another agent must use the same model, step budget, and verifier. This benchmark measures local task completion, not a public leaderboard score.

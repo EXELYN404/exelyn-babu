@@ -1,0 +1,132 @@
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const sandbox = require('./sandbox');
+
+const EXCLUDED = new Set(['.git', 'node_modules', '.exelyn', 'output', 'logs']);
+
+function attempts() {
+  return Math.max(1, Math.min(4, Number(process.env.EXELYN_BEST_OF_N) || 1));
+}
+
+function verifyCommand(ctx = {}) {
+  return String(ctx.bestOfNVerify || process.env.EXELYN_VERIFY_COMMAND || ctx.verifyCommand || '').trim();
+}
+
+function copyWorkspace(root) {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-best-'));
+  fs.cpSync(root, temp, {
+    recursive: true,
+    filter: (source) => {
+      const relative = path.relative(root, source);
+      if (!relative) return true;
+      return !EXCLUDED.has(relative.split(path.sep)[0]);
+    },
+  });
+  const modules = path.join(root, 'node_modules');
+  if (fs.existsSync(modules)) {
+    try { fs.symlinkSync(modules, path.join(temp, 'node_modules'), 'dir'); } catch {}
+  }
+  return temp;
+}
+
+function inside(root, target) {
+  const relative = path.relative(root, target);
+  return relative && !relative.startsWith('..') && !path.isAbsolute(relative);
+}
+
+function applyFiles(root, source, files) {
+  const copied = [];
+  for (const file of [...new Set(files || [])]) {
+    const relative = String(file || '').replace(/\\/g, '/');
+    if (!relative || relative.startsWith('/') || relative.includes('\0')) continue;
+    const from = path.resolve(source, relative);
+    const to = path.resolve(root, relative);
+    if (!inside(source, from) || !inside(root, to) || !fs.existsSync(from)) continue;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(from, to);
+    copied.push(relative);
+  }
+  return copied;
+}
+
+async function evaluate(workspace, command, ctx) {
+  const result = await sandbox.run(command, {
+    cwd: workspace,
+    timeout: Math.max(5000, Number(ctx.bestOfNTimeoutMs) || 120000),
+    fullAccess: true,
+  });
+  return {
+    ok: result.code === 0,
+    code: result.code,
+    output: [result.stdout, result.stderr].filter(Boolean).join('\n').trim().slice(-4000),
+  };
+}
+
+async function run(input, ctx = {}, runOne) {
+  const count = attempts();
+  const command = verifyCommand(ctx);
+  const customEvaluate = typeof ctx.bestOfNEvaluate === 'function';
+  if (count <= 1 || (!command && !customEvaluate) || typeof runOne !== 'function') return runOne(input, ctx);
+  const root = path.resolve(ctx.workspace || process.cwd());
+  const candidates = [];
+  const started = Date.now();
+  try {
+    for (let index = 0; index < count; index += 1) {
+      const workspace = copyWorkspace(root);
+      const begin = Date.now();
+      let result = null;
+      let error = '';
+      let check = { ok: false, code: null, output: '' };
+      try {
+        result = await runOne(input, {
+          ...ctx,
+          workspace,
+          isSubagent: true,
+          bestOfN: 1,
+          _bestOfN: true,
+          onEvent: (event) => ctx.onEvent && ctx.onEvent({ ...event, bestOfN: index + 1 }),
+        });
+        check = customEvaluate ? await ctx.bestOfNEvaluate(workspace, result) : await evaluate(workspace, command, ctx);
+      } catch (err) {
+        error = err.message;
+      }
+      candidates.push({
+        index,
+        workspace,
+        result,
+        error,
+        check,
+        durationMs: Date.now() - begin,
+        score: (check.ok ? 100 : 0) + (result?.success ? 10 : 0) + Math.min(9, (result?.savedFiles || []).length),
+      });
+    }
+    candidates.sort((a, b) => b.score - a.score || a.durationMs - b.durationMs);
+    const winner = candidates[0];
+    const copied = winner.result ? applyFiles(root, winner.workspace, [...(winner.result.savedFiles || []), ...(winner.result.createdFiles || [])]) : [];
+    return {
+      ...(winner.result || { success: false, output: winner.error || 'best-of-n produced no result.', steps: [] }),
+      bestOfN: {
+        attempts: count,
+        chosen: winner.index + 1,
+        durationMs: Date.now() - started,
+        appliedFiles: copied,
+        candidates: candidates.map((item) => ({
+          attempt: item.index + 1,
+          score: item.score,
+          verified: item.check.ok,
+          success: Boolean(item.result?.success),
+          error: item.error || undefined,
+        })),
+      },
+    };
+  } finally {
+    for (const item of candidates) {
+      try { fs.rmSync(item.workspace, { recursive: true, force: true }); } catch {}
+    }
+  }
+}
+
+module.exports = { run, attempts, verifyCommand, copyWorkspace, applyFiles, evaluate };
