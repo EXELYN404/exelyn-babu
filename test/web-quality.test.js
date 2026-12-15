@@ -28,6 +28,7 @@ function fixture() {
     '<button></button>',
     '<a href="#">Learn more</a>',
     '<div dangerouslySetInnerHTML={{__html: html}}></div>',
+    '<span>📱</span>',
     '<p>Lorem ipsum dolor sit amet.</p>',
     '</body>',
     '</html>',
@@ -58,7 +59,19 @@ test('static web audit finds security, accessibility, and anti-slop issues', () 
   assert.ok(report.findings.some((item) => item.rule === 'img-alt'));
   assert.ok(report.findings.some((item) => item.rule === 'purple-gradient'));
   assert.ok(report.findings.some((item) => item.rule === 'placeholder-content'));
+  assert.ok(report.findings.some((item) => item.rule === 'emoji-icon'));
   assert.match(web.format(report), /WEB AUDIT/);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('static audit flags HTML classes with no CSS rule', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-web-'));
+  fs.writeFileSync(path.join(root, 'index.html'), '<!doctype html><html lang="en"><body><section class="hero"><h1>Hi</h1><div class="hero-actions"><a class="button" href="#x">Start</a></div></section></body></html>');
+  fs.writeFileSync(path.join(root, 'styles.css'), '.hero { padding: 24px; }\n');
+  const report = web.audit(root);
+  assert.equal(report.ok, false);
+  assert.ok(report.findings.some((item) => item.rule === 'unstyled-class'));
+  assert.ok(report.findings.some((item) => item.rule === 'hero-no-visual'));
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -118,10 +131,9 @@ test('agent loop forces web verification before a final answer', async () => {
   const loop = require('../agent/modern_loop');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-web-loop-'));
   const responses = [
+    '{"action":"skill_view","args":{"name":"hallmark"}}',
     '{"action":"write_file","args":{"path":"landing.html","content":"<html><body><img src=\\"hero.png\\"></body></html>"}}',
-    '{"action":"final","answer":"Selesai."}',
-    '{"action":"web_audit","args":{"path":"."}}',
-    '{"action":"final","answer":"Selesai."}',
+    '{"action":"final","answer":"Selesai dan sudah diverifikasi."}',
     '{"action":"write_file","args":{"path":"landing.html","content":"<html lang=\\"id\\"><body><h1>Produk</h1><button type=\\"button\\">Mulai</button></body></html>"}}',
     '{"action":"web_audit","args":{"path":"."}}',
     '{"action":"final","answer":"Landing page selesai dan sudah diverifikasi."}',
@@ -131,6 +143,7 @@ test('agent loop forces web verification before a final answer', async () => {
     maxSteps: 20,
     judge: false,
     codingGate: false,
+    designLintGate: false,
     lsp: false,
     autoSkills: false,
     autoApprove: true,

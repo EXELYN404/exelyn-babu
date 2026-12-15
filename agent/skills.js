@@ -534,14 +534,18 @@ const CORE_SKILLS = [
 
 const WEB_ROUTING = /\b(?:website|web app|webapp|frontend|front-end|landing|dashboard|ui|ux|antarmuka|tampilan|design system|tailwind|react|next\.?js|vue|svelte|astro|html|css|scss|component|komponen|responsive|a11y|aksesibilitas|accessibility|seo|anti.slop|hallmark|impeccable|taste|figma|wireframe|prototype|mockup)\b/i;
 const SECURITY_ROUTING = /\b(?:security|keamanan|vulnerability|celah|xss|csrf|sqli|auth|authentication|authorization|pentest|secret|owasp)\b/i;
+const WEB_DESIGN_PRIORITY = ['hallmark', 'anti-slop-design', 'design-taste-frontend', 'frontend-design'];
+// Template-factory and copy-a-brand catalogs are not design direction. Keep them
+// out of web routing so a SaaS build starts from the brief, not a stock layout.
+const WEB_SLOP_SKILLS = new Set(['landing-page-generator', 'popular-web-designs']);
 const WEB_BOOST = new Map([
-  ['anti-slop-design', 24], ['design-taste-frontend', 24], ['hallmark', 22], ['claude-design', 20],
-  ['design-qa', 20], ['impeccable', 18], ['frontend-design', 18], ['frontend-quality', 18],
-  ['popular-web-designs', 16], ['web-artifacts-builder', 12], ['frontend-development', 14],
+  ['hallmark', 40], ['anti-slop-design', 26], ['design-taste-frontend', 18], ['frontend-design', 12],
+  ['claude-design', 8], ['design-qa', 20], ['impeccable', 18], ['frontend-quality', 18],
+  ['web-artifacts-builder', 8], ['frontend-development', 10],
   ['webapp-testing', 16], ['dogfood', 14], ['playwright-pro', 12], ['pw', 10],
   ['accessibility-engineering', 16], ['a11y-audit', 14], ['web-pentest', 14],
-  ['security-and-hardening', 14], ['security', 10], ['design-taste-frontend', 20], ['anti-slop-design', 18],
-  ['ui-ux-pro-max', 16], ['ui-design-system', 10], ['senior-frontend', 10], ['epic-design', 10],
+  ['security-and-hardening', 14], ['security', 10], ['ui-ux-pro-max', 12], ['ui-design-system', 10],
+  ['senior-frontend', 10], ['epic-design', 10],
 ]);
 const SECURITY_BOOST = new Map([
   ['security-and-hardening', 20], ['security', 18], ['web-pentest', 18], ['security-guidance', 16],
@@ -665,7 +669,21 @@ function recommend(query, limit = 8) {
   const cacheKey = `${limit}\n${String(query || '').slice(0, 500)}`;
   const hit = recommendCache.get(cacheKey);
   if (hit && Date.now() - hit.at < 30000) return hit.value.slice();
-  const value = bm25Rank(list(), query, skillSearchText, { limit });
+  const isWeb = webRouting(query);
+  const pool = isWeb ? list().filter((skill) => !WEB_SLOP_SKILLS.has(skill.slug)) : list();
+  const ranked = bm25Rank(pool, query, skillSearchText, { limit: Math.max(limit, 12) });
+  let value = ranked;
+  if (isWeb) {
+    const preferred = WEB_DESIGN_PRIORITY
+      .map((slug) => exact(slug) || find(slug))
+      .filter((skill) => skill && visible(skill));
+    const merged = [];
+    for (const skill of [...preferred, ...ranked]) {
+      if (skill && !merged.some((item) => item.slug === skill.slug)) merged.push(skill);
+    }
+    value = merged;
+  }
+  value = value.slice(0, limit);
   recommendCache.set(cacheKey, { at: Date.now(), value });
   if (recommendCache.size > 80) recommendCache.delete(recommendCache.keys().next().value);
   return value.slice();
@@ -762,15 +780,17 @@ function pathTriggeredBlock(paths, ctx = {}) {
 }
 
 function triggered(query, ctx = {}) {
+  const isWeb = webRouting(query);
   const direct = list()
     .filter((skill) => visible(skill, ctx) && skill.triggers.length)
     .filter((skill) => skill.slug !== 'web-quality')
+    .filter((skill) => !isWeb || !WEB_SLOP_SKILLS.has(skill.slug))
     .filter((skill) => skill.triggers.some((trigger) => tokenMatches(query, trigger)));
   const limit = Math.max(1, Number(ctx.limit) || 3);
-  if (!webRouting(query)) return direct.slice(0, limit);
+  if (!isWeb) return direct.slice(0, limit);
   const preferredSlugs = SECURITY_ROUTING.test(String(query || ''))
     ? ['web-pentest', 'security-and-hardening', 'security', 'webapp-testing', 'anti-slop-design', 'design-qa']
-    : ['design-taste-frontend', 'anti-slop-design', 'frontend-design', 'hallmark', 'claude-design', 'design-qa', 'webapp-testing'];
+    : [...WEB_DESIGN_PRIORITY, 'claude-design', 'design-qa', 'webapp-testing'];
   const preferred = preferredSlugs
     .map((slug) => exact(slug) || find(slug))
     .filter((skill) => skill && visible(skill, ctx));
@@ -805,10 +825,14 @@ function promptBlock(query, ctx = {}) {
   const descriptionLimit = Math.max(60, Math.min(500, Number(ctx.descriptionLimit) || 220));
   const key = `${String(query || '')}|${limit}|${descriptionLimit}|${[...(ctx.availableTools || [])].join(',')}|${[...(ctx.availableToolsets || [])].join(',')}|${ctx.platform || ''}`;
   return cachedBlock(promptCache, key, 30000, () => {
-  const candidates = list().filter((skill) => promptVisible(skill, ctx));
+  const isWeb = webRouting(query);
+  const candidates = list()
+    .filter((skill) => promptVisible(skill, ctx))
+    .filter((skill) => !isWeb || !WEB_SLOP_SKILLS.has(skill.slug));
   const bySlug = new Map(candidates.map((skill) => [skill.slug, skill]));
   const ordered = [];
-  for (const slug of CORE_SKILLS) {
+  const leading = isWeb ? [...WEB_DESIGN_PRIORITY, ...CORE_SKILLS] : CORE_SKILLS;
+  for (const slug of leading) {
     const skill = bySlug.get(slug);
     if (skill) { ordered.push(skill); bySlug.delete(slug); }
   }

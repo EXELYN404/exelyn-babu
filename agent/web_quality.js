@@ -4,7 +4,11 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
 const { redactSecrets } = require('../utils/redact');
+
+const execFileAsync = promisify(execFile);
 
 const ROOT = path.resolve(__dirname, '..');
 const SOURCE_EXT = new Set(['.html', '.htm', '.css', '.scss', '.sass', '.less', '.js', '.jsx', '.ts', '.tsx', '.vue', '.svelte', '.astro', '.mdx']);
@@ -161,7 +165,7 @@ function scanFile(root, item, findings) {
     addMatches(findings, file, text, /onClick\s*=\s*\{\s*\(\s*\)\s*=>\s*\{\s*\}\s*\}/i, 'medium', 'ux', 'inert-handler', 'An empty handler makes a visible control inactive.');
     addMatches(findings, file, text, /\b(?:lorem ipsum|via\.placeholder|placehold\.co|placekitten|dummyimage)\b/i, 'high', 'anti-slop', 'placeholder-content', 'Placeholder or Lorem ipsum content must not be sent as final UI.');
     addMatches(findings, file, text, /(?:99\.9%|10x faster|50k\+|100k\+|trusted by \d)/i, 'low', 'anti-slop', 'vanity-metric', 'Metrics without visible sources look like empty marketing claims.');
-    addMatches(findings, file, text, /(?:🚀|🔥|💡|📊|✅|⚡|🎯|💎|✨)/g, 'low', 'anti-slop', 'emoji-icon', 'Emoji as UI icons are not consistent vector icons.');
+    addMatches(findings, file, text, /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, 'medium', 'anti-slop', 'emoji-icon', 'Emoji as UI icons are not consistent vector icons.');
   }
 
   if (style || markup) {
@@ -266,12 +270,50 @@ function designFindings(files, findings) {
   return { hasDisplayType, titleText, cssLength: css.length, markupLength: html.length, missing };
 }
 
+function crossFileFindings(files, stack, findings) {
+  if (stack.frameworks.some((name) => /Tailwind|React|Vue|Svelte|Astro|Angular|Next|Nuxt/i.test(name))) return;
+  const htmlFiles = files.filter((item) => /\.html?$/i.test(item.file));
+  const cssFiles = files.filter((item) => /\.(?:css|scss|sass|less)$/i.test(item.file));
+  if (!htmlFiles.length || !cssFiles.length) return;
+  const css = cssFiles.map((item) => {
+    try { return fs.readFileSync(item.file, 'utf8'); } catch { return ''; }
+  }).join('\n');
+  const selectors = new Set([...css.matchAll(/\.([A-Za-z_][\w-]*)/g)].map((match) => match[1]));
+  const used = new Map();
+  for (const item of htmlFiles) {
+    let text;
+    try { text = fs.readFileSync(item.file, 'utf8'); } catch { continue; }
+    for (const match of text.matchAll(/\bclass\s*=\s*["']([^"']+)["']/gi)) {
+      const line = lineAt(text, match.index);
+      for (const cls of match[1].split(/\s+/)) {
+        if (!cls || cls.includes('{') || cls.includes('$') || /^(?:js-|is-|has-)/.test(cls)) continue;
+        if (!used.has(cls)) used.set(cls, { file: item.relative, line });
+      }
+    }
+  }
+  const missing = [...used.entries()].filter(([cls]) => !selectors.has(cls));
+  if (missing.length) {
+    const sample = missing.slice(0, 8).map(([cls, at]) => `.${cls} (${at.file}:${at.line})`).join(', ');
+    findings.push(finding(missing[0][1].file, missing[0][1].line, 'high', 'visual', 'unstyled-class', `${missing.length} class dipakai di HTML tetapi tidak punya aturan CSS: ${sample}.`, sample));
+  }
+  for (const item of htmlFiles) {
+    let text;
+    try { text = fs.readFileSync(item.file, 'utf8'); } catch { continue; }
+    const hero = text.match(/<([a-z0-9]+)\b[^>]*class\s*=\s*["'][^"']*\bhero\b[^"']*["'][^>]*>([\s\S]*?)<\/\1>/i);
+    if (!hero) continue;
+    if (!/<(?:img|svg|canvas|video|picture|iframe)\b|data-visual|app-frame/i.test(hero[2])) {
+      findings.push(finding(item.relative, lineAt(text, hero.index), 'medium', 'visual', 'hero-no-visual', 'Hero hanya teks tanpa visual produk; halaman software harus menunjukkan UI atau produk nyata.', 'hero'));
+    }
+  }
+}
+
 function audit(root = ROOT, options = {}) {
   const base = path.resolve(root || ROOT);
   const stack = detectStack(base);
   const files = walk(base, options);
   const findings = [];
   for (const item of files) scanFile(base, item, findings);
+  crossFileFindings(files, stack, findings);
   const design = options.design === true;
   if (design) designFindings(files, findings);
   const seen = new Set();
@@ -456,6 +498,9 @@ function browserFindings(url, viewport, data) {
   if (data.noFocus > 0) add('medium', 'accessibility', 'focus-visible', `${data.noFocus} controls without a visible focus indicator.`);
   if (data.invisibleText > 0) add('high', 'visual', 'invisible-content', `${data.invisibleText} elemen teks tetap opacity 0 setelah render.`);
   if (data.unfilledCounters > 0) add('high', 'visual', 'counter-zero', `${data.unfilledCounters} elemen data-count masih menampilkan 0 setelah render.`);
+  if (data.emptyVisuals > 0) add('high', 'visual', 'empty-visual', `${data.emptyVisuals} panel visual kosong tanpa gambar, ikon, atau teks.`);
+  if (data.desktopToggle > 0) add('medium', 'responsive', 'desktop-menu-toggle', `${data.desktopToggle} tombol menu mobile tetap tampil di desktop.`);
+  if (data.hiddenNavLinks > 0) add('high', 'responsive', 'hidden-desktop-nav', `${data.hiddenNavLinks} link navigasi tersembunyi di desktop.`);
   if (data.consoleErrors > 0) {
     const detail = (data.consoleErrorTexts || []).slice(0, 2).join(' | ');
     add('high', 'console', 'console-error', `${data.consoleErrors} console errors while the page loaded.${detail ? ` ${detail}` : ''}`);
@@ -600,8 +645,22 @@ async function browserAuditInner(url, options = {}) {
       const unfilledCounters = [...document.querySelectorAll('[data-count]')]
         .filter((el) => Number(el.dataset.count) > 0 && Number(String(el.textContent || '').replace(/[^\d.-]/g, '')) === 0)
         .length;
-      return { overflow, missingAlt, unnamed, unlabeledInputs, tinyTargets, lowContrast, noFocus, invisibleText, unfilledCounters, consoleErrors: 0 };
-    }).catch(() => ({ overflow: 0, missingAlt: 0, unnamed: 0, unlabeledInputs: 0, tinyTargets: 0, lowContrast: 0, noFocus: 0, invisibleText: 0, unfilledCounters: 0, consoleErrors: 0 }));
+      const emptyVisuals = [...document.querySelectorAll('.hero-visual, .pixel-frame, [class*="hero-visual"], [class*="pixel-frame"]')]
+        .filter((el) => {
+          const rect = el.getBoundingClientRect();
+          if (rect.width < 120 || rect.height < 80) return false;
+          if (el.querySelector('img,svg,canvas,video,picture,iframe')) return false;
+          return String(el.innerText || '').trim().length < 12;
+        }).length;
+      const desktopToggle = window.innerWidth > 768
+        ? [...document.querySelectorAll('.nav-toggle, .menu-toggle, [class*="hamburger"]')].filter(visible).length
+        : 0;
+      const navLinks = [...document.querySelectorAll('nav a, [role="navigation"] a')];
+      const hiddenNavLinks = window.innerWidth > 768 && navLinks.length > 0 && navLinks.every((el) => !visible(el))
+        ? navLinks.length
+        : 0;
+      return { overflow, missingAlt, unnamed, unlabeledInputs, tinyTargets, lowContrast, noFocus, invisibleText, unfilledCounters, emptyVisuals, desktopToggle, hiddenNavLinks, consoleErrors: 0 };
+    }).catch(() => ({ overflow: 0, missingAlt: 0, unnamed: 0, unlabeledInputs: 0, tinyTargets: 0, lowContrast: 0, noFocus: 0, invisibleText: 0, unfilledCounters: 0, emptyVisuals: 0, desktopToggle: 0, hiddenNavLinks: 0, consoleErrors: 0 }));
     const errorLogs = session.consoleLogs.filter((item) => {
       if (item.type !== 'error' && item.type !== 'pageerror') return false;
       const text = `${item.text || ''} ${item.url || ''}`;
@@ -669,11 +728,50 @@ function latestEvidence(state, tools) {
   return observations.filter((item) => item && tools.has(String(item.tool || '')));
 }
 
+function hasDesignSkill(state) {
+  const loaded = state && state.loadedSkills;
+  if (!loaded) return false;
+  const wanted = ['hallmark'];
+  if (typeof loaded.has === 'function') return wanted.some((slug) => loaded.has(slug));
+  return Array.from(loaded).some((slug) => wanted.includes(String(slug)));
+}
+
 function gate(state, ctx = {}) {
   if (ctx.planOnly || ctx.webGate === false) return { ok: true };
   if (state?.taskFrame?.question || ctx.taskFrame?.question) return { ok: true };
   if (!isWebBuildTask(state?.input || ctx.input || '')) return { ok: true };
-  const audit = state?.webAudit;
+  const touched = [...(state?.savedFiles || []), ...(state?.createdFiles || [])];
+  const uiTouched = touched.some((file) => /\.(?:html?|css|scss|sass|less|jsx|tsx|vue|svelte|astro)$/i.test(String(file)));
+  if (uiTouched && !hasDesignSkill(state)) {
+    return {
+      ok: false,
+      kind: 'web',
+      message: [
+        'DESIGN SKILL GATE: UI files were written without loading the required design skill.',
+        'Call skill_view("hallmark") first, follow its floor and run its sloplint, then run web_audit/web_verify again.',
+        'Do not finalize a UI built from general knowledge.',
+      ].join('\n'),
+    };
+  }
+  const workspace = ctx.workspace || state?.workspace;
+  if (uiTouched && workspace) {
+    const fresh = audit(workspace);
+    if (!fresh.ok) {
+      const top = (fresh.blocking || []).slice(0, 8)
+        .map((item) => `- ${item.file || '.'}:${item.line || 0} [${item.rule}] ${item.message}`)
+        .join('\n');
+      return {
+        ok: false,
+        kind: 'web',
+        message: [
+          `WEB GATE FAILED: ${fresh.summary || 'high-severity findings remain.'}`,
+          top,
+          'Fix the high-severity findings above, then run web_audit/web_verify again.',
+        ].filter(Boolean).join('\n'),
+      };
+    }
+  }
+  const auditReport = state?.webAudit;
   const verify = state?.webVerify;
   const evidence = latestEvidence(state, WEB_AUDIT_TOOLS);
   const wantsRender = /\b(?:390|768|1440|viewport|responsive|render|screenshot|console\s*error|browser)\b/i.test(String(state?.input || ctx.input || ''));
@@ -688,7 +786,7 @@ function gate(state, ctx = {}) {
       ].join('\n'),
     };
   }
-  if (!audit && !verify && !evidence.length) {
+  if (!auditReport && !verify && !evidence.length) {
     return {
       ok: false,
       kind: 'web',
@@ -701,7 +799,7 @@ function gate(state, ctx = {}) {
       ].join('\n'),
     };
   }
-  const reports = [audit, verify].filter(Boolean);
+  const reports = [auditReport, verify].filter(Boolean);
   const failed = reports.find((report) => report.ok === false);
   if (failed) {
     const top = (failed.blocking || []).slice(0, 8)
@@ -718,6 +816,46 @@ function gate(state, ctx = {}) {
     };
   }
   return { ok: true };
+}
+
+async function designLintGate(state, ctx = {}) {
+  if (ctx.planOnly || ctx.webGate === false || ctx.designLintGate === false) return { ok: true };
+  if (!isWebBuildTask(state?.input || ctx.input || '')) return { ok: true };
+  if (!hasDesignSkill(state)) return { ok: true };
+  const touched = [...(state?.savedFiles || []), ...(state?.createdFiles || [])];
+  const uiTouched = touched.some((file) => /\.(?:html?|css|scss|sass|less|jsx|tsx|vue|svelte|astro)$/i.test(String(file)));
+  if (!uiTouched) return { ok: true };
+  const skill = require('./skills').find('hallmark');
+  const script = skill?.file ? path.join(path.dirname(skill.file), 'scripts', 'sloplint.mjs') : '';
+  if (!script || !fs.existsSync(script)) return { ok: true };
+  const root = path.resolve(ctx.workspace || process.cwd());
+  let stdout = '';
+  try {
+    ({ stdout } = await execFileAsync(process.execPath, [
+      script, root, '--genre', 'modern-minimal', '--scope', 'page', '--stage', 'page', '--json',
+    ], { cwd: root, timeout: 60000, maxBuffer: 8 * 1024 * 1024 }));
+  } catch (err) {
+    stdout = String(err?.stdout || '');
+    if (!stdout.trim()) return { ok: true, note: 'sloplint could not run' };
+  }
+  let report;
+  try { report = JSON.parse(stdout); } catch { return { ok: true, note: 'sloplint returned no JSON' }; }
+  const fails = Number(report?.summary?.fails) || 0;
+  if (!fails) return { ok: true };
+  const top = (report.findings || [])
+    .filter((item) => item.grade === 'FAIL')
+    .slice(0, 8)
+    .map((item) => `- ${path.basename(String(item.file || ''))}:${item.line || 0} [${item.gate}] ${item.evidence}${item.fix ? ` → ${item.fix}` : ''}`)
+    .join('\n');
+  return {
+    ok: false,
+    kind: 'design',
+    message: [
+      `HALLMARK DESIGN GATE FAILED: ${fails} floor issue(s).`,
+      top,
+      'Fix every FAIL, then run the final check again.',
+    ].filter(Boolean).join('\n'),
+  };
 }
 
 module.exports = {
@@ -737,6 +875,7 @@ module.exports = {
   listRoutes,
   componentFiles,
   gate,
+  designLintGate,
   parseColor,
   contrast,
 };
