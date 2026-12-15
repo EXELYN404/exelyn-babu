@@ -134,3 +134,9 @@ test('best-of-n applies shell-style changes even without savedFiles', async () =
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('best-of-n accepts an explicit attempt count from the caller', () => {
+  assert.equal(bestOfN.attempts({ bestOfNAttempts: 3 }), 3);
+  assert.equal(bestOfN.attempts({ bestOfNAttempts: 99 }), 4);
+  assert.equal(bestOfN.attempts({ bestOfNAttempts: 0 }), 1);
+});
