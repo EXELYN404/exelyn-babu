@@ -113,3 +113,26 @@ test('contract tests skip an unloadable generated test', async () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+
+test('contract detection accepts numbered rules and extracts them', () => {
+  const numbered = 'Aturan:\n1. Parse input.\n2. Reject invalid values.\n3. Preserve order.';
+  assert.equal(contract.hasContract(numbered), true);
+  assert.deepEqual(contract.extractRules(numbered), ['Parse input.', 'Reject invalid values.', 'Preserve order.']);
+  assert.equal(contract.hasContract('Langkah:\n1. Buka file.\n2. Simpan file.'), false);
+});
+
+test('contract failure summaries keep the failing assertion', () => {
+  const output = [
+    '✔ parses input (1ms)',
+    '✖ rejects invalid values (1ms)',
+    '  AssertionError [ERR_ASSERTION]: Missing expected exception.',
+    '    at TestContext.<anonymous> (/tmp/test.js:7:10)',
+    '  actual: undefined',
+    '  expected: [Function]',
+  ].join('\n');
+  const summary = contract.summarizeFailure(output);
+  assert.match(summary, /rejects invalid values/);
+  assert.match(summary, /Missing expected exception/);
+  assert.doesNotMatch(summary, /parses input/);
+});
