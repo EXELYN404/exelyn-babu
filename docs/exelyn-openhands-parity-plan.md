@@ -131,8 +131,8 @@ Setiap fitur harus diuji sebagai user:
    - [x] TUI add + review; run headless menghasilkan artifact; merge tercakup di `test/autonomy-final.test.js`.
 5. Jalankan goal panjang dan pastikan tidak terkontaminasi workspace lain.
 6. [x] Uji image/vision dengan teks yang bisa dibaca.
-7. Uji web build dan audit visual.
-   - [x] Build + `web_audit` statis; audit high memblokir final. Render visual/browser belum.
+7. [x] Uji web build dan audit visual.
+   - [x] Build + `web_audit` statis; `web_verify` browser nyata melaporkan overflow 300 px, kontras, target size, dan screenshot 390/768/1440 px.
 8. [x] Uji recovery setelah test gagal.
 9. [x] Uji replay/fork.
 10. [x] Uji trust kernel dan policy.
