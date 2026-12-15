@@ -1473,13 +1473,14 @@ async function finalAnswer(state, ctx, answer, options = {}) {
       return null;
     }
   }
-  memory.saveShortTerm(state.input, text);
+  memory.saveShortTerm(state.input, text, ctx.workspace);
   if (!ctx.isSubagent) {
     memory.recordTask({
       input: effectiveRequest(state),
       output: text,
       status: 'done',
       files: state.savedFiles || [],
+      workspace: ctx.workspace,
       commands: (state.observations || [])
         .filter((item) => /^(run_command|bash|terminal|shell|exec|execute)$/.test(String(item.tool || '')))
         .map((item) => JSON.stringify(item.args || {})),
@@ -1618,6 +1619,7 @@ async function finishBlocked(state, ctx, reason) {
       status: 'blocked',
       error: reason,
       files: state.savedFiles || [],
+      workspace: ctx.workspace,
       commands: (state.observations || [])
         .filter((item) => /^(run_command|bash|terminal|shell|exec|execute)$/.test(String(item.tool || '')))
         .map((item) => JSON.stringify(item.args || {})),

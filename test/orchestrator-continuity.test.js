@@ -8,6 +8,7 @@ const path = require('path');
 
 const memoryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-orch-memory-'));
 process.env.EXELYN_MEMORY_DIR = memoryDir;
+process.env.EXELYN_MEMORY_TEST_WRITES = '1';
 
 const modernLoop = require('../agent/modern_loop');
 const orchestrator = require('../orchestrator');
@@ -328,5 +329,58 @@ test('heavy design tasks route to the strong model only when no model is forced'
   } finally {
     if (previous == null) delete process.env.AI_PROVIDER;
     else process.env.AI_PROVIDER = previous;
+  }
+});
+
+
+test('short-term memory replay is scoped to the current workspace', async () => {
+  const workspaceA = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-ws-a-'));
+  const workspaceB = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-ws-b-'));
+  let captured = null;
+  modernLoop.run = async (input, ctx) => {
+    captured = ctx;
+    return { success: true, blocked: false, output: 'ok', steps: [] };
+  };
+  try {
+    memory.saveShortTerm('tambahkan fungsi bagi di src/math.js', 'Fungsi bagi selesai.', workspaceA);
+    await orchestrator.run('tambahkan fungsi kali di src/math.js', {
+      workspace: workspaceB,
+      autoContinueRounds: 0,
+      autoSkills: false,
+      ambient: false,
+    });
+    assert.deepEqual(captured.history, []);
+
+    memory.saveShortTerm('buat halaman profil', 'Halaman profil selesai.', workspaceB);
+    await orchestrator.run('lanjutkan halaman profil', {
+      workspace: workspaceB,
+      autoContinueRounds: 0,
+      autoSkills: false,
+      ambient: false,
+    });
+    assert.match(captured.history[0].content, /buat halaman profil/);
+    assert.equal(captured.history.some((item) => /fungsi bagi/.test(item.content || '')), false);
+  } finally {
+    fs.rmSync(workspaceA, { recursive: true, force: true });
+    fs.rmSync(workspaceB, { recursive: true, force: true });
+  }
+});
+
+
+test('task long-term memory is not recalled across workspaces', () => {
+  const workspaceA = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-lt-a-'));
+  const workspaceB = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-lt-b-'));
+  const marker = `alpha-${Date.now()}`;
+  try {
+    memory.recordTask({ input: `tugas ${marker}`, output: `hasil ${marker}`, workspace: workspaceA });
+    const fromB = memory.retrieveRelevant(`tugas ${marker}`, 10, workspaceB);
+    assert.equal(fromB.some((item) => item.type === 'long' && String(item.content || '').includes(marker)), false);
+    const fromA = memory.retrieveRelevant(`tugas ${marker}`, 10, workspaceA);
+    assert.equal(fromA.some((item) => item.type === 'long' && String(item.content || '').includes(marker)), true);
+    assert.equal(memory.recentTasks(20, workspaceB).some((item) => String(item.content || '').includes(marker)), false);
+    assert.equal(memory.recentTasks(20, workspaceA).some((item) => String(item.content || '').includes(marker)), true);
+  } finally {
+    fs.rmSync(workspaceA, { recursive: true, force: true });
+    fs.rmSync(workspaceB, { recursive: true, force: true });
   }
 });

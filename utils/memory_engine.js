@@ -149,23 +149,40 @@ function loadMemory() {
   };
 }
 
-function saveShortTerm(input, output) {
+function workspaceKey(workspace) {
+  return workspace ? path.resolve(String(workspace)) : '';
+}
+
+function sameWorkspace(item, key) {
+  const saved = workspaceKey(item && item.workspace);
+  return key ? saved === key : !saved;
+}
+
+function shortTermFor(workspace, limit = 8) {
+  const key = workspaceKey(workspace);
+  const items = readJSON(FILES.short, []).filter((item) => sameWorkspace(item, key));
+  return items.slice(-Math.max(1, limit));
+}
+
+function saveShortTerm(input, output, workspace) {
   if (!output || output.trim().length < 5) return;
   const lower = output.toLowerCase();
 
   if (lower.startsWith('error:') || lower.startsWith('provider error')) return;
   if (output.includes('=== FILE:') || output.includes('✓ Done!')) return;
 
+  const key = workspaceKey(workspace);
   const items = readJSON(FILES.short, []);
   const isDup = items.some(
-    (i) => i.input?.toLowerCase() === input?.toLowerCase()
+    (i) => i.input?.toLowerCase() === input?.toLowerCase() && sameWorkspace(i, key)
   );
   if (isDup) {
     const idx = items.findIndex(
-      (i) => i.input?.toLowerCase() === input?.toLowerCase()
+      (i) => i.input?.toLowerCase() === input?.toLowerCase() && sameWorkspace(i, key)
     );
     items[idx].output = output.slice(0, 300);
     items[idx].ts = Date.now();
+    items[idx].workspace = key || undefined;
     writeJSON(FILES.short, items.slice(-LIMITS.short));
     return;
   }
@@ -173,23 +190,25 @@ function saveShortTerm(input, output) {
   if (items.length >= 12) {
     const old5 = items.splice(0, 5);
     const cleanOld = old5.filter(
-      (i) => i.input !== '[summary]'
+      (i) => i.input !== '[summary]' && sameWorkspace(i, key)
     );
 
     const summary = cleanOld
       .map((i) => `- ${i.input}: ${i.output?.slice(0, 80)}`)
       .join('\n');
-    items.unshift({ input: '[summary]', output: summary, ts: Date.now() });
+    items.unshift({ input: '[summary]', output: summary, ts: Date.now(), workspace: key || undefined });
   }
 
-  items.push({ input, output: output.slice(0, 300), ts: Date.now() });
+  items.push({ input, output: output.slice(0, 300), ts: Date.now(), workspace: key || undefined });
   writeJSON(FILES.short, items.slice(-LIMITS.short));
 }
 
 function saveLongTerm(data) {
   const items = readJSON(FILES.long, []);
+  const key = workspaceKey(data.workspace);
   const isDuplicate = items.some(
     (i) => similarity(i.content || '', data.content || '') > 0.85
+      && (i.type !== 'task' || sameWorkspace(i, key))
   );
   if (isDuplicate) return;
   items.push({
@@ -198,6 +217,7 @@ function saveLongTerm(data) {
     content: data.content || '',
     tags: data.tags || [],
     source: data.source || 'agent',
+    workspace: key || undefined,
     ts: Date.now(),
   });
   writeJSON(FILES.long, items.slice(-LIMITS.long));
@@ -208,7 +228,7 @@ function compact(text, max) {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
 
-function recordTask({ input, output, status = 'done', files = [], commands = [], error = '' } = {}) {
+function recordTask({ input, output, status = 'done', files = [], commands = [], error = '', workspace } = {}) {
   if (TEST_MODE) return null;
   const goal = compact(input, 240);
   const result = compact(output || error, 600);
@@ -220,13 +240,14 @@ function recordTask({ input, output, status = 'done', files = [], commands = [],
     commands.length ? `Command: ${Array.from(new Set(commands)).slice(-4).join(' | ')}` : '',
     `Result: ${result || '(no result yet)'}`,
   ].filter(Boolean).join('\n');
-  saveLongTerm({ type: 'task', content, tags: ['task', status], source: 'auto' });
+  saveLongTerm({ type: 'task', content, tags: ['task', status], source: 'auto', workspace });
   return content;
 }
 
-function recentTasks(limit = 8) {
+function recentTasks(limit = 8, workspace) {
+  const key = workspaceKey(workspace);
   return readJSON(FILES.long, [])
-    .filter((item) => item && item.type === 'task')
+    .filter((item) => item && item.type === 'task' && (!key || sameWorkspace(item, key)))
     .slice(-Math.max(1, limit))
     .reverse();
 }
@@ -284,9 +305,11 @@ function saveSkill(task, result) {
   writeJSON(FILES.skills, skills.slice(-LIMITS.skills));
 }
 
-function retrieveRelevant(input, maxItems = 5) {
+function retrieveRelevant(input, maxItems = 5, workspace) {
+  const key = workspaceKey(workspace);
   const results = [];
   for (const item of readJSON(FILES.long, [])) {
+    if (key && item.type === 'task' && !sameWorkspace(item, key)) continue;
     const score = similarity(input, item.content || '');
     if (score > 0.1) results.push({ score, type: 'long', data: item });
   }
@@ -322,6 +345,7 @@ function findSkill(input) {
 module.exports = {
   loadMemory,
   saveShortTerm,
+  shortTermFor,
   saveLongTerm,
   recordTask,
   recentTasks,
