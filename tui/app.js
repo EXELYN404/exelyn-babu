@@ -4098,7 +4098,7 @@ class App {
       `${c.faint('arsitektur')} ${c.text('modular multi-agent · orchestrator · RAG · memory · crew')}`,
       '',
       c.brandBold('FITUR'),
-      ...commands.groups().entries().map(([group, list]) => `  ${c.brand(group)} ${c.faint(`${list.length} perintah`)}`),
+      ...Array.from(commands.groups().entries()).map(([group, list]) => `  ${c.brand(group)} ${c.faint(`${list.length} perintah`)}`),
       '',
       c.faint('All legacy CLI features remain available from this TUI, including build, fix, research, automation, crew, RAG, memory, daemon, gateway, update, plugins, and Termux:API.'),
     ];
