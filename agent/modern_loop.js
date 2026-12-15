@@ -345,9 +345,41 @@ function runShellCommand(command, options = {}) {
   });
 }
 
+async function autoImpactVerification(state, ctx, step) {
+  if (process.env.EXELYN_IMPACT_AUTO === '0' || ctx.impactTests === false) return { ok: true, skipped: true };
+  const changed = [...new Set([...(state.savedFiles || []), ...(state.createdFiles || [])])]
+    .filter((file) => /\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php)$/i.test(String(file)));
+  if (!changed.length) return { ok: true, skipped: true };
+  let impact;
+  try { impact = require('./impact_tests'); } catch { return { ok: true, skipped: true }; }
+  const cwd = ctx.workspace || projects.primary(resolveProject(ctx)) || process.cwd();
+  const info = impact.plan({ workspace: cwd, changedFiles: changed });
+  if (!info.ok || !info.tests.length || !info.command || info.fallback) return { ok: true, skipped: true };
+  const lastMutation = state.evidenceLedger?.lastMutation;
+  const cacheKey = `${lastMutation?.seq || 0}:${(state.observations || []).length}:${info.command}`;
+  if (state.impactVerification?.key === cacheKey) return state.impactVerification.value;
+  const started = Date.now();
+  const result = await impact.runAsync({
+    workspace: cwd,
+    changedFiles: changed,
+    timeout: Math.max(5000, Number(ctx.impactTimeoutMs || process.env.EXELYN_IMPACT_TIMEOUT_MS) || 120000),
+  });
+  const output = [result.output, result.reason].filter(Boolean).join('\n').trim();
+  const message = result.ok
+    ? `Impact verification passed: ${result.command} (${info.tests.length} test)`
+    : `Impact verification failed: ${result.command}\n${cap(redactSecrets(output), 3000)}`;
+  const observation = { step, tool: 'verify', args: { command: result.command, impact: true }, result: message, ok: result.ok };
+  state.observations.push(observation);
+  try { thinking.observe(state, ctx, observation); } catch {}
+  if (ctx.onEvent) ctx.onEvent({ type: 'verification', ok: result.ok, command: result.command, output: cap(redactSecrets(output || message), 3000), durationMs: Date.now() - started, step, impact: true });
+  const value = result.ok ? { ok: true, message } : { ok: false, message, kind: 'verify' };
+  state.impactVerification = { key: cacheKey, value };
+  return value;
+}
+
 async function runVerification(state, ctx, step) {
   const command = verificationCommand(ctx);
-  if (!command) return { ok: true, skipped: true };
+  if (!command) return autoImpactVerification(state, ctx, step);
   const ledger = state.evidenceLedger;
   const lastMutation = ledger?.lastMutation;
   const lastVerification = ledger?.lastVerification;
