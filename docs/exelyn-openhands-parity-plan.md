@@ -38,7 +38,7 @@ Target numerik awal:
 - ≥ 95% tool call valid pada kumpulan argumen adversarial.
 - Konteks native turun ≥ 35% pada tugas panjang tanpa kehilangan bukti verifikasi.
 - 10/10 skenario TUI user-level lulus.
-- Regression suite tetap ≥ 833 pass, 0 fail.
+- Regression suite tetap ≥ 837 pass, 0 fail.
 - Waktu penyelesaian tugas benchmark lokal tidak lebih lambat dari baseline Exelyn saat ini.
 
 ## 3. Workstream dan Urutan Eksekusi
@@ -123,7 +123,9 @@ Tujuan: hasil tidak diklaim selesai tanpa bukti.
 - [x] Code review gate untuk eval, secret hardcoded, dan shell-exec pada file yang diubah.
 - [x] Event sourcing: hash chain, digest, fork, dan `/replay <id> digest`.
 - [x] Action critic: blokir command destruktif dan write di luar workspace.
-- [x] Model routing: planning/review memakai model kuat; eksekusi tetap cepat.
+- [x] Model routing: planning/review memakai model kuat; build bisa memakai model cepat.
+- [x] Acceptance tests dari contoh eksplisit; final diblokir jika contoh gagal.
+- [x] Hard benchmark suite: deep merge, expression parser, chunk, safe/untrusted evaluator, template dasar/advanced/expert, browser spec.
 - [x] Targeted impact tests otomatis setelah perubahan file kode; test terkait gagal memblokir final.
 
 ### P6 — TUI User-Level Acceptance
@@ -190,7 +192,7 @@ Yang tetap bisa dikejar tanpa layanan berbayar:
 
 - Semua workstream P1–P5 punya test unit/integration.
 - Semua skenario P6 lulus di TUI nyata.
-- Regression suite 833/833 pass, 0 fail.
+- Regression suite 837/837 pass, 0 fail.
 - Benchmark lokal menunjukkan peningkatan atau setidaknya tidak regresi.
 - Comparison report memisahkan parity, superiority, dan paid gap.
 - Tidak ada secret yang masuk commit atau log publik.

@@ -30,7 +30,8 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 | Code safety gate | security analyzer | `code_review_gate` memblokir eval/secret/shell-exec pada file yang diubah | Lebih ketat untuk lokal |
 | Event sourcing | event-sourced conversation | hash chain di `trace`, `digest`, `fork`, `/replay <id> digest` | Setara untuk replay lokal |
 | Action critic | critic mixin | `action_critic` memblokir command destruktif dan write di luar workspace | Setara untuk lokal |
-| Model routing | LLM profiles | planning/review memakai `MODEL_DEFAULT`/model kuat; eksekusi tetap cepat | Lebih kuat untuk review lokal |
+| Model routing | LLM profiles | planning/review memakai `MODEL_DEFAULT`/model kuat; build bisa memakai model cepat | Lebih kuat untuk review lokal |
+| Example acceptance tests | tidak otomatis dari teks tugas | `acceptance_tests` membuat dan menjalankan test dari contoh eksplisit sebelum final | Lebih ketat untuk lokal |
 
 ## Keunggulan Exelyn untuk Use Case Lokal
 
@@ -51,7 +52,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 | Managed model quality | kualitas jawaban tergantung model | routing planning/review sudah memakai model kuat; kualitas absolut tetap milik model |
 | Parallel executor | delegasi paralel lokal sudah ada, belum sekelas cloud | perluas worktree merge dan verifier |
 | Plugin ecosystem | OpenHands punya marketplace/plugin | Exelyn punya `plugin_manage`, perluas kompatibilitas |
-| SWE-bench harness | belum dijalankan | `benchmarks/swe-local` + `npm run benchmark:swe-local`; 7/7 lokal lulus; baseline OpenHands 7/7 |
+| SWE-bench harness | belum dijalankan | `benchmarks/swe-local` + `npm run benchmark:swe-local`; 16/16 lokal lulus termasuk hard suite; baseline OpenHands lulus suite awal dan subset hard |
 
 ## Tidak Bisa Disamakan Hanya dengan Kode (Berbayar/Platform)
 
@@ -64,7 +65,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 
 ## Bukti Pengujian Saat Ini
 
-- `npm test`: 833/833 lulus, 0 gagal.
+- `npm test`: 837/837 lulus, 0 gagal.
 - `npm run benchmark:intelligence`: 5/5 kasus lulus.
 - TUI user-level:
   - Perbaikan bug `math.js` + `node test.js`: lulus, output `TESTS PASS`.
@@ -83,7 +84,7 @@ Exelyn sudah memiliki banyak kemampuan setara atau lebih luas untuk penggunaan l
 - Targeted verification: setelah file kode berubah, test terkait dijalankan otomatis; test gagal memblokir final.
 - Long goal TUI: 5 file + `ringkasan.txt` + verifikasi isi selesai 53 detik; memory isolation A/B tetap terjaga.
 - Local hidden-test benchmark: **7/7** kasus lulus (`bugfix-sum`, `feature-slug`, `multifile-add`, `refactor-rename`, `api-csv`, `security-path`, `counter-state`) dengan model `nvidia/nemotron-3.5-super-vl-120b-a12b`.
-- Same-model baseline: OpenHands SDK juga **7/7** pada benchmark yang sama; ini parity untuk coding murni, bukan klaim unggul.
+- Same-model baseline: OpenHands SDK juga **7/7** pada suite awal. Exelyn menambahkan hard suite dan acceptance gate; pada hard suite Exelyn lulus **16/16** kasus yang dijalankan, sedangkan baseline OpenHands diuji pada subset yang sama dan juga lulus. Fokus keunggulan Exelyn ada pada verifikasi contoh, keamanan aksi, audit event, dan routing model.
 - Vision: `read_image` membaca teks `EXELYN VISION TEST 4821` dari PNG.
 - Replay/fork: trace 6 event tampil dan fork membuat sesi baru.
 - Policy/trust: `/policy status` dan `/evolution trust` berjalan; trust invalid setelah file protected berubah, sesuai desain.
