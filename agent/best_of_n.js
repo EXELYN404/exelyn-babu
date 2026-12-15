@@ -1,11 +1,13 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const sandbox = require('./sandbox');
 
 const EXCLUDED = new Set(['.git', 'node_modules', '.exelyn', 'output', 'logs']);
+const EXCLUDED_FILE = /^\.exelyn-(?:acceptance|contract)\.test\.(?:js|py)$|^\.env$/;
 
 function attempts() {
   return Math.max(1, Math.min(4, Number(process.env.EXELYN_BEST_OF_N) || 1));
@@ -54,6 +56,37 @@ function copyWorkspace(root) {
     try { fs.symlinkSync(modules, path.join(temp, 'node_modules'), 'dir'); } catch {}
   }
   return temp;
+}
+
+
+function fileHash(file) {
+  try {
+    return crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
+  } catch {
+    return '';
+  }
+}
+
+function changedFiles(root, source) {
+  const changed = [];
+  const walk = (directory, relative = '') => {
+    let entries;
+    try { entries = fs.readdirSync(directory, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const next = relative ? path.join(relative, entry.name) : entry.name;
+      if (EXCLUDED.has(next.split(path.sep)[0]) || EXCLUDED_FILE.test(entry.name)) continue;
+      const from = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        walk(from, next);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const to = path.join(root, next);
+      if (!fs.existsSync(to) || fileHash(from) !== fileHash(to)) changed.push(next);
+    }
+  };
+  walk(source);
+  return changed;
 }
 
 function inside(root, target) {
@@ -131,7 +164,8 @@ async function run(input, ctx = {}, runOne) {
     }
     candidates.sort((a, b) => b.score - a.score || a.durationMs - b.durationMs);
     const winner = candidates[0];
-    const copied = winner.result ? applyFiles(root, winner.workspace, [...(winner.result.savedFiles || []), ...(winner.result.createdFiles || [])]) : [];
+    const changed = winner.result ? changedFiles(root, winner.workspace) : [];
+    const copied = winner.result ? applyFiles(root, winner.workspace, [...(winner.result.savedFiles || []), ...(winner.result.createdFiles || []), ...changed]) : [];
     return {
       ...(winner.result || { success: false, output: winner.error || 'best-of-n produced no result.', steps: [] }),
       bestOfN: {
@@ -156,4 +190,4 @@ async function run(input, ctx = {}, runOne) {
   }
 }
 
-module.exports = { run, attempts, verifyCommand, detectVerifyCommand, copyWorkspace, applyFiles, evaluate };
+module.exports = { run, attempts, verifyCommand, detectVerifyCommand, copyWorkspace, changedFiles, applyFiles, evaluate };
