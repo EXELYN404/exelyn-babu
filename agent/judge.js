@@ -31,7 +31,7 @@ function shouldEvaluate(state, ctx = {}) {
 }
 
 function judgeModel() {
-  return process.env.EXELYN_JUDGE_MODEL || provider.getModel('checker');
+  return require('./model_router').reviewModel();
 }
 
 function buildPrompt(state, answer) {

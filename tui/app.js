@@ -1588,6 +1588,21 @@ class App {
       this.addMessage({ role: 'system', content: `fork job created: ${result.job.id}\nFrom ${id} step ${result.step ?? '-'} · run /delegate run ${result.job.id}` });
       return this.render();
     }
+    if (action === 'digest') {
+      const digest = replay.digest(id);
+      if (!digest.ok) return this.showToast(digest.error, 'warn');
+      const lines = [
+        `id       ${digest.id}`,
+        `events   ${digest.total} · steps ${digest.steps}`,
+        `chain    ${digest.verify?.ok ? 'valid' : `BROKEN: ${digest.verify?.error || 'unknown'}`}`,
+        `start    ${digest.start || '-'}`,
+        `final    ${digest.final || '-'}`,
+        `tools    ${(digest.tools || []).join(', ') || '-'}`,
+        `files    ${(digest.files || []).join(', ') || '-'}`,
+        `errors   ${digest.errors || 0}`,
+      ];
+      return this.openBody(`Event digest · ${id}`, lines.map((line) => c.text(line)), 'esc close');
+    }
     const data = step == null ? replay.inspect(id) : replay.at(id, step);
     if (!data.ok) return this.showToast(data.error, 'warn');
     return this.openBody(`Replay · ${id}${step == null ? '' : ` · step ${step}`}`, replay.format(data).split('\n').map((line) => c.text(line)), 'esc close · /replay <id> fork <step>');
