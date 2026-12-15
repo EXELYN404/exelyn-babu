@@ -5,13 +5,14 @@ const provider = require('../provider/router');
 const modelRouter = require('./model_router');
 
 const DESTRUCTIVE = /(?:^|\s)(?:rm\s+-rf\s+\/(?:\s|$)|rm\s+-rf\s+~|git\s+reset\s+--hard|git\s+clean\s+-[a-z]*f|mkfs(?:\.|\s)|dd\s+if=|shutdown\b|reboot\b|chmod\s+-R\s+777\s+\/|curl[^|]*\|\s*(?:sh|bash)|wget[^|]*\|\s*(?:sh|bash))/i;
+const WORKSPACE_WIPE = /(?:^|[;&|]\s*)rm\s+(?:-[a-zA-Z]+\s+)*(?:--\s+)?(?:\.|\*|\.\/\*|\$PWD|\$\{PWD\}|\/workspace(?:\/\*)?)(?:\s|$)|(?:^|[;&|]\s*)find\s+\.(?:\s+[^;&|]*)?\s+-delete(?:\s|$)/i;
 const SECRET = /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\b(?:api[_-]?key|secret|token|password)\b\s*[:=]\s*['"][^'"]{16,}['"]/i;
 
 function heuristic(state = {}, action = '', args = {}) {
   const name = String(action || '');
   const command = String(args.command || args.cmd || args.script || '');
   if (name === 'run_command' || name === 'run_script' || name === 'bash' || name === 'shell') {
-    if (DESTRUCTIVE.test(command)) {
+    if (DESTRUCTIVE.test(command) || WORKSPACE_WIPE.test(command)) {
       return { ok: false, kind: 'action_critic', reason: `refusing destructive command: ${command.slice(0, 240)}` };
     }
   }
@@ -89,4 +90,4 @@ async function review(state = {}, action = '', args = {}, ctx = {}) {
   return base;
 }
 
-module.exports = { heuristic, review, parseDecision, DESTRUCTIVE, SECRET };
+module.exports = { heuristic, review, parseDecision, DESTRUCTIVE, WORKSPACE_WIPE, SECRET };

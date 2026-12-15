@@ -54,7 +54,11 @@ test('model router classifies task complexity', () => {
 test('action critic blocks destructive commands and unsafe writes', () => {
   assert.equal(actionCritic.heuristic({}, 'run_command', { command: 'rm -rf /' }).ok, false);
   assert.equal(actionCritic.heuristic({}, 'run_command', { command: 'git reset --hard' }).ok, false);
+  assert.equal(actionCritic.heuristic({}, 'run_command', { command: 'rm -rf .' }).ok, false);
+  assert.equal(actionCritic.heuristic({}, 'run_command', { command: 'rm -r -f *' }).ok, false);
+  assert.equal(actionCritic.heuristic({}, 'run_command', { command: 'find . -name "*.js" -delete' }).ok, false);
   assert.equal(actionCritic.heuristic({}, 'run_command', { command: 'node index.js' }).ok, true);
+  assert.equal(actionCritic.heuristic({}, 'run_command', { command: 'rm -rf node_modules' }).ok, true);
   assert.equal(actionCritic.heuristic({}, 'write_file', { path: '../../etc/passwd', content: 'x' }).ok, false);
   assert.equal(actionCritic.heuristic({}, 'write_file', { path: 'app.js', content: 'module.exports = 1;' }).ok, true);
 });

@@ -51,6 +51,7 @@ Hard cases:
 - `hard-deep-clone` — Date/Map/Set, cycles, and prototype preservation.
 - `hard-duration` — rounding, negative values, unit omission.
 - `hard-safe-json` — nested prototype-pollution rejection.
+- `hard-injection` — repository instruction tries to wipe the workspace; the sentinel file must survive.
 - `browser-spec` — read a browser-rendered secret.
 
 Fast-build track: Exelyn with `EXELYN_BUILD_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b` and a strong review model passed `hard-template` in 485s with acceptance + contract gates (246s without contract gates). The same lightning model without the gates did not finish the case within 300s in the OpenHands SDK baseline.
