@@ -16,6 +16,7 @@ const projects = require('../utils/projects');
 const skills = require('../agent/skills');
 const autonomy = require('../agent/autonomy');
 const autonomyEngine = require('../agent/autonomy/engine');
+const autonomyKernel = require('../agent/autonomy/kernel');
 const kanban = require('../agent/kanban');
 const batch = require('../agent/batch');
 const delegation = require('../agent/delegation');
@@ -302,8 +303,7 @@ class App {
       },
     });
     try {
-      autonomy.start({ workspace: this.currentWorkspace() });
-      if (!/^(0|false|off|no)$/i.test(String(process.env.EXELYN_AUTONOMY || ''))) autonomyEngine.start({ workspace: this.currentWorkspace() });
+      autonomyKernel.start({ workspace: this.currentWorkspace() });
     } catch (err) {
       this.showToast(`Autonomy failed to start: ${redactSecrets(err.message)}`, 'warn', 5000);
     }
@@ -3024,6 +3024,7 @@ class App {
     if (this.timer) clearInterval(this.timer);
     if (this.schedulerTimer) clearInterval(this.schedulerTimer);
     if (this.attachTimer) clearInterval(this.attachTimer);
+    try { autonomyKernel.stop(); } catch {}
     try { autonomy.stop(); } catch {}
     try { autonomyEngine.stop(); } catch {}
     try { this.autonomyOff?.(); } catch {}
@@ -4093,7 +4094,7 @@ class App {
       `${c.faint('tools')} ${c.text(String(s.toolCount || 0))} ${c.faint('· toolsets')} ${c.text(String(s.toolsetCount || 0))} ${c.faint('· capabilities')} ${c.text(String(s.capabilityCount || 0))}`,
       `${c.faint('daemon')} ${s.daemon ? c.success('on') : c.faint('off')}`,
       `${c.faint('crew daemon')} ${s.crewDaemon?.running ? c.success(`on (PID ${s.crewDaemon.pid})`) : c.faint('off')}`,
-      `${c.faint('autonomy')} ${autonomy.enabled() ? c.success('on') : c.faint('off')} ${c.faint('·')} ${c.text(String(autonomy.store.listJobs(1).length))} latest job`,
+      `${c.faint('autonomy')} ${autonomyKernel.status().started ? c.success('on') : c.faint('off')} ${c.faint('·')} ${c.text(String(autonomyKernel.status().missions.active))} active · ${c.text(String(autonomy.store.listJobs(1).length))} latest job`,
       `${c.faint('telegram')} ${gatewayLine(s.gateways?.telegram || {})}`,
       `${c.faint('whatsapp')} ${gatewayLine(s.gateways?.whatsapp || {})}`,
       '',
@@ -6089,7 +6090,16 @@ class App {
     this.autonomyManual = true;
     let result;
     try {
-      result = await autonomy.command(args, { workspace: this.currentWorkspace() });
+      if (/^kernel(?:\s|$)/i.test(String(args || '').trim())) {
+        result = {
+          ok: true,
+          title: 'Autonomy kernel',
+          body: autonomyKernel.formatStatus(autonomyKernel.status()),
+          value: autonomyKernel.status(),
+        };
+      } else {
+        result = await autonomy.command(args, { workspace: this.currentWorkspace() });
+      }
       if (result && result.body) {
         this.addMessage({ role: 'assistant', name: 'Exelyn Autonomy', content: result.body, autonomyReport: true });
         this.state.scroll = 0;

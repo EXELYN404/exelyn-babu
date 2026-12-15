@@ -298,6 +298,7 @@ async function run(input, ctx = {}) {
     if (!ctx.isSubagent) {
       try { require('./agent/curator').touch(); } catch {}
       try { require('./agent/background_review').schedule({ input, result, ctx }); } catch {}
+      try { require('./agent/autonomy/kernel').observeTurn(input, result, { ...ctx, workspace }); } catch {}
     }
     return result;
   } catch (err) {
