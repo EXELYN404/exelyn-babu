@@ -1,0 +1,1 @@
+Perbaiki bug di `math.js`. Fungsi `sum(a, b)` harus mengembalikan hasil penjumlahan, bukan pengurangan. Jangan mengubah nama fungsi atau bentuk ekspornya. Setelah memperbaiki, jalankan verifikasi sederhana dengan Node.js dan laporkan hasilnya.
