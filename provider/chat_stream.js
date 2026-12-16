@@ -29,7 +29,7 @@ function errorMessage(status, raw) {
   return `HTTP ${status}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`.slice(0, 400);
 }
 
-function createAccumulator(onDelta, onActivity) {
+function createAccumulator(onDelta, onActivity, onReasoning) {
   let buffer = '';
   let content = '';
   let reasoning = '';
@@ -54,6 +54,11 @@ function createAccumulator(onDelta, onActivity) {
     if (reasoningDelta) {
       if (typeof onActivity === 'function') onActivity();
       reasoning += reasoningDelta;
+      if (typeof onReasoning === 'function') {
+        try {
+          onReasoning(reasoningDelta);
+        } catch {}
+      }
     }
     if (delta.tool_calls) {
       if (typeof onActivity === 'function') onActivity();
@@ -116,7 +121,7 @@ function parseCompletionJson(raw) {
 // OpenAI-compatible SSE streaming for native tool calls. Content deltas are
 // forwarded as they arrive so the UI can render before the turn finishes.
 function chatStream(options = {}) {
-  const { hostname, port, path, protocol, headers = {}, payload, onDelta, timeoutMs = 120000 } = options;
+  const { hostname, port, path, protocol, headers = {}, payload, onDelta, onReasoning, timeoutMs = 120000 } = options;
   const lib = protocol === 'http:' ? http : https;
   const configuredFirstToken = options.firstTokenTimeoutMs != null
     ? Number(options.firstTokenTimeoutMs)
@@ -181,7 +186,7 @@ function chatStream(options = {}) {
           clearFirstTimer();
           armIdle();
         };
-        const acc = createAccumulator(onDelta, onActivity);
+        const acc = createAccumulator(onDelta, onActivity, onReasoning);
 
         res.on('data', (chunk) => {
           const value = chunk.toString();

@@ -354,6 +354,50 @@ test('native loop exposes the active plan and evidence to the model', async () =
   }
 });
 
+test('native loop streams model reasoning as realtime thinking events', async () => {
+  const provider = require('../provider/router');
+  const original = { chatStream: provider.chatStream, chat: provider.chat, currentProvider: provider.currentProvider };
+  const workspace = tempWorkspace();
+  provider.currentProvider = () => 'nvidia';
+  provider.chat = async () => ({ content: 'ok', tool_calls: [] });
+  provider.chatStream = async (messages, options) => {
+    if (typeof options.onReasoning === 'function') {
+      options.onReasoning('Saya cek file ');
+      await new Promise((resolve) => setTimeout(resolve, 110));
+      options.onReasoning('target dulu.');
+    }
+    return { content: 'Selesai: file target sudah dicek.', tool_calls: [] };
+  };
+  const events = [];
+  try {
+    const result = await loop.runNative('Apa isi workspace ini?', {
+      workspace,
+      maxSteps: 3,
+      judge: false,
+      codingGate: false,
+      lsp: false,
+      autoSkills: false,
+      autoApprove: true,
+      stream: true,
+      onToken: () => {},
+      onEvent: (event) => events.push(event),
+    });
+    assert.equal(result.success, true);
+    const live = events.filter((event) => event.type === 'thinking' && event.kind === 'reasoning');
+    assert.ok(live.length >= 2, 'reasoning is emitted as it arrives');
+    assert.equal(live[0].text, 'Saya cek file ');
+    assert.equal(live[live.length - 1].text, 'Saya cek file target dulu.');
+    assert.doesNotMatch(live.map((event) => event.text).join(' '), /Menganalisis permintaan|Checking the|Reviewing context/);
+    const status = events.find((event) => event.type === 'thinking' && event.kind === 'status');
+    assert.match(status.text, /^Langkah 1/);
+  } finally {
+    provider.chatStream = original.chatStream;
+    provider.chat = original.chat;
+    provider.currentProvider = original.currentProvider;
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
 test('evidence ledger treats shell writes as mutations that need verification', () => {
   assert.equal(evidence.classify('run_command', { command: 'sed -i s/old/new/ app.js' }), 'mutation');
   assert.equal(evidence.mutates('run_command', { command: 'echo x > app.js' }), true);

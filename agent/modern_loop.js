@@ -2091,13 +2091,8 @@ async function runJson(input, ctx = {}) {
       if (ctx.onEvent) ctx.onEvent({ type: 'reflection', text: reflection, step });
     }
     ctx = { ...ctx, thinkingBlock: thinking.promptBlock(state) };
-    const lastObservation = state.observations[state.observations.length - 1];
-    const thinkingText = step === 1
-      ? 'Menganalisis permintaan...'
-      : lastObservation?.tool
-        ? `Checking the ${lastObservation.tool} result and choosing the next step...`
-        : 'Reviewing context and choosing the next step...';
-    if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: thinkingText, step, done: false });
+    const thinkingText = liveThinkingText(state, step);
+    if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: thinkingText, step, done: false, live: true, kind: 'status' });
     let raw;
     const promptForModel = buildPrompt(state, ctx);
     const jsonTokens = jsonMaxTokens(ctx);
@@ -2438,6 +2433,25 @@ function nativeSystemPrompt(ctx) {
   }), MAX_CONTEXT_CHARS);
 }
 
+function liveThinkingText(state, step) {
+  const plan = state && state.plan;
+  let phaseLabel = '';
+  try {
+    const index = thinking.activeIndex(plan);
+    const phase = index >= 0 ? plan.phases[index] : plan?.phases?.[plan.phases.length - 1];
+    phaseLabel = String(phase?.label || phase?.title || phase?.id || '').trim();
+  } catch {}
+  const observations = Array.isArray(state?.observations) ? state.observations : [];
+  const last = observations.length ? observations[observations.length - 1] : null;
+  const parts = [`Langkah ${step}`];
+  if (phaseLabel) parts.push(phaseLabel);
+  if (last?.tool && step > 1) {
+    const summary = String(last.result == null ? '' : last.result).replace(/\s+/g, ' ').trim().slice(0, 90);
+    parts.push(`${last.tool}${summary ? ` → ${summary}` : ''}`);
+  }
+  return parts.join(' · ');
+}
+
 function reasoningText(response) {
   const message = response && response.message && typeof response.message === 'object' ? response.message : {};
   const value =
@@ -2741,13 +2755,8 @@ async function runNative(input, ctx = {}) {
       state.thinkingDirty = false;
     }
     ctx = { ...ctx, thinkingBlock: thinking.promptBlock(state) };
-    const lastObservation = state.observations[state.observations.length - 1];
-    const thinkingText = step === 1
-      ? 'Menganalisis permintaan...'
-      : lastObservation?.tool
-        ? `Checking the ${lastObservation.tool} result and choosing the next step...`
-        : 'Reviewing context and choosing the next step...';
-    if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: thinkingText, step, done: false });
+    const thinkingText = liveThinkingText(state, step);
+    if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: thinkingText, step, done: false, live: true, kind: 'status' });
     const nativeTools = tools.nativeSchemas(ctx.tools, ctx);
     const canStream = Boolean(
       ctx.stream &&
@@ -2757,7 +2766,18 @@ async function runNative(input, ctx = {}) {
     let response;
     let modelError = null;
     let streamedThisStep = false;
+    let reasoningLive = '';
+    let reasoningEmitAt = 0;
+    const emitLiveReasoning = (delta) => {
+      reasoningLive += delta;
+      const now = Date.now();
+      if (now - reasoningEmitAt < 90) return;
+      reasoningEmitAt = now;
+      if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: reasoningLive, step, done: false, live: true, kind: 'reasoning' });
+    };
     const resetStream = () => {
+      reasoningLive = '';
+      reasoningEmitAt = 0;
       if (!streamedThisStep) return;
       streamedThisStep = false;
       if (ctx.onEvent) ctx.onEvent({ type: 'assistant_reset', step });
@@ -2770,6 +2790,7 @@ async function runNative(input, ctx = {}) {
         temperature: 0.2,
         model: ctx.model,
         fast: Boolean(ctx.fast),
+        onReasoning: emitLiveReasoning,
       };
       if (ctx.audit) {
         ctx.audit({
