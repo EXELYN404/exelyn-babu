@@ -326,9 +326,8 @@ body {
 }
 .mascot-bubble.show { opacity: 1; transform: translateY(0) scale(1); }
 #mascot {
-  image-rendering: pixelated;
-  width: 128px;
-  height: 128px;
+  width: 150px;
+  height: 150px;
   display: block;
 }
 
