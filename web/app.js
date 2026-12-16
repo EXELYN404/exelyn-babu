@@ -3,28 +3,23 @@ import { drawAvatar, drawLogo, drawCubeSprite } from '/pixel.js';
 const $ = (id) => document.getElementById(id);
 
 const state = {
-  view: 'chat',
   sessionId: '',
   sessions: [],
   tools: [],
   models: [],
-  steps: 0,
   agent: 'idle',
   busy: false,
+  artifact: '',
   filePath: '',
-  fileDirty: false,
   cwd: '.',
   controller: null,
   config: null,
 };
 
 let toastTimer = 0;
-let currentBubble = null;
 
-/* ---------- helpers ---------- */
-function token() {
-  return localStorage.getItem('exelyn_token') || '';
-}
+/* ---------- core helpers ---------- */
+function token() { return localStorage.getItem('exelyn_token') || ''; }
 
 function setToken(value) {
   if (value) localStorage.setItem('exelyn_token', value);
@@ -42,8 +37,8 @@ function toast(message, isError = false) {
 
 function setAgent(next) {
   state.agent = next;
-  $('agent-state').dataset.state = next;
-  $('agent-state').textContent = next.toUpperCase();
+  $('state-pill').dataset.state = next;
+  $('state-pill').textContent = next.toUpperCase();
 }
 
 function askToken() {
@@ -54,8 +49,7 @@ function askToken() {
 async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (options.body) headers['Content-Type'] = 'application/json';
-  const t = token();
-  if (t) headers['X-Web-Token'] = t;
+  if (token()) headers['X-Web-Token'] = token();
   const res = await fetch(path, { ...options, headers, cache: 'no-store' });
   if (res.status === 401) { askToken(); throw new Error('token diperlukan'); }
   if (!res.ok) {
@@ -99,10 +93,10 @@ function escapeHtml(text) {
 }
 
 function renderMarkdown(source) {
-  const codeBlocks = [];
+  const blocks = [];
   let text = escapeHtml(source).replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
-    codeBlocks.push({ lang, code });
-    return `\u0000CODE${codeBlocks.length - 1}\u0000`;
+    blocks.push(code);
+    return `\u0000C${blocks.length - 1}\u0000`;
   });
   text = text
     .replace(/^### (.*)$/gm, '<h3>$1</h3>')
@@ -110,101 +104,38 @@ function renderMarkdown(source) {
     .replace(/^# (.*)$/gm, '<h1>$1</h1>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<em>$2</em>')
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
-  const lines = text.split('\n');
-  let html = '';
+  const out = [];
   let inList = false;
-  for (const line of lines) {
+  for (const line of text.split('\n')) {
     const item = line.match(/^\s*[-*] (.*)$/);
     if (item) {
-      if (!inList) { html += '<ul>'; inList = true; }
-      html += `<li>${item[1]}</li>`;
+      if (!inList) { out.push('<ul>'); inList = true; }
+      out.push(`<li>${item[1]}</li>`);
       continue;
     }
-    if (inList) { html += '</ul>'; inList = false; }
-    if (/^\u0000CODE\d+\u0000$/.test(line.trim())) { html += line.trim(); continue; }
-    if (line.trim()) html += `<p>${line}</p>`;
+    if (inList) { out.push('</ul>'); inList = false; }
+    if (/^\u0000C\d+\u0000$/.test(line.trim())) { out.push(line.trim()); continue; }
+    if (line.trim()) out.push(`<p>${line}</p>`);
   }
-  if (inList) html += '</ul>';
-  html = html.replace(/\u0000CODE(\d+)\u0000/g, (_, index) => {
-    const block = codeBlocks[Number(index)];
-    return `<pre><button class="copy" type="button">COPY</button><code>${escapeHtml(block.code)}</code></pre>`;
-  });
-  return html;
+  if (inList) out.push('</ul>');
+  return out.join('').replace(/\u0000C(\d+)\u0000/g, (_, index) => (
+    `<pre><button class="copy" type="button">COPY</button><code>${escapeHtml(blocks[Number(index)])}</code></pre>`
+  ));
 }
 
 function timeLabel(ts) {
   return new Date(Number(ts) || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-/* ---------- chat ---------- */
-function addMessage(role, text, ts, typing = false) {
-  const node = document.createElement('div');
-  node.className = `msg ${role === 'user' ? 'user' : 'agent'}${typing ? ' typing' : ''}`;
-  const meta = document.createElement('div');
-  meta.className = 'meta';
-  const who = document.createElement('span');
-  who.className = 'who';
-  who.textContent = role === 'user' ? 'YOU' : 'EXELYN';
-  const stamp = document.createElement('span');
-  stamp.className = 'ts';
-  stamp.textContent = timeLabel(ts);
-  meta.append(who, stamp);
-  if (role !== 'user') {
-    const speak = document.createElement('button');
-    speak.type = 'button';
-    speak.className = 'speak';
-    speak.textContent = '♪';
-    speak.title = 'Bacakan (TTS)';
-    speak.addEventListener('click', () => speakText(node.textContent.replace('♪', '')));
-    meta.append(speak);
-  }
-  const body = document.createElement('div');
-  body.className = 'body';
-  if (role === 'user') body.textContent = text;
-  else body.innerHTML = renderMarkdown(text);
-  node.append(meta, body);
-  node.addEventListener('click', (event) => {
-    const button = event.target.closest('.copy');
-    if (!button) return;
-    const code = button.parentElement.querySelector('code');
-    navigator.clipboard.writeText(code ? code.textContent : '').then(() => {
-      button.textContent = 'COPIED';
-      setTimeout(() => { button.textContent = 'COPY'; }, 1200);
-    }).catch(() => toast('Clipboard tidak tersedia', true));
-  });
-  $('messages').append(node);
-  $('messages').scrollTop = $('messages').scrollHeight;
-  return node;
-}
-
-async function speakText(text) {
-  const value = String(text || '').trim();
-  if (!value) return;
-  try {
-    const res = await fetch('/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: value.slice(0, 1200) }),
-    });
-    if (!res.ok) throw new Error('TTS tidak tersedia');
-    const url = URL.createObjectURL(await res.blob());
-    const audio = new Audio(url);
-    audio.addEventListener('ended', () => URL.revokeObjectURL(url));
-    await audio.play();
-  } catch (err) {
-    toast(`TTS: ${err.message}`, true);
-  }
-}
-
+/* ---------- sidebar ---------- */
 function renderSessions() {
   const list = $('sessions');
   list.textContent = '';
   if (!state.sessions.length) {
     const empty = document.createElement('div');
     empty.className = 'session';
-    empty.textContent = 'Belum ada sesi';
+    empty.innerHTML = '<b>Belum ada sesi</b><span>mulai percakapan baru</span>';
     list.append(empty);
     return;
   }
@@ -218,14 +149,12 @@ function renderSessions() {
     meta.textContent = `${item.count || 0} pesan · ${new Date(item.updatedAt).toLocaleDateString()}`;
     row.append(title, meta);
     row.addEventListener('click', () => openSession(item.id));
-    row.addEventListener('dblclick', async (event) => {
-      event.preventDefault();
+    row.addEventListener('dblclick', async () => {
       const next = window.prompt('Nama sesi', item.title || 'Sesi');
       if (!next) return;
       try {
         await api('/api/sessions', { method: 'PATCH', body: JSON.stringify({ id: item.id, title: next }) });
         await loadSessions();
-        if (state.sessionId === item.id) $('view-sub').textContent = next;
       } catch (err) { toast(err.message, true); }
     });
     row.addEventListener('contextmenu', async (event) => {
@@ -248,15 +177,72 @@ async function loadSessions() {
     const data = await res.json();
     state.sessions = data.sessions || [];
     $('conn-dot').className = 'dot ok';
-    $('conn-label').textContent = 'CONNECTED';
-    $('status-conn').textContent = '● online';
-    $('status-conn').className = 'ok';
+    $('conn-text').textContent = 'Online';
     renderSessions();
   } catch {
     $('conn-dot').className = 'dot bad';
-    $('conn-label').textContent = 'OFFLINE';
-    $('status-conn').textContent = '● offline';
-    $('status-conn').className = 'bad';
+    $('conn-text').textContent = 'Offline';
+  }
+}
+
+/* ---------- chat ---------- */
+function addMessage(role, text, ts, typing = false) {
+  const node = document.createElement('div');
+  node.className = `msg ${role === 'user' ? 'user' : 'agent'}${typing ? ' typing' : ''}`;
+  const who = document.createElement('div');
+  who.className = 'who';
+  who.innerHTML = `<b>${role === 'user' ? 'YOU' : 'EXELYN'}</b><time>${timeLabel(ts)}</time>`;
+  if (role !== 'user') {
+    const speak = document.createElement('button');
+    speak.type = 'button';
+    speak.className = 'chip';
+    speak.style.padding = '1px 6px';
+    speak.textContent = '♪';
+    speak.title = 'Bacakan (TTS)';
+    speak.addEventListener('click', () => speakText(node.querySelector('.body').textContent));
+    who.append(speak);
+  }
+  const body = document.createElement('div');
+  body.className = 'body';
+  if (role === 'user') body.textContent = text;
+  else body.innerHTML = renderMarkdown(text);
+  node.append(who, body);
+  node.addEventListener('click', (event) => {
+    const button = event.target.closest('.copy');
+    if (!button) return;
+    const code = button.parentElement.querySelector('code');
+    navigator.clipboard.writeText(code ? code.textContent : '').then(() => {
+      button.textContent = 'COPIED';
+      setTimeout(() => { button.textContent = 'COPY'; }, 1200);
+    }).catch(() => toast('Clipboard tidak tersedia', true));
+  });
+  $('messages').append(node);
+  $('hero').classList.add('hidden');
+  scrollDown();
+  return node;
+}
+
+function scrollDown() {
+  const stream = $('stream');
+  stream.scrollTop = stream.scrollHeight;
+}
+
+async function speakText(text) {
+  const value = String(text || '').trim();
+  if (!value) return;
+  try {
+    const res = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: value.slice(0, 1200) }),
+    });
+    if (!res.ok) throw new Error('TTS tidak tersedia');
+    const url = URL.createObjectURL(await res.blob());
+    const audio = new Audio(url);
+    audio.addEventListener('ended', () => URL.revokeObjectURL(url));
+    await audio.play();
+  } catch (err) {
+    toast(`TTS: ${err.message}`, true);
   }
 }
 
@@ -266,51 +252,28 @@ async function openSession(id) {
     const res = await api(`/api/session?id=${encodeURIComponent(state.sessionId)}`);
     const session = await res.json();
     state.sessionId = session.id === 'default' ? '' : session.id;
-    $('view-sub').textContent = session.title || 'Sesi baru';
-    $('status-session').textContent = `sesi: ${session.title || 'baru'}`;
-    const box = $('messages');
-    box.textContent = '';
-    if (!session.messages || !session.messages.length) {
-      addMessage('agent', 'Sesi siap. Kirim perintah, atau buka **FILES / TERM / 3D** di rail kiri.', Date.now());
-      renderSuggestions();
+    $('chat-title').textContent = session.title || 'New session';
+    $('chat-sub').textContent = 'EXELYN · local workspace';
+    $('messages').textContent = '';
+    const messages = session.messages || [];
+    if (!messages.length) {
+      $('hero').classList.remove('hidden');
     } else {
-      for (const msg of session.messages.slice(-80)) {
+      $('hero').classList.add('hidden');
+      for (const msg of messages.slice(-80)) {
         addMessage(msg.role === 'user' ? 'user' : 'agent', String(msg.content || ''), msg.ts);
       }
     }
     renderSessions();
+    scrollDown();
   } catch (err) {
     toast(`Session: ${err.message}`, true);
   }
 }
 
-const SUGGESTIONS = [
-  'Ringkas struktur repo ini',
-  'Cari bug di agent/modern_loop.js',
-  'Buat model 3D gear 16 gigi',
-  'Jalankan npm test dan laporkan',
-];
-
-function renderSuggestions() {
-  const box = document.createElement('div');
-  box.className = 'suggestions';
-  for (const text of SUGGESTIONS) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'suggest';
-    chip.textContent = text;
-    chip.addEventListener('click', () => {
-      box.remove();
-      sendMessage(text);
-    });
-    box.append(chip);
-  }
-  $('messages').append(box);
-}
-
 async function newSession() {
   try {
-    const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: 'Sesi baru' }) });
+    const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: 'New session' }) });
     const created = await res.json();
     await loadSessions();
     await openSession(created.id);
@@ -320,20 +283,23 @@ async function newSession() {
   }
 }
 
-function addStep(type, tool, detail) {
-  const box = $('steps');
+function ensureSteps(node) {
+  let box = node.querySelector('details.steps');
+  if (box) return box;
+  box = document.createElement('details');
+  box.className = 'steps';
+  box.innerHTML = '<summary>steps</summary>';
+  node.querySelector('.body').after(box);
+  return box;
+}
+
+function addStep(node, kind, label, detail) {
+  const box = ensureSteps(node);
   const row = document.createElement('div');
-  row.className = `step${type === 'tool' ? ' tool' : ''}${type === 'done' ? ' done' : ''}`;
-  const name = document.createElement('b');
-  name.textContent = tool ? `${type} · ${tool}` : type;
-  const info = document.createElement('span');
-  info.textContent = detail || '';
-  row.append(name, info);
+  row.className = `step ${kind === 'ok' ? 'ok' : kind === 'err' ? 'err' : ''}`;
+  row.innerHTML = `<b>${escapeHtml(label)}</b><span>${escapeHtml(detail || '')}</span>`;
   box.append(row);
-  while (box.children.length > 80) box.removeChild(box.firstChild);
-  state.steps += 1;
-  $('step-count').textContent = String(state.steps);
-  box.scrollTop = box.scrollHeight;
+  box.querySelector('summary').textContent = `${box.querySelectorAll('.step').length} steps`;
 }
 
 function extractText(line) {
@@ -351,11 +317,12 @@ function extractText(line) {
 
 async function sendMessage(text) {
   addMessage('user', text, Date.now());
-  currentBubble = addMessage('agent', '', Date.now(), true);
-  const body = currentBubble.querySelector('.body');
+  const bubble = addMessage('agent', '', Date.now(), true);
+  const body = bubble.querySelector('.body');
   let answer = '';
   state.busy = true;
   $('stop').classList.remove('hidden');
+  $('send').disabled = true;
   setAgent('thinking');
   state.controller = new AbortController();
   try {
@@ -374,10 +341,11 @@ async function sendMessage(text) {
           answer += (answer ? '\n' : '') + piece;
           body.innerHTML = renderMarkdown(answer);
           setAgent('working');
-          $('messages').scrollTop = $('messages').scrollHeight;
+          scrollDown();
         }
       } else if (event === 'activity') {
-        addStep(data.type === 'tool' ? 'tool' : data.type, data.tool, data.detail);
+        addStep(bubble, data.type === 'tool' ? 'tool' : data.type, data.tool || data.type, data.detail);
+        setAgent('working');
       } else if (event === 'stderr') {
         if (/error/i.test(data.line || '')) {
           answer += `\n${data.line}`;
@@ -388,17 +356,16 @@ async function sendMessage(text) {
           answer = data.error || 'Agent gagal menyelesaikan permintaan.';
           body.innerHTML = renderMarkdown(answer);
         }
-        addStep(data.ok ? 'done' : 'stop', '', data.ok ? 'selesai' : (data.error || `exit ${data.code}`));
+        addStep(bubble, data.ok ? 'ok' : 'err', data.ok ? 'done' : 'stop', data.ok ? '' : (data.error || `exit ${data.code}`));
         setAgent(data.ok ? 'done' : 'idle');
       }
     });
   } catch (err) {
     if (err.name === 'AbortError') {
-      addStep('stop', '', 'dihentikan');
+      addStep(bubble, 'err', 'stopped', 'dibatalkan');
       setAgent('idle');
     } else {
-      answer = answer || `Gagal: ${err.message}`;
-      body.innerHTML = renderMarkdown(answer);
+      body.innerHTML = renderMarkdown(answer || `Gagal: ${err.message}`);
       setAgent('idle');
       toast(`Agent: ${err.message}`, true);
     }
@@ -406,10 +373,139 @@ async function sendMessage(text) {
     state.busy = false;
     state.controller = null;
     $('stop').classList.add('hidden');
-    if (currentBubble) currentBubble.classList.remove('typing');
-    currentBubble = null;
+    $('send').disabled = false;
+    bubble.classList.remove('typing');
+    scrollDown();
     await loadSessions();
   }
+}
+
+/* ---------- artifact ---------- */
+function openArtifact(tab) {
+  const panel = $('artifact');
+  panel.classList.add('open');
+  panel.setAttribute('aria-hidden', 'false');
+  state.artifact = tab || state.artifact || 'model';
+  for (const button of document.querySelectorAll('.art-tab')) button.classList.toggle('active', button.dataset.art === state.artifact);
+  for (const pane of document.querySelectorAll('.art-pane')) pane.classList.toggle('active', pane.id === `art-${state.artifact}`);
+  if (state.artifact === 'files' && !$('tree').children.length) loadDir('.');
+  if (state.artifact === 'settings') loadConfig();
+  if (state.artifact === 'model') loadModels();
+}
+
+function closeArtifact() {
+  $('artifact').classList.remove('open');
+  $('artifact').setAttribute('aria-hidden', 'true');
+  state.artifact = '';
+}
+
+/* ---------- 3d ---------- */
+function setModel(result) {
+  if (!result || !result.glb) return;
+  $('viewer').setAttribute('src', result.glb);
+  if (result.png) $('viewer').setAttribute('poster', result.png);
+  $('stage-empty').style.display = 'none';
+  $('download').href = result.glb;
+  $('download').setAttribute('aria-disabled', 'false');
+}
+
+async function loadModels() {
+  try {
+    const res = await api('/api/models');
+    const data = await res.json();
+    state.models = data.models || [];
+    const gallery = $('gallery');
+    gallery.textContent = '';
+    for (const model of state.models.slice(0, 18)) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.title = model.name;
+      if (model.png) {
+        const img = document.createElement('img');
+        img.src = model.png;
+        img.alt = model.name;
+        chip.append(img);
+      }
+      const label = document.createElement('span');
+      label.textContent = model.name;
+      chip.append(label);
+      chip.addEventListener('click', () => { setModel({ glb: model.glb, png: model.png }); });
+      gallery.append(chip);
+    }
+  } catch {}
+}
+
+function pushBuildStep(index, total, label, ok, detail) {
+  const box = $('build-steps');
+  const row = document.createElement('div');
+  row.className = `build-step ${ok ? 'ok' : 'err'}`;
+  row.textContent = `STEP ${index}/${total} · ${label}${ok ? '' : ` — ${detail || 'gagal'}`}`;
+  box.append(row);
+  while (box.children.length > 6) box.removeChild(box.firstChild);
+  $('step-pill').textContent = `STEP ${index}/${total}`;
+}
+
+async function buildModel(event) {
+  if (event) event.preventDefault();
+  const script = $('model-script').value.trim();
+  if (!script) { toast('Pipe masih kosong', true); return; }
+  openArtifact('model');
+  $('build-steps').textContent = '';
+  $('step-pill').textContent = 'BUILDING';
+  const button = $('model-form').querySelector('button[type="submit"]');
+  button.disabled = true;
+  setAgent('working');
+  try {
+    const res = await fetch('/api/model/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Web-Token': token() },
+      body: JSON.stringify({ script, name: $('model-name').value }),
+    });
+    if (res.status === 401) { askToken(); throw new Error('token diperlukan'); }
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    let final = null;
+    await readSSE(res, (event, data) => {
+      if (event === 'step') {
+        pushBuildStep(data.index, data.total, data.label, data.ok, data.error);
+        if (data.ok) setModel(data);
+      }
+      if (event === 'final') final = data;
+    });
+    if (final && final.ok) {
+      setModel(final);
+      $('step-pill').textContent = 'READY';
+      setAgent('done');
+      toast(`Model siap · ${final.steps} langkah`);
+    } else {
+      $('step-pill').textContent = 'FAILED';
+      setAgent('idle');
+      toast((final && final.error) || 'Build gagal', true);
+    }
+    loadModels();
+  } catch (err) {
+    $('step-pill').textContent = 'FAILED';
+    setAgent('idle');
+    toast(`3D: ${err.message}`, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function toggleWireframe() {
+  const model = $('viewer').model;
+  if (!model) { toast('Belum ada model', true); return; }
+  let on = false;
+  model.traverse((object) => {
+    if (object.isMesh && object.material) {
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        material.wireframe = !material.wireframe;
+        material.needsUpdate = true;
+        on = material.wireframe;
+      }
+    }
+  });
+  $('wire').classList.toggle('on', on);
 }
 
 /* ---------- files ---------- */
@@ -431,10 +527,7 @@ async function loadDir(rel) {
       const row = document.createElement('div');
       row.className = `tree-row ${entry.type === 'dir' ? 'dir' : 'file'}${entry.path === state.filePath ? ' active' : ''}`;
       row.innerHTML = `<i>${entry.type === 'dir' ? '▸' : '·'}</i> ${escapeHtml(entry.name)}`;
-      row.addEventListener('click', () => {
-        if (entry.type === 'dir') loadDir(entry.path);
-        else openFile(entry.path);
-      });
+      row.addEventListener('click', () => (entry.type === 'dir' ? loadDir(entry.path) : openFile(entry.path)));
       tree.append(row);
     }
     const crumbs = $('crumbs');
@@ -444,14 +537,16 @@ async function loadDir(rel) {
     root.textContent = 'workspace';
     root.addEventListener('click', () => loadDir('.'));
     crumbs.append(root);
-    for (const part of state.cwd.split('/').filter(Boolean)) {
+    const parts = state.cwd.split('/').filter(Boolean);
+    for (let i = 0; i < parts.length; i += 1) {
       const sep = document.createElement('span');
       sep.textContent = '/';
       crumbs.append(sep);
       const seg = document.createElement('button');
       seg.type = 'button';
-      seg.textContent = part;
-      seg.addEventListener('click', () => loadDir(state.cwd.split('/').slice(0, state.cwd.split('/').indexOf(part) + 1).join('/')));
+      seg.textContent = parts[i];
+      const target = parts.slice(0, i + 1).join('/');
+      seg.addEventListener('click', () => loadDir(target));
       crumbs.append(seg);
     }
   } catch (err) {
@@ -465,12 +560,10 @@ async function openFile(filePath) {
     const data = await res.json();
     state.filePath = data.path;
     $('file-path').textContent = data.path;
-    $('file-meta').textContent = `${(data.size / 1024).toFixed(1)} KB · ${data.content.split('\n').length} baris`;
+    $('file-meta').textContent = `${(data.size / 1024).toFixed(1)} KB · ${data.content.split('\n').length} lines`;
     $('file-editor').value = data.content;
     $('file-save').disabled = false;
-    state.fileDirty = false;
-    switchView('files');
-    await loadDir(data.path.split('/').slice(0, -1).join('/') || '.');
+    openArtifact('code');
   } catch (err) {
     toast(`File: ${err.message}`, true);
   }
@@ -480,7 +573,6 @@ async function saveFile() {
   if (!state.filePath) return;
   try {
     await api('/api/file', { method: 'POST', body: JSON.stringify({ path: state.filePath, content: $('file-editor').value }) });
-    state.fileDirty = false;
     toast(`Tersimpan: ${state.filePath}`);
   } catch (err) {
     toast(`Simpan gagal: ${err.message}`, true);
@@ -488,12 +580,11 @@ async function saveFile() {
 }
 
 /* ---------- terminal ---------- */
-const TERM_QUICK = [
+const QUICK = [
   ['git status', 'git status --short'],
   ['npm test', 'npm test'],
-  ['node --version', 'node --version'],
   ['ls', 'ls -la'],
-  ['build', 'npm run build'],
+  ['node -v', 'node -v'],
 ];
 
 function termWrite(text, cls = '') {
@@ -505,6 +596,7 @@ function termWrite(text, cls = '') {
 }
 
 async function runCommand(command) {
+  openArtifact('terminal');
   termWrite(`$ ${command}`, 'cmd');
   setAgent('working');
   try {
@@ -526,100 +618,13 @@ async function runCommand(command) {
   }
 }
 
-/* ---------- 3d ---------- */
-function setModel(result) {
-  if (!result || !result.glb) return;
-  $('viewer').setAttribute('src', result.glb);
-  if (result.png) $('viewer').setAttribute('poster', result.png);
-  $('stage-empty').style.display = 'none';
-  $('download').href = result.glb;
-  $('download').setAttribute('aria-disabled', 'false');
-  toast(`Model siap: ${result.glb.split('/').pop()}`);
-  loadModels();
-}
-
-async function loadModels() {
-  try {
-    const res = await api('/api/models');
-    const data = await res.json();
-    state.models = data.models || [];
-    const gallery = $('gallery');
-    const side = $('models-list');
-    gallery.textContent = '';
-    side.textContent = '';
-    for (const model of state.models.slice(0, 24)) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      if (model.png) {
-        const img = document.createElement('img');
-        img.src = model.png;
-        img.alt = model.name;
-        chip.append(img);
-      }
-      const label = document.createElement('span');
-      label.textContent = model.name;
-      chip.append(label);
-      chip.addEventListener('click', () => setModel({ glb: model.glb }));
-      gallery.append(chip);
-
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = 'model-row';
-      row.innerHTML = `<span>${escapeHtml(model.name)}</span>`;
-      row.addEventListener('click', () => { setModel({ glb: model.glb }); switchView('model'); });
-      side.append(row);
-    }
-  } catch {}
-}
-
-async function generateModel(event) {
-  event.preventDefault();
-  const script = $('model-script').value.trim();
-  if (!script) { toast('Pipe masih kosong', true); return; }
-  const button = $('model-form').querySelector('button[type="submit"]');
-  button.disabled = true;
-  button.textContent = 'BUILDING…';
-  setAgent('working');
-  try {
-    const res = await api('/api/model', { method: 'POST', body: JSON.stringify({ script, name: $('model-name').value }) });
-    const result = await res.json();
-    if (!result.ok) throw new Error(result.error || 'Gagal membuat model');
-    setModel(result);
-    setAgent('done');
-    addStep('done', '', `model ${result.name}`);
-  } catch (err) {
-    toast(`3D: ${err.message}`, true);
-    setAgent('idle');
-  } finally {
-    button.disabled = false;
-    button.textContent = 'GENERATE';
-  }
-}
-
-function toggleWireframe() {
-  const model = $('viewer').model;
-  if (!model) { toast('Belum ada model', true); return; }
-  let on = false;
-  model.traverse((object) => {
-    if (object.isMesh && object.material) {
-      const materials = Array.isArray(object.material) ? object.material : [object.material];
-      for (const material of materials) {
-        material.wireframe = !material.wireframe;
-        material.needsUpdate = true;
-        on = material.wireframe;
-      }
-    }
-  });
-  $('wire').classList.toggle('on', on);
-}
-
-/* ---------- tools / config / telemetry ---------- */
+/* ---------- settings ---------- */
 function renderTools(filter = '') {
   const query = filter.trim().toLowerCase();
   const list = state.tools.filter((tool) => !query || tool.name.toLowerCase().includes(query) || tool.toolset.toLowerCase().includes(query));
   const box = $('tool-list');
   box.textContent = '';
-  for (const tool of list.slice(0, 150)) {
+  for (const tool of list.slice(0, 120)) {
     const row = document.createElement('div');
     row.className = 'tool';
     row.innerHTML = `<code>${escapeHtml(tool.name)}</code><em>${escapeHtml(tool.toolset)}</em><p>${escapeHtml(tool.description)}</p>`;
@@ -642,20 +647,16 @@ async function loadConfig() {
     const res = await api('/api/config');
     const data = await res.json();
     state.config = data;
-    $('settings-version').textContent = `v${data.version}`;
+    $('set-version').textContent = `v${data.version}`;
     $('set-platform').textContent = data.platform;
     $('set-node').textContent = data.node;
     $('set-model').textContent = data.model;
     $('set-voice').textContent = data.voice;
     $('set-mesh').textContent = data.mesh ? 'mesh v0.4.7' : 'missing';
-    $('mesh-state').textContent = data.mesh ? 'READY' : 'MISSING';
-    $('mesh-state').classList.toggle('accent', Boolean(data.mesh));
+    $('composer-model').textContent = data.model;
+    $('model-chip').textContent = data.model;
     const active = (data.providers || []).filter((p) => p.set);
-    $('provider-count').textContent = `${active.length} AKTIF`;
-    $('status-provider').textContent = `provider: ${active.length}`;
-    $('status-model').textContent = `model: ${data.model}`;
-    $('status-version').textContent = `v${data.version}`;
-    $('side-model-name').textContent = data.model;
+    $('provider-count').textContent = `${active.length} aktif`;
     const box = $('providers');
     box.textContent = '';
     for (const provider of data.providers || []) {
@@ -664,87 +665,98 @@ async function loadConfig() {
       row.textContent = `${provider.set ? '●' : '○'} ${provider.key.replace('_API_KEY', '')}`;
       box.append(row);
     }
-    if (!active.length) {
-      const warn = document.createElement('div');
-      warn.className = 'provider';
-      warn.textContent = '⚠ tidak ada provider aktif — isi .env';
-      box.append(warn);
-    }
   } catch (err) {
     toast(`Config: ${err.message}`, true);
   }
 }
 
-async function pollTelemetry() {
-  try {
-    const res = await api('/api/telemetry');
-    const data = await res.json();
-    const meter = (key, pct, label) => {
-      const row = document.querySelector(`.meter[data-key="${key}"]`);
-      if (!row) return;
-      const bar = row.querySelector('.bar i');
-      const value = row.querySelector('b');
-      if (bar) bar.style.width = `${Math.max(0, Math.min(100, pct || 0))}%`;
-      if (value) value.textContent = label;
-    };
-    meter('cpu', data.cpuPct, `${data.cpuPct}%`);
-    meter('mem', data.memPct, `${data.memUsedGB}/${data.memTotalGB}G`);
-    meter('disk', data.diskFreeGB ? Math.min(100, 100 - data.diskFreeGB) : 0, data.diskFreeGB != null ? `${data.diskFreeGB}G` : '—');
-    meter('battery', data.battery ?? 0, data.battery != null ? `${data.battery}%` : '—');
-    $('uptime').textContent = `${Math.floor(data.uptimeSec / 3600)}h ${Math.floor((data.uptimeSec % 3600) / 60)}m`;
-  } catch {}
+/* ---------- hero starters ---------- */
+const STARTERS = [
+  { icon: '◈', title: 'Gear Mekanik 16T', sub: '3D · mesh pipe', script: 'g = gear(16, m=0.3, h=0.6, bore=0.25)\nb = cyl(0.2, 1.0)\n' },
+  { icon: '▣', title: 'Casing ESP32', sub: '3D · enclosure', script: 'a = box(2.4,1.6,0.8)\nb = box(2.1,1.3,0.7, at=(0,0,0.08))\nc = cut(a,b)\nd = cyl(0.25,0.9, at=(0.8,0.4,0))\ne = cut(c,d)\n' },
+  { icon: '⌕', title: 'Audit Repo', sub: 'chat · analysis', prompt: 'Audit struktur repo ini: ringkas arsitektur, risiko utama, dan 3 perbaikan prioritas.' },
+  { icon: '❯', title: 'Jalankan Test', sub: 'chat · verify', prompt: 'Jalankan npm test, lalu ringkas hasil dan kegagalan yang ada.' },
+];
+
+function renderStarters() {
+  const box = $('starters');
+  box.textContent = '';
+  for (const item of STARTERS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'starter';
+    button.innerHTML = `<i>${item.icon}</i><div><span>${escapeHtml(item.title)}</span><em>${escapeHtml(item.sub)}</em></div>`;
+    button.addEventListener('click', () => {
+      if (item.script) {
+        $('model-script').value = item.script;
+        $('model-name').value = item.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        buildModel();
+      } else {
+        sendMessage(item.prompt);
+      }
+    });
+    box.append(button);
+  }
 }
 
-/* ---------- views ---------- */
-const VIEWS = {
-  chat: { name: 'CHAT', side: 'side-chat' },
-  files: { name: 'FILES', side: 'side-files' },
-  terminal: { name: 'TERMINAL', side: 'side-terminal' },
-  model: { name: '3D MODEL', side: 'side-model' },
-  settings: { name: 'SETTINGS', side: 'side-settings' },
-};
-
-function switchView(name) {
-  state.view = name;
-  for (const button of document.querySelectorAll('.rail-btn')) button.classList.toggle('active', button.dataset.view === name);
-  for (const view of document.querySelectorAll('.view')) view.classList.toggle('active', view.id === `view-${name}`);
-  for (const body of document.querySelectorAll('.side-body')) body.classList.toggle('hidden', body.id !== VIEWS[name].side);
-  $('view-name').textContent = VIEWS[name].name;
-  if (name === 'files' && !$('tree').children.length) loadDir('.');
-  if (name === 'settings') loadConfig();
-  if (name === 'model') loadModels();
-}
-
+/* ---------- misc ---------- */
 function startClock() {
-  const tick = () => { $('status-clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+  const tick = () => {
+    const now = new Date();
+    const h = String(now.getHours()).padStart(2, '0');
+    const m = String(now.getMinutes()).padStart(2, '0');
+    document.title = `${h}:${m} · EXELYN`;
+  };
   tick();
-  setInterval(tick, 15000);
+  setInterval(tick, 30000);
 }
 
 function startSprites() {
   drawLogo($('logo'));
   const loop = (t) => {
     drawAvatar($('avatar'), state.agent, t);
+    drawAvatar($('mascot'), state.agent === 'idle' ? 'idle' : state.agent, t);
     drawCubeSprite($('empty-sprite'), t);
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
 }
 
-/* ---------- events ---------- */
+function autoGrow() {
+  const el = $('input');
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(220, el.scrollHeight)}px`;
+}
+
+/* ---------- wiring ---------- */
 $('composer').addEventListener('submit', (event) => {
   event.preventDefault();
   const text = $('input').value.trim();
   if (!text || state.busy) return;
   $('input').value = '';
+  autoGrow();
   sendMessage(text);
+});
+$('input').addEventListener('input', autoGrow);
+$('input').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    $('composer').requestSubmit();
+  }
 });
 $('stop').addEventListener('click', () => { if (state.controller) state.controller.abort(); });
 $('new-session').addEventListener('click', newSession);
-$('model-form').addEventListener('submit', generateModel);
+$('collapse').addEventListener('click', () => {
+  const collapsed = $('shell').classList.toggle('collapsed');
+  $('collapse').textContent = collapsed ? '»' : '«';
+});
+$('art-close').addEventListener('click', closeArtifact);
+for (const button of document.querySelectorAll('.art-tab')) button.addEventListener('click', () => openArtifact(button.dataset.art));
+for (const button of document.querySelectorAll('.drawers button')) button.addEventListener('click', () => openArtifact(button.dataset.drawer));
+for (const chip of document.querySelectorAll('[data-open]')) chip.addEventListener('click', () => openArtifact(chip.dataset.open));
+$('model-form').addEventListener('submit', buildModel);
 $('wire').addEventListener('click', toggleWireframe);
 $('file-save').addEventListener('click', saveFile);
-$('file-editor').addEventListener('input', () => { state.fileDirty = true; });
 $('file-editor').addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key === 's') { event.preventDefault(); saveFile(); }
 });
@@ -755,42 +767,30 @@ $('term-form').addEventListener('submit', (event) => {
   $('term-input').value = '';
   runCommand(command);
 });
-$('term-clear').addEventListener('click', () => { $('term-out').textContent = ''; });
 $('tool-search').addEventListener('input', () => renderTools($('tool-search').value));
-$('activity-toggle').addEventListener('click', () => {
-  const box = $('activity');
-  const hidden = box.classList.toggle('hidden');
-  $('activity-toggle').setAttribute('aria-pressed', String(!hidden));
-});
-$('token-save').addEventListener('click', () => {
-  setToken($('token-input').value.trim());
-  toast('Token disimpan');
-});
+$('token-save').addEventListener('click', () => { setToken($('token-input').value.trim()); toast('Token disimpan'); });
 $('token-modal-save').addEventListener('click', () => {
   setToken($('token-modal-input').value.trim());
   $('token-modal').classList.add('hidden');
-  toast('Token disimpan, coba lagi');
+  toast('Token disimpan');
 });
 $('token-modal-cancel').addEventListener('click', () => $('token-modal').classList.add('hidden'));
 $('tts-play').addEventListener('click', () => speakText($('tts-text').value));
-for (const button of document.querySelectorAll('.rail-btn')) button.addEventListener('click', () => switchView(button.dataset.view));
-for (const [label, command] of TERM_QUICK) {
-  const row = document.createElement('button');
-  row.type = 'button';
-  row.className = 'quick-row';
-  row.textContent = label;
-  row.addEventListener('click', () => { switchView('terminal'); $('term-input').value = command; $('term-input').focus(); });
-  $('quick').append(row);
+for (const [label, command] of QUICK) {
+  const chip = document.createElement('button');
+  chip.type = 'button';
+  chip.className = 'chip';
+  chip.textContent = label;
+  chip.addEventListener('click', () => runCommand(command));
+  $('quick').append(chip);
 }
 
 $('token-input').value = token();
 $('download').setAttribute('aria-disabled', 'true');
 startClock();
 startSprites();
+renderStarters();
 loadConfig();
 loadSessions().then(() => openSession(''));
 loadModels();
 loadTools();
-pollTelemetry();
-setInterval(pollTelemetry, 3000);
-setInterval(loadSessions, 20000);
