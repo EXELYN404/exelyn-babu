@@ -132,3 +132,6 @@ memory/behavior/
 # Internal comparison notes stay outside this repository
 docs/exelyn-vs-openhands.md
 docs/exelyn-openhands-parity-plan.md
+
+# mesh generated models
+memory/mesh/

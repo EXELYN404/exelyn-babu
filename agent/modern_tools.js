@@ -3612,7 +3612,47 @@ function selfModelTool(args = {}, ctx = {}) {
   return require('./self_model').tool({ ...args, workspace: args.workspace || ctx.workspace });
 }
 
+async function meshModel(args) {
+  const script = String(firstText(args.script, args.code, args.pipe) || '').trim();
+  if (!script) {
+    throw new Error('script is required. Example: {"script":"a = sphere(1)\\nb = box(1,1,1, at=(1.2,0,0))\\nc = union(a,b)"}');
+  }
+  const bin = process.env.mesh_BIN || path.join(__dirname, '..', 'tools', 'mesh', process.platform === 'win32' ? 'mesh.exe' : 'mesh');
+  if (!fs.existsSync(bin)) {
+    throw new Error(`mesh binary not found at ${bin}. Run: node scripts/install-mesh.js`);
+  }
+  const safeName = String(args.name || 'model').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'model';
+  const id = `${Date.now().toString(36)}-${safeName}`;
+  const dir = path.join(__dirname, '..', 'memory', 'mesh');
+  fs.mkdirSync(dir, { recursive: true });
+  const glb = path.join(dir, `${id}.glb`);
+  const png = path.join(dir, `${id}.png`);
+  const scriptFile = path.join(dir, `${id}.mesh`);
+  fs.writeFileSync(scriptFile, script, 'utf8');
+  const result = await new Promise((resolve, reject) => {
+    const child = execFile(
+      bin,
+      ['eval', '--scene', '--out', glb, '--render', png, '--size', '768', '-'],
+      { timeout: 120000, maxBuffer: 8 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) return reject(new Error(`mesh failed: ${String(stderr || stdout || err.message).slice(0, 800)}`));
+        resolve({ stdout, stderr });
+      },
+    );
+    child.stdin.end(script);
+  });
+  const rel = (target) => path.relative(path.join(__dirname, '..'), target).split(path.sep).join('/');
+  return JSON.stringify({
+    ok: true,
+    glb: rel(glb),
+    png: rel(png),
+    script: rel(scriptFile),
+    log: String(result.stdout || '').slice(-600),
+  });
+}
+
 const EXTRA_TOOLS = [
+  tool('model_tool', 'media', 'Generate a watertight 3D model from mesh-Pipe code and export .glb + .png preview. Syntax: a = sphere(1); b = box(1,1,1, at=(1.2,0,0)); c = union(a,b); cut/intersect/bevel/shell/array/radial/gear/cyl/cone/torus. Use for any 3D model request.', '{"script":"a = sphere(1)\\nb = box(1,1,1, at=(1.2,0,0))\\nc = union(a,b)","name":"demo"}', 'write', meshModel, { cache: false, approval: true }),
   tool('ask_oracle', 'agent', 'Second opinion.', '{"question":"...","context":""}', 'read', askOracle),
   tool('self_model', 'agent', 'Inspect this agent from its live source, config, registry, toolsets, and runtime. Use for questions about identity, capabilities, architecture, version, or tools; never guess.', '{"action":"snapshot|identity|capabilities|architecture|tools|skills|toolsets|profile|sources|runtime|docs|refresh","query":""}', 'read', selfModelTool, { cache: false }),
   tool('agent_metrics', 'agent', 'Token, cost, latency, and model error metrics.', '{"reset":false,"limit":10}', 'read', agentMetrics, { cache: false }),
