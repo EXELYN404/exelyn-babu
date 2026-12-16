@@ -1,4 +1,5 @@
-import { drawAvatar, drawLogo, drawCubeSprite } from '/pixel.js';
+import { drawLogo, drawCubeSprite } from '/pixel.js';
+import { drawAxo } from '/axo.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -714,8 +715,8 @@ function startClock() {
 function startSprites() {
   drawLogo($('logo'));
   const loop = (t) => {
-    drawAvatar($('avatar'), state.agent, t);
-    drawAvatar($('mascot'), state.agent === 'idle' ? 'idle' : state.agent, t);
+    drawAxo($('avatar'));
+    drawAxo($('mascot'));
     drawCubeSprite($('empty-sprite'), t);
     requestAnimationFrame(loop);
   };
