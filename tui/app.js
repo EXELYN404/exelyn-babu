@@ -1203,7 +1203,7 @@ class App {
       this.thinkingMessage = null;
       this.thinkingStartedAt = 0;
       this.activityMessage = null;
-      this.state.busyLabel = event.direct ? 'menjawab directly' : `merencanakan · max ${event.maxSteps} langkah`;
+      this.state.busyLabel = event.direct ? 'menjawab langsung' : 'menyiapkan langkah';
     } else if (event.type === 'thinking' || event.type === 'thought') {
       const thought = stripSystemPromptLeak(String(event.text || '').trim());
       if (thought) {

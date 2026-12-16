@@ -333,6 +333,7 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
         headers: endpoint.headers(apiKey),
         payload,
         onDelta,
+        onReasoning: options.onReasoning,
         timeoutMs: Math.min(
           Number(options.totalTimeoutMs) || Number(options.timeoutMs) || timeouts.requestTimeout(options),
           timeouts.commandMaxTimeout()

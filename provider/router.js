@@ -532,6 +532,11 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
   if (!SUPPORTED.includes(provider)) {
     throw new Error(`provider "${provider}" unknown. Select: ${SUPPORTED.join(', ')}`);
   }
+  const emitReasoning = (result) => {
+    const value = result && (result.reasoning_content || result.reasoning || result.message?.reasoning_content);
+    if (!value || typeof options.onReasoning !== 'function') return;
+    try { options.onReasoning(String(value)); } catch {}
+  };
   const candidates = [provider, ...(FALLBACK_ORDER[provider] || [])]
     .filter((name) => name !== provider || hasKey(provider))
     .filter(hasKey)
@@ -572,6 +577,7 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
         const cacheOptions = { ...opts, cacheTools: true };
         const cached = promptCache.get('chatStream', candidate, model, cachePayload, cacheOptions);
         if (cached != null) {
+          emitReasoning(cached);
           if (cached.content && typeof onDelta === 'function') {
             try { onDelta(cached.content); } catch {}
           }
@@ -591,6 +597,7 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
           );
         } else {
           result = await retryTransient(() => module.chat(messages, opts), opts);
+          emitReasoning(result);
           if (result?.content && typeof onDelta === 'function') {
             try {
               onDelta(result.content);
@@ -612,6 +619,7 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
               module.chat(messages, { ...opts, stream: false }),
               Math.min(remaining, requestTimeout(options))
             );
+            emitReasoning(fallback);
             if (fallback?.content && typeof onDelta === 'function') {
               try { onDelta(fallback.content); } catch {}
             }

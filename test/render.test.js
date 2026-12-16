@@ -202,6 +202,48 @@ test('input box grows for multi-line input and keeps the cursor inside', () => {
   assert.match(plain, /baris dua/);
 });
 
+test('tall multi-line input scrolls inside the composer and keeps the cursor in the box', () => {
+  const text = Array.from({ length: 40 }, (_, index) => `baris ${index + 1}`).join('\n');
+  for (const [cols, rows] of [[80, 24], [20, 10], [40, 20]]) {
+    const frame = renderFrame(baseState({ input: { text, cursor: 0 } }), { cols, rows });
+    assertFrame(frame, cols, rows);
+    const top = frame.lines.findIndex((line) => stripAnsi(line).startsWith('╭'));
+    const bottom = frame.lines.findIndex((line) => stripAnsi(line).startsWith('╰'));
+    assert.ok(top >= 0 && bottom > top, 'composer borders stay visible');
+    assert.ok(frame.cursor.row > top && frame.cursor.row < bottom, 'cursor stays inside the composer');
+    const plain = stripAnsi(frame.lines.join('\n'));
+    assert.match(plain, /baris 1/);
+    assert.doesNotMatch(plain, /baris 40/);
+  }
+
+  const tail = renderFrame(baseState({ input: { text, cursor: text.length } }), { cols: 80, rows: 24 });
+  assertFrame(tail, 80, 24);
+  const tailTop = tail.lines.findIndex((line) => stripAnsi(line).startsWith('╭'));
+  const tailBottom = tail.lines.findIndex((line) => stripAnsi(line).startsWith('╰'));
+  assert.ok(tail.cursor.row > tailTop && tail.cursor.row < tailBottom, 'tail cursor stays inside the composer');
+  const tailPlain = stripAnsi(tail.lines.join('\n'));
+  assert.match(tailPlain, /baris 40/);
+  assert.match(tailPlain, /40\/40/);
+});
+
+test('streaming thinking shows live elapsed time and the real working label', () => {
+  const state = baseState({
+    busy: false,
+    busyLabel: 'Langkah 3 · Implement the minimal change · edit_file → ok',
+    messages: [
+      { role: 'user', content: 'perbaiki', ts: Date.now() },
+      { role: 'thinking', content: '', streaming: true, startedAt: Date.now() - 4200, ts: Date.now() - 4200 },
+    ],
+  });
+  const frame = renderFrame(state, { cols: 80, rows: 24 });
+  assertFrame(frame, 80, 24);
+  const plain = stripAnsi(frame.lines.join('\n'));
+  assert.match(plain, /Thinking/);
+  assert.match(plain, /4\.[0-9]s · live/);
+  assert.match(plain, /Langkah 3 · Implement the minimal change/);
+  assert.doesNotMatch(plain, /planning steps/);
+});
+
 test('narrow layout does not show the sidebar', () => {
   const frame = renderFrame(baseState(), { cols: 40, rows: 20 });
   const plain = stripAnsi(frame.lines.join('\n'));

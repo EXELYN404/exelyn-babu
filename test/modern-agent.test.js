@@ -590,7 +590,7 @@ test('native loop emits a visible thinking event even when the provider has no r
   provider.chat = async () => ({ content: 'Saya cek dulu.', tool_calls: [], message: {} });
   try {
     await loop.run('jelaskan status project', { onEvent: (event) => events.push(event) });
-    assert.ok(events.some((event) => event.type === 'thinking' && /Menganalisis|Meninjau/.test(event.text)));
+    assert.ok(events.some((event) => event.type === 'thinking' && event.kind === 'status' && /^Langkah \d+/.test(event.text)));
   } finally {
     provider.chat = originalChat;
     provider.supportsNativeTools = originalSupports;

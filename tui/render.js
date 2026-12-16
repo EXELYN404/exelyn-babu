@@ -361,20 +361,29 @@ function renderMarkdown(text, width) {
 
 function renderThinking(message, width, state) {
   const raw = boundedRenderText(String(message.content || '').replace(/\[REDACTED\]/g, ''), message.streaming).trim();
-  if (!raw) return [];
+  const streaming = Boolean(message.streaming);
+  if (!raw && !streaming) return [];
+  const elapsedMs = message.durationMs != null
+    ? message.durationMs
+    : (streaming && message.startedAt ? Math.max(0, Date.now() - message.startedAt) : 0);
+  const duration = elapsedMs ? `${(elapsedMs / 1000).toFixed(1)}s` : '';
   const titleMatch = raw.match(/^\*\*([^*\n]+)\*\*(?:\r?\n\r?\n|$)/);
   const title = titleMatch ? titleMatch[1].trim() : '';
   const content = titleMatch ? raw.slice(titleMatch[0].length).trim() : raw;
-  const duration = message.durationMs != null ? `${(message.durationMs / 1000).toFixed(1)}s` : '';
   const spinner = glyphs.spinner[(state.spinner || 0) % glyphs.spinner.length];
-  const marker = message.streaming ? spinner : (message.draft ? '✎' : '✦');
-  const name = message.streaming ? 'Thinking' : (message.draft ? 'Draft' : 'Thought');
+  const marker = streaming ? spinner : (message.draft ? '✎' : '✦');
+  const name = streaming ? 'Thinking' : (message.draft ? 'Draft' : 'Thought');
   const label = `${c.accent(marker)} ${c.accent(name)}${title ? c.muted(` · ${title}`) : ''}`;
-  const meta = message.draft ? c.faint('discarded stream') : (duration ? c.faint(duration) : (message.streaming ? c.faint('live') : ''));
+  const meta = message.draft
+    ? c.faint('discarded stream')
+    : streaming
+      ? c.faint([duration, 'live'].filter(Boolean).join(' · '))
+      : (duration ? c.faint(duration) : '');
   const inner = TuiRenderer.blockInnerWidth(width);
+  const liveLabel = streaming ? String(state?.busyLabel || '').replace(/\s+/g, ' ').trim() : '';
   const body = content
     ? renderMarkdown(content, Math.max(1, inner)).map((line) => c.muted(stripAnsi(line)))
-    : [c.faint(message.streaming ? 'planning steps…' : '(no summary)')];
+    : [c.faint(streaming ? (liveLabel || 'menunggu model…') : '(no summary)')];
   if (body.length) body.unshift('');
   return TuiRenderer.renderBlock({
     width,
@@ -764,6 +773,11 @@ function layoutInput(text, cursorIndex, width) {
     cursorLine = line;
     cursorCol = col;
   }
+  if (cursorCol >= safeWidth) {
+    cursorCol = 0;
+    cursorLine += 1;
+    if (cursorLine >= lines.length) lines.push('');
+  }
 
   return { lines, cursorLine, cursorCol };
 }
@@ -778,26 +792,35 @@ function inputMatches(state) {
     .slice(0, 6);
 }
 
-function renderInput(state, width) {
+function renderInput(state, width, maxContentLines) {
   const busy = state.busy;
   const label = state.mode === 'crew' ? 'message · crew' : 'message';
   const spinner = glyphs.spinner[state.spinner % glyphs.spinner.length];
   const labelText = busy ? `${spinner} ${state.busyLabel || 'bekerja…'}` : label;
-  const borderColor = state.mode === 'crew' ? palette.brandAlt : palette.borderBright;
-  const topLabel = ` ${labelText} `;
-  const top = `${c.fg(borderColor)}${glyphs.top}${glyphs.line}${c.reset}${c.muted(topLabel)}${c.fg(borderColor)}${glyphs.line.repeat(Math.max(0, width - visibleWidth(topLabel) - 3))}${glyphs.cornerTopRight}${c.reset}`;
 
   const innerWidth = Math.max(1, width - 6);
   const text = state.input?.text || '';
   const cursorIndex = state.input?.cursor ?? text.length;
   const layout = layoutInput(text, cursorIndex, innerWidth);
+  const total = layout.lines.length;
+  const visibleLimit = Math.max(1, Math.min(total, Number(maxContentLines) || total));
+  const offset = total > visibleLimit
+    ? clamp(layout.cursorLine - visibleLimit + 1, 0, total - visibleLimit)
+    : 0;
+  const visible = layout.lines.slice(offset, offset + visibleLimit);
+  const cursorLine = layout.cursorLine - offset;
+  const scrollHint = total > visibleLimit ? ` · ${layout.cursorLine + 1}/${total}` : '';
+
+  const borderColor = state.mode === 'crew' ? palette.brandAlt : palette.borderBright;
+  const topLabel = ` ${labelText}${scrollHint} `;
+  const top = `${c.fg(borderColor)}${glyphs.top}${glyphs.line}${c.reset}${c.muted(topLabel)}${c.fg(borderColor)}${glyphs.line.repeat(Math.max(0, width - visibleWidth(topLabel) - 3))}${glyphs.cornerTopRight}${c.reset}`;
   const placeholder = busy ? 'Exelyn is working…' : state.mode === 'crew' ? 'Write a task for the crew…' : 'Write a message…';
   const content = [];
 
-  for (let i = 0; i < layout.lines.length; i++) {
-    const raw = layout.lines[i];
-    const shown = raw === '' && i === 0 && !text ? c.faint(placeholder) : raw;
-    const prompt = i === 0 ? c.user(glyphs.user) : ' ';
+  for (let i = 0; i < visible.length; i++) {
+    const raw = visible[i];
+    const shown = raw === '' && offset === 0 && i === 0 && !text ? c.faint(placeholder) : raw;
+    const prompt = offset === 0 && i === 0 ? c.user(glyphs.user) : ' ';
     const padded = padAnsi(shown, innerWidth);
     content.push(`${c.fg(borderColor)}${glyphs.bar}${c.reset} ${prompt} ${fit(padded, innerWidth)} ${c.fg(borderColor)}${glyphs.bar}${c.reset}`);
   }
@@ -808,7 +831,7 @@ function renderInput(state, width) {
     row: 0,
     col: 4 + layout.cursorCol,
   };
-  return { lines: [top, ...content, bottom], cursor, cursorLine: layout.cursorLine, innerWidth };
+  return { lines: [top, ...content, bottom], cursor, cursorLine, innerWidth, totalLines: total, scroll: offset };
 }
 
 function renderStatus(state, width) {
@@ -1087,7 +1110,8 @@ function renderFrame(state, size) {
   const bannerRule = banner.length > 1;
   const top = banner.length + (bannerRule ? 1 : 0);
   const header = renderHeader(state, width, compact);
-  const input = renderInput(state, width);
+  const maxInputContent = Math.max(1, Math.min(12, height - top - header.length - 5));
+  const input = renderInput(state, width, maxInputContent);
   const status = renderStatus(state, width);
   const inputHeight = input.lines.length;
   const bodyTop = top + header.length + 1; // banner + header + rule
@@ -1137,12 +1161,17 @@ function renderFrame(state, size) {
   }
   const inputTop = bodyBottom;
   for (let i = 0; i < input.lines.length; i++) {
-    if (inputTop + i < height - 1) lines[inputTop + i] = input.lines[i];
+    if (inputTop + i >= 0 && inputTop + i < height - 1) lines[inputTop + i] = input.lines[i];
   }
   lines[height - 1] = status;
 
   let cursor = input.cursor;
-  if (cursor.visible) cursor.row = inputTop + 1 + input.cursorLine;
+  if (cursor.visible) {
+    const contentRows = Math.max(0, input.lines.length - 2);
+    const relative = clamp(input.cursorLine, 0, Math.max(0, contentRows - 1));
+    cursor.row = clamp(inputTop + 1 + relative, 0, height - 2);
+    cursor.col = clamp(cursor.col, 4, Math.max(4, width - 2));
+  }
 
   if (state.overlay) {
     const overlay = overlayBox(state, width, bodyHeight);

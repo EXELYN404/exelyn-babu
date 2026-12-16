@@ -67,6 +67,7 @@ function request(payload, onDelta, options = {}) {
       let raw = '';
       let buffer = '';
       let content = '';
+      let reasoning = '';
       const toolCalls = [];
       const finish = () => {
         if (status < 200 || status >= 300) {
@@ -78,6 +79,7 @@ function request(payload, onDelta, options = {}) {
           const message = json.choices?.[0]?.message || {};
           resolve({
             content: message.content || content || null,
+            reasoning_content: message.reasoning_content || reasoning || null,
             tool_calls: Array.isArray(message.tool_calls) ? message.tool_calls : toolCalls,
             message,
             model: json.model || payload.model,
@@ -106,6 +108,13 @@ function request(payload, onDelta, options = {}) {
               content += delta.content;
               if (typeof onDelta === 'function') onDelta(delta.content);
             }
+            const reasoningDelta = delta.reasoning_content ?? delta.reasoning ?? '';
+            if (reasoningDelta) {
+              reasoning += reasoningDelta;
+              if (typeof options.onReasoning === 'function') {
+                try { options.onReasoning(reasoningDelta); } catch {}
+              }
+            }
             for (const call of delta.tool_calls || []) {
               const index = call.index || 0;
               const target = toolCalls[index] || { id: '', type: 'function', function: { name: '', arguments: '' } };
@@ -123,7 +132,7 @@ function request(payload, onDelta, options = {}) {
             reject(new Error(`local model HTTP ${status}: ${raw.slice(0, 300)}`));
             return;
           }
-          resolve({ content: content || null, tool_calls: toolCalls, message: { content: content || null, tool_calls: toolCalls }, model: payload.model });
+          resolve({ content: content || null, reasoning_content: reasoning || null, tool_calls: toolCalls, message: { content: content || null, reasoning_content: reasoning || null, tool_calls: toolCalls }, model: payload.model });
           return;
         }
         finish();

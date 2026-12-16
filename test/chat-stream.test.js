@@ -66,6 +66,18 @@ test('mergeToolCalls keeps separate calls at their index', () => {
   assert.equal(calls[1].function.arguments, '{"path":"."}');
 });
 
+test('stream accumulator forwards reasoning deltas to the live callback', () => {
+  const reasoning = [];
+  const acc = createAccumulator(undefined, undefined, (delta) => reasoning.push(delta));
+  acc.push(sse({ choices: [{ delta: { reasoning_content: 'cek ' } }] }));
+  acc.push(sse({ choices: [{ delta: { reasoning: 'dulu' } }] }));
+  acc.push(sse({ choices: [{ delta: { content: 'jawaban' } }] }));
+  const result = acc.finish();
+  assert.deepEqual(reasoning, ['cek ', 'dulu']);
+  assert.equal(result.reasoning_content, 'cek dulu');
+  assert.equal(result.content, 'jawaban');
+});
+
 test('stream accumulator captures reasoning deltas and finish reason', () => {
   const acc = createAccumulator();
   acc.push(sse({ choices: [{ delta: { reasoning_content: 'cek dulu' }, finish_reason: null }] }));
