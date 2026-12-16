@@ -514,6 +514,7 @@ const server = http.createServer(async (req, res) => {
       serveFile(res, path.join(__dirname, 'index.html'), 'text/html; charset=utf-8');
       return;
     }
+    if (route.startsWith('/assets/')) { serveFile(res, safeJoin(path.join(__dirname, 'assets'), route.slice(8))); return; }
     if (route.startsWith('/models/')) { serveFile(res, safeJoin(MODELS, route.slice(8))); return; }
     if (route.startsWith('/tts/')) { serveFile(res, safeJoin(TTS_DIR, route.slice(5)), 'audio/mpeg'); return; }
 
