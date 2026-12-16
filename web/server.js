@@ -26,7 +26,7 @@ const MAX_FILE = 512 * 1024;
 fs.mkdirSync(TTS_DIR, { recursive: true });
 fs.mkdirSync(MODELS, { recursive: true });
 
-const TOKEN = process.env.EXELYN_WEB_TOKEN || crypto.randomBytes(12).toString('hex');
+const TOKEN = process.env.EXELYN_WEB_TOKEN || (fs.existsSync(TOKEN_FILE) ? fs.readFileSync(TOKEN_FILE, 'utf8').trim() : crypto.randomBytes(12).toString('hex'));
 fs.writeFileSync(TOKEN_FILE, `${TOKEN}\n`, { mode: 0o600 });
 
 const MIME = {
@@ -239,6 +239,63 @@ function runSculta(script, name) {
   });
 }
 
+function splitStatements(script) {
+  const lines = String(script || '').split('\n');
+  const statements = [];
+  let current = '';
+  for (const line of lines) {
+    const isContinuation = /^\s/.test(line) || /^\s*\|/.test(line);
+    const startsNew = /^[A-Za-z_][\w]*\s*=/.test(line.trim()) || /^[A-Za-z_][\w]*\s*\(/.test(line.trim());
+    if (startsNew && current.trim() && !isContinuation) {
+      statements.push(current);
+      current = line;
+    } else {
+      current += (current ? '\n' : '') + line;
+    }
+  }
+  if (current.trim()) statements.push(current);
+  return statements.filter((item) => item.trim() && !item.trim().startsWith('#'));
+}
+
+async function streamModel(req, res, script, name) {
+  const send = sse(res);
+  const statements = splitStatements(script);
+  if (!statements.length) {
+    send('final', { ok: false, error: 'script kosong' });
+    res.end();
+    return;
+  }
+  let prefix = '';
+  let last = null;
+  let previous = null;
+  for (let index = 0; index < statements.length; index += 1) {
+    prefix += `${statements[index]}\n`;
+    const result = await runSculta(prefix, `${name || 'model'}-s${index + 1}`);
+    if (result.ok) {
+      if (previous) {
+        for (const file of [previous.glb, previous.png]) {
+          if (!file) continue;
+          try { fs.unlinkSync(path.join(MODELS, path.basename(file))); } catch {}
+        }
+      }
+      previous = result;
+      last = result;
+      send('step', {
+        index: index + 1,
+        total: statements.length,
+        ok: true,
+        label: statements[index].trim().split('\n')[0].slice(0, 70),
+        glb: result.glb,
+        png: result.png,
+      });
+    } else {
+      send('step', { index: index + 1, total: statements.length, ok: false, error: result.error, label: statements[index].trim().split('\n')[0].slice(0, 70) });
+    }
+  }
+  send('final', last ? { ok: true, ...last, steps: statements.length } : { ok: false, error: 'tidak ada langkah yang berhasil' });
+  res.end();
+}
+
 const clients = new Set();
 function broadcast(event, data) {
   const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -427,6 +484,13 @@ const server = http.createServer(async (req, res) => {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, String(body.content ?? ''));
       json(res, 200, { ok: true, path: path.relative(ROOT, file) });
+      return;
+    }
+    if (route === '/api/model/stream' && method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const script = String(body.script || '').trim();
+      if (!script) { json(res, 400, { error: 'script is required' }); return; }
+      await streamModel(req, res, script, String(body.name || 'model'));
       return;
     }
     if ((route === '/api/model' || route === '/api/sculta') && method === 'POST') {
