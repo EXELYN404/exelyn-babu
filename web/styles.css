@@ -281,8 +281,8 @@ body {
   position: absolute;
   left: 50%;
   bottom: 2px;
-  width: 128px;
-  height: 18px;
+  width: 150px;
+  height: 20px;
   transform: translateX(-50%);
   background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.06) 0%, transparent 70%);
   pointer-events: none;
@@ -306,8 +306,8 @@ body {
 .mascot-bubble.show { opacity: 1; transform: translateY(0) scale(1); }
 #mascot {
   image-rendering: pixelated;
-  width: 112px;
-  height: 112px;
+  width: 136px;
+  height: 136px;
   display: block;
 }
 
@@ -459,6 +459,10 @@ body {
 }
 .chip:hover { color: var(--text); border-color: rgba(255, 255, 255, 0.4); }
 .chip.on { color: var(--amber); border-color: rgba(161, 161, 170, 0.45); }
+.split-toggle { border-color: rgba(255, 255, 255, 0.12); color: var(--text); background: rgba(255, 255, 255, 0.05); }
+.split-toggle .ico { width: 14px; height: 14px; opacity: 0.85; }
+.split-toggle:hover { border-color: rgba(255, 255, 255, 0.28); background: rgba(255, 255, 255, 0.08); }
+.split-toggle.on { border-color: rgba(16, 185, 129, 0.45); color: #d1fae5; background: rgba(16, 185, 129, 0.12); }
 .chip[aria-disabled='true'] { opacity: 0.4; pointer-events: none; }
 .chip.stop { color: var(--red); border-color: rgba(248, 113, 113, 0.45); }
 .model-tag { margin-left: auto; font-family: var(--mono); font-size: 9px; color: var(--faint); }

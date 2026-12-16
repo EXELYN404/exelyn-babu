@@ -1,5 +1,5 @@
 import { drawLogo, drawCubeSprite } from '/pixel.js';
-import { drawAxo, pulseAxo, setAxoGaze } from '/axo.js';
+import { drawAxo, pulseAxo, setAxoGaze, setAxoHover, setAxoTyping } from '/axo.js';
 import { iconSvg, paintIcons } from '/icons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -360,6 +360,7 @@ async function sendMessage(text) {
       } else if (event === 'activity') {
         addStep(bubble, data.type === 'tool' ? 'tool' : data.type, data.tool || data.type, data.detail);
         setAgent('working');
+        if ((data.tool || data.type === 'tool') && !$('artifact').classList.contains('open')) openArtifact('terminal');
       } else if (event === 'stderr') {
         if (/error/i.test(data.line || '')) {
           answer += `\n${data.line}`;
@@ -395,10 +396,25 @@ async function sendMessage(text) {
 }
 
 /* ---------- artifact ---------- */
+function syncSplit() {
+  const open = $('artifact').classList.contains('open');
+  const toggle = $('split-toggle');
+  if (toggle) {
+    toggle.classList.toggle('on', open);
+    toggle.setAttribute('aria-pressed', String(open));
+  }
+}
+
+function toggleSplit() {
+  if ($('artifact').classList.contains('open')) closeArtifact();
+  else openArtifact(state.artifact || 'model');
+}
+
 function openArtifact(tab) {
   const panel = $('artifact');
   panel.classList.add('open');
   panel.setAttribute('aria-hidden', 'false');
+  syncSplit();
   state.artifact = tab || state.artifact || 'model';
   for (const button of document.querySelectorAll('.art-tab')) button.classList.toggle('active', button.dataset.art === state.artifact);
   for (const pane of document.querySelectorAll('.art-pane')) pane.classList.toggle('active', pane.id === `art-${state.artifact}`);
@@ -411,6 +427,7 @@ function closeArtifact() {
   $('artifact').classList.remove('open');
   $('artifact').setAttribute('aria-hidden', 'true');
   state.artifact = '';
+  syncSplit();
 }
 
 /* ---------- 3d ---------- */
@@ -743,6 +760,21 @@ function autoGrow() {
 }
 
 /* ---------- wiring ---------- */
+$('split-toggle').addEventListener('click', toggleSplit);
+$('side-workspace').addEventListener('click', toggleSplit);
+
+let typingTimer = 0;
+const markTyping = () => {
+  setAxoTyping(true);
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(() => setAxoTyping(false), 1200);
+};
+$('input').addEventListener('input', markTyping);
+$('input').addEventListener('focus', () => setAxoTyping(true));
+$('input').addEventListener('blur', () => setAxoTyping(false));
+$('mascot-wrap').addEventListener('mouseenter', () => setAxoHover(true));
+$('mascot-wrap').addEventListener('mouseleave', () => setAxoHover(false));
+
 window.addEventListener('mousemove', (event) => {
   const canvas = $('mascot');
   if (!canvas) return;
