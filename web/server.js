@@ -4,6 +4,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 const sessions = require('../tui/sessions');
 
@@ -11,13 +12,22 @@ const ROOT = path.join(__dirname, '..');
 const MEMORY = path.join(ROOT, 'memory');
 const MODELS = path.join(MEMORY, 'sculta');
 const TTS_DIR = path.join(__dirname, 'tts');
+const TOKEN_FILE = path.join(__dirname, '.token');
 const PORT = Number(process.env.PORT || 12001);
+const HOST = process.env.WEB_HOST || '0.0.0.0';
 const PYTHON = process.env.PYTHON || 'python3';
 const VOICE = process.env.EXELYN_TTS_VOICE || 'en-US-AvaMultilingualNeural';
 const SCULTA = process.env.SCULTA_BIN || path.join(ROOT, 'tools', 'sculta', process.platform === 'win32' ? 'sculta.exe' : 'sculta');
 
+const SECRET_PATTERNS = [/^\.env/i, /\.(pem|key|p12|pfx|crt)$/i, /^id_(rsa|ed25519|ecdsa)/i, /^\.token$/];
+const SKIP_DIRS = new Set(['node_modules', '.git', '.cache', 'dist', 'coverage', '.openhands']);
+const MAX_FILE = 512 * 1024;
+
 fs.mkdirSync(TTS_DIR, { recursive: true });
 fs.mkdirSync(MODELS, { recursive: true });
+
+const TOKEN = process.env.EXELYN_WEB_TOKEN || crypto.randomBytes(12).toString('hex');
+fs.writeFileSync(TOKEN_FILE, `${TOKEN}\n`, { mode: 0o600 });
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -26,30 +36,27 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
   '.mp3': 'audio/mpeg',
   '.woff2': 'font/woff2',
+  '.ico': 'image/x-icon',
 };
 
 function json(res, code, payload) {
-  const body = JSON.stringify(payload);
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(body);
+  res.end(JSON.stringify(payload));
 }
 
-function readBody(req, limit = 256 * 1024) {
+function readBody(req, limit = 2 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > limit) {
-        reject(new Error('payload too large'));
-        req.destroy();
-        return;
-      }
+      if (size > limit) { reject(new Error('payload too large')); req.destroy(); return; }
       chunks.push(chunk);
     });
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
@@ -57,19 +64,23 @@ function readBody(req, limit = 256 * 1024) {
   });
 }
 
-function safeJoin(base, name) {
-  const file = path.join(base, path.basename(String(name || '')));
-  return file.startsWith(base) ? file : '';
+function authorized(req, url) {
+  return req.headers['x-web-token'] === TOKEN || url.searchParams.get('token') === TOKEN;
 }
 
-function serveFile(res, file, type, cache = 'no-store') {
+function safeJoin(base, name) {
+  const file = path.resolve(base, String(name || '').replace(/^\/+/, ''));
+  return file === base || file.startsWith(`${base}${path.sep}`) ? file : '';
+}
+
+function isSecret(file) {
+  return SECRET_PATTERNS.some((re) => re.test(path.basename(file)));
+}
+
+function serveFile(res, file, type) {
   fs.readFile(file, (err, data) => {
-    if (err) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('not found');
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': type || MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': cache });
+    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('not found'); return; }
+    res.writeHead(200, { 'Content-Type': type || MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     res.end(data);
   });
 }
@@ -82,23 +93,15 @@ function listSessions() {
       updatedAt: item.updatedAt,
       count: item.count || 0,
     }));
-  } catch {
-    return [];
-  }
+  } catch { return []; }
 }
 
 function readSession(id) {
   try {
     const session = id ? sessions.loadSession(id) : sessions.latestSession();
     if (!session) return { id: 'default', title: 'Sesi baru', messages: [] };
-    return {
-      id: session.id,
-      title: session.title || 'Sesi',
-      messages: (session.messages || []).slice(-80),
-    };
-  } catch {
-    return { id: 'default', title: 'Sesi baru', messages: [] };
-  }
+    return { id: session.id, title: session.title || 'Sesi', messages: (session.messages || []).slice(-120) };
+  } catch { return { id: 'default', title: 'Sesi baru', messages: [] }; }
 }
 
 function appendMessage(id, role, content) {
@@ -118,31 +121,12 @@ function appendMessage(id, role, content) {
     }
     sessions.saveSession(session);
     return session;
-  } catch {
-    return null;
-  }
-}
-
-function toolRegistry() {
-  try {
-    const tools = require('../agent/modern_tools');
-    return (tools.TOOLS || []).map((tool) => ({
-      name: tool.name,
-      toolset: tool.toolset,
-      risk: tool.risk,
-      description: String(tool.description || '').slice(0, 160),
-    }));
-  } catch {
-    return [];
-  }
+  } catch { return null; }
 }
 
 function telemetry() {
-  const cpus = os.cpus();
-  const load = os.loadavg()[0];
   const total = os.totalmem();
-  const free = os.freemem();
-  const used = total - free;
+  const used = total - os.freemem();
   let diskFree = null;
   try {
     const stat = fs.statfsSync ? fs.statfsSync(ROOT) : null;
@@ -150,18 +134,16 @@ function telemetry() {
   } catch {}
   let battery = null;
   try {
-    const base = '/sys/class/power_supply';
-    for (const dir of fs.readdirSync(base)) {
+    for (const dir of fs.readdirSync('/sys/class/power_supply')) {
       if (!dir.startsWith('BAT')) continue;
-      const cap = fs.readFileSync(path.join(base, dir, 'capacity'), 'utf8').trim();
-      battery = Number(cap);
+      battery = Number(fs.readFileSync(`/sys/class/power_supply/${dir}/capacity`, 'utf8').trim());
       break;
     }
   } catch {}
   return {
-    cpuCores: cpus.length,
-    cpuLoad: Number(load.toFixed(2)),
-    cpuPct: Math.min(100, Math.round((load / cpus.length) * 100)),
+    cpuCores: os.cpus().length,
+    cpuLoad: Number(os.loadavg()[0].toFixed(2)),
+    cpuPct: Math.min(100, Math.round((os.loadavg()[0] / os.cpus().length) * 100)),
     memUsedGB: Number((used / 1024 ** 3).toFixed(1)),
     memTotalGB: Number((total / 1024 ** 3).toFixed(1)),
     memPct: Math.round((used / total) * 100),
@@ -173,50 +155,78 @@ function telemetry() {
     sculta: fs.existsSync(SCULTA),
     model: process.env.EXELYN_MODEL || 'auto',
     voice: VOICE,
+    version: require('../package.json').version,
   };
+}
+
+function providerKeys() {
+  const keys = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'MISTRAL_API_KEY', 'XAI_API_KEY'];
+  return keys.map((key) => ({ key, set: Boolean(process.env[key]) }));
+}
+
+function toolRegistry() {
+  try {
+    const tools = require('../agent/modern_tools');
+    return (tools.TOOLS || []).map((tool) => ({
+      name: tool.name,
+      toolset: tool.toolset,
+      risk: tool.risk,
+      description: String(tool.description || '').slice(0, 200),
+    }));
+  } catch { return []; }
+}
+
+function listDir(rel) {
+  const dir = safeJoin(ROOT, rel || '.');
+  if (!dir || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return null;
+  const entries = [];
+  for (const name of fs.readdirSync(dir)) {
+    if (SKIP_DIRS.has(name) || isSecret(name)) continue;
+    const full = path.join(dir, name);
+    let stat;
+    try { stat = fs.lstatSync(full); } catch { continue; }
+    if (stat.isSymbolicLink()) continue;
+    entries.push({
+      name,
+      path: path.relative(ROOT, full).split(path.sep).join('/'),
+      type: stat.isDirectory() ? 'dir' : 'file',
+      size: stat.size,
+      mtime: stat.mtimeMs,
+    });
+  }
+  entries.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1));
+  return { path: path.relative(ROOT, dir).split(path.sep).join('/') || '.', entries };
 }
 
 function listModels() {
   try {
-    return fs.readdirSync(MODELS)
-      .filter((f) => f.endsWith('.glb'))
-      .map((f) => {
-        const full = path.join(MODELS, f);
-        const stat = fs.statSync(full);
-        const png = full.replace(/\.glb$/, '.png');
-        return {
-          name: f,
-          glb: `/models/${f}`,
-          png: fs.existsSync(png) ? `/models/${path.basename(png)}` : '',
-          size: stat.size,
-          createdAt: stat.mtimeMs,
-        };
-      })
-      .sort((a, b) => b.createdAt - a.createdAt);
-  } catch {
-    return [];
-  }
+    return fs.readdirSync(MODELS).filter((f) => f.endsWith('.glb')).map((f) => {
+      const full = path.join(MODELS, f);
+      const png = full.replace(/\.glb$/, '.png');
+      return {
+        name: f,
+        glb: `/models/${f}`,
+        png: fs.existsSync(png) ? `/models/${path.basename(png)}` : '',
+        size: fs.statSync(full).size,
+        createdAt: fs.statSync(full).mtimeMs,
+      };
+    }).sort((a, b) => b.createdAt - a.createdAt);
+  } catch { return []; }
 }
 
 function runSculta(script, name) {
   return new Promise((resolve) => {
     if (!fs.existsSync(SCULTA)) {
-      resolve({ ok: false, error: `Sculta binary missing at ${SCULTA}. Run: node scripts/install-sculta.js` });
+      resolve({ ok: false, error: `Binary tidak ditemukan: ${SCULTA}. Jalankan node scripts/install-sculta.js` });
       return;
     }
     const safeName = String(name || 'model').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'model';
     const id = `${Date.now().toString(36)}-${safeName}`;
     const glb = path.join(MODELS, `${id}.glb`);
     const png = path.join(MODELS, `${id}.png`);
-    const child = execFile(
-      SCULTA,
-      ['eval', '--scene', '--out', glb, '--render', png, '--size', '768', '-'],
-      { timeout: 120000, maxBuffer: 8 * 1024 * 1024 },
-      (err, stdout, stderr) => {
-        if (err) {
-          resolve({ ok: false, error: String(stderr || stdout || err.message).slice(0, 800) });
-          return;
-        }
+    const child = execFile(SCULTA, ['eval', '--scene', '--out', glb, '--render', png, '--size', '768', '-'],
+      { timeout: 120000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+        if (err) { resolve({ ok: false, error: String(stderr || stdout || err.message).slice(0, 800) }); return; }
         resolve({
           ok: true,
           name: id,
@@ -224,36 +234,37 @@ function runSculta(script, name) {
           png: fs.existsSync(png) ? `/models/${path.basename(png)}` : '',
           log: String(stdout || '').slice(-600),
         });
-      },
-    );
+      });
     child.stdin.end(script);
   });
 }
 
 const clients = new Set();
-
 function broadcast(event, data) {
   const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const res of clients) {
-    try { res.write(payload); } catch {}
-  }
+  for (const res of clients) { try { res.write(payload); } catch {} }
 }
 
-function streamMessage(req, res, text, sessionId) {
+function sse(res) {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-store',
     Connection: 'keep-alive',
   });
-  const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  return (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+function streamMessage(req, res, text, sessionId) {
+  const send = sse(res);
   const target = sessionId || (readSession().id !== 'default' ? readSession().id : '');
   appendMessage(target, 'user', text);
-  let answer = '';
   broadcast('session', { id: target });
-  const args = ['main.js', 'run', text, '--json', '--cwd', ROOT];
-  const child = spawn(process.execPath, args, { cwd: ROOT, env: { ...process.env, EXELYN_WEB: '1' } });
-  let buffer = '';
+  let answer = '';
   let finished = false;
+  const child = spawn(process.execPath, ['main.js', 'run', text, '--json', '--cwd', ROOT], {
+    cwd: ROOT,
+    env: { ...process.env, EXELYN_WEB: '1' },
+  });
   const finish = (payload) => {
     if (finished) return;
     finished = true;
@@ -264,8 +275,9 @@ function streamMessage(req, res, text, sessionId) {
   };
   const timer = setTimeout(() => {
     try { child.kill('SIGTERM'); } catch {}
-    finish({ ok: false, error: 'agent timed out after 15 minutes' });
+    finish({ ok: false, error: 'timeout 15 menit' });
   }, 15 * 60 * 1000);
+  let buffer = '';
   child.stdout.on('data', (chunk) => {
     buffer += chunk.toString();
     const lines = buffer.split('\n');
@@ -275,8 +287,15 @@ function streamMessage(req, res, text, sessionId) {
       if (!trimmed) continue;
       try {
         const data = JSON.parse(trimmed);
-        const text = data.message || data.output || data.content || data.text || data.result;
-        if (typeof text === 'string' && text.trim()) answer += (answer ? '\n' : '') + text.trim();
+        const piece = data.message || data.output || data.content || data.text || data.result;
+        if (typeof piece === 'string' && piece.trim()) answer += (answer ? '\n' : '') + piece.trim();
+        if (data.type && data.type !== 'start') {
+          send('activity', {
+            type: data.type,
+            tool: data.tool || data.tool_name || data.name || '',
+            detail: String(data.summary || data.detail || data.reason || data.mode || '').slice(0, 200),
+          });
+        }
       } catch {
         if (!trimmed.startsWith('{')) answer += (answer ? '\n' : '') + trimmed;
       }
@@ -293,11 +312,33 @@ function streamMessage(req, res, text, sessionId) {
   req.on('close', () => { try { child.kill('SIGTERM'); } catch {} });
 }
 
+function streamExec(req, res, command, cwd) {
+  const send = sse(res);
+  const dir = safeJoin(ROOT, cwd || '.') || ROOT;
+  if (!fs.existsSync(dir)) { send('exit', { code: -1, error: 'cwd tidak ditemukan' }); res.end(); return; }
+  const child = spawn(process.env.SHELL || 'bash', ['-lc', command], {
+    cwd: dir,
+    env: { ...process.env, EXELYN_WEB: '1' },
+  });
+  let output = 0;
+  const push = (stream) => (chunk) => {
+    if (output > 400000) return;
+    output += chunk.length;
+    send('chunk', { stream, text: chunk.toString().slice(0, 16000) });
+  };
+  child.stdout.on('data', push('stdout'));
+  child.stderr.on('data', push('stderr'));
+  const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 10 * 60 * 1000);
+  child.on('error', (err) => { clearTimeout(timer); send('exit', { code: -1, error: err.message }); res.end(); });
+  child.on('exit', (code) => { clearTimeout(timer); send('exit', { code }); res.end(); });
+  req.on('close', () => { try { child.kill('SIGTERM'); } catch {} });
+}
+
 function tts(req, res) {
   readBody(req).then((body) => {
     const text = String((JSON.parse(body || '{}').text) || '').slice(0, 1200).trim();
     if (!text) { json(res, 400, { error: 'text is required' }); return; }
-    const hash = require('crypto').createHash('sha1').update(`${VOICE}:${text}`).digest('hex').slice(0, 16);
+    const hash = crypto.createHash('sha1').update(`${VOICE}:${text}`).digest('hex').slice(0, 16);
     const file = path.join(TTS_DIR, `${hash}.mp3`);
     const send = () => { res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' }); fs.createReadStream(file).pipe(res); };
     if (fs.existsSync(file)) { send(); return; }
@@ -310,87 +351,115 @@ function tts(req, res) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const pathname = url.pathname;
+  const route = url.pathname;
+  const method = req.method;
 
-  if (pathname === '/api/sessions') { json(res, 200, { sessions: listSessions() }); return; }
-  if (pathname === '/api/session') { json(res, 200, readSession(url.searchParams.get('id') || '')); return; }
-  if (pathname === '/api/tools') { json(res, 200, { tools: toolRegistry() }); return; }
-  if (pathname === '/api/sessions' && req.method === 'POST') {
-    try {
+  try {
+    if (route === '/api/config') { json(res, 200, { ...telemetry(), providers: providerKeys(), tokenRequired: true }); return; }
+    if (route === '/api/telemetry') { json(res, 200, telemetry()); return; }
+    if (route === '/api/tools') { json(res, 200, { tools: toolRegistry() }); return; }
+    if (route === '/api/models') { json(res, 200, { models: listModels() }); return; }
+    if (route === '/api/sessions' && method === 'GET') { json(res, 200, { sessions: listSessions() }); return; }
+    if (route === '/api/session') { json(res, 200, readSession(url.searchParams.get('id') || '')); return; }
+    if (route === '/api/files') { const data = listDir(url.searchParams.get('path') || '.'); json(res, data ? 200 : 404, data || { error: 'not found' }); return; }
+    if (route === '/api/file' && method === 'GET') {
+      const file = safeJoin(ROOT, url.searchParams.get('path'));
+      if (!file || isSecret(file) || !fs.existsSync(file)) { json(res, 404, { error: 'not found' }); return; }
+      const stat = fs.statSync(file);
+      if (!stat.isFile() || stat.size > MAX_FILE) { json(res, 400, { error: 'file tidak didukung' }); return; }
+      json(res, 200, { path: path.relative(ROOT, file), content: fs.readFileSync(file, 'utf8'), size: stat.size });
+      return;
+    }
+
+    if (route === '/api/events') {
+      const send = sse(res);
+      send('hello', { ok: true });
+      clients.add(res);
+      const keep = setInterval(() => { try { res.write(': ping\n\n'); } catch {} }, 25000);
+      req.on('close', () => { clients.delete(res); clearInterval(keep); });
+      return;
+    }
+
+    if (method === 'POST' && route !== '/api/tts' && !authorized(req, url)) {
+      json(res, 401, { error: 'token diperlukan' });
+      return;
+    }
+
+    if (route === '/api/sessions' && method === 'POST') {
       const body = JSON.parse((await readBody(req)) || '{}');
       const created = sessions.createSession(String(body.title || 'Sesi baru').slice(0, 60) || 'Sesi baru');
       sessions.saveSession(created);
       json(res, 200, { id: created.id, title: created.title });
-    } catch (err) { json(res, 400, { error: err.message }); }
-    return;
-  }
-  if (pathname === '/api/telemetry') { json(res, 200, telemetry()); return; }
-  if (pathname === '/api/models') { json(res, 200, { models: listModels() }); return; }
-
-  if (pathname === '/api/events') {
-    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
-    res.write(`event: hello\ndata: ${JSON.stringify({ ok: true })}\n\n`);
-    clients.add(res);
-    const keep = setInterval(() => { try { res.write(': ping\n\n'); } catch {} }, 25000);
-    req.on('close', () => { clients.delete(res); clearInterval(keep); });
-    return;
-  }
-
-  if (pathname === '/api/message' && req.method === 'POST') {
-    try {
+      return;
+    }
+    if (route === '/api/sessions' && method === 'PATCH') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const session = sessions.loadSession(String(body.id || ''));
+      if (!session) { json(res, 404, { error: 'sesi tidak ditemukan' }); return; }
+      session.title = String(body.title || session.title).slice(0, 60);
+      sessions.saveSession(session);
+      json(res, 200, { id: session.id, title: session.title });
+      return;
+    }
+    if (route === '/api/sessions' && method === 'DELETE') {
+      const ok = Boolean(sessions.deleteSession(url.searchParams.get('id') || ''));
+      json(res, ok ? 200 : 404, { ok });
+      return;
+    }
+    if (route === '/api/message' && method === 'POST') {
       const body = JSON.parse((await readBody(req)) || '{}');
       const text = String(body.text || '').trim();
       if (!text) { json(res, 400, { error: 'text is required' }); return; }
       streamMessage(req, res, text, String(body.sessionId || ''));
-    } catch (err) { json(res, 400, { error: err.message }); }
-    return;
-  }
-
-  if ((pathname === '/api/model' || pathname === '/api/sculta') && req.method === 'POST') {
-    try {
+      return;
+    }
+    if (route === '/api/exec' && method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const command = String(body.command || '').trim();
+      if (!command) { json(res, 400, { error: 'command is required' }); return; }
+      streamExec(req, res, command, String(body.cwd || '.'));
+      return;
+    }
+    if (route === '/api/file' && method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const file = safeJoin(ROOT, body.path);
+      if (!file || isSecret(file)) { json(res, 400, { error: 'path tidak diizinkan' }); return; }
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, String(body.content ?? ''));
+      json(res, 200, { ok: true, path: path.relative(ROOT, file) });
+      return;
+    }
+    if ((route === '/api/model' || route === '/api/sculta') && method === 'POST') {
       const body = JSON.parse((await readBody(req)) || '{}');
       const script = String(body.script || '').trim();
       if (!script) { json(res, 400, { error: 'script is required' }); return; }
       const result = await runSculta(script, body.name);
       broadcast('sculta', result);
       json(res, result.ok ? 200 : 502, result);
-    } catch (err) { json(res, 400, { error: err.message }); }
-    return;
+      return;
+    }
+    if (route === '/api/tts' && method === 'POST') { tts(req, res); return; }
+
+    if (route.startsWith('/models/')) { serveFile(res, safeJoin(MODELS, route.slice(8))); return; }
+    if (route.startsWith('/tts/')) { serveFile(res, safeJoin(TTS_DIR, route.slice(5)), 'audio/mpeg'); return; }
+
+    const statics = {
+      '/': ['index.html', 'text/html; charset=utf-8'],
+      '/index.html': ['index.html', 'text/html; charset=utf-8'],
+      '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
+      '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+      '/pixel.js': ['pixel.js', 'text/javascript; charset=utf-8'],
+      '/vendor/model-viewer.min.js': ['vendor/model-viewer.min.js', 'text/javascript; charset=utf-8'],
+    };
+    if (statics[route]) { serveFile(res, path.join(__dirname, statics[route][0]), statics[route][1]); return; }
+
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('not found');
+  } catch (err) {
+    json(res, 500, { error: err.message });
   }
-
-  if (pathname === '/api/tts' && req.method === 'POST') { tts(req, res); return; }
-
-  if (pathname.startsWith('/models/')) {
-    const file = safeJoin(MODELS, pathname.slice('/models/'.length));
-    if (!file) { json(res, 400, { error: 'bad path' }); return; }
-    serveFile(res, file, MIME[path.extname(file)] || 'application/octet-stream');
-    return;
-  }
-
-  if (pathname.startsWith('/tts/')) {
-    const file = safeJoin(TTS_DIR, pathname.slice('/tts/'.length));
-    if (!file) { json(res, 400, { error: 'bad path' }); return; }
-    serveFile(res, file, 'audio/mpeg');
-    return;
-  }
-
-  const statics = {
-    '/': ['index.html', 'text/html; charset=utf-8'],
-    '/index.html': ['index.html', 'text/html; charset=utf-8'],
-    '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
-    '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
-    '/pixel.js': ['pixel.js', 'text/javascript; charset=utf-8'],
-    '/vendor/model-viewer.min.js': ['vendor/model-viewer.min.js', 'text/javascript; charset=utf-8'],
-  };
-  if (statics[pathname]) {
-    serveFile(res, path.join(__dirname, statics[pathname][0]), statics[pathname][1]);
-    return;
-  }
-
-  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-  res.end('not found');
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`EXELYN web listening on http://0.0.0.0:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`EXELYN web http://${HOST}:${PORT} token=${TOKEN}`);
 });

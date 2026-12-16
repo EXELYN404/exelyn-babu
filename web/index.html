@@ -16,102 +16,201 @@
   <div class="bg-glow" aria-hidden="true"></div>
 
   <div class="app">
+    <nav class="rail glass" aria-label="Navigasi">
+      <canvas id="logo" width="24" height="24" aria-hidden="true"></canvas>
+      <button type="button" class="rail-btn active" data-view="chat" title="Chat"><span>▣</span><em>CHAT</em></button>
+      <button type="button" class="rail-btn" data-view="files" title="Files"><span>▤</span><em>FILES</em></button>
+      <button type="button" class="rail-btn" data-view="terminal" title="Terminal"><span>❯</span><em>TERM</em></button>
+      <button type="button" class="rail-btn" data-view="model" title="3D Model"><span>◈</span><em>3D</em></button>
+      <button type="button" class="rail-btn" data-view="settings" title="Settings"><span>⚙</span><em>SET</em></button>
+    </nav>
+
     <aside class="sidebar glass">
-      <div class="brand">
-        <canvas id="logo" width="26" height="26" aria-hidden="true"></canvas>
-        <div>
-          <h1>EXELYN</h1>
-          <span>AGENT WORKSPACE</span>
-        </div>
+      <div class="side-head">
+        <h1>EXELYN</h1>
+        <span>AGENT WORKSPACE</span>
       </div>
-      <button type="button" id="new-session" class="btn primary block">+ NEW SESSION</button>
-      <div class="side-label">SESSIONS</div>
-      <div class="sessions" id="sessions" role="list"></div>
+
+      <div class="side-body" id="side-chat">
+        <button type="button" id="new-session" class="btn primary block">+ NEW SESSION</button>
+        <div class="side-label">SESSIONS</div>
+        <div class="sessions" id="sessions"></div>
+      </div>
+
+      <div class="side-body hidden" id="side-files">
+        <div class="side-label">WORKSPACE</div>
+        <div class="crumbs" id="crumbs"></div>
+        <div class="tree" id="tree"></div>
+      </div>
+
+      <div class="side-body hidden" id="side-terminal">
+        <div class="side-label">QUICK COMMANDS</div>
+        <div class="quick" id="quick"></div>
+      </div>
+
+      <div class="side-body hidden" id="side-model">
+        <div class="side-label">MODELS</div>
+        <div class="models-list" id="models-list"></div>
+      </div>
+
+      <div class="side-body hidden" id="side-settings">
+        <div class="side-label">AKSES</div>
+        <label class="field">
+          <span>WEB TOKEN</span>
+          <input id="token-input" type="password" placeholder="tempel token…" autocomplete="off" />
+        </label>
+        <button type="button" id="token-save" class="btn block">SIMPAN TOKEN</button>
+        <p class="hint">Token ada di <code>web/.token</code> pada server.</p>
+      </div>
+
       <footer class="side-foot">
         <span class="dot" id="conn-dot"></span>
         <span id="conn-label">CONNECTING</span>
-        <span class="side-model" id="side-model">—</span>
+        <span class="side-model" id="side-model-name">—</span>
       </footer>
     </aside>
 
-    <main class="chat glass">
-      <header class="chat-head">
-        <div class="chat-title">
-          <h2 id="chat-title">Sesi baru</h2>
-          <span id="chat-meta">0 pesan</span>
+    <main class="main glass">
+      <header class="topbar">
+        <div class="view-title">
+          <h2 id="view-name">CHAT</h2>
+          <span id="view-sub">Sesi baru</span>
         </div>
-        <div class="chat-actions">
+        <div class="top-actions">
           <span class="badge" id="agent-state" data-state="idle">IDLE</span>
-          <canvas id="avatar" width="32" height="32" aria-hidden="true"></canvas>
+          <canvas id="avatar" width="30" height="30" aria-hidden="true"></canvas>
+          <button type="button" id="activity-toggle" class="chip" aria-pressed="true">AKTIVITAS</button>
         </div>
       </header>
-      <div class="messages" id="messages" aria-live="polite"></div>
-      <form class="composer" id="composer">
-        <span class="prompt-caret">›</span>
-        <input id="input" type="text" autocomplete="off" placeholder="Ketik perintah untuk agent…" aria-label="Message" />
-        <button type="submit" class="send" aria-label="Send">↵</button>
-      </form>
-    </main>
 
-    <aside class="inspector glass">
-      <nav class="tabs" role="tablist">
-        <button type="button" class="tab active" data-tab="model" role="tab">3D MODEL</button>
-        <button type="button" class="tab" data-tab="system" role="tab">SYSTEM</button>
-        <button type="button" class="tab" data-tab="tools" role="tab">TOOLS</button>
-      </nav>
+      <section class="view active" id="view-chat">
+        <div class="messages" id="messages" aria-live="polite"></div>
+        <div class="chat-bar">
+          <button type="button" id="stop" class="chip danger hidden">STOP</button>
+          <form class="composer" id="composer">
+            <span class="prompt-caret">›</span>
+            <input id="input" type="text" autocomplete="off" placeholder="Ketik perintah untuk agent…" aria-label="Message" />
+            <button type="submit" class="send" aria-label="Send">↵</button>
+          </form>
+        </div>
+      </section>
 
-      <section class="panel active" id="panel-model" role="tabpanel">
-        <header class="panel-head">
-          <h3>EXELYN 3D MODEL</h3>
-          <span class="tag accent">v0.4.7</span>
-        </header>
-        <div class="stage" id="stage">
-          <model-viewer id="viewer" camera-controls touch-action="pan-y" auto-rotate auto-rotate-delay="800" rotation-per-second="18deg" shadow-intensity="0.8" exposure="1" environment-image="neutral" alt="EXELYN 3D model"></model-viewer>
-          <div class="stage-empty" id="stage-empty">
-            <canvas id="empty-sprite" width="56" height="56" aria-hidden="true"></canvas>
-            <p>Belum ada model. Tulis pipe lalu GENERATE.</p>
-          </div>
-          <div class="stage-tools">
-            <button type="button" id="wire" class="chip">WIREFRAME</button>
-            <a id="download" class="chip" download>DOWNLOAD .GLB</a>
+      <section class="view" id="view-files">
+        <div class="editor-head">
+          <span id="file-path">pilih file…</span>
+          <div class="editor-actions">
+            <span id="file-meta" class="meta"></span>
+            <button type="button" id="file-save" class="btn" disabled>SAVE</button>
           </div>
         </div>
-        <form class="model-form" id="model-form">
-          <label for="model-script">PIPE</label>
-          <textarea id="model-script" spellcheck="false" rows="4">a = sphere(1)
+        <textarea id="file-editor" spellcheck="false" placeholder="// pilih file di sidebar untuk membuka" aria-label="Editor"></textarea>
+      </section>
+
+      <section class="view" id="view-terminal">
+        <div class="term-head">
+          <span id="term-cwd">~/exelyn-babu</span>
+          <button type="button" id="term-clear" class="chip">CLEAR</button>
+        </div>
+        <div class="term-out" id="term-out"></div>
+        <form class="term-form" id="term-form">
+          <span class="prompt-caret">$</span>
+          <input id="term-input" type="text" autocomplete="off" placeholder="jalankan perintah…" aria-label="Command" />
+          <button type="submit" class="send" aria-label="Run">↵</button>
+        </form>
+      </section>
+
+      <section class="view" id="view-model">
+        <div class="model-wrap">
+          <div class="stage">
+            <model-viewer id="viewer" camera-controls touch-action="pan-y" auto-rotate auto-rotate-delay="800" rotation-per-second="18deg" shadow-intensity="0.8" exposure="0.92" environment-image="neutral" alt="EXELYN 3D model"></model-viewer>
+            <div class="stage-empty" id="stage-empty">
+              <canvas id="empty-sprite" width="56" height="56" aria-hidden="true"></canvas>
+              <p>Belum ada model. Tulis pipe lalu GENERATE.</p>
+            </div>
+            <div class="stage-tools">
+              <button type="button" id="wire" class="chip">WIREFRAME</button>
+              <a id="download" class="chip" download>DOWNLOAD .GLB</a>
+            </div>
+          </div>
+          <div class="model-side">
+            <div class="panel-head"><h3>EXELYN 3D MODEL</h3><span class="tag accent">v0.4.7</span></div>
+            <form class="model-form" id="model-form">
+              <label for="model-script">PIPE</label>
+              <textarea id="model-script" spellcheck="false" rows="8">a = sphere(1)
 b = box(1.2,1.2,1.2, at=(1.1,0,0))
 c = union(a,b)
 d = cyl(0.25,2.4, axis=z)</textarea>
-          <div class="model-actions">
-            <input id="model-name" type="text" placeholder="nama model" value="demo" aria-label="Model name" />
-            <button type="submit" class="btn primary">GENERATE</button>
+              <div class="model-actions">
+                <input id="model-name" type="text" placeholder="nama model" value="demo" aria-label="Model name" />
+                <button type="submit" class="btn primary">GENERATE</button>
+              </div>
+            </form>
+            <div class="gallery" id="gallery"></div>
           </div>
-        </form>
-        <div class="models" id="models"></div>
+        </div>
       </section>
 
-      <section class="panel" id="panel-system" role="tabpanel">
-        <header class="panel-head"><h3>SYSTEM</h3><span class="tag" id="sculta-state">SCULTA · CHECK</span></header>
-        <div class="meter" data-key="cpu"><span>CPU</span><div class="bar"><i></i></div><b id="cpu-val">–</b></div>
-        <div class="meter" data-key="mem"><span>RAM</span><div class="bar"><i></i></div><b id="mem-val">–</b></div>
-        <div class="meter" data-key="disk"><span>DISK</span><div class="bar"><i></i></div><b id="disk-val">–</b></div>
-        <div class="meter" data-key="battery"><span>BATTERY</span><div class="bar"><i></i></div><b id="battery-val">–</b></div>
-        <dl class="facts">
-          <div><dt>UPTIME</dt><dd id="uptime">–</dd></div>
-          <div><dt>PLATFORM</dt><dd id="platform">–</dd></div>
-          <div><dt>NODE</dt><dd id="node">–</dd></div>
-          <div><dt>MODEL</dt><dd id="model">–</dd></div>
-          <div><dt>VOICE</dt><dd id="voice">–</dd></div>
-          <div><dt>3D ENGINE</dt><dd id="sculta">–</dd></div>
-        </dl>
+      <section class="view" id="view-settings">
+        <div class="settings">
+          <div class="panel-head"><h3>KONFIGURASI</h3><span class="tag" id="settings-version">—</span></div>
+          <dl class="facts wide">
+            <div><dt>PLATFORM</dt><dd id="set-platform">–</dd></div>
+            <div><dt>NODE</dt><dd id="set-node">–</dd></div>
+            <div><dt>MODEL</dt><dd id="set-model">–</dd></div>
+            <div><dt>VOICE</dt><dd id="set-voice">–</dd></div>
+            <div><dt>3D ENGINE</dt><dd id="set-sculta">–</dd></div>
+          </dl>
+          <div class="panel-head"><h3>PROVIDER API</h3><span class="tag" id="provider-count">—</span></div>
+          <div class="providers" id="providers"></div>
+          <p class="hint">Isi key di <code>.env</code> lalu restart server. Tanpa provider, chat agent menampilkan <code>No provider with API key</code>.</p>
+          <div class="panel-head"><h3>SUARA (TTS)</h3><span class="tag" id="tts-state">EDGE-TTS</span></div>
+          <div class="tts-row">
+            <input id="tts-text" type="text" value="Halo, saya Exelyn." aria-label="TTS text" />
+            <button type="button" id="tts-play" class="btn">TES SUARA</button>
+          </div>
+        </div>
       </section>
+    </main>
 
-      <section class="panel" id="panel-tools" role="tabpanel">
-        <header class="panel-head"><h3>AGENT TOOLS</h3><span class="tag" id="tool-count">–</span></header>
+    <aside class="activity glass" id="activity">
+      <header class="panel-head"><h3>AKTIVITAS</h3><span class="tag" id="step-count">0</span></header>
+      <div class="steps" id="steps"></div>
+      <div class="panel-head"><h3>SYSTEM</h3><span class="tag" id="sculta-state">CHECK</span></div>
+      <div class="meter" data-key="cpu"><span>CPU</span><div class="bar"><i></i></div><b id="cpu-val">–</b></div>
+      <div class="meter" data-key="mem"><span>RAM</span><div class="bar"><i></i></div><b id="mem-val">–</b></div>
+      <div class="meter" data-key="disk"><span>DISK</span><div class="bar"><i></i></div><b id="disk-val">–</b></div>
+      <div class="meter" data-key="battery"><span>BAT</span><div class="bar"><i></i></div><b id="battery-val">–</b></div>
+      <dl class="facts">
+        <div><dt>UPTIME</dt><dd id="uptime">–</dd></div>
+        <div><dt>TOOLS</dt><dd id="tool-total">–</dd></div>
+      </dl>
+      <details class="tools-box">
+        <summary>AGENT TOOLS</summary>
         <input id="tool-search" class="tool-search" type="search" placeholder="cari tool…" aria-label="Search tools" />
         <div class="tool-list" id="tool-list"></div>
-      </section>
+      </details>
     </aside>
+  </div>
+
+  <footer class="statusbar">
+    <span id="status-conn">● offline</span>
+    <span id="status-session">sesi: —</span>
+    <span id="status-model">model: —</span>
+    <span id="status-provider">provider: 0</span>
+    <span id="status-version">v—</span>
+    <span id="status-clock">--:--</span>
+  </footer>
+
+  <div class="modal hidden" id="token-modal">
+    <div class="modal-card glass">
+      <h3>TOKEN DIPERLUKAN</h3>
+      <p>Aksi tulis butuh token. Ambil dari <code>web/.token</code> di server, atau log startup server.</p>
+      <input id="token-modal-input" type="password" placeholder="token…" autocomplete="off" />
+      <div class="modal-actions">
+        <button type="button" id="token-modal-cancel" class="chip">BATAL</button>
+        <button type="button" id="token-modal-save" class="btn primary">SIMPAN</button>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast" role="status"></div>
