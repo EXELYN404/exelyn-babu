@@ -62,6 +62,8 @@ const ICONS = {
     + rect(6, 4, 1, 8) + rect(3, 6, 2, 1) + rect(3, 8, 2, 1),
   panelRight: rect(2, 3, 12, 1) + rect(2, 12, 12, 1) + rect(2, 4, 1, 8) + rect(13, 4, 1, 8)
     + rect(9, 4, 1, 8) + rect(11, 6, 2, 1) + rect(11, 8, 2, 1),
+  panelRightClose: rect(2, 3, 12, 1) + rect(2, 12, 12, 1) + rect(2, 4, 1, 8) + rect(13, 4, 1, 8)
+    + rect(9, 4, 1, 8) + rect(4, 6, 1, 1) + rect(5, 7, 1, 1) + rect(6, 8, 1, 1) + rect(5, 9, 1, 1) + rect(4, 10, 1, 1),
   split: rect(2, 3, 12, 1) + rect(2, 12, 12, 1) + rect(2, 4, 1, 8) + rect(13, 4, 1, 8)
     + rect(7, 4, 1, 8) + rect(8, 5, 3, 1) + rect(8, 7, 3, 1) + rect(8, 9, 2, 1),
   dot: rect(6, 6, 4, 4),
