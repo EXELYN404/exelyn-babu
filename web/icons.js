@@ -60,6 +60,10 @@ const ICONS = {
   code: line(6, 4, 2, 8) + line(2, 8, 6, 12) + line(10, 4, 14, 8) + line(14, 8, 10, 12),
   panelLeft: rect(2, 3, 12, 1) + rect(2, 12, 12, 1) + rect(2, 4, 1, 8) + rect(13, 4, 1, 8)
     + rect(6, 4, 1, 8) + rect(3, 6, 2, 1) + rect(3, 8, 2, 1),
+  panelLeftClose: rect(2, 3, 12, 1) + rect(2, 12, 12, 1) + rect(2, 4, 1, 8) + rect(13, 4, 1, 8)
+    + rect(6, 4, 1, 8) + rect(9, 6, 1, 1) + rect(8, 7, 1, 1) + rect(7, 8, 1, 1) + rect(8, 9, 1, 1) + rect(9, 10, 1, 1),
+  panelLeftOpen: rect(2, 3, 12, 1) + rect(2, 12, 12, 1) + rect(2, 4, 1, 8) + rect(13, 4, 1, 8)
+    + rect(6, 4, 1, 8) + rect(7, 6, 1, 1) + rect(8, 7, 1, 1) + rect(9, 8, 1, 1) + rect(8, 9, 1, 1) + rect(7, 10, 1, 1),
   panelRight: rect(2, 3, 12, 1) + rect(2, 12, 12, 1) + rect(2, 4, 1, 8) + rect(13, 4, 1, 8)
     + rect(9, 4, 1, 8) + rect(11, 6, 2, 1) + rect(11, 8, 2, 1),
   panelRightClose: rect(2, 3, 12, 1) + rect(2, 12, 12, 1) + rect(2, 4, 1, 8) + rect(13, 4, 1, 8)
