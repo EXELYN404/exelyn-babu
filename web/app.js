@@ -715,8 +715,8 @@ function startClock() {
 function startSprites() {
   drawLogo($('logo'));
   const loop = (t) => {
-    drawAxo($('avatar'));
-    drawAxo($('mascot'));
+    drawAxo($('avatar'), state.agent, t);
+    drawAxo($('mascot'), state.agent, t);
     drawCubeSprite($('empty-sprite'), t);
     requestAnimationFrame(loop);
   };

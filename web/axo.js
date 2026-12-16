@@ -67,43 +67,158 @@ export const AXO_ROWS = [
   '................................................................',
 ];
 
-const COLS = AXO_ROWS[0].length;
-let sprite = null;
 
-function renderSprite() {
-  if (sprite) return sprite;
-  const off = document.createElement('canvas');
-  off.width = COLS;
-  off.height = AXO_ROWS.length;
-  const ctx = off.getContext('2d');
+const SIZE = 64;
+const CHARS = '0123456789abcdefghij';
+const BODY = [59, 67, 78];
+const GILL_TINT = [56, 189, 248];
+
+let base = null;
+let off = null;
+let offCtx = null;
+let imgData = null;
+let dest = null;
+
+function hexToRgb(hex) {
+  const value = parseInt(hex.slice(1), 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+function init() {
+  base = new Uint8ClampedArray(SIZE * SIZE * 4);
   for (let y = 0; y < AXO_ROWS.length; y += 1) {
     const row = AXO_ROWS[y];
     for (let x = 0; x < row.length; x += 1) {
-      const ch = row[x];
-      if (ch === '.') continue;
-      const color = AXO_PALETTE['0123456789abcdefghij'.indexOf(ch)];
-      if (!color) continue;
-      ctx.fillStyle = color;
-      ctx.fillRect(x, y, 1, 1);
+      const index = CHARS.indexOf(row[x]);
+      if (index < 0) continue;
+      const [r, g, b] = hexToRgb(AXO_PALETTE[index]);
+      const offset = (y * SIZE + x) * 4;
+      base[offset] = r;
+      base[offset + 1] = g;
+      base[offset + 2] = b;
+      base[offset + 3] = 255;
     }
   }
-  sprite = off;
-  return off;
+  off = document.createElement('canvas');
+  off.width = SIZE;
+  off.height = SIZE;
+  offCtx = off.getContext('2d');
+  imgData = offCtx.createImageData(SIZE, SIZE);
+  dest = imgData.data;
 }
 
-export function drawAxo(canvas) {
-  const ctx = canvas.getContext('2d');
+const inBox = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+
+function isGill(x, y) {
+  return y >= 10 && y <= 31 && (x <= 18 || x >= 47);
+}
+
+function isHead(x, y) {
+  return y >= 9 && y <= 32 && x >= 19 && x <= 46;
+}
+
+function isTail(x, y) {
+  return y >= 38 && x >= 44;
+}
+
+function isEye(x, y) {
+  return inBox(x, y, 25, 17, 31, 23) || inBox(x, y, 33, 17, 39, 23);
+}
+
+function isBadge(x, y) {
+  return inBox(x, y, 40, 30, 53, 39);
+}
+
+function paint(x, y, r, g, b) {
+  if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return;
+  const offset = (y * SIZE + x) * 4;
+  dest[offset] = r;
+  dest[offset + 1] = g;
+  dest[offset + 2] = b;
+  dest[offset + 3] = 255;
+}
+
+function blit(target) {
+  offCtx.putImageData(imgData, 0, 0);
+  const ctx = target.getContext('2d');
   ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  const off = renderSprite();
-  const scale = Math.floor(canvas.width / COLS);
+  ctx.clearRect(0, 0, target.width, target.height);
+  const scale = Math.floor(target.width / SIZE);
   if (scale >= 1) {
-    const w = COLS * scale;
-    const h = AXO_ROWS.length * scale;
-    ctx.drawImage(off, Math.floor((canvas.width - w) / 2), Math.floor((canvas.height - h) / 2), w, h);
+    const size = SIZE * scale;
+    ctx.drawImage(off, Math.floor((target.width - size) / 2), Math.floor((target.height - size) / 2), size, size);
   } else {
-    const ratio = canvas.width / COLS;
-    const h = Math.round(AXO_ROWS.length * ratio);
-    ctx.drawImage(off, 0, Math.floor((canvas.height - h) / 2), canvas.width, h);
+    const ratio = target.width / SIZE;
+    const size = Math.round(SIZE * ratio);
+    ctx.drawImage(off, 0, Math.floor((target.height - size) / 2), size, size);
   }
+}
+
+export function drawAxo(canvas, state = 'idle', time = 0) {
+  if (!base) init();
+  const t = time / 1000;
+  const busy = state === 'thinking' || state === 'working';
+  const bob = Math.round(Math.sin(t * (busy ? 3.4 : 1.9)) * (busy ? 1.6 : 1.2));
+  const blinkCycle = t % 3.8;
+  const blinking = blinkCycle > 3.5 && blinkCycle < 3.68;
+  const look = Math.round(Math.sin(t * 0.9) * 1.2);
+  const headSway = Math.round(Math.sin(t * 0.7) * 1.1);
+
+  dest.fill(0);
+  for (let y = 0; y < SIZE; y += 1) {
+    let wave = 0;
+    if (isGill(0, y)) wave = Math.round(Math.sin(t * (busy ? 5.2 : 3.1) + y * 0.55) * 1.4);
+    let tailWave = 0;
+    if (y >= 38) tailWave = Math.round(Math.sin(t * 2.2 + (62 - y) * 0.22) * 2.2);
+    for (let x = 0; x < SIZE; x += 1) {
+      const sourceY = y - bob;
+      if (sourceY < 0 || sourceY >= SIZE) continue;
+      let sourceX = x;
+      if (isGill(x, y)) sourceX = x - wave;
+      else if (isTail(x, y)) sourceX = x - tailWave;
+      else if (isEye(x, y)) sourceX = x - headSway - look;
+      else if (isHead(x, y)) sourceX = x - headSway;
+      if (sourceX < 0 || sourceX >= SIZE) continue;
+      const offset = (sourceY * SIZE + sourceX) * 4;
+      if (base[offset + 3] === 0) continue;
+      let r = base[offset];
+      let g = base[offset + 1];
+      let b = base[offset + 2];
+
+      if (blinking && isEye(x, y)) { [r, g, b] = BODY; }
+      if (state === 'working' && isGill(x, y)) {
+        const mix = 0.22 + 0.18 * Math.sin(t * 4);
+        r = Math.round(r + (GILL_TINT[0] - r) * mix);
+        g = Math.round(g + (GILL_TINT[1] - g) * mix);
+        b = Math.round(b + (GILL_TINT[2] - b) * mix);
+      }
+      if (state === 'done' && isBadge(x, y) && Math.sin(t * 5) > 0.2) {
+        r = 52; g = 211; b = 153;
+      }
+      paint(x, y, r, g, b);
+    }
+  }
+
+  if (canvas.width >= 64) {
+    if (state === 'thinking') {
+      const step = Math.floor(t * 2.5) % 4;
+      for (let i = 0; i < 3; i += 1) {
+        const on = i < step;
+        paint(27 + i * 4, 6 + bob, on ? 56 : 32, on ? 189 : 90, on ? 248 : 130);
+      }
+    }
+    const bubbleCount = busy ? 3 : 1;
+    const bubbleSpeed = busy ? 0.28 : 0.12;
+    for (let i = 0; i < bubbleCount; i += 1) {
+      const phase = (t * bubbleSpeed + i * 0.37) % 1;
+      const bx = 12 + i * 18 + Math.round(Math.sin(t * 1.6 + i) * 2);
+      const by = 60 - Math.round(phase * 46);
+      const fade = 1 - phase;
+      paint(bx, by, Math.round(60 + 60 * fade), Math.round(150 + 60 * fade), Math.round(200 + 40 * fade));
+    }
+    if (state === 'idle' && Math.sin(t * 1.1) > 0.85) {
+      paint(52, 12 + bob, 112, 203, 177);
+    }
+  }
+  blit(canvas);
 }
