@@ -32,6 +32,7 @@
         <button type="button" data-drawer="terminal"><span class="ico" data-icon="terminal"></span><span>Terminal</span></button>
         <button type="button" data-drawer="model"><span class="ico" data-icon="cube"></span><span>3D Studio</span></button>
         <button type="button" data-drawer="settings"><span class="ico" data-icon="gear"></span><span>Settings</span></button>
+        <button type="button" id="side-workspace"><span class="ico" data-icon="split"></span><span>Workspace</span></button>
       </nav>
 
       <div class="side-foot" id="side-foot">
@@ -48,6 +49,9 @@
           <span id="chat-sub">EXELYN · local workspace</span>
         </div>
         <div class="chat-actions">
+          <button type="button" class="chip split-toggle" id="split-toggle" aria-pressed="false" title="Buka/tutup split canvas">
+            <span class="ico" data-icon="split"></span>Split Canvas
+          </button>
           <span class="pill" id="state-pill" data-state="idle">IDLE</span>
           <canvas id="avatar" width="32" height="32" aria-hidden="true"></canvas>
         </div>

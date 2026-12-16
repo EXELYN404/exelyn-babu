@@ -58,6 +58,8 @@ const ICONS = {
   chevronLeft: line(10, 4, 6, 8) + line(6, 8, 10, 12),
   chevronRight: line(6, 4, 10, 8) + line(10, 8, 6, 12),
   code: line(6, 4, 2, 8) + line(2, 8, 6, 12) + line(10, 4, 14, 8) + line(14, 8, 10, 12),
+  split: rect(2, 3, 12, 1) + rect(2, 12, 12, 1) + rect(2, 4, 1, 8) + rect(13, 4, 1, 8)
+    + rect(7, 4, 1, 8) + rect(8, 5, 3, 1) + rect(8, 7, 3, 1) + rect(8, 9, 2, 1),
   dot: rect(6, 6, 4, 4),
 };
 
