@@ -101,7 +101,13 @@ body {
 }
 .brand span { font-family: var(--mono); font-size: 8px; letter-spacing: 0.24em; color: var(--faint); }
 
+.ico { display: inline-flex; width: 16px; height: 16px; flex: 0 0 auto; align-items: center; justify-content: center; }
+.ico svg { width: 100%; height: 100%; display: block; }
+
 .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   margin-left: auto;
   width: 26px;
   height: 26px;
@@ -180,7 +186,8 @@ body {
   cursor: pointer;
 }
 .drawers button:hover { background: rgba(255, 255, 255, 0.04); color: var(--text); }
-.drawers i { font-style: normal; font-size: 13px; width: 16px; text-align: center; }
+.drawers .ico { width: 16px; height: 16px; color: var(--cyan); opacity: 0.75; }
+.drawers button:hover .ico { opacity: 1; }
 
 .side-foot {
   display: flex;
@@ -299,7 +306,8 @@ body {
   transition: border-color 0.2s, transform 0.15s, box-shadow 0.2s;
 }
 .starter:hover { border-color: rgba(56, 189, 248, 0.45); transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 30px rgba(56, 189, 248, 0.12); }
-.starter i { font-style: normal; font-size: 15px; color: var(--cyan); }
+.starter .ico { width: 18px; height: 18px; color: var(--cyan); }
+.starter .ico svg { width: 18px; height: 18px; }
 .starter em { font-style: normal; display: block; font-family: var(--mono); font-size: 9px; color: var(--faint); }
 
 /* messages */
@@ -410,6 +418,9 @@ body {
 .composer-bar { display: flex; align-items: center; gap: 6px; }
 .chips { display: flex; gap: 5px; flex-wrap: wrap; min-width: 0; }
 .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-family: var(--sans);
   font-size: 11px;
   padding: 5px 9px;
@@ -427,6 +438,7 @@ body {
 .model-tag { margin-left: auto; font-family: var(--mono); font-size: 9px; color: var(--faint); }
 .send {
   width: 34px;
+  color: #04121a;
   height: 34px;
   border-radius: 12px;
   border: 1px solid rgba(56, 189, 248, 0.5);

@@ -1,5 +1,6 @@
 import { drawLogo, drawCubeSprite } from '/pixel.js';
 import { drawAxo } from '/axo.js';
+import { iconSvg, paintIcons } from '/icons.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -198,7 +199,7 @@ function addMessage(role, text, ts, typing = false) {
     speak.type = 'button';
     speak.className = 'chip';
     speak.style.padding = '1px 6px';
-    speak.textContent = '♪';
+    speak.innerHTML = iconSvg('sound');
     speak.title = 'Bacakan (TTS)';
     speak.addEventListener('click', () => speakText(node.querySelector('.body').textContent));
     who.append(speak);
@@ -673,10 +674,10 @@ async function loadConfig() {
 
 /* ---------- hero starters ---------- */
 const STARTERS = [
-  { icon: '◈', title: 'Gear Mekanik 16T', sub: '3D · mesh pipe', script: 'g = gear(16, m=0.3, h=0.6, bore=0.25)\nb = cyl(0.2, 1.0)\n' },
-  { icon: '▣', title: 'Casing ESP32', sub: '3D · enclosure', script: 'a = box(2.4,1.6,0.8)\nb = box(2.1,1.3,0.7, at=(0,0,0.08))\nc = cut(a,b)\nd = cyl(0.25,0.9, at=(0.8,0.4,0))\ne = cut(c,d)\n' },
-  { icon: '⌕', title: 'Audit Repo', sub: 'chat · analysis', prompt: 'Audit struktur repo ini: ringkas arsitektur, risiko utama, dan 3 perbaikan prioritas.' },
-  { icon: '❯', title: 'Jalankan Test', sub: 'chat · verify', prompt: 'Jalankan npm test, lalu ringkas hasil dan kegagalan yang ada.' },
+  { icon: 'gear', title: 'Gear Mekanik 16T', sub: '3D · mesh pipe', script: 'g = gear(16, m=0.3, h=0.6, bore=0.25)\nb = cyl(0.2, 1.0)\n' },
+  { icon: 'cube', title: 'Casing ESP32', sub: '3D · enclosure', script: 'a = box(2.4,1.6,0.8)\nb = box(2.1,1.3,0.7, at=(0,0,0.08))\nc = cut(a,b)\nd = cyl(0.25,0.9, at=(0.8,0.4,0))\ne = cut(c,d)\n' },
+  { icon: 'search', title: 'Audit Repo', sub: 'chat · analysis', prompt: 'Audit struktur repo ini: ringkas arsitektur, risiko utama, dan 3 perbaikan prioritas.' },
+  { icon: 'terminal', title: 'Jalankan Test', sub: 'chat · verify', prompt: 'Jalankan npm test, lalu ringkas hasil dan kegagalan yang ada.' },
 ];
 
 function renderStarters() {
@@ -686,7 +687,7 @@ function renderStarters() {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'starter';
-    button.innerHTML = `<i>${item.icon}</i><div><span>${escapeHtml(item.title)}</span><em>${escapeHtml(item.sub)}</em></div>`;
+    button.innerHTML = `<span class="ico">${iconSvg(item.icon)}</span><div><span>${escapeHtml(item.title)}</span><em>${escapeHtml(item.sub)}</em></div>`;
     button.addEventListener('click', () => {
       if (item.script) {
         $('model-script').value = item.script;
@@ -786,6 +787,7 @@ for (const [label, command] of QUICK) {
   $('quick').append(chip);
 }
 
+paintIcons();
 $('token-input').value = token();
 $('download').setAttribute('aria-disabled', 'true');
 startClock();

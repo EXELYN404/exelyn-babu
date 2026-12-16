@@ -26,6 +26,7 @@ const MAX_FILE = 512 * 1024;
 fs.mkdirSync(TTS_DIR, { recursive: true });
 fs.mkdirSync(MODELS, { recursive: true });
 
+const AUTH_OFF = process.env.EXELYN_WEB_AUTH === 'off';
 const TOKEN = process.env.EXELYN_WEB_TOKEN || (fs.existsSync(TOKEN_FILE) ? fs.readFileSync(TOKEN_FILE, 'utf8').trim() : crypto.randomBytes(12).toString('hex'));
 fs.writeFileSync(TOKEN_FILE, `${TOKEN}\n`, { mode: 0o600 });
 
@@ -65,7 +66,11 @@ function readBody(req, limit = 2 * 1024 * 1024) {
 }
 
 function authorized(req, url) {
-  return req.headers['x-web-token'] === TOKEN || url.searchParams.get('token') === TOKEN;
+  if (AUTH_OFF) return true;
+  if (req.headers['x-web-token'] === TOKEN || url.searchParams.get('token') === TOKEN) return true;
+  const cookie = req.headers.cookie || '';
+  const match = cookie.match(/(?:^|;\s*)exelyn_web=([^;]+)/);
+  return Boolean(match && match[1] === TOKEN);
 }
 
 function safeJoin(base, name) {
@@ -504,6 +509,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === '/api/tts' && method === 'POST') { tts(req, res); return; }
 
+    if (route === '/' || route === '/index.html') {
+      res.setHeader('Set-Cookie', `exelyn_web=${TOKEN}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800`);
+      serveFile(res, path.join(__dirname, 'index.html'), 'text/html; charset=utf-8');
+      return;
+    }
     if (route.startsWith('/models/')) { serveFile(res, safeJoin(MODELS, route.slice(8))); return; }
     if (route.startsWith('/tts/')) { serveFile(res, safeJoin(TTS_DIR, route.slice(5)), 'audio/mpeg'); return; }
 
@@ -514,6 +524,7 @@ const server = http.createServer(async (req, res) => {
       '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
       '/pixel.js': ['pixel.js', 'text/javascript; charset=utf-8'],
       '/axo.js': ['axo.js', 'text/javascript; charset=utf-8'],
+      '/icons.js': ['icons.js', 'text/javascript; charset=utf-8'],
       '/vendor/model-viewer.min.js': ['vendor/model-viewer.min.js', 'text/javascript; charset=utf-8'],
     };
     if (statics[route]) { serveFile(res, path.join(__dirname, statics[route][0]), statics[route][1]); return; }
