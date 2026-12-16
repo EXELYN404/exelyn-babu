@@ -1,24 +1,21 @@
-// EXELYN mascot "Axo" — 2.5D vector rig, redrawn to match the reference artwork:
-// big round head, six feathery cyan gills, glossy teal eyes, standing body with
-// empty hands, thick finned tail. Continuous spring + sine motion, no frame swaps.
+// EXELYN mascot "Axo" — vector rig built to the reference blueprint (220x220 viewBox).
+// Smooth cubic beziers, sample-matched palette, continuous spring + sine motion.
 
-const W = 200;
-const H = 200;
+const VB = 220;
 
 const C = {
-  skin: '#2B303B',
-  skinMid: '#252A34',
-  skinDark: '#1B1F27',
-  skinLight: '#39404E',
-  belly: '#343B47',
-  outline: '#14171D',
-  gill: '#5FE3D8',
-  gillDeep: '#2DD4BF',
-  gillEdge: '#1F7F7A',
-  eyeSocket: '#0E1418',
-  iris: '#2DD4BF',
-  irisDeep: '#0F5E5B',
-  white: '#F5FFFD',
+  outline: '#11151C',
+  skin: '#2B303A',
+  skinLight: '#39404D',
+  skinDark: '#1E222A',
+  belly: '#363C48',
+  gillStalk: '#181D26',
+  gillTip: '#38E8E1',
+  gillBase: '#14B8A6',
+  irisRing: '#38BDF8',
+  irisRing2: '#22D3EE',
+  pupil: '#0B0E14',
+  white: '#FFFFFF',
 };
 
 const S = {
@@ -29,11 +26,11 @@ const S = {
   tilt: { x: 0, vx: 0 },
   hop: { x: 0, vx: 0 },
   blinkStart: -1,
-  nextBlink: 2200,
+  nextBlink: 2300,
   doubleBlink: false,
-  nextGlance: 2800,
+  nextGlance: 2600,
   glanceUntil: 0,
-  nextMicro: 5200,
+  nextMicro: 6200,
   microUntil: 0,
   microKind: '',
   typing: false,
@@ -51,7 +48,7 @@ export function setAxoGaze(x, y) {
 
 export function setAxoTyping(value) { S.typing = Boolean(value); }
 export function setAxoHover(value) { S.hovering = Boolean(value); }
-export function pulseAxo() { S.hop.vx = 26; S.tilt.vx += 2; }
+export function pulseAxo() { S.hop.vx = 26; S.tilt.vx += 1.8; }
 
 function spring(part, target, stiffness, damping, dt) {
   part.vx += ((target - part.x) * stiffness - part.vx * damping) * dt;
@@ -59,282 +56,312 @@ function spring(part, target, stiffness, damping, dt) {
   return part.x;
 }
 
-function skinGradient(ctx, x0, y0, x1, y1) {
+function skinFill(ctx, x0, y0, x1, y1) {
   const g = ctx.createLinearGradient(x0, y0, x1, y1);
   g.addColorStop(0, C.skinLight);
-  g.addColorStop(0.45, C.skin);
+  g.addColorStop(0.4, C.skin);
   g.addColorStop(1, C.skinDark);
   return g;
 }
 
-function fillStroke(ctx, fill, stroke = C.outline, width = 2.4) {
+function paint(ctx, fill, lineWidth = 3) {
   ctx.fillStyle = fill;
   ctx.fill();
-  if (stroke) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = width;
-    ctx.stroke();
-  }
-}
-
-function leaf(ctx, bx, by, a, len, width, fill, stroke, strokeWidth) {
-  const cos = Math.cos(a);
-  const sin = Math.sin(a);
-  const nx = -sin;
-  const ny = cos;
-  const tipX = bx + cos * len;
-  const tipY = by + sin * len;
-  ctx.beginPath();
-  ctx.moveTo(bx, by);
-  ctx.quadraticCurveTo(bx + cos * len * 0.45 + nx * width, by + sin * len * 0.45 + ny * width, tipX, tipY);
-  ctx.quadraticCurveTo(bx + cos * len * 0.5 - nx * width * 0.85, by + sin * len * 0.5 - ny * width * 0.85, bx, by);
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = strokeWidth;
+  ctx.strokeStyle = C.outline;
+  ctx.lineWidth = lineWidth;
   ctx.stroke();
 }
 
-function drawGill(ctx, bx, by, angle, length, width, phase, mirror) {
-  const sway = Math.sin(phase) * 0.16 + Math.sin(phase * 0.7) * 0.06;
-  const a = angle + sway * mirror;
-  const cos = Math.cos(a);
-  const sin = Math.sin(a);
-  const tipX = bx + cos * length;
-  const tipY = by + sin * length;
-  const g = ctx.createLinearGradient(bx, by, tipX, tipY);
-  g.addColorStop(0, C.gillDeep);
-  g.addColorStop(1, C.gill);
-
-  leaf(ctx, bx, by, a, length, width * 1.25, g, C.gillEdge, 2.2);
-
-  const lobes = [
-    { at: 0.4, spread: 0.82, len: 0.44, w: 0.8 },
-    { at: 0.62, spread: 0.9, len: 0.33, w: 0.68 },
-  ];
-  for (const lobe of lobes) {
-    const px = bx + cos * length * lobe.at;
-    const py = by + sin * length * lobe.at;
-    const wobble = Math.sin(phase + lobe.at * 3) * 0.1;
-    for (const side of [-1, 1]) {
-      const la = a + side * (lobe.spread + wobble);
-      leaf(ctx, px, py, la, length * lobe.len, width * lobe.w, g, C.gillEdge, 1.8);
-    }
-  }
+function drawShadow(ctx) {
+  ctx.beginPath();
+  ctx.ellipse(110, 205, 48, 7, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.fill();
 }
 
-function drawTail(ctx, t, hop) {
-  const sway = Math.sin(t * 1.9) * 4;
-  const sway2 = Math.sin(t * 1.9 + 0.8) * 6;
+function drawTail(ctx, t) {
+  const sway = Math.sin(t * 1.7) * 0.05;
   ctx.save();
-  ctx.translate(0, hop);
-  ctx.beginPath();
-  ctx.moveTo(122, 136);
-  ctx.bezierCurveTo(162, 152 + sway, 186, 132 + sway2, 193, 98 + sway2);
-  ctx.bezierCurveTo(178, 136 + sway2, 152, 158 + sway, 120, 176);
-  ctx.closePath();
-  fillStroke(ctx, skinGradient(ctx, 126, 142, 192, 110), C.outline, 2.6);
+  ctx.translate(136, 176);
+  ctx.rotate(sway);
+  ctx.translate(-136, -176);
 
   ctx.beginPath();
-  ctx.moveTo(176, 112 + sway2);
-  ctx.quadraticCurveTo(190, 104 + sway2, 192, 98 + sway2);
-  ctx.strokeStyle = 'rgba(95, 227, 216, 0.6)';
-  ctx.lineWidth = 3;
-  ctx.lineCap = 'round';
-  ctx.stroke();
+  ctx.moveTo(128, 158);
+  ctx.bezierCurveTo(158, 186, 196, 176, 200, 138);
+  ctx.bezierCurveTo(204, 162, 178, 196, 134, 186);
+  ctx.closePath();
+  paint(ctx, '#3C434F', 3);
+
+  ctx.beginPath();
+  ctx.moveTo(132, 162);
+  ctx.bezierCurveTo(158, 180, 186, 166, 194, 140);
+  ctx.bezierCurveTo(190, 162, 168, 186, 138, 180);
+  ctx.closePath();
+  paint(ctx, skinFill(ctx, 136, 174, 188, 150), 2.6);
 
   for (let i = 0; i < 3; i += 1) {
     ctx.beginPath();
-    ctx.moveTo(134 + i * 13, 152 + i * 2 + sway * 0.4);
-    ctx.quadraticCurveTo(146 + i * 13, 144 + i * 2 + sway * 0.4, 154 + i * 13, 132 + i * 2 + sway2 * 0.3);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-    ctx.lineWidth = 4;
+    ctx.moveTo(150 + i * 12, 186 - i * 4);
+    ctx.quadraticCurveTo(166 + i * 8, 172 - i * 6, 172 + i * 6, 158 - i * 8);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+    ctx.lineWidth = 2.4;
     ctx.stroke();
   }
   ctx.restore();
 }
 
-function drawLegs(ctx, t, hop) {
-  const shift = Math.sin(t * 2.4 + 1.2) * 0.8;
+function drawLegs(ctx, t) {
+  const sway = Math.sin(t * 2.4 + 1.4) * 0.6;
   for (const side of [-1, 1]) {
-    const x = 100 + side * 22;
+    const x = 110 + side * 19;
     ctx.beginPath();
-    ctx.moveTo(x - 12, 152);
-    ctx.quadraticCurveTo(x - 14 + shift * side, 176, x - 10, 190);
-    ctx.quadraticCurveTo(x, 196, x + 10, 190);
-    ctx.quadraticCurveTo(x + 14 + shift * side, 176, x + 12, 152);
+    ctx.moveTo(x - 9, 176);
+    ctx.bezierCurveTo(x - 11 + sway * side, 190, x - 10, 198, x - 8, 200);
+    ctx.quadraticCurveTo(x, 204, x + 8, 200);
+    ctx.bezierCurveTo(x + 10, 198, x + 11 + sway * side, 190, x + 9, 176);
     ctx.closePath();
-    fillStroke(ctx, skinGradient(ctx, x - 12, 152, x + 12, 192), C.outline, 2.4);
+    paint(ctx, skinFill(ctx, x - 10, 176, x + 10, 202), 2.8);
+
+    ctx.beginPath();
+    ctx.ellipse(x, 199, 11, 5.4, 0, 0, Math.PI * 2);
+    paint(ctx, C.skin, 2.6);
     for (let i = -1; i <= 1; i += 1) {
       ctx.beginPath();
-      ctx.moveTo(x + i * 6, 188);
-      ctx.lineTo(x + i * 7, 195);
+      ctx.moveTo(x + i * 5.4, 201);
+      ctx.lineTo(x + i * 6.4, 206);
       ctx.strokeStyle = C.outline;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.lineCap = 'round';
       ctx.stroke();
     }
   }
-  void hop;
 }
 
-function drawBody(ctx, t, breath, hop) {
-  ctx.save();
-  ctx.translate(100, 150 + hop);
-  ctx.scale(1 - breath * 0.35, 1 + breath);
-  ctx.translate(-100, -150);
-
-  const armSway = Math.sin(t * 2.4 + 0.4) * 2.2;
+function drawArms(ctx, t, hop) {
+  const sway = Math.sin(t * 2.4 + 0.4) * 1.8;
   for (const side of [-1, 1]) {
+    const shoulderX = 110 + side * 32;
+    const handX = 110 + side * 42;
+    const handY = 160 + sway;
     ctx.beginPath();
-    ctx.moveTo(100 + side * 34, 112);
-    ctx.quadraticCurveTo(100 + side * 44, 132 + armSway * 0.3, 100 + side * 40, 152 + armSway);
-    ctx.strokeStyle = skinGradient(ctx, 100, 112, 100 + side * 44, 152);
+    ctx.moveTo(shoulderX, 136 + hop);
+    ctx.bezierCurveTo(shoulderX + side * 10, 144 + hop, handX + side * 2, 150 + sway, handX, handY);
+    ctx.strokeStyle = skinFill(ctx, shoulderX, 136, handX, 160);
     ctx.lineWidth = 13;
     ctx.lineCap = 'round';
     ctx.stroke();
     ctx.beginPath();
-    ctx.ellipse(100 + side * 40, 156 + armSway, 8, 7, 0, 0, Math.PI * 2);
-    fillStroke(ctx, C.skinMid, C.outline, 2.2);
-    for (let i = -1; i <= 1; i += 1) {
+    ctx.moveTo(shoulderX, 136 + hop);
+    ctx.bezierCurveTo(shoulderX + side * 10, 144 + hop, handX + side * 2, 150 + sway, handX, handY);
+    ctx.strokeStyle = C.outline;
+    ctx.lineWidth = 16.5;
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.stroke();
+    ctx.globalCompositeOperation = 'source-over';
+
+    ctx.beginPath();
+    ctx.ellipse(handX, handY + 3, 6.4, 6, 0, 0, Math.PI * 2);
+    paint(ctx, C.skin, 2.4);
+    for (let i = 0; i < 4; i += 1) {
+      const fx = handX - 4.2 + i * 2.8;
       ctx.beginPath();
-      ctx.moveTo(100 + side * 40 + i * 3.4, 160 + armSway);
-      ctx.lineTo(100 + side * 40 + i * 4.2, 165 + armSway);
+      ctx.moveTo(fx, handY + 7);
+      ctx.lineTo(fx + (i - 1.5) * 0.8, handY + 11);
       ctx.strokeStyle = C.outline;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
       ctx.stroke();
     }
   }
+}
+
+function drawBody(ctx, t, breath, hop) {
+  ctx.save();
+  ctx.translate(110, 168 + hop);
+  ctx.scale(1 - breath * 0.3, 1 + breath);
+  ctx.translate(-110, -168);
 
   ctx.beginPath();
-  ctx.moveTo(100, 100);
-  ctx.bezierCurveTo(138, 100, 148, 132, 142, 158);
-  ctx.bezierCurveTo(136, 182, 64, 182, 58, 158);
-  ctx.bezierCurveTo(52, 132, 62, 100, 100, 100);
+  ctx.moveTo(110, 128);
+  ctx.bezierCurveTo(140, 128, 147, 148, 143, 168);
+  ctx.bezierCurveTo(140, 184, 128, 189, 110, 189);
+  ctx.bezierCurveTo(92, 189, 80, 184, 77, 168);
+  ctx.bezierCurveTo(73, 148, 80, 128, 110, 128);
   ctx.closePath();
-  fillStroke(ctx, skinGradient(ctx, 58, 100, 142, 182), C.outline, 2.6);
+  paint(ctx, skinFill(ctx, 80, 128, 142, 188), 3);
 
   ctx.beginPath();
-  ctx.ellipse(100, 146, 30, 26, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(52, 59, 71, 0.55)';
+  ctx.ellipse(110, 158, 20, 22, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(54, 60, 72, 0.95)';
   ctx.fill();
 
   ctx.beginPath();
-  ctx.ellipse(76, 122, 12, 20, -0.2, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+  ctx.ellipse(110, 134, 26, 9, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(30, 34, 42, 0.55)';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.ellipse(94, 146, 8, 14, -0.15, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
   ctx.fill();
   ctx.restore();
 }
 
-function drawHead(ctx, t, tilt, hop, lookX, lookY, blink, state) {
-  const cx = 100 + tilt * 2.4;
-  const cy = 70 + hop + Math.sin(t * 2.4 + 0.7) * 2;
-  const parallax = tilt * 0.8;
+function drawGill(ctx, bx, by, angle, length, phase, side) {
+  const wave = Math.sin(phase) * 0.1 + Math.sin(phase * 0.55) * 0.04;
+  const a = angle + wave * side;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  const nx = -sin;
+  const ny = cos;
+  const steps = 14;
+  const halfWidth = (tt) => 17.5 * (1 - tt * 0.72) * (1 + 0.2 * Math.sin(tt * Math.PI * 3 + phase * 0.6));
 
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(tilt * 0.035);
-
-  const headGrad = ctx.createRadialGradient(-16, -18, 6, 0, 6, 62);
-  headGrad.addColorStop(0, '#3D4553');
-  headGrad.addColorStop(0.5, C.skin);
-  headGrad.addColorStop(1, C.skinDark);
-
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 54, 44, 0, 0, Math.PI * 2);
-  fillStroke(ctx, headGrad, C.outline, 2.8);
-
-  ctx.beginPath();
-  ctx.ellipse(0, 16, 38, 26, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(52, 59, 71, 0.35)';
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.ellipse(-20, -22, 18, 11, -0.55, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-  ctx.fill();
-
-  const gillSpec = [
-    { y: -16, angle: -1.15, len: 46, w: 13 },
-    { y: 0, angle: -0.55, len: 52, w: 14 },
-    { y: 16, angle: -0.05, len: 44, w: 12 },
-  ];
-  for (let i = 0; i < 3; i += 1) {
-    const phase = t * 1.8 + i * 0.85;
-    const gs = gillSpec[i];
-    drawGill(ctx, -44, gs.y, Math.PI - gs.angle, gs.len, gs.w, phase, 1);
-    drawGill(ctx, 44, gs.y, gs.angle, gs.len, gs.w, phase + 0.7, -1);
+  const outer = [];
+  const inner = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const tt = i / steps;
+    const px = bx + cos * length * tt;
+    const py = by + sin * length * tt;
+    const w = halfWidth(tt);
+    outer.push([px + nx * w, py + ny * w]);
+    inner.push([px - nx * w, py - ny * w]);
   }
 
-  const happy = state === 'done';
+  ctx.beginPath();
+  ctx.moveTo(outer[0][0], outer[0][1]);
+  for (let i = 1; i < outer.length; i += 1) {
+    const [x0, y0] = outer[i - 1];
+    const [x1, y1] = outer[i];
+    ctx.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 - 0.5, x1, y1);
+  }
+  for (let i = inner.length - 1; i >= 0; i -= 1) {
+    const [x1, y1] = inner[i];
+    ctx.lineTo(x1, y1);
+  }
+  ctx.closePath();
+  const g = ctx.createLinearGradient(bx, by, bx + cos * length, by + sin * length);
+  g.addColorStop(0, C.gillBase);
+  g.addColorStop(0.45, C.gillTip);
+  g.addColorStop(1, '#7CF3EC');
+  paint(ctx, g, 2.4);
+
+  ctx.beginPath();
+  ctx.moveTo(bx, by);
+  ctx.quadraticCurveTo(bx + cos * length * 0.5, by + sin * length * 0.5 - 1.2, bx + cos * length * 0.94, by + sin * length * 0.94);
+  ctx.strokeStyle = C.gillStalk;
+  ctx.lineWidth = 3.6;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(bx + cos * length * 0.9, by + sin * length * 0.9, 2.4, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.fill();
+}
+
+function drawEyes(ctx, parallax, lookX, lookY, blink) {
   for (const side of [-1, 1]) {
-    const ex = side * 22 + parallax;
+    const ex = side * 32 + parallax;
     ctx.save();
-    ctx.translate(ex, -2);
+    ctx.translate(ex, 4);
     ctx.scale(1, 1 - blink * 0.94);
-    if (happy) {
-      ctx.strokeStyle = C.gill;
-      ctx.lineWidth = 4.2;
+
+    const iris = ctx.createRadialGradient(lookX * 1.6 - 3, lookY * 1.4 - 3, 2, 0, 0, 11);
+    iris.addColorStop(0, C.irisRing2);
+    iris.addColorStop(0.6, C.irisRing);
+    iris.addColorStop(1, '#0E7C8C');
+    ctx.beginPath();
+    ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
+    ctx.fillStyle = iris;
+    ctx.fill();
+    ctx.strokeStyle = C.outline;
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(lookX * 1.6, lookY * 1.4, 5.2, 0, Math.PI * 2);
+    ctx.fillStyle = C.pupil;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(lookX * 1.6 - 3.4, lookY * 1.4 - 3.6, 2.6, 0, Math.PI * 2);
+    ctx.fillStyle = C.white;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(lookX * 1.6 + 3.6, lookY * 1.4 + 3.8, 1.1, 0, Math.PI * 2);
+    ctx.fillStyle = C.white;
+    ctx.fill();
+
+    if (blink > 0.85) {
+      ctx.beginPath();
+      ctx.moveTo(-9, 0);
+      ctx.quadraticCurveTo(0, 4, 9, 0);
+      ctx.strokeStyle = C.outline;
+      ctx.lineWidth = 2.6;
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-10, 3);
-      ctx.quadraticCurveTo(0, -9, 10, 3);
       ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 15, 16, 0, 0, Math.PI * 2);
-      fillStroke(ctx, C.eyeSocket, C.outline, 2.4);
-      const iris = ctx.createRadialGradient(lookX * 2.6, lookY * 2.2, 2, 0, 0, 15);
-      iris.addColorStop(0, C.iris);
-      iris.addColorStop(0.55, C.irisDeep);
-      iris.addColorStop(1, '#08211F');
-      ctx.beginPath();
-      ctx.ellipse(lookX * 3, lookY * 2.6, 10.5, 11.5, 0, 0, Math.PI * 2);
-      fillStroke(ctx, iris, null);
-      ctx.beginPath();
-      ctx.ellipse(lookX * 3, lookY * 2.6 + 1, 5.4, 6.4, 0, 0, Math.PI * 2);
-      ctx.fillStyle = '#06181A';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(lookX * 3 - 4.2, lookY * 2.6 - 5, 4.4, 4.4, 0, 0, Math.PI * 2);
-      ctx.fillStyle = C.white;
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(lookX * 3 + 4.4, lookY * 2.6 + 5, 1.9, 1.9, 0, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(245, 255, 253, 0.75)';
-      ctx.fill();
     }
     ctx.restore();
   }
+}
+
+function drawHead(ctx, t, tilt, hop, lookX, lookY, blink) {
+  const cx = 110 + tilt * 2;
+  const cy = 92 + hop + Math.sin(t * 2.4 + 0.7) * 1.8;
+  const parallax = tilt * 1.35;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(tilt * 0.028);
+
+  const headGrad = ctx.createRadialGradient(-18, -20, 8, 0, 8, 70);
+  headGrad.addColorStop(0, '#3A414E');
+  headGrad.addColorStop(0.5, C.skin);
+  headGrad.addColorStop(1, '#22262F');
+
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 56, 44, 0, 0, Math.PI * 2);
+  paint(ctx, headGrad, 3);
+
+  ctx.beginPath();
+  ctx.ellipse(0, 12, 48, 30, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(43, 48, 58, 0.9)';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.ellipse(0, 30, 30, 12, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(30, 34, 42, 0.45)';
+  ctx.fill();
+
+  ctx.save();
+  ctx.rotate((-25 * Math.PI) / 180);
+  ctx.beginPath();
+  ctx.ellipse(-24, -24, 20, 11, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.fill();
+  ctx.restore();
+
+  drawEyes(ctx, parallax, lookX, lookY, blink);
 
   for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.ellipse(side * 7, 20, 2.1, 1.5, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(20, 23, 29, 0.75)';
+    ctx.arc(side * 6 + parallax * 0.9, 11, 1.2, 0, Math.PI * 2);
+    ctx.fillStyle = C.outline;
     ctx.fill();
   }
 
+  ctx.save();
+  ctx.translate(parallax, 0);
   ctx.beginPath();
-  ctx.moveTo(-13, 27);
-  ctx.quadraticCurveTo(0, 38, 13, 27);
+  ctx.moveTo(-18, 18);
+  ctx.quadraticCurveTo(-9, 24, 0, 19);
+  ctx.quadraticCurveTo(9, 24, 18, 18);
   ctx.strokeStyle = C.outline;
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 2.4;
   ctx.lineCap = 'round';
   ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(-5, 31.6);
-  ctx.quadraticCurveTo(0, 33.6, 5, 31.6);
-  ctx.strokeStyle = 'rgba(95, 227, 216, 0.35)';
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  for (const side of [-1, 1]) {
-    ctx.beginPath();
-    ctx.ellipse(side * 33, 12, 9, 5.2, side * 0.25, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(95, 227, 216, 0.14)';
-    ctx.fill();
-  }
+  ctx.restore();
 
   ctx.restore();
 }
@@ -348,8 +375,8 @@ export function drawAxo(canvas, state = 'idle', time = 0) {
   if (time > S.nextGlance) {
     const dirs = [{ x: -1, y: 0 }, { x: 1, y: 0 }, { x: 0.2, y: -1 }, { x: 0, y: 1 }, { x: 0, y: 0 }];
     S.autoTarget = dirs[Math.floor(Math.random() * dirs.length)];
-    S.glanceUntil = time + 1000 + Math.random() * 1000;
-    S.nextGlance = time + 2400 + Math.random() * 2200;
+    S.glanceUntil = time + 1000 + Math.random() * 900;
+    S.nextGlance = time + 2500 + Math.random() * 2200;
   }
   if (time > S.glanceUntil) S.autoTarget = { x: 0, y: 0 };
 
@@ -357,9 +384,9 @@ export function drawAxo(canvas, state = 'idle', time = 0) {
     const kinds = ['hop', 'tilt', 'shimmer'];
     S.microKind = kinds[Math.floor(Math.random() * kinds.length)];
     S.microUntil = time + 800 + Math.random() * 500;
-    S.nextMicro = time + 5000 + Math.random() * 5000;
+    S.nextMicro = time + 6000 + Math.random() * 5000;
     if (S.microKind === 'hop') S.hop.vx = 18;
-    if (S.microKind === 'tilt') S.tilt.vx += 1.6;
+    if (S.microKind === 'tilt') S.tilt.vx += 1.5;
   }
   if (time > S.microUntil) S.microKind = '';
 
@@ -370,47 +397,56 @@ export function drawAxo(canvas, state = 'idle', time = 0) {
   }
   let blink = 0;
   const elapsed = time - S.blinkStart;
-  if (S.blinkStart > 0 && elapsed < 150) blink = elapsed < 70 ? 0.5 : 1;
-  else if (S.doubleBlink && elapsed > 200 && elapsed < 340) blink = 0.85;
-  else if (S.doubleBlink && elapsed > 340) S.doubleBlink = false;
+  if (S.blinkStart > 0 && elapsed < 140) blink = elapsed < 65 ? 0.55 : 1;
+  else if (S.doubleBlink && elapsed > 195 && elapsed < 330) blink = 0.9;
+  else if (S.doubleBlink && elapsed > 330) S.doubleBlink = false;
 
   const manual = time < S.manualUntil;
   const aim = S.typing ? { x: 0, y: 1 } : manual ? S.gaze : S.autoTarget;
-  const lookX = clamp(spring(S.look, aim.x * 1.8, 160, 13, dt), -1.8, 1.8);
-  const lookY = clamp(spring(S.look, aim.y * 1.2, 160, 13, dt), -1.2, 1.2);
-  const tilt = spring(S.tilt, aim.x * 1.1 + (S.hovering ? 1 : 0) + (S.microKind === 'tilt' ? 1.3 : 0), 110, 9, dt);
-  const hop = spring(S.hop, 0, 140, 8.5, dt) * -0.2;
-  const breath = Math.sin(t * 2.4) * (busy ? 0.03 : 0.022);
-  const sway = Math.sin(t * 1.1) * 1.2;
+  const lookX = clamp(spring(S.look, aim.x * 1.8, 150, 13, dt), -1.8, 1.8);
+  const lookY = clamp(spring(S.look, aim.y * 1.2, 150, 13, dt), -1.2, 1.2);
+  const tilt = spring(S.tilt, aim.x * 1.1 + (S.hovering ? 1 : 0) + (S.microKind === 'tilt' ? 1.3 : 0), 105, 9, dt);
+  const hop = spring(S.hop, 0, 140, 8.5, dt) * -0.18;
+  const breath = Math.sin(t * 2.4) * (busy ? 0.02 : 0.014);
 
   const size = canvas.width;
   const ctx = canvas.getContext('2d');
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, size, size);
-  const scale = size / W;
+  const scale = size / VB;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
 
-  const bodyY = Math.sin(t * 2.4) * 2;
+  drawShadow(ctx);
+  drawTail(ctx, t);
+  drawLegs(ctx, t);
   ctx.save();
-  ctx.translate(100, 100);
-  ctx.rotate((sway * Math.PI) / 180);
-  ctx.translate(-100, -100);
-
-  drawTail(ctx, t, hop + bodyY * 0.3);
-  drawLegs(ctx, t, hop);
-  drawBody(ctx, t, breath, hop + bodyY * 0.5);
-  drawHead(ctx, t, tilt, hop + bodyY * 0.8, lookX, lookY, blink, state);
+  ctx.translate(0, hop);
+  drawBody(ctx, t, breath, hop);
+  drawArms(ctx, t, hop);
   ctx.restore();
+
+  const gillSpecs = [
+    { y: 64, len: 38, angle: -Math.PI * 0.72 },
+    { y: 88, len: 36, angle: Math.PI },
+    { y: 110, len: 29, angle: Math.PI * 0.88 },
+  ];
+  for (let i = 0; i < 3; i += 1) {
+    const spec = gillSpecs[i];
+    drawGill(ctx, 58, spec.y + hop, spec.angle, spec.len, t * 1.8 + i * 0.9, 1);
+    drawGill(ctx, 162, spec.y + hop, Math.PI - spec.angle, spec.len, t * 1.8 + i * 0.9 + 0.7, -1);
+  }
+
+  drawHead(ctx, t, tilt, hop, lookX, lookY, blink);
 
   if (busy) {
     for (let i = 0; i < 5; i += 1) {
       const angle = t * 1.7 + (i * Math.PI * 2) / 5;
       ctx.beginPath();
-      ctx.arc(100 + Math.cos(angle) * 74, 52 + Math.sin(angle) * 30, 2.2, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(95, 227, 216, 0.8)';
+      ctx.arc(110 + Math.cos(angle) * 78, 60 + Math.sin(angle) * 34, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(56, 232, 225, 0.8)';
       ctx.fill();
     }
   }
-  void H;
 }
