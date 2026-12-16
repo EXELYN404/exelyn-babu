@@ -71,7 +71,6 @@ export const AXO_ROWS = [
 const SIZE = 64;
 const CHARS = '0123456789abcdefghij';
 const BODY = [59, 67, 78];
-const MINT = [16, 185, 129];
 const LIGHT = [110, 231, 183];
 
 let base = null;
@@ -80,6 +79,11 @@ let offCtx = null;
 let imgData = null;
 let dest = null;
 
+// Layer masks: every pixel belongs to exactly one articulated layer.
+const layerOf = new Uint8Array(SIZE * SIZE); // 0 none, 1 body, 2 head, 3 gills, 4 tail, 5 pupil
+const pupilSpots = [];
+const PUPIL = 5;
+
 const S = {
   gaze: { x: 0, y: 0 },
   manualUntil: 0,
@@ -87,15 +91,15 @@ const S = {
   pupil: { x: 0, vx: 0, y: 0, vy: 0 },
   tilt: { x: 0, vx: 0 },
   hop: { x: 0, vx: 0 },
-  blinkUntil: 0,
-  nextBlink: 1800,
-  blinkStep: 0,
+  puff: { x: 0, vx: 0 },
+  blinkStart: -1,
+  nextBlink: 2200,
   doubleBlink: false,
-  action: 'idle',
-  actionUntil: 0,
-  nextAction: 2600,
-  tiltBias: 0,
-  gillBoost: 0,
+  nextGlance: 3200,
+  glanceUntil: 0,
+  nextMicro: 7000,
+  microUntil: 0,
+  microKind: '',
   typing: false,
   hovering: false,
   last: 0,
@@ -109,39 +113,47 @@ export function setAxoGaze(x, y) {
   S.manualUntil = performance.now() + 2200;
 }
 
-export function setAxoTyping(value) {
-  S.typing = Boolean(value);
-}
-
-export function setAxoHover(value) {
-  S.hovering = Boolean(value);
-}
-
-export function pulseAxo() {
-  S.hop.vx = 34;
-  S.tilt.vx += 3;
-}
+export function setAxoTyping(value) { S.typing = Boolean(value); }
+export function setAxoHover(value) { S.hovering = Boolean(value); }
+export function pulseAxo() { S.hop.vx = 30; S.tilt.vx += 2.4; }
 
 function hexToRgb(hex) {
   const value = parseInt(hex.slice(1), 16);
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
 }
 
-function init() {
-  base = new Uint8ClampedArray(SIZE * SIZE * 4);
-  for (let y = 0; y < AXO_ROWS.length; y += 1) {
+const inBox = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+const isEyeBox = (x, y) => inBox(x, y, 24, 16, 31, 23) || inBox(x, y, 33, 16, 40, 23);
+
+function buildLayers() {
+  const colors = AXO_PALETTE.map(hexToRgb);
+  for (let y = 0; y < SIZE; y += 1) {
     const row = AXO_ROWS[y];
     for (let x = 0; x < row.length; x += 1) {
       const index = CHARS.indexOf(row[x]);
       if (index < 0) continue;
-      const [r, g, b] = hexToRgb(AXO_PALETTE[index]);
+      const color = colors[index];
       const offset = (y * SIZE + x) * 4;
-      base[offset] = r;
-      base[offset + 1] = g;
-      base[offset + 2] = b;
+      base[offset] = color[0];
+      base[offset + 1] = color[1];
+      base[offset + 2] = color[2];
       base[offset + 3] = 255;
+
+      const lum = 0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2];
+      let layer = 1;
+      if (isEyeBox(x, y) && lum > 110) layer = PUPIL;
+      else if (y >= 9 && y <= 32 && (x <= 18 || x >= 47)) layer = 3;
+      else if (x >= 44 && y >= 38) layer = 4;
+      else if (y >= 8 && y <= 33 && x >= 19 && x <= 46) layer = 2;
+      layerOf[y * SIZE + x] = layer;
+      if (layer === PUPIL) pupilSpots.push({ x, y, color });
     }
   }
+}
+
+function init() {
+  base = new Uint8ClampedArray(SIZE * SIZE * 4);
+  buildLayers();
   off = document.createElement('canvas');
   off.width = SIZE;
   off.height = SIZE;
@@ -150,84 +162,42 @@ function init() {
   dest = imgData.data;
 }
 
-const inBox = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
-const isGill = (x, y) => y >= 9 && y <= 32 && (x <= 18 || x >= 47);
-const isHead = (x, y) => y >= 8 && y <= 33 && x >= 19 && x <= 46;
-const isTail = (x, y) => y >= 38 && x >= 44;
-const isEye = (x, y) => inBox(x, y, 24, 16, 31, 23) || inBox(x, y, 33, 16, 40, 23);
-
-function paint(x, y, r, g, b) {
+function paint(x, y, color) {
   if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return;
   const offset = (y * SIZE + x) * 4;
-  dest[offset] = r;
-  dest[offset + 1] = g;
-  dest[offset + 2] = b;
+  dest[offset] = color[0];
+  dest[offset + 1] = color[1];
+  dest[offset + 2] = color[2];
   dest[offset + 3] = 255;
 }
 
-function blit(target, dy = 0, breath = 1) {
-  offCtx.putImageData(imgData, 0, 0);
-  const ctx = target.getContext('2d');
-  ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, target.width, target.height);
-  if (target.width >= SIZE) {
-    const baseSize = SIZE * Math.max(1, Math.floor(target.width / SIZE));
-    const w = baseSize * (1 + (1 - breath) * 0.6);
-    const h = baseSize * breath;
-    ctx.drawImage(off, (target.width - w) / 2, (target.height - h) / 2 + dy, w, h);
-  } else {
-    const ratio = target.width / SIZE;
-    const h = SIZE * ratio * breath;
-    ctx.drawImage(off, 0, (target.height - h) / 2 + dy * ratio, target.width, h);
-  }
-}
-
-function happyEyes() {
-  for (const [x0] of [[24], [33]]) {
-    for (let y = 16; y <= 23; y += 1) {
-      for (let x = x0; x <= x0 + 6; x += 1) paint(x, y, BODY[0], BODY[1], BODY[2]);
-    }
-    paint(x0, 20, 235, 245, 250);
-    paint(x0 + 1, 19, 235, 245, 250);
-    paint(x0 + 2, 18, 235, 245, 250);
-    paint(x0 + 3, 19, 235, 245, 250);
-    paint(x0 + 4, 20, 235, 245, 250);
-  }
-}
-
 function spring(part, target, stiffness, damping, dt) {
-  const accel = (target - part.x) * stiffness - part.vx * damping;
-  part.vx += accel * dt;
+  part.vx += ((target - part.x) * stiffness - part.vx * damping) * dt;
   part.x += part.vx * dt;
   return part.x;
 }
 
 function autonomous(now) {
-  if (now > S.nextAction) {
-    const options = ['lookL', 'lookR', 'lookUp', 'glanceDown', 'blink', 'tiltL', 'tiltR', 'hop', 'gill'];
-    const pick = options[Math.floor(Math.random() * options.length)];
-    S.action = pick;
-    S.actionUntil = now + 900 + Math.random() * 900;
-    S.nextAction = now + 4000 + Math.random() * 5000;
-    S.autoTarget = { x: 0, y: 0 };
-    S.tiltBias = 0;
-    S.gillBoost = 0;
-    if (pick === 'lookL') S.autoTarget = { x: -0.9, y: 0.15 };
-    if (pick === 'lookR') S.autoTarget = { x: 0.9, y: 0.15 };
-    if (pick === 'lookUp') S.autoTarget = { x: 0.15, y: -0.9 };
-    if (pick === 'glanceDown') S.autoTarget = { x: 0, y: 0.9 };
-    if (pick === 'blink') S.blinkUntil = now + 150;
-    if (pick === 'tiltL') { S.tiltBias = -1; S.autoTarget = { x: -0.3, y: 0.1 }; }
-    if (pick === 'tiltR') { S.tiltBias = 1; S.autoTarget = { x: 0.3, y: 0.1 }; }
-    if (pick === 'hop') S.hop.vx = 26;
-    if (pick === 'gill') S.gillBoost = 1;
+  if (now > S.nextGlance) {
+    const dirs = [
+      { x: -0.9, y: 0.15 }, { x: 0.9, y: 0.15 },
+      { x: 0.15, y: -0.9 }, { x: 0, y: 0.9 }, { x: 0, y: 0 },
+    ];
+    S.autoTarget = dirs[Math.floor(Math.random() * dirs.length)];
+    S.glanceUntil = now + 800 + Math.random() * 900;
+    S.nextGlance = now + 2500 + Math.random() * 2800;
   }
-  if (now > S.actionUntil) {
-    S.action = 'idle';
-    S.autoTarget = { x: 0, y: 0 };
-    S.tiltBias = 0;
-    S.gillBoost = 0;
+  if (now > S.glanceUntil) S.autoTarget = { x: 0, y: 0 };
+
+  if (now > S.nextMicro) {
+    const kinds = ['puff', 'tilt', 'hop'];
+    S.microKind = kinds[Math.floor(Math.random() * kinds.length)];
+    S.microUntil = now + 700 + Math.random() * 500;
+    S.nextMicro = now + 6000 + Math.random() * 6000;
+    if (S.microKind === 'hop') S.hop.vx = 22;
+    if (S.microKind === 'puff') S.puff.vx = 8;
   }
+  if (now > S.microUntil) S.microKind = '';
 }
 
 export function drawAxo(target, state = 'idle', time = 0) {
@@ -236,84 +206,95 @@ export function drawAxo(target, state = 'idle', time = 0) {
   S.last = time;
   const t = time / 1000;
   const busy = state === 'thinking' || state === 'working';
-  const celebrating = state === 'done';
 
   autonomous(time);
 
+  // blinking: 150ms close/open, occasional double blink
   if (time > S.nextBlink) {
-    S.blinkUntil = time + (S.doubleBlink ? 230 : 130);
-    S.nextBlink = time + 2200 + Math.random() * 4300;
-    S.doubleBlink = !S.doubleBlink && Math.random() > 0.7;
+    S.blinkStart = time;
+    S.nextBlink = time + 2500 + Math.random() * 3000;
+    S.doubleBlink = Math.random() > 0.68;
   }
-  const blinking = time < S.blinkUntil;
-  const lid = blinking ? (time < S.blinkUntil - 80 ? 2 : 3) : 0;
+  let lid = 0;
+  const elapsed = time - S.blinkStart;
+  if (S.blinkStart > 0 && elapsed < 150) lid = elapsed < 60 ? 2 : elapsed < 100 ? 3 : 2;
+  else if (S.doubleBlink && S.blinkStart > 0 && elapsed > 200 && elapsed < 320) lid = 2;
+  else if (S.doubleBlink && S.blinkStart > 0 && elapsed > 320) S.doubleBlink = false;
 
   const manual = time < S.manualUntil;
   const aim = S.typing ? { x: 0, y: 0.95 } : manual ? S.gaze : S.autoTarget;
-  const pupilX = spring(S.pupil, aim.x * 1.8, 170, 15, dt);
-  const pupilY = spring(S.pupil, aim.y * 1.25, 170, 15, dt);
-  const tilt = spring(S.tilt, aim.x * 0.55 + S.tiltBias * 0.9 + (S.hovering ? 0.45 : 0), 120, 11, dt);
+  const pupilX = spring(S.pupil, aim.x * 2.1, 180, 15, dt);
+  const pupilY = spring(S.pupil, aim.y * 1.5, 180, 15, dt);
+  const tilt = spring(S.tilt, aim.x * 0.6 + (S.hovering ? 0.5 : 0) + (S.microKind === 'tilt' ? 1.1 : 0), 130, 11, dt);
   const hop = spring(S.hop, 0, 150, 10, dt);
+  const puff = spring(S.puff, 0, 90, 8, dt);
 
-  const wave = Math.sin(t * (busy ? 2.6 : 1.55));
-  const bob = Math.round(wave * 1.1);
-  const breath = 1 + Math.cos(t * (busy ? 2.6 : 1.55)) * (busy ? 0.02 : 0.015);
-  const dy = wave * (busy ? 2.6 : 2) - hop * 0.12;
-
+  const bodyBob = Math.round(Math.sin(t * 2.8) * 1.2);
+  const headBob = Math.round(Math.sin(t * 2.8 + 0.9) * 1.1);
+  const tiltX = Math.round(tilt);
   const lookX = Math.round(pupilX);
   const lookY = Math.round(pupilY);
-  const tiltX = Math.round(tilt);
-  const gillSpeed = busy ? 5.2 : 3 + S.gillBoost * 2.4;
+  const gillAmp = busy ? 2 : 1.5;
 
   dest.fill(0);
   for (let y = 0; y < SIZE; y += 1) {
-    let gillWave = 0;
-    if (isGill(0, y)) gillWave = Math.round(Math.sin(t * gillSpeed + y * 0.55) * (1.2 + S.gillBoost * 0.8));
-    const tailWave = y >= 38 ? Math.round(Math.sin(t * 1.9 + (62 - y) * 0.22) * 2) : 0;
     for (let x = 0; x < SIZE; x += 1) {
-      let sourceY = y - bob;
-      if (isEye(x, y)) sourceY -= lookY;
-      if (sourceY < 0 || sourceY >= SIZE) continue;
-      let sourceX = x;
-      if (isGill(x, y)) sourceX = x - gillWave;
-      else if (isTail(x, y)) sourceX = x - tailWave;
-      else if (isEye(x, y)) sourceX = x - tiltX - lookX;
-      else if (isHead(x, y)) sourceX = x - tiltX;
-      if (sourceX < 0 || sourceX >= SIZE) continue;
-      const offset = (sourceY * SIZE + sourceX) * 4;
+      const layer = layerOf[y * SIZE + x];
+      if (!layer) continue;
+      let sx = x;
+      let sy = y;
+      if (layer === 4) {
+        sx = x - Math.round(Math.sin(t * 2.1 + (62 - y) * 0.22) * 2.4);
+      } else if (layer === 3) {
+        sx = x - Math.round(Math.sin(t * (busy ? 5.2 : 3.4) + y * 0.55 + (x < 32 ? 0 : 0.7)) * gillAmp);
+        sy = y + headBob;
+      } else if (layer === 2) {
+        sx = x - tiltX;
+        sy = y + headBob;
+      } else if (layer === PUPIL) {
+        continue;
+      } else {
+        sy = y + bodyBob - Math.round(hop * 0.1);
+      }
+      if (sx < 0 || sy < 0 || sx >= SIZE || sy >= SIZE) continue;
+      const offset = (sy * SIZE + sx) * 4;
       if (base[offset + 3] === 0) continue;
-      let r = base[offset];
-      let g = base[offset + 1];
-      let b = base[offset + 2];
-      if (lid > 0 && isEye(x, y)) {
-        const lidRow = lid === 2 ? 2 : 3;
-        if (y < 17 + lidRow) { r = BODY[0]; g = BODY[1]; b = BODY[2]; }
+      paint(x, y, [base[offset], base[offset + 1], base[offset + 2]]);
+    }
+  }
+
+  // pupils: own spring-driven layer
+  for (const spot of pupilSpots) {
+    paint(spot.x + tiltX + lookX, spot.y + headBob + lookY, spot.color);
+  }
+
+  // eyelids
+  if (lid > 0) {
+    for (const x0 of [24, 33]) {
+      for (let row = 0; row < lid; row += 1) {
+        for (let x = x0; x <= x0 + 6; x += 1) paint(x, 16 + row, BODY);
       }
-      if (busy && isGill(x, y)) {
-        const mix = 0.16 + 0.12 * Math.sin(t * 4);
-        r = Math.round(r + (MINT[0] - r) * mix);
-        g = Math.round(g + (MINT[1] - g) * mix);
-        b = Math.round(b + (MINT[2] - b) * mix);
-      }
-      paint(x, y, r, g, b);
     }
   }
 
   if (target.width >= 64) {
-    if (celebrating) happyEyes();
     if (busy) {
-      const count = state === 'thinking' ? 4 : 5;
-      for (let i = 0; i < count; i += 1) {
-        const angle = t * (state === 'thinking' ? 1.6 : 2.6) + (i * Math.PI * 2) / count;
-        const radius = state === 'thinking' ? 17 : 15 + (i % 2) * 3;
-        paint(32 + Math.cos(angle) * radius, 20 + Math.sin(angle) * radius * 0.5 + bob, LIGHT[0], LIGHT[1], LIGHT[2]);
+      for (let i = 0; i < 4; i += 1) {
+        const angle = t * 2.2 + (i * Math.PI) / 2;
+        paint(32 + Math.cos(angle) * 19, 18 + Math.sin(angle) * 9 + headBob, LIGHT);
       }
     }
-    if (S.gillBoost > 0) {
-      for (let i = 0; i < 2; i += 1) {
-        paint(12 + i * 40, 12 + bob + Math.round(Math.sin(t * 6 + i) * 2), LIGHT[0], LIGHT[1], LIGHT[2]);
-      }
+    if (state === 'done') {
+      for (let i = 0; i < 3; i += 1) paint(30 + i * 3, 12 + headBob + (i % 2), LIGHT);
     }
   }
-  blit(target, dy, breath);
+
+  offCtx.putImageData(imgData, 0, 0);
+  const ctx = target.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, target.width, target.height);
+  const scale = Math.max(1, Math.floor(target.width / SIZE));
+  const size = SIZE * scale;
+  const breath = 1 + puff * 0.004 + Math.sin(t * 2.8) * 0.008;
+  ctx.drawImage(off, (target.width - size) / 2, (target.height - size * breath) / 2 - hop * 0.15, size, size * breath);
 }

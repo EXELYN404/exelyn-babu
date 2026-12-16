@@ -90,6 +90,9 @@ body {
 .shell.collapsed .side-foot { justify-content: center; }
 
 .side-top { display: flex; align-items: center; gap: 9px; }
+.side-tools { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.main-tools { display: flex; align-items: center; gap: 4px; }
+.main-tools:empty { display: none; }
 #logo { image-rendering: pixelated; width: 26px; height: 26px; }
 .brand { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
 .brand b {
@@ -325,8 +328,8 @@ body {
 .mascot-bubble.show { opacity: 1; transform: translateY(0) scale(1); }
 #mascot {
   image-rendering: pixelated;
-  width: 136px;
-  height: 136px;
+  width: 140px;
+  height: 140px;
   display: block;
 }
 
