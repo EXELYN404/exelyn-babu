@@ -1,5 +1,5 @@
 import { drawLogo, drawCubeSprite } from '/pixel.js';
-import { drawAxo } from '/axo.js';
+import { drawAxo, pulseAxo, setAxoGaze } from '/axo.js';
 import { iconSvg, paintIcons } from '/icons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -37,8 +37,20 @@ function toast(message, isError = false) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 3400);
 }
 
+const MASCOT_LINES = ['Ready!', 'Halo!', 'Siap!', 'Let us build!', 'Mantap!'];
+
+function mascotSay(text) {
+  const bubble = $('mascot-bubble');
+  if (!bubble) return;
+  bubble.textContent = text;
+  bubble.classList.add('show');
+  clearTimeout(mascotSay.timer);
+  mascotSay.timer = setTimeout(() => bubble.classList.remove('show'), 1500);
+}
+
 function setAgent(next) {
   state.agent = next;
+  if (next === 'done') mascotSay('Selesai!');
   $('state-pill').dataset.state = next;
   $('state-pill').textContent = next.toUpperCase();
 }
@@ -731,6 +743,27 @@ function autoGrow() {
 }
 
 /* ---------- wiring ---------- */
+window.addEventListener('mousemove', (event) => {
+  const canvas = $('mascot');
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const reach = Math.max(240, window.innerWidth / 2);
+  setAxoGaze((event.clientX - cx) / reach, (event.clientY - cy) / reach);
+});
+
+$('mascot-wrap').addEventListener('click', () => {
+  pulseAxo(performance.now());
+  mascotSay(MASCOT_LINES[Math.floor(Math.random() * MASCOT_LINES.length)]);
+});
+$('mascot-wrap').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  pulseAxo(performance.now());
+  mascotSay(MASCOT_LINES[Math.floor(Math.random() * MASCOT_LINES.length)]);
+});
+
 $('composer').addEventListener('submit', (event) => {
   event.preventDefault();
   const text = $('input').value.trim();
