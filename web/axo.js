@@ -138,19 +138,22 @@ function paint(x, y, r, g, b) {
   dest[offset + 3] = 255;
 }
 
-function blit(target) {
+function blit(target, dy = 0, breath = 1) {
   offCtx.putImageData(imgData, 0, 0);
   const ctx = target.getContext('2d');
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, target.width, target.height);
-  const scale = Math.floor(target.width / SIZE);
-  if (scale >= 1) {
-    const size = SIZE * scale;
-    ctx.drawImage(off, Math.floor((target.width - size) / 2), Math.floor((target.height - size) / 2), size, size);
+  const scale = Math.max(1, Math.floor(target.width / SIZE));
+  if (target.width >= SIZE) {
+    const base = SIZE * scale;
+    const w = base * (1 + (1 - breath) * 0.6);
+    const h = base * breath;
+    ctx.drawImage(off, (target.width - w) / 2, (target.height - h) / 2 + dy, w, h);
   } else {
     const ratio = target.width / SIZE;
-    const size = Math.round(SIZE * ratio);
-    ctx.drawImage(off, 0, Math.floor((target.height - size) / 2), size, size);
+    const w = target.width;
+    const h = SIZE * ratio * breath;
+    ctx.drawImage(off, 0, (target.height - h) / 2 + dy * ratio, w, h);
   }
 }
 
@@ -158,9 +161,14 @@ export function drawAxo(canvas, state = 'idle', time = 0) {
   if (!base) init();
   const t = time / 1000;
   const busy = state === 'thinking' || state === 'working';
-  const bob = Math.round(Math.sin(t * (busy ? 3.4 : 1.9)) * (busy ? 1.6 : 1.2));
+  const speed = busy ? 3.2 : 1.9;
+  const bobFloat = Math.sin(t * speed);
+  const bob = Math.round(bobFloat * (busy ? 1.4 : 1));
+  const breath = 1 + Math.cos(t * speed) * 0.014;
+  const dy = bobFloat * (busy ? 3.2 : 2.2);
   const blinkCycle = t % 3.8;
-  const blinking = blinkCycle > 3.5 && blinkCycle < 3.68;
+  const blinking = (blinkCycle > 3.5 && blinkCycle < 3.62) || (blinkCycle > 3.68 && blinkCycle < 3.8);
+  const flick = (t % 6.5) < 0.5 ? 2.1 : 1;
   const look = Math.round(Math.sin(t * 0.9) * 1.2);
   const headSway = Math.round(Math.sin(t * 0.7) * 1.1);
 
@@ -169,7 +177,7 @@ export function drawAxo(canvas, state = 'idle', time = 0) {
     let wave = 0;
     if (isGill(0, y)) wave = Math.round(Math.sin(t * (busy ? 5.2 : 3.1) + y * 0.55) * 1.4);
     let tailWave = 0;
-    if (y >= 38) tailWave = Math.round(Math.sin(t * 2.2 + (62 - y) * 0.22) * 2.2);
+    if (y >= 38) tailWave = Math.round(Math.sin(t * 2.2 + (62 - y) * 0.22) * 2.2 * flick);
     for (let x = 0; x < SIZE; x += 1) {
       const sourceY = y - bob;
       if (sourceY < 0 || sourceY >= SIZE) continue;
@@ -220,5 +228,5 @@ export function drawAxo(canvas, state = 'idle', time = 0) {
       paint(52, 12 + bob, 112, 203, 177);
     }
   }
-  blit(canvas);
+  blit(canvas, dy, breath);
 }
