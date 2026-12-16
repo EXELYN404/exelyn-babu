@@ -44,13 +44,16 @@
 
     <main class="chat">
       <header class="chat-top">
+        <button type="button" class="panel-btn" id="sidebar-toggle" aria-pressed="true" title="Toggle sessions sidebar">
+          <span class="ico" data-icon="panelLeft"></span>
+        </button>
         <div class="chat-title">
           <b id="chat-title">New session</b>
           <span id="chat-sub">EXELYN · local workspace</span>
         </div>
         <div class="chat-actions">
-          <button type="button" class="chip split-toggle" id="split-toggle" aria-pressed="false" title="Buka/tutup split canvas">
-            <span class="ico" data-icon="split"></span>Split Canvas
+          <button type="button" class="panel-btn" id="split-toggle" aria-pressed="false" title="Toggle split canvas">
+            <span class="ico" data-icon="panelRight"></span>
           </button>
           <span class="pill" id="state-pill" data-state="idle">IDLE</span>
           <canvas id="avatar" width="32" height="32" aria-hidden="true"></canvas>
@@ -86,6 +89,8 @@
         </div>
       </div>
     </main>
+
+    <div class="split-handle" id="split-handle" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
 
     <aside class="artifact" id="artifact" aria-hidden="true">
       <header class="art-head">

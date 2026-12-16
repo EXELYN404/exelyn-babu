@@ -403,6 +403,34 @@ function syncSplit() {
     toggle.classList.toggle('on', open);
     toggle.setAttribute('aria-pressed', String(open));
   }
+  $('shell').classList.toggle('split', open);
+}
+
+function initSplitDrag() {
+  const handle = $('split-handle');
+  const shell = $('shell');
+  let dragging = false;
+  const move = (event) => {
+    if (!dragging) return;
+    const rect = shell.getBoundingClientRect();
+    const percent = ((rect.right - event.clientX) / rect.width) * 100;
+    shell.style.setProperty('--split', `${Math.max(28, Math.min(62, percent))}%`);
+  };
+  const stop = () => {
+    dragging = false;
+    handle.classList.remove('dragging');
+    document.body.style.cursor = '';
+  };
+  handle.addEventListener('pointerdown', (event) => {
+    if (!$('artifact').classList.contains('open')) return;
+    dragging = true;
+    handle.classList.add('dragging');
+    document.body.style.cursor = 'col-resize';
+    handle.setPointerCapture(event.pointerId);
+  });
+  handle.addEventListener('pointermove', move);
+  handle.addEventListener('pointerup', stop);
+  handle.addEventListener('pointercancel', stop);
 }
 
 function toggleSplit() {
@@ -761,6 +789,12 @@ function autoGrow() {
 
 /* ---------- wiring ---------- */
 $('split-toggle').addEventListener('click', toggleSplit);
+$('sidebar-toggle').addEventListener('click', () => {
+  const collapsed = $('shell').classList.toggle('collapsed');
+  $('sidebar-toggle').classList.toggle('on', !collapsed);
+  $('sidebar-toggle').setAttribute('aria-pressed', String(!collapsed));
+});
+initSplitDrag();
 $('side-workspace').addEventListener('click', toggleSplit);
 
 let typingTimer = 0;
@@ -815,7 +849,8 @@ $('stop').addEventListener('click', () => { if (state.controller) state.controll
 $('new-session').addEventListener('click', newSession);
 $('collapse').addEventListener('click', () => {
   const collapsed = $('shell').classList.toggle('collapsed');
-  $('collapse').textContent = collapsed ? '»' : '«';
+  $('sidebar-toggle').classList.toggle('on', !collapsed);
+  $('sidebar-toggle').setAttribute('aria-pressed', String(!collapsed));
 });
 $('art-close').addEventListener('click', closeArtifact);
 for (const button of document.querySelectorAll('.art-tab')) button.addEventListener('click', () => openArtifact(button.dataset.art));
