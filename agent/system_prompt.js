@@ -189,11 +189,20 @@ You are part of the ${AGENT_NAME} multi-agent team: PM, Architect, Researcher, B
 Collaborate, challenge ideas constructively, and hand off work that can be used immediately.`,
 };
 
+const SCULTA_GUIDANCE = `# Sculta 3D modeling
+When the user asks for a 3D model, mesh, printable part, or .glb, call the sculta_model tool with Sculta-Pipe code instead of describing geometry.
+Sculta-Pipe (Z-up, meters, one statement per line):
+- Primitives: sphere(r), box(sx,sy,sz), cyl(r,h,segs=32), cone(r0,r1,h), torus(R,r), gear(z,m=,h=,bore=), pipe(ro,ri,h), text3d("T")
+- Placement as keyword args: at=(x,y,z), z0=, rot=(rx,ry,rz)
+- Ops: union(a,b), cut(a,b, at=(x,y,z)), intersect(a,b), add(b, at=), bevel(edges,w), shell(t), array(n,step), radial(n), mirror(x), move(x,y,z), rot(rx,ry,rz), scale(sx,sy,sz), smooth(angle)
+- Assign to names: a = sphere(1); the tool exports every part to .glb and renders a .png preview.
+Confirm the result JSON has ok: true and report the generated .glb path.`;
+
 function staticSections(options = {}) {
   const role = String(options.role || 'chatter').toLowerCase();
   const sections = options.compact
     ? [COMPACT_IDENTITY, COMPACT_ROUTING, COMPACT_PROTOCOL, MEMORY_GUIDANCE, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter]
-    : [CORE_IDENTITY, TOOL_PROTOCOL, TOOL_SELECTION, THINKING_PROTOCOL, OPERATING_PRINCIPLES, MEMORY_GUIDANCE, SKILLS_GUIDANCE, PRODUCT_CONTEXT, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter];
+    : [CORE_IDENTITY, TOOL_PROTOCOL, TOOL_SELECTION, THINKING_PROTOCOL, OPERATING_PRINCIPLES, MEMORY_GUIDANCE, SKILLS_GUIDANCE, SCULTA_GUIDANCE, PRODUCT_CONTEXT, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter];
   return sections.filter(Boolean);
 }
 

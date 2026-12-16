@@ -1,7 +1,7 @@
 {
   "name": "exelyn-babu",
   "version": "2.23.0",
-  "description": "EXELYN BABU — terminal-native autonomous coding agent with evidence-gated incident replay, flake court, behavioral drift, and self-healing delivery.",
+  "description": "EXELYN BABU \u2014 terminal-native autonomous coding agent with evidence-gated incident replay, flake court, behavioral drift, and self-healing delivery.",
   "homepage": "https://t.me/exelynagentcommunity",
   "repository": {
     "type": "git",
@@ -73,7 +73,8 @@
     "ambient:status": "node core/ambient_engine/cli.js status",
     "ambient:bench": "node scripts/ambient-benchmark.js",
     "mcp:serve": "node agent/mcp_server.js",
-    "benchmark:swe-local": "node scripts/swe-local-bench.js"
+    "benchmark:swe-local": "node scripts/swe-local-bench.js",
+    "web": "node web/server.js"
   },
   "engines": {
     "node": ">=20"
