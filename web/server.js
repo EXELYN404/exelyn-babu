@@ -513,6 +513,7 @@ const server = http.createServer(async (req, res) => {
       '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
       '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
       '/pixel.js': ['pixel.js', 'text/javascript; charset=utf-8'],
+      '/axo.js': ['axo.js', 'text/javascript; charset=utf-8'],
       '/vendor/model-viewer.min.js': ['vendor/model-viewer.min.js', 'text/javascript; charset=utf-8'],
     };
     if (statics[route]) { serveFile(res, path.join(__dirname, statics[route][0]), statics[route][1]); return; }
