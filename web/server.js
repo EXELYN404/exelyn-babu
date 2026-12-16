@@ -5,10 +5,10 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execFile, spawn } = require('child_process');
+const sessions = require('../tui/sessions');
 
 const ROOT = path.join(__dirname, '..');
 const MEMORY = path.join(ROOT, 'memory');
-const SESSIONS = path.join(MEMORY, 'sessions');
 const MODELS = path.join(MEMORY, 'sculta');
 const TTS_DIR = path.join(__dirname, 'tts');
 const PORT = Number(process.env.PORT || 12001);
@@ -74,22 +74,66 @@ function serveFile(res, file, type, cache = 'no-store') {
   });
 }
 
-function latestSession() {
+function listSessions() {
   try {
-    const files = fs.readdirSync(SESSIONS).filter((f) => f.endsWith('.json'));
-    if (!files.length) return { id: 'default', title: 'Sesi baru', messages: [] };
-    let best = null;
-    let bestTime = 0;
-    for (const file of files) {
-      const full = path.join(SESSIONS, file);
-      const stat = fs.statSync(full);
-      if (stat.mtimeMs > bestTime) { bestTime = stat.mtimeMs; best = full; }
-    }
-    const data = JSON.parse(fs.readFileSync(best, 'utf8'));
-    const messages = Array.isArray(data.messages) ? data.messages.slice(-80) : [];
-    return { id: data.id || path.basename(best, '.json'), title: data.title || 'Sesi', messages, updatedAt: bestTime };
+    return sessions.listSessions().map((item) => ({
+      id: item.id,
+      title: item.title || 'Sesi',
+      updatedAt: item.updatedAt,
+      count: item.count || 0,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function readSession(id) {
+  try {
+    const session = id ? sessions.loadSession(id) : sessions.latestSession();
+    if (!session) return { id: 'default', title: 'Sesi baru', messages: [] };
+    return {
+      id: session.id,
+      title: session.title || 'Sesi',
+      messages: (session.messages || []).slice(-80),
+    };
   } catch {
     return { id: 'default', title: 'Sesi baru', messages: [] };
+  }
+}
+
+function appendMessage(id, role, content) {
+  try {
+    const session = sessions.loadSession(id) || sessions.createSession('Sesi baru');
+    session.messages = Array.isArray(session.messages) ? session.messages : [];
+    session.messages.push({
+      id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      ts: Date.now(),
+      role,
+      name: role === 'user' ? 'You' : 'Exelyn Babu',
+      content: String(content || ''),
+      streaming: false,
+    });
+    if (role === 'user' && (!session.title || session.title === 'Sesi baru')) {
+      session.title = String(content || '').trim().slice(0, 48) || session.title;
+    }
+    sessions.saveSession(session);
+    return session;
+  } catch {
+    return null;
+  }
+}
+
+function toolRegistry() {
+  try {
+    const tools = require('../agent/modern_tools');
+    return (tools.TOOLS || []).map((tool) => ({
+      name: tool.name,
+      toolset: tool.toolset,
+      risk: tool.risk,
+      description: String(tool.description || '').slice(0, 160),
+    }));
+  } catch {
+    return [];
   }
 }
 
@@ -195,13 +239,17 @@ function broadcast(event, data) {
   }
 }
 
-function streamMessage(req, res, text) {
+function streamMessage(req, res, text, sessionId) {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-store',
     Connection: 'keep-alive',
   });
   const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  const target = sessionId || (readSession().id !== 'default' ? readSession().id : '');
+  appendMessage(target, 'user', text);
+  let answer = '';
+  broadcast('session', { id: target });
   const args = ['main.js', 'run', text, '--json', '--cwd', ROOT];
   const child = spawn(process.execPath, args, { cwd: ROOT, env: { ...process.env, EXELYN_WEB: '1' } });
   let buffer = '';
@@ -209,9 +257,10 @@ function streamMessage(req, res, text) {
   const finish = (payload) => {
     if (finished) return;
     finished = true;
+    if (answer.trim()) appendMessage(target, 'assistant', answer.trim());
     send('final', payload);
     res.end();
-    broadcast('session', latestSession());
+    broadcast('session', { id: target });
   };
   const timer = setTimeout(() => {
     try { child.kill('SIGTERM'); } catch {}
@@ -224,6 +273,13 @@ function streamMessage(req, res, text) {
     for (const line of lines) {
       const trimmed = line.trim();
       if (!trimmed) continue;
+      try {
+        const data = JSON.parse(trimmed);
+        const text = data.message || data.output || data.content || data.text || data.result;
+        if (typeof text === 'string' && text.trim()) answer += (answer ? '\n' : '') + text.trim();
+      } catch {
+        if (!trimmed.startsWith('{')) answer += (answer ? '\n' : '') + trimmed;
+      }
       send('log', { line: trimmed.slice(0, 4000) });
     }
   });
@@ -256,7 +312,18 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
 
-  if (pathname === '/api/session') { json(res, 200, latestSession()); return; }
+  if (pathname === '/api/sessions') { json(res, 200, { sessions: listSessions() }); return; }
+  if (pathname === '/api/session') { json(res, 200, readSession(url.searchParams.get('id') || '')); return; }
+  if (pathname === '/api/tools') { json(res, 200, { tools: toolRegistry() }); return; }
+  if (pathname === '/api/sessions' && req.method === 'POST') {
+    try {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const created = sessions.createSession(String(body.title || 'Sesi baru').slice(0, 60) || 'Sesi baru');
+      sessions.saveSession(created);
+      json(res, 200, { id: created.id, title: created.title });
+    } catch (err) { json(res, 400, { error: err.message }); }
+    return;
+  }
   if (pathname === '/api/telemetry') { json(res, 200, telemetry()); return; }
   if (pathname === '/api/models') { json(res, 200, { models: listModels() }); return; }
 
@@ -274,12 +341,12 @@ const server = http.createServer(async (req, res) => {
       const body = JSON.parse((await readBody(req)) || '{}');
       const text = String(body.text || '').trim();
       if (!text) { json(res, 400, { error: 'text is required' }); return; }
-      streamMessage(req, res, text);
+      streamMessage(req, res, text, String(body.sessionId || ''));
     } catch (err) { json(res, 400, { error: err.message }); }
     return;
   }
 
-  if (pathname === '/api/sculta' && req.method === 'POST') {
+  if ((pathname === '/api/model' || pathname === '/api/sculta') && req.method === 'POST') {
     try {
       const body = JSON.parse((await readBody(req)) || '{}');
       const script = String(body.script || '').trim();

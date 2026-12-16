@@ -2,28 +2,39 @@ import { drawAvatar, drawLogo, drawCubeSprite } from '/pixel.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  clock: $('clock'),
-  state: $('agent-state'),
-  scultaState: $('sculta-state'),
+  sessions: $('sessions'),
+  newSession: $('new-session'),
+  chatTitle: $('chat-title'),
+  chatMeta: $('chat-meta'),
   messages: $('messages'),
   composer: $('composer'),
   input: $('input'),
-  viewer: $('viewer'),
-  stageEmpty: $('stage-empty'),
-  wire: $('wire'),
-  download: $('download'),
-  scultaForm: $('sculta-form'),
-  scultaScript: $('sculta-script'),
-  scultaName: $('sculta-name'),
-  models: $('models'),
+  state: $('agent-state'),
   avatar: $('avatar'),
   logo: $('logo'),
+  connDot: $('conn-dot'),
+  connLabel: $('conn-label'),
+  sideModel: $('side-model'),
+  viewer: $('viewer'),
+  stageEmpty: $('stage-empty'),
   emptySprite: $('empty-sprite'),
+  wire: $('wire'),
+  download: $('download'),
+  modelForm: $('model-form'),
+  modelScript: $('model-script'),
+  modelName: $('model-name'),
+  models: $('models'),
+  toolSearch: $('tool-search'),
+  toolList: $('tool-list'),
+  toolCount: $('tool-count'),
+  scultaState: $('sculta-state'),
   toast: $('toast'),
-  sessionId: $('session-id'),
 };
 
 let agentState = 'idle';
+let currentSession = '';
+let sessionsCache = [];
+let toolsCache = [];
 let toastTimer = 0;
 
 function setState(next) {
@@ -37,12 +48,11 @@ function toast(message, isError = false) {
   els.toast.classList.toggle('error', isError);
   els.toast.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => els.toast.classList.remove('show'), 3600);
+  toastTimer = setTimeout(() => els.toast.classList.remove('show'), 3400);
 }
 
 function timeLabel(ts) {
-  const d = new Date(Number(ts) || Date.now());
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return new Date(Number(ts) || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 function addMessage(role, text, ts, typing = false) {
@@ -56,10 +66,10 @@ function addMessage(role, text, ts, typing = false) {
   const stamp = document.createElement('span');
   stamp.className = 'ts';
   stamp.textContent = timeLabel(ts);
+  meta.append(who, stamp);
   const body = document.createElement('div');
   body.className = 'body';
   body.textContent = text;
-  meta.append(who, stamp);
   if (role !== 'user') {
     const speak = document.createElement('button');
     speak.type = 'button';
@@ -67,13 +77,13 @@ function addMessage(role, text, ts, typing = false) {
     speak.textContent = '♪';
     speak.title = 'Bacakan (TTS)';
     speak.addEventListener('click', async () => {
-      const text = body.textContent.trim();
-      if (!text) return;
+      const value = body.textContent.trim();
+      if (!value) return;
       try {
         const res = await fetch('/api/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({ text: value }),
         });
         if (!res.ok) throw new Error('TTS tidak tersedia');
         const url = URL.createObjectURL(await res.blob());
@@ -92,25 +102,78 @@ function addMessage(role, text, ts, typing = false) {
   return node;
 }
 
-function renderSession(session) {
-  els.messages.textContent = '';
-  els.sessionId.textContent = session.id || 'MEMORY';
-  const messages = Array.isArray(session.messages) ? session.messages : [];
-  if (!messages.length) {
-    addMessage('agent', 'Sesi siap. Kirim perintah, atau generate model 3D lewat panel SCULTA 3D.', Date.now());
+function renderSessions() {
+  els.sessions.textContent = '';
+  if (!sessionsCache.length) {
+    const empty = document.createElement('div');
+    empty.className = 'session';
+    empty.textContent = 'Belum ada sesi';
+    els.sessions.append(empty);
     return;
   }
-  for (const msg of messages.slice(-40)) {
-    addMessage(msg.role === 'user' ? 'user' : 'agent', String(msg.content || ''), msg.ts);
+  for (const item of sessionsCache) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `session${item.id === currentSession ? ' active' : ''}`;
+    const title = document.createElement('b');
+    title.textContent = item.title || 'Sesi';
+    const meta = document.createElement('span');
+    meta.textContent = `${item.count || 0} pesan · ${new Date(item.updatedAt).toLocaleDateString()}`;
+    button.append(title, meta);
+    button.addEventListener('click', () => openSession(item.id));
+    els.sessions.append(button);
   }
 }
 
-async function loadSession() {
+async function loadSessions() {
   try {
-    const res = await fetch('/api/session', { cache: 'no-store' });
-    renderSession(await res.json());
+    const res = await fetch('/api/sessions', { cache: 'no-store' });
+    const data = await res.json();
+    sessionsCache = data.sessions || [];
+    els.connDot.className = 'dot ok';
+    els.connLabel.textContent = 'CONNECTED';
+    renderSessions();
+  } catch {
+    els.connDot.className = 'dot bad';
+    els.connLabel.textContent = 'OFFLINE';
+  }
+}
+
+async function openSession(id) {
+  currentSession = id || '';
+  try {
+    const res = await fetch(`/api/session?id=${encodeURIComponent(currentSession)}`, { cache: 'no-store' });
+    const session = await res.json();
+    currentSession = session.id === 'default' ? '' : session.id;
+    els.chatTitle.textContent = session.title || 'Sesi baru';
+    els.chatMeta.textContent = `${(session.messages || []).length} pesan`;
+    els.messages.textContent = '';
+    if (!session.messages || !session.messages.length) {
+      addMessage('agent', 'Sesi siap. Kirim perintah, atau buka tab 3D MODEL untuk membuat model.', Date.now());
+    } else {
+      for (const msg of session.messages.slice(-60)) {
+        addMessage(msg.role === 'user' ? 'user' : 'agent', String(msg.content || ''), msg.ts);
+      }
+    }
+    renderSessions();
   } catch (err) {
     toast(`Session error: ${err.message}`, true);
+  }
+}
+
+async function newSession() {
+  try {
+    const res = await fetch('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Sesi baru' }),
+    });
+    const created = await res.json();
+    await loadSessions();
+    await openSession(created.id);
+    els.input.focus();
+  } catch (err) {
+    toast(`Gagal membuat sesi: ${err.message}`, true);
   }
 }
 
@@ -136,20 +199,17 @@ async function sendMessage(text) {
     const res = await fetch('/api/message', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, sessionId: currentSession }),
     });
-    if (!res.ok || !res.body) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(data.error || `HTTP ${res.status}`);
-    }
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
     let done = false;
     while (!done) {
-      const { value, done: finished } = await reader.read();
-      done = finished;
-      if (value) buffer += decoder.decode(value, { stream: true });
+      const chunk = await reader.read();
+      done = chunk.done;
+      if (chunk.value) buffer += decoder.decode(chunk.value, { stream: true });
       let cut = buffer.indexOf('\n\n');
       while (cut >= 0) {
         const block = buffer.slice(0, cut);
@@ -171,7 +231,8 @@ async function sendMessage(text) {
             }
           } catch {}
         } else if (event === 'stderr') {
-          body.textContent += `\n${JSON.parse(payload).line || ''}`;
+          const line = JSON.parse(payload).line || '';
+          if (/error/i.test(line)) body.textContent += `\n${line}`;
         } else if (event === 'final') {
           const info = JSON.parse(payload);
           if (!info.ok && !body.textContent) body.textContent = info.error || 'Agent gagal menyelesaikan permintaan.';
@@ -186,6 +247,8 @@ async function sendMessage(text) {
     body.textContent = `Gagal: ${err.message}`;
     setState('idle');
     toast(`Agent error: ${err.message}`, true);
+  } finally {
+    await loadSessions();
   }
 }
 
@@ -225,26 +288,26 @@ async function loadModels() {
   } catch {}
 }
 
-async function generateSculta(event) {
+async function generateModel(event) {
   event.preventDefault();
-  const script = els.scultaScript.value.trim();
-  if (!script) { toast('Sculta-Pipe masih kosong', true); return; }
-  const button = els.scultaForm.querySelector('button[type="submit"]');
+  const script = els.modelScript.value.trim();
+  if (!script) { toast('Pipe masih kosong', true); return; }
+  const button = els.modelForm.querySelector('button[type="submit"]');
   button.disabled = true;
   button.textContent = 'BUILDING…';
   setState('working');
   try {
-    const res = await fetch('/api/sculta', {
+    const res = await fetch('/api/model', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ script, name: els.scultaName.value }),
+      body: JSON.stringify({ script, name: els.modelName.value }),
     });
     const result = await res.json();
-    if (!result.ok) throw new Error(result.error || 'Sculta gagal');
+    if (!result.ok) throw new Error(result.error || 'Gagal membuat model');
     setModel(result);
     setState('done');
   } catch (err) {
-    toast(`Sculta: ${err.message}`, true);
+    toast(`3D model: ${err.message}`, true);
     setState('idle');
   } finally {
     button.disabled = false;
@@ -254,7 +317,7 @@ async function generateSculta(event) {
 
 function toggleWireframe() {
   const model = els.viewer.model;
-  if (!model) { toast('Belum ada model untuk wireframe', true); return; }
+  if (!model) { toast('Belum ada model', true); return; }
   let on = false;
   model.traverse((object) => {
     if (object.isMesh && object.material) {
@@ -269,39 +332,69 @@ function toggleWireframe() {
   els.wire.classList.toggle('on', on);
 }
 
+function renderTools(filter = '') {
+  const query = filter.trim().toLowerCase();
+  const list = toolsCache.filter((tool) => !query || tool.name.toLowerCase().includes(query) || tool.toolset.toLowerCase().includes(query));
+  els.toolList.textContent = '';
+  for (const tool of list.slice(0, 120)) {
+    const row = document.createElement('div');
+    row.className = 'tool';
+    const name = document.createElement('code');
+    name.textContent = tool.name;
+    const set = document.createElement('em');
+    set.textContent = tool.toolset;
+    const desc = document.createElement('p');
+    desc.textContent = tool.description;
+    row.append(name, set, desc);
+    els.toolList.append(row);
+  }
+}
+
+async function loadTools() {
+  try {
+    const res = await fetch('/api/tools', { cache: 'no-store' });
+    const data = await res.json();
+    toolsCache = data.tools || [];
+    els.toolCount.textContent = `${toolsCache.length} TOOLS`;
+    renderTools(els.toolSearch.value);
+  } catch {}
+}
+
 async function pollTelemetry() {
   try {
     const res = await fetch('/api/telemetry', { cache: 'no-store' });
     const data = await res.json();
-    const setMeter = (key, pct, label) => {
-      const meter = document.querySelector(`.meter[data-key="${key}"]`);
-      if (!meter) return;
-      const bar = meter.querySelector('.bar i');
-      const value = meter.querySelector('b');
+    const meter = (key, pct, label) => {
+      const row = document.querySelector(`.meter[data-key="${key}"]`);
+      if (!row) return;
+      const bar = row.querySelector('.bar i');
+      const value = row.querySelector('b');
       if (bar) bar.style.width = `${Math.max(0, Math.min(100, pct || 0))}%`;
       if (value) value.textContent = label;
     };
-    setMeter('cpu', data.cpuPct, `${data.cpuPct}%`);
-    setMeter('mem', data.memPct, `${data.memUsedGB}/${data.memTotalGB}G`);
-    setMeter('disk', data.diskFreeGB ? Math.min(100, 100 - data.diskFreeGB) : 0, data.diskFreeGB != null ? `${data.diskFreeGB}G free` : '—');
-    setMeter('battery', data.battery ?? 0, data.battery != null ? `${data.battery}%` : '—');
+    meter('cpu', data.cpuPct, `${data.cpuPct}%`);
+    meter('mem', data.memPct, `${data.memUsedGB}/${data.memTotalGB}G`);
+    meter('disk', data.diskFreeGB ? Math.min(100, 100 - data.diskFreeGB) : 0, data.diskFreeGB != null ? `${data.diskFreeGB}G free` : '—');
+    meter('battery', data.battery ?? 0, data.battery != null ? `${data.battery}%` : '—');
     $('uptime').textContent = `${Math.floor(data.uptimeSec / 3600)}h ${Math.floor((data.uptimeSec % 3600) / 60)}m`;
     $('platform').textContent = data.platform;
     $('node').textContent = data.node;
     $('model').textContent = data.model;
     $('voice').textContent = data.voice;
-    $('sculta').textContent = data.sculta ? 'v0.4.7 ready' : 'missing';
-    els.scultaState.textContent = data.sculta ? 'SCULTA · READY' : 'SCULTA · MISSING';
-    els.scultaState.classList.toggle('ok', Boolean(data.sculta));
-  } catch {}
+    $('sculta').textContent = data.sculta ? 'sculta v0.4.7' : 'missing';
+    els.scultaState.textContent = data.sculta ? 'READY' : 'MISSING';
+    els.scultaState.classList.toggle('accent', Boolean(data.sculta));
+    els.sideModel.textContent = data.model;
+    els.sideModel.title = data.model;
+  } catch {
+    els.connDot.className = 'dot bad';
+    els.connLabel.textContent = 'OFFLINE';
+  }
 }
 
-function startClock() {
-  const tick = () => {
-    els.clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  };
-  tick();
-  setInterval(tick, 15000);
+function switchTab(name) {
+  for (const tab of document.querySelectorAll('.tab')) tab.classList.toggle('active', tab.dataset.tab === name);
+  for (const panel of document.querySelectorAll('.panel')) panel.classList.toggle('active', panel.id === `panel-${name}`);
 }
 
 function startSprites() {
@@ -314,19 +407,6 @@ function startSprites() {
   requestAnimationFrame(loop);
 }
 
-function startEvents() {
-  try {
-    const source = new EventSource('/api/events');
-    source.addEventListener('session', () => loadSession());
-    source.addEventListener('sculta', (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (data.ok) setModel(data);
-      } catch {}
-    });
-  } catch {}
-}
-
 els.composer.addEventListener('submit', (event) => {
   event.preventDefault();
   const text = els.input.value.trim();
@@ -334,15 +414,17 @@ els.composer.addEventListener('submit', (event) => {
   els.input.value = '';
   sendMessage(text);
 });
-
-els.scultaForm.addEventListener('submit', generateSculta);
+els.newSession.addEventListener('click', newSession);
+els.modelForm.addEventListener('submit', generateModel);
 els.wire.addEventListener('click', toggleWireframe);
+els.toolSearch.addEventListener('input', () => renderTools(els.toolSearch.value));
+for (const tab of document.querySelectorAll('.tab')) tab.addEventListener('click', () => switchTab(tab.dataset.tab));
 els.download.setAttribute('aria-disabled', 'true');
 
-startClock();
 startSprites();
-startEvents();
-loadSession();
+loadSessions().then(() => openSession(''));
 loadModels();
+loadTools();
 pollTelemetry();
-setInterval(pollTelemetry, 2500);
+setInterval(pollTelemetry, 3000);
+setInterval(loadSessions, 15000);

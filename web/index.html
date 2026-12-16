@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>EXELYN — Neural Interface</title>
+  <title>EXELYN — Agent Workspace</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2307090E'/%3E%3Crect x='3' y='3' width='10' height='10' fill='%2338BDF8'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=VT323&family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2307090E'/%3E%3Crect x='3' y='3' width='10' height='10' fill='%2338BDF8'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/styles.css" />
   <script type="module" src="/vendor/model-viewer.min.js"></script>
 </head>
@@ -15,26 +15,35 @@
   <div class="bg-grid" aria-hidden="true"></div>
   <div class="bg-glow" aria-hidden="true"></div>
 
-  <header class="topbar glass">
-    <div class="brand">
-      <canvas id="logo" width="28" height="28" aria-hidden="true"></canvas>
-      <div class="brand-text">
-        <h1>EXELYN</h1>
-        <span class="brand-sub">NEURAL INTERFACE · LOCAL</span>
+  <div class="app">
+    <aside class="sidebar glass">
+      <div class="brand">
+        <canvas id="logo" width="26" height="26" aria-hidden="true"></canvas>
+        <div>
+          <h1>EXELYN</h1>
+          <span>AGENT WORKSPACE</span>
+        </div>
       </div>
-    </div>
-    <div class="top-right">
-      <span class="badge" id="agent-state" data-state="idle">IDLE</span>
-      <span class="badge ghost" id="sculta-state">SCULTA · CHECK</span>
-      <span class="clock" id="clock">--:--</span>
-    </div>
-  </header>
+      <button type="button" id="new-session" class="btn primary block">+ NEW SESSION</button>
+      <div class="side-label">SESSIONS</div>
+      <div class="sessions" id="sessions" role="list"></div>
+      <footer class="side-foot">
+        <span class="dot" id="conn-dot"></span>
+        <span id="conn-label">CONNECTING</span>
+        <span class="side-model" id="side-model">—</span>
+      </footer>
+    </aside>
 
-  <main class="grid">
-    <section class="card glass transcript" aria-label="Transcript">
-      <header class="card-head">
-        <h2>TRANSCRIPT</h2>
-        <span class="tag" id="session-id">MEMORY</span>
+    <main class="chat glass">
+      <header class="chat-head">
+        <div class="chat-title">
+          <h2 id="chat-title">Sesi baru</h2>
+          <span id="chat-meta">0 pesan</span>
+        </div>
+        <div class="chat-actions">
+          <span class="badge" id="agent-state" data-state="idle">IDLE</span>
+          <canvas id="avatar" width="32" height="32" aria-hidden="true"></canvas>
+        </div>
       </header>
       <div class="messages" id="messages" aria-live="polite"></div>
       <form class="composer" id="composer">
@@ -42,57 +51,68 @@
         <input id="input" type="text" autocomplete="off" placeholder="Ketik perintah untuk agent…" aria-label="Message" />
         <button type="submit" class="send" aria-label="Send">↵</button>
       </form>
-    </section>
+    </main>
 
-    <section class="card glass viewport" aria-label="Sculta 3D viewport">
-      <header class="card-head">
-        <h2>SCULTA 3D</h2>
-        <span class="tag accent">v0.4.7</span>
-      </header>
-      <div class="stage" id="stage">
-        <model-viewer id="viewer" camera-controls touch-action="pan-y" auto-rotate auto-rotate-delay="800" rotation-per-second="18deg" shadow-intensity="0.8" exposure="1.05" environment-image="neutral" alt="Sculta model"></model-viewer>
-        <div class="stage-empty" id="stage-empty">
-          <canvas id="empty-sprite" width="64" height="64" aria-hidden="true"></canvas>
-          <p>Belum ada model. Tulis Sculta-Pipe lalu tekan GENERATE.</p>
+    <aside class="inspector glass">
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab active" data-tab="model" role="tab">3D MODEL</button>
+        <button type="button" class="tab" data-tab="system" role="tab">SYSTEM</button>
+        <button type="button" class="tab" data-tab="tools" role="tab">TOOLS</button>
+      </nav>
+
+      <section class="panel active" id="panel-model" role="tabpanel">
+        <header class="panel-head">
+          <h3>EXELYN 3D MODEL</h3>
+          <span class="tag accent">v0.4.7</span>
+        </header>
+        <div class="stage" id="stage">
+          <model-viewer id="viewer" camera-controls touch-action="pan-y" auto-rotate auto-rotate-delay="800" rotation-per-second="18deg" shadow-intensity="0.8" exposure="1" environment-image="neutral" alt="EXELYN 3D model"></model-viewer>
+          <div class="stage-empty" id="stage-empty">
+            <canvas id="empty-sprite" width="56" height="56" aria-hidden="true"></canvas>
+            <p>Belum ada model. Tulis pipe lalu GENERATE.</p>
+          </div>
+          <div class="stage-tools">
+            <button type="button" id="wire" class="chip">WIREFRAME</button>
+            <a id="download" class="chip" download>DOWNLOAD .GLB</a>
+          </div>
         </div>
-        <div class="stage-tools">
-          <button type="button" id="wire" class="chip">WIREFRAME</button>
-          <a id="download" class="chip" download>DOWNLOAD .GLB</a>
-        </div>
-      </div>
-      <form class="sculta-form" id="sculta-form">
-        <label for="sculta-script">SCULTA-PIPE</label>
-        <textarea id="sculta-script" spellcheck="false" rows="4">a = sphere(1)
+        <form class="model-form" id="model-form">
+          <label for="model-script">PIPE</label>
+          <textarea id="model-script" spellcheck="false" rows="4">a = sphere(1)
 b = box(1.2,1.2,1.2, at=(1.1,0,0))
 c = union(a,b)
 d = cyl(0.25,2.4, axis=z)</textarea>
-        <div class="sculta-actions">
-          <input id="sculta-name" type="text" placeholder="nama model" value="demo" aria-label="Model name" />
-          <button type="submit" class="btn primary">GENERATE</button>
-        </div>
-      </form>
-      <div class="models" id="models"></div>
-    </section>
+          <div class="model-actions">
+            <input id="model-name" type="text" placeholder="nama model" value="demo" aria-label="Model name" />
+            <button type="submit" class="btn primary">GENERATE</button>
+          </div>
+        </form>
+        <div class="models" id="models"></div>
+      </section>
 
-    <section class="card glass telemetry" aria-label="System telemetry">
-      <header class="card-head">
-        <h2>SYSTEM</h2>
-        <canvas id="avatar" width="40" height="40" aria-hidden="true"></canvas>
-      </header>
-      <div class="meter" data-key="cpu"><span>CPU</span><div class="bar"><i></i></div><b id="cpu-val">–</b></div>
-      <div class="meter" data-key="mem"><span>RAM</span><div class="bar"><i></i></div><b id="mem-val">–</b></div>
-      <div class="meter" data-key="disk"><span>DISK</span><div class="bar"><i></i></div><b id="disk-val">–</b></div>
-      <div class="meter" data-key="battery"><span>BATTERY</span><div class="bar"><i></i></div><b id="battery-val">–</b></div>
-      <dl class="facts">
-        <div><dt>UPTIME</dt><dd id="uptime">–</dd></div>
-        <div><dt>PLATFORM</dt><dd id="platform">–</dd></div>
-        <div><dt>NODE</dt><dd id="node">–</dd></div>
-        <div><dt>MODEL</dt><dd id="model">–</dd></div>
-        <div><dt>VOICE</dt><dd id="voice">–</dd></div>
-        <div><dt>SCULTA</dt><dd id="sculta">–</dd></div>
-      </dl>
-    </section>
-  </main>
+      <section class="panel" id="panel-system" role="tabpanel">
+        <header class="panel-head"><h3>SYSTEM</h3><span class="tag" id="sculta-state">SCULTA · CHECK</span></header>
+        <div class="meter" data-key="cpu"><span>CPU</span><div class="bar"><i></i></div><b id="cpu-val">–</b></div>
+        <div class="meter" data-key="mem"><span>RAM</span><div class="bar"><i></i></div><b id="mem-val">–</b></div>
+        <div class="meter" data-key="disk"><span>DISK</span><div class="bar"><i></i></div><b id="disk-val">–</b></div>
+        <div class="meter" data-key="battery"><span>BATTERY</span><div class="bar"><i></i></div><b id="battery-val">–</b></div>
+        <dl class="facts">
+          <div><dt>UPTIME</dt><dd id="uptime">–</dd></div>
+          <div><dt>PLATFORM</dt><dd id="platform">–</dd></div>
+          <div><dt>NODE</dt><dd id="node">–</dd></div>
+          <div><dt>MODEL</dt><dd id="model">–</dd></div>
+          <div><dt>VOICE</dt><dd id="voice">–</dd></div>
+          <div><dt>3D ENGINE</dt><dd id="sculta">–</dd></div>
+        </dl>
+      </section>
+
+      <section class="panel" id="panel-tools" role="tabpanel">
+        <header class="panel-head"><h3>AGENT TOOLS</h3><span class="tag" id="tool-count">–</span></header>
+        <input id="tool-search" class="tool-search" type="search" placeholder="cari tool…" aria-label="Search tools" />
+        <div class="tool-list" id="tool-list"></div>
+      </section>
+    </aside>
+  </div>
 
   <div class="toast" id="toast" role="status"></div>
   <script type="module" src="/app.js"></script>
