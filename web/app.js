@@ -1,4 +1,4 @@
-import { drawLogo, drawCubeSprite } from '/pixel.js';
+import { drawCubeSprite } from '/pixel.js';
 import { drawAxo, pulseAxo, setAxoGaze, setAxoHover, setAxoTyping } from '/axo.js';
 import { iconSvg, paintIcons } from '/icons.js';
 
@@ -402,12 +402,8 @@ function layoutToggles() {
   const sideToggle = $('sidebar-toggle');
   const splitToggle = $('split-toggle');
   if (!sideToggle || !splitToggle) return;
-  if (collapsed) {
-    $('main-tools-left').append(sideToggle);
-    $('main-tools-right').append(splitToggle);
-  } else {
-    $('side-tools').append(sideToggle, splitToggle);
-  }
+  if (collapsed) $('main-tools-left').append(sideToggle);
+  else $('side-tools').append(sideToggle);
   splitToggle.classList.toggle('hidden', splitOpen);
   sideToggle.innerHTML = `<span class="ico">${iconSvg(collapsed ? 'panelLeftOpen' : 'panelLeftClose')}</span>`;
   sideToggle.classList.toggle('on', !collapsed);
@@ -790,7 +786,6 @@ function startClock() {
 }
 
 function startSprites() {
-  drawLogo($('logo'));
   const loop = (t) => {
     drawAxo($('avatar'), state.agent, t);
     drawAxo($('mascot'), state.agent, t);

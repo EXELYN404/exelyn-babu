@@ -17,14 +17,10 @@
   <div class="shell" id="shell">
     <aside class="sidebar glass" id="sidebar">
       <div class="side-top">
-        <canvas id="logo" width="26" height="26" aria-hidden="true"></canvas>
         <div class="brand"><b>EXELYN</b><span>AGENT</span></div>
         <div class="side-tools" id="side-tools">
           <button type="button" class="panel-btn" id="sidebar-toggle" aria-pressed="true" title="Toggle sessions sidebar">
             <span class="ico" data-icon="panelLeft"></span>
-          </button>
-          <button type="button" class="panel-btn" id="split-toggle" aria-pressed="false" title="Toggle split canvas">
-            <span class="ico" data-icon="panelRight"></span>
           </button>
         </div>
       </div>
@@ -58,13 +54,17 @@
         <div class="chat-actions">
           <span class="pill" id="state-pill" data-state="idle">IDLE</span>
           <canvas id="avatar" width="32" height="32" aria-hidden="true"></canvas>
-          <div class="main-tools" id="main-tools-right"></div>
+          <div class="main-tools" id="main-tools-right">
+            <button type="button" class="panel-btn" id="split-toggle" aria-pressed="false" title="Toggle split canvas">
+              <span class="ico" data-icon="panelRight"></span>
+            </button>
+          </div>
         </div>
       </header>
 
       <div class="stream" id="stream">
         <div class="hero" id="hero">
-          <div class="mascot-wrap" id="mascot-wrap" role="button" tabindex="0" aria-label="Axo mascot"><canvas id="mascot" width="128" height="128"></canvas><span class="mascot-bubble" id="mascot-bubble">Ready!</span></div>
+          <div class="mascot-wrap" id="mascot-wrap" role="button" tabindex="0" aria-label="Axo mascot"><canvas id="mascot" width="300" height="300"></canvas><span class="mascot-bubble" id="mascot-bubble">Ready!</span></div>
           <h1>What are we building today?</h1>
           <p>EXELYN agent siap di workspace lokal ini — chat, file, terminal, dan 3D.</p>
           <div class="starters" id="starters"></div>
