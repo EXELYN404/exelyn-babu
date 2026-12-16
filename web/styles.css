@@ -75,6 +75,7 @@ body {
 
 .topbar {
   position: relative;
+  max-width: calc(100vw - 28px);
   z-index: 2;
   display: flex;
   align-items: center;
@@ -151,13 +152,15 @@ body {
   position: relative;
   z-index: 1;
   display: grid;
+  width: 100%;
+  min-width: 0;
   grid-template-columns: 360px minmax(0, 1fr) 340px;
   gap: 14px;
   padding: 14px;
   min-height: calc(100vh - 84px);
 }
 
-.card { display: flex; flex-direction: column; padding: 14px; min-height: 0; }
+.card { display: flex; flex-direction: column; padding: 14px; min-height: 0; min-width: 0; max-width: 100%; }
 
 .card-head {
   display: flex;
@@ -243,6 +246,8 @@ body {
 .stage {
   position: relative;
   flex: 1;
+  min-width: 0;
+  max-width: 100%;
   min-height: 300px;
   border-radius: 14px;
   border: 1px solid var(--line);
@@ -254,7 +259,7 @@ body {
     #060a10;
 }
 
-model-viewer { width: 100%; height: 100%; --poster-color: transparent; background: transparent; }
+model-viewer { width: 100%; max-width: 100%; height: 100%; --poster-color: transparent; background: transparent; }
 
 .stage-empty {
   position: absolute;
@@ -298,6 +303,7 @@ model-viewer { width: 100%; height: 100%; --poster-color: transparent; backgroun
 
 .mesh-form textarea {
   width: 100%;
+  max-width: 100%;
   resize: vertical;
   min-height: 84px;
   padding: 10px;
@@ -312,9 +318,10 @@ model-viewer { width: 100%; height: 100%; --poster-color: transparent; backgroun
 }
 .mesh-form textarea:focus { border-color: rgba(56, 189, 248, 0.45); box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.08); }
 
-.mesh-actions { display: flex; gap: 8px; }
+.mesh-actions { display: flex; gap: 8px; min-width: 0; }
 .mesh-actions input {
   flex: 1;
+  min-width: 0;
   padding: 8px 10px;
   border-radius: 9px;
   border: 1px solid var(--line);
@@ -341,7 +348,7 @@ model-viewer { width: 100%; height: 100%; --poster-color: transparent; backgroun
 .btn:active { transform: translateY(1px); }
 .btn[disabled] { opacity: 0.5; cursor: progress; }
 
-.models { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.models { display: flex; gap: 8px; overflow-x: auto; min-width: 0; max-width: 100%; padding-bottom: 2px; }
 .model-item {
   flex: 0 0 auto;
   display: flex;
