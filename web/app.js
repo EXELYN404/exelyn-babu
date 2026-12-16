@@ -409,6 +409,7 @@ function layoutToggles() {
     $('side-tools').append(sideToggle, splitToggle);
   }
   splitToggle.classList.toggle('hidden', splitOpen);
+  sideToggle.innerHTML = `<span class="ico">${iconSvg(collapsed ? 'panelLeftOpen' : 'panelLeftClose')}</span>`;
   sideToggle.classList.toggle('on', !collapsed);
   sideToggle.setAttribute('aria-pressed', String(!collapsed));
 }
