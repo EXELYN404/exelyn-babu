@@ -198,10 +198,15 @@ Sculta-Pipe (Z-up, meters, one statement per line):
 - Assign to names: a = sphere(1); the tool exports every part to .glb and renders a .png preview.
 Confirm the result JSON has ok: true and report the generated .glb path.`;
 
+const SCULTA_HINT = `# Sculta 3D modeling
+For any 3D model, mesh, printable part, or .glb request, call sculta_model with Sculta-Pipe code (Z-up, meters, one statement per line) instead of describing geometry or writing OpenSCAD.
+Primitives: sphere(r), box(sx,sy,sz), cyl(r,h,segs), cone(r0,r1,h), torus(R,r), gear(z,m=,h=,bore=), pipe(ro,ri,h). Place with at=(x,y,z), z0=, rot=(rx,ry,rz). Ops: union(a,b), cut(a, at=), intersect, bevel, shell, radial(n), array(n,step), move, rot, scale, smooth.
+Assign statements to names (a = gear(24, m=2.3077, h=10, bore=12)); the tool writes .glb + .png and returns their paths.`;
+
 function staticSections(options = {}) {
   const role = String(options.role || 'chatter').toLowerCase();
   const sections = options.compact
-    ? [COMPACT_IDENTITY, COMPACT_ROUTING, COMPACT_PROTOCOL, MEMORY_GUIDANCE, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter]
+    ? [COMPACT_IDENTITY, COMPACT_ROUTING, COMPACT_PROTOCOL, SCULTA_HINT, MEMORY_GUIDANCE, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter]
     : [CORE_IDENTITY, TOOL_PROTOCOL, TOOL_SELECTION, THINKING_PROTOCOL, OPERATING_PRINCIPLES, MEMORY_GUIDANCE, SKILLS_GUIDANCE, SCULTA_GUIDANCE, PRODUCT_CONTEXT, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter];
   return sections.filter(Boolean);
 }

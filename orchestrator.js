@@ -116,7 +116,9 @@ async function run(input, ctx = {}) {
       role: ctx.role || 'default',
       model: ctx.model,
     });
-    if (costRoute.enabled && !ctx.model) ctx.model = costRoute.model;
+    // A model pinned through provider settings (EXELYN_MODEL) must win over cost routing.
+    const pinnedModel = String(process.env.EXELYN_MODEL || '').trim();
+    if (costRoute.enabled && !ctx.model && !pinnedModel) ctx.model = costRoute.model;
     const heavyModel = heavyModelFor(input, ctx);
     if (heavyModel) {
       ctx.model = heavyModel;
