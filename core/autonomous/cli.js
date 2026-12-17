@@ -1,5 +1,7 @@
 'use strict';
 
+require('../../utils/runtime_paths').install();
+
 const autonomy = require('./index');
 const service = require('./service');
 

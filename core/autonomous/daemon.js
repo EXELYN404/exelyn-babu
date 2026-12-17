@@ -11,6 +11,8 @@ const awareness = require('./awareness');
 const chat = require('./chat');
 const notify = require('./notify');
 const executors = require('./executors');
+const vnPipeline = require('./vn/pipeline');
+const scheduler = require('./vn/scheduler');
 const { createDiscovery } = require('./sync/discovery');
 const { createPeer } = require('./sync/peer');
 const routing = require('./sync/routing');
@@ -179,7 +181,36 @@ async function pollNotifications() {
   });
 }
 
+async function processScheduledVn() {
+  for (const entry of scheduler.due()) {
+    try {
+      const vn = await vnPipeline.createVoiceNote(entry.text);
+      await chat.agent({
+        text: entry.text,
+        kind: 'voice_note',
+        vn,
+        zone: 'GREEN',
+        urgency: 'LOW',
+        sessionId: entry.sessionId,
+        title: entry.title,
+        voice: false,
+        notify: true,
+      });
+    } catch (err) {
+      await chat.agent({
+        text: `VN terjadwal gagal dibuat: ${err?.message || String(err)}`,
+        zone: 'GREEN',
+        urgency: 'MEDIUM',
+        sessionId: entry.sessionId,
+        notify: true,
+      });
+    }
+    scheduler.remove(entry.id);
+  }
+}
+
 async function tick() {
+  await processScheduledVn();
   const aware = await awareness.detect(true);
   emit('autonomy:awareness', aware);
   if (!aware.allowProactive) return;

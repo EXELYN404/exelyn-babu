@@ -428,12 +428,21 @@ function sse(res) {
   return (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-function streamMessage(req, res, text, sessionId) {
+async function streamMessage(req, res, text, sessionId) {
   const send = sse(res);
   const target = resolveSessionId(sessionId);
   const started = appendMessage(target, 'user', text);
   send('session', { id: target, title: started ? started.title : '' });
   broadcast('session', { id: target });
+  try {
+    const voice = await autonomy.handleChatIntent(text, { sessionId: target });
+    if (voice && voice.handled) {
+      send('final', { ok: true, text: voice.message.content, vn: voice.message.vn || null, scheduled: voice.scheduled || null });
+      res.end();
+      broadcast('session', { id: target });
+      return;
+    }
+  } catch {}
   let answer = '';
   let stderrTail = '';
   let finished = false;
@@ -691,6 +700,19 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': record.mime, 'Content-Length': stat.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=31536000, immutable' });
       fs.createReadStream(record.path).pipe(res);
       return;
+    }
+    if (route === '/api/autonomous/schedule-vn') {
+      if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
+      if (method === 'GET') return json(res, 200, { schedules: autonomy.scheduler.list() });
+      if (method === 'POST') {
+        const body = await readBody(req);
+        try {
+          const entry = autonomy.scheduler.schedule({ text: body.text, at: body.at, sessionId: body.sessionId });
+          return json(res, 200, { ok: true, schedule: entry });
+        } catch (err) {
+          return json(res, 400, { ok: false, error: err.message });
+        }
+      }
     }
     if (route === '/api/autonomous/reply' && method === 'POST') {
       if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
