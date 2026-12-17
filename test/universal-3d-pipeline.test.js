@@ -260,7 +260,7 @@ const SHAPE_SPEC = {
 test('build emits the declared primitive for every shape family', () => {
   const script = build.generate(SHAPE_SPEC);
   assert.match(script, /^ball = sphere\(30, segs=48, at=\(-120, 0, 0\)\)/m);
-  assert.match(script, /^cap = cut\(sphere\(60, segs=48\)/m);
+  assert.match(script, /^cap = cut\(sphere\(1, segs=48\) \| scale\(60, 60, 60\), box\(240, 240, 60/m);
   assert.match(script, /^egg = sphere\(1, segs=48\) \| scale\(40, 25, 20\)/m);
   assert.match(script, /^spout = cone\(20, 11, 80, segs=64/m);
   assert.match(script, /^bar = cyl\(6, 120/m);

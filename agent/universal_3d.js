@@ -173,6 +173,7 @@ function gate(state) {
       ...(critic.issues || []).slice(0, 6).map((issue) => `- ${issue}`),
       ...(critic.fixes || []).slice(0, 6).map((fix) => `- fix: ${fix}`),
       'Correct the reference numbers (model_reference action=save with better sizes/positions) or rebuild with better geometry, then rebuild.',
+      'Give each part the shape that matches the real object: profile with hollow and wall for a vessel, cone for a spout, dome for a cap, sweep for a curved handle, loop for a closed handle, rod for a straight handle, ellipsoid for a bowl.',
     ].join('\n'),
   };
 }

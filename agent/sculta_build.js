@@ -170,16 +170,18 @@ function emitShape(part, shape, ctx) {
     case 'ellipsoid':
       return `sphere(1, segs=48) | scale(${round(sx / 2)}, ${round(sy / 2)}, ${round(sz / 2)}) | move(${at})`;
     case 'dome': {
-      const r = Math.max(sx, sy) / 2;
       const height = Math.max(0.5, sz);
-      const squash = round(height / Math.max(0.01, r));
-      // the hemisphere spans 0..height locally, so centre it on the part position
-      return `cut(sphere(${round(r)}, segs=48) | scale(1, 1, ${squash}), box(${round(r * 4)}, ${round(r * 4)}, ${round(height)}, at=(0, 0, ${round(-height / 2)}))) | move(${round(part.pos[0])}, ${round(part.pos[1])}, ${round(part.pos[2] - height / 2)})`;
+      // an elliptical hemisphere: the base keeps the part footprint, the cut
+      // removes the lower half, then the dome is centred on the part position
+      return `cut(sphere(1, segs=48) | scale(${round(sx / 2)}, ${round(sy / 2)}, ${round(height)}), box(${round(sx * 2)}, ${round(sy * 2)}, ${round(height)}, at=(0, 0, ${round(-height / 2)}))) | move(${round(part.pos[0])}, ${round(part.pos[1])}, ${round(part.pos[2] - height / 2)})`;
     }
     case 'cone': {
       const bottom = Number(part.radius_bottom) > 0 ? Number(part.radius_bottom) : Math.min(sx, sy) / 2;
       const top = Number(part.radius_top) > 0 ? Number(part.radius_top) : bottom * 0.55;
-      return `cone(${round(bottom)}, ${round(top)}, ${round(sz)}, segs=64, at=(${at}))`;
+      const tilt = axis === 'x' ? 'rot(0, 90, 0)' : axis === 'y' ? 'rot(90, 0, 0)' : '';
+      return tilt
+        ? `cone(${round(bottom)}, ${round(top)}, ${round(sz)}, segs=64) | ${tilt} | move(${at})`
+        : `cone(${round(bottom)}, ${round(top)}, ${round(sz)}, segs=64, at=(${at}))`;
     }
     case 'loop': {
       const outer = Math.max(sx, sy, sz);
@@ -189,10 +191,16 @@ function emitShape(part, shape, ctx) {
       const rot = plane === 'x' ? 'rot(90, 0, 0)' : plane === 'y' ? 'rot(0, 90, 0)' : '';
       return `torus(${round(ring)}, ${round(tube / 2)}, segs=48, rings=16)${rot ? ` | ${rot}` : ''} | move(${at})`;
     }
-    case 'rod':
-      return roundish([across, across])
-        ? `cyl(${round(across / 2)}, ${round(along)}, segs=48, axis=${axis}, at=(${at})) | bevel(top_rim, ${round(Math.min(0.6, Math.max(0.15, along / 6)))}, segs=2)`
+    case 'rod': {
+      // a rod runs along its longest side unless the spec says otherwise
+      const declared = String(part.axis || '').toLowerCase();
+      const rodAxis = declared || (sx >= sy && sx >= sz ? 'x' : sy >= sz ? 'y' : 'z');
+      const rodAlong = rodAxis === 'x' ? sx : rodAxis === 'y' ? sy : sz;
+      const rodAcross = rodAxis === 'x' ? Math.min(sy, sz) : rodAxis === 'y' ? Math.min(sx, sz) : Math.min(sx, sy);
+      return roundish([rodAcross, rodAcross])
+        ? `cyl(${round(rodAcross / 2)}, ${round(rodAlong)}, segs=48, axis=${rodAxis}, at=(${at})) | bevel(top_rim, ${round(Math.min(0.6, Math.max(0.15, rodAlong / 6)))}, segs=2)`
         : `box(${round(sx)}, ${round(sy)}, ${round(sz)}, at=(${at})) | bevel(vertical, ${round(Math.min(2, Math.min(sx, sy, sz) / 4))}, segs=6)`;
+    }
     case 'profile':
       return profileExpr(part, at, part.pos, part.size);
     case 'sweep':
