@@ -7,6 +7,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 const sessions = require('../tui/sessions');
+const meshStages = require('../agent/mesh_stages');
 
 const ROOT = path.join(__dirname, '..');
 const MEMORY = path.join(ROOT, 'memory');
@@ -301,60 +302,53 @@ function runmesh(script, name) {
   });
 }
 
-function splitStatements(script) {
-  const lines = String(script || '').split('\n');
-  const statements = [];
-  let current = '';
-  for (const line of lines) {
-    const isContinuation = /^\s/.test(line) || /^\s*\|/.test(line);
-    const startsNew = /^[A-Za-z_][\w]*\s*=/.test(line.trim()) || /^[A-Za-z_][\w]*\s*\(/.test(line.trim());
-    if (startsNew && current.trim() && !isContinuation) {
-      statements.push(current);
-      current = line;
-    } else {
-      current += (current ? '\n' : '') + line;
-    }
-  }
-  if (current.trim()) statements.push(current);
-  return statements.filter((item) => item.trim() && !item.trim().startsWith('#'));
-}
 
 async function streamModel(req, res, script, name) {
   const send = sse(res);
-  const statements = splitStatements(script);
-  if (!statements.length) {
-    send('final', { ok: false, error: 'script kosong' });
+  const result = await meshStages.buildProgressive({
+    script,
+    name: name || 'model',
+    outDir: MODELS,
+    bin: mesh,
+    onStage: (stage) => {
+      send('step', {
+        index: stage.index,
+        total: stage.total,
+        ok: stage.ok,
+        label: stage.label,
+        kind: stage.kind,
+        line: stage.line,
+        ms: stage.ms,
+        size: stage.size,
+        verts: stage.verts,
+        tris: stage.tris,
+        glb: stage.ok ? meshStages.toWebPath(stage.glb) : '',
+        png: stage.ok ? meshStages.toWebPath(stage.png) : '',
+        error: stage.error || '',
+        script,
+      });
+    },
+  });
+  if (!result.ok) {
+    send('final', { ok: false, error: result.error || 'build failed', stages: result.stages || [] });
     res.end();
     return;
   }
-  let prefix = '';
-  let last = null;
-  let previous = null;
-  for (let index = 0; index < statements.length; index += 1) {
-    prefix += `${statements[index]}\n`;
-    const result = await runmesh(prefix, `${name || 'model'}-s${index + 1}`);
-    if (result.ok) {
-      if (previous) {
-        for (const file of [previous.glb, previous.png]) {
-          if (!file) continue;
-          try { fs.unlinkSync(path.join(MODELS, path.basename(file))); } catch {}
-        }
-      }
-      previous = result;
-      last = result;
-      send('step', {
-        index: index + 1,
-        total: statements.length,
-        ok: true,
-        label: statements[index].trim().split('\n')[0].slice(0, 70),
-        glb: result.glb,
-        png: result.png,
-      });
-    } else {
-      send('step', { index: index + 1, total: statements.length, ok: false, error: result.error, label: statements[index].trim().split('\n')[0].slice(0, 70) });
-    }
-  }
-  send('final', last ? { ok: true, ...last, steps: statements.length } : { ok: false, error: 'tidak ada langkah yang berhasil' });
+  send('final', {
+    ok: true,
+    name: result.id,
+    glb: meshStages.toWebPath(result.glb),
+    png: meshStages.toWebPath(result.png),
+    stl: meshStages.toWebPath(result.stl),
+    step: meshStages.toWebPath(result.step),
+    mesh: meshStages.toWebPath(result.mesh),
+    size: result.size,
+    verts: result.verts,
+    tris: result.tris,
+    ms: result.totalMs,
+    steps: result.totalStages,
+    stages: result.stages,
+  });
   res.end();
 }
 
@@ -412,6 +406,11 @@ function streamMessage(req, res, text, sessionId) {
         if (data.type === 'final') {
           const spoken = [data.output, data.text].find((value) => typeof value === 'string' && value.trim());
           if (spoken) answer = spoken.trim();
+        }
+        if (data.type && data.type.startsWith('mesh:')) {
+          send(data.type, data);
+          send('log', { line: trimmed.slice(0, 4000) });
+          continue;
         }
         if (data.type && data.type !== 'start' && data.type !== 'token') {
           const activity = {
@@ -631,6 +630,8 @@ const server = http.createServer(async (req, res) => {
       '/pixel.js': ['pixel.js', 'text/javascript; charset=utf-8'],
       '/axo.js': ['axo.js', 'text/javascript; charset=utf-8'],
       '/icons.js': ['icons.js', 'text/javascript; charset=utf-8'],
+      '/model_intent.js': ['model_intent.js', 'text/javascript; charset=utf-8'],
+      '/model_live.js': ['model_live.js', 'text/javascript; charset=utf-8'],
       '/markdown.js': ['markdown.js', 'text/javascript; charset=utf-8'],
       '/vendor/model-viewer.min.js': ['vendor/model-viewer.min.js', 'text/javascript; charset=utf-8'],
       '/vendor/three.module.js': ['vendor/three.module.js', 'text/javascript; charset=utf-8'],
