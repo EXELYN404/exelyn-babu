@@ -74,7 +74,8 @@
     "ambient:bench": "node scripts/ambient-benchmark.js",
     "mcp:serve": "node agent/mcp_server.js",
     "benchmark:swe-local": "node scripts/swe-local-bench.js",
-    "web": "node web/server.js"
+    "web": "node web/server.js",
+    "autonomy": "node core/autonomous/cli.js"
   },
   "engines": {
     "node": ">=20"
@@ -91,6 +92,7 @@
     "node-fetch": "^3.3.2",
     "node-html-parser": "^7.1.0",
     "node-pty": "^1.1.0",
+    "opusscript": "^0.1.1",
     "pdf-parse": "^1.1.1",
     "playwright-core": "^1.52.0",
     "prismjs": "^1.29.0",
@@ -121,7 +123,12 @@
       "main.py",
       "README.md",
       "AGENTS.md",
-      "docs/**/*"
+      "docs/**/*",
+      "core/autonomous/**/*",
+      "web/vn.js",
+      "node_modules/sql.js/dist/sql-wasm.wasm",
+      "node_modules/opusscript/build/*.wasm",
+      "node_modules/opusscript/build/*.js"
     ],
     "scripts": [
       "provider/*.js",

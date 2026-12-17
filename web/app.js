@@ -3,6 +3,7 @@ import { codeBlock, renderMarkdown } from '/markdown.js';
 import { iconSvg, paintIcons } from '/icons.js';
 import { isModelIntent } from '/model_intent.js';
 import { createModelLive } from '/model_live.js';
+import { createVoiceNote } from '/vn.js';
 import { fileIcon, folderIcon } from '/fileicons.js';
 import {
   clearTerminal,
@@ -194,14 +195,48 @@ function actionButton(label, icon, onClick) {
   return button;
 }
 
-function addMessage(role, text, ts, typing = false) {
+function quickActionBar(actions, taskId) {
+  const bar = document.createElement('div');
+  bar.className = 'quick-actions';
+  for (const action of actions) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `qa-btn ${action.action}`;
+    button.textContent = action.label;
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        const res = await api('/api/autonomous/action', {
+          method: 'POST',
+          body: JSON.stringify({ action: action.action, taskId: action.taskId || taskId }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        bar.querySelectorAll('button').forEach((item) => item.classList.add('done'));
+        toast(action.action === 'undo' ? 'Dibatalkan' : action.action === 'approve' ? 'Disetujui' : 'Ditolak');
+      } catch (err) {
+        button.disabled = false;
+        toast(`Aksi gagal: ${err.message}`, true);
+      }
+    });
+    bar.append(button);
+  }
+  return bar;
+}
+
+function addMessage(role, text, ts, typing = false, meta = {}) {
   const node = document.createElement('div');
   node.className = `msg ${role === 'user' ? 'msg-user' : 'msg-agent'}${typing ? ' typing' : ''}`;
+  if (meta.proactive || meta.sender === 'AGENT_PROACTIVE') node.classList.add('proactive');
+  if (meta.urgency === 'HIGH') node.classList.add('urgency-high');
+  if (meta.zone) node.dataset.zone = meta.zone;
   const body = document.createElement('div');
   body.className = 'body';
   if (role === 'user') {
     body.textContent = text;
     node.append(body);
+  } else if (meta.kind === 'voice_note' && meta.vn) {
+    const bubble = createVoiceNote(meta.vn, { transcript: text });
+    body.append(bubble.node);
   } else {
     body.innerHTML = renderMarkdown(text);
   }
@@ -224,7 +259,10 @@ function addMessage(role, text, ts, typing = false) {
       }),
       actionButton('Bacakan', SPEAK_ICON, () => speakText(body.textContent)),
     );
-    main.append(body, actions);
+    main.append(body);
+    const quick = Array.isArray(meta.quickActions) && meta.quickActions.length ? quickActionBar(meta.quickActions, meta.taskId) : null;
+    if (quick) main.append(quick);
+    main.append(actions);
     node.append(avatar, main);
   }
 
@@ -327,7 +365,16 @@ async function openSession(id) {
       $('hero').classList.add('hidden');
       dockMascot(true);
       for (const msg of messages.slice(-80)) {
-        addMessage(msg.role === 'user' ? 'user' : 'agent', String(msg.content || ''), msg.ts);
+        addMessage(msg.role === 'user' ? 'user' : 'agent', String(msg.content || ''), msg.ts, false, {
+          kind: msg.kind,
+          vn: msg.vn,
+          quickActions: msg.quickActions,
+          urgency: msg.urgency,
+          zone: msg.zone,
+          taskId: msg.taskId,
+          sender: msg.sender,
+          proactive: msg.proactive || msg.sender === 'AGENT_PROACTIVE',
+        });
       }
     }
     renderSessions();
@@ -1750,6 +1797,73 @@ loadRuntimeSettings();
 loadSessions().then(() => openSession(''));
 loadDir('.');
 loadTools();
+connectEvents();
+$('notif-enable')?.addEventListener('click', enableNotifications);
+
+const seenChat = new Set();
+function handleIncomingChat(message) {
+  if (!message || !message.id || seenChat.has(message.id)) return;
+  seenChat.add(message.id);
+  if (seenChat.size > 400) seenChat.clear();
+  if (message.sessionId && message.sessionId !== state.sessionId) {
+    loadSessions();
+    return;
+  }
+  const role = message.sender === 'USER' ? 'user' : 'agent';
+  addMessage(role, String(message.content || ''), message.createdAt || Date.now(), false, {
+    kind: message.kind,
+    vn: message.vn,
+    quickActions: message.quickActions,
+    urgency: message.urgency,
+    zone: message.zone,
+    taskId: message.taskId,
+    sender: message.sender,
+    proactive: message.sender === 'AGENT_PROACTIVE',
+  });
+  if (message.sender !== 'USER') {
+    setAgent('done');
+    loadSessions();
+  }
+}
+
+function showNativeNotification(payload) {
+  if (!('Notification' in window) || window.Notification.permission !== 'granted') return false;
+  if (!document.hidden) return false;
+  try {
+    const note = new window.Notification(payload.title || 'EXELYN', {
+      body: payload.body || '',
+      tag: payload.id || 'exelyn',
+      icon: '/favicon.png',
+      silent: payload.urgency === 'LOW',
+    });
+    note.onclick = () => { window.focus(); note.close(); };
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function connectEvents() {
+  if (typeof EventSource === 'undefined') return;
+  const source = new EventSource(`/api/events?token=${encodeURIComponent(token())}`);
+  source.addEventListener('chat', (event) => {
+    try { handleIncomingChat(JSON.parse(event.data)); } catch {}
+  });
+  source.addEventListener('notify', (event) => {
+    try {
+      const payload = JSON.parse(event.data);
+      if (!showNativeNotification(payload) && payload.urgency === 'HIGH') toast(`${payload.title}: ${payload.body}`, false);
+    } catch {}
+  });
+  source.addEventListener('autonomy:status', () => {});
+  source.addEventListener('session', () => loadSessions());
+}
+
+async function enableNotifications() {
+  if (!('Notification' in window)) { toast('Notifikasi browser tidak tersedia', true); return; }
+  const result = await window.Notification.requestPermission();
+  toast(result === 'granted' ? 'Notifikasi aktif' : 'Notifikasi ditolak', result !== 'granted');
+}
 
 window.addEventListener('exelyn:tab-closed', (event) => {
   if (event.detail && event.detail.tab === 'model') disposeViewer();

@@ -646,6 +646,11 @@ async function bootstrap() {
     const result = spawnSync(process.execPath, [require('path').join(__dirname, 'core/ambient_engine/cli.js'), ...args.slice(1)], { stdio: 'inherit', cwd: process.cwd() });
     process.exit(result.status == null ? 1 : result.status);
   }
+  if (args[0] === 'autonomy') {
+    const { spawnSync } = require('child_process');
+    const result = spawnSync(process.execPath, [require('path').join(__dirname, 'core/autonomous/cli.js'), ...args.slice(1)], { stdio: 'inherit', cwd: process.cwd() });
+    process.exit(result.status == null ? 1 : result.status);
+  }
   if (args[0] === 'trace') {
     const trace = require('./agent/trace');
     if (args[1] === 'list' || !args[1]) {

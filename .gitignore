@@ -142,3 +142,4 @@ memory/sculta/
 # local web runtime settings (holds provider API key)
 .exelyn/web-settings.json
 .exelyn/
+memory/autonomous/
