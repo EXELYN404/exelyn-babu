@@ -397,9 +397,9 @@ body {
 .msg .who b { font-family: var(--ui); font-size: 8px; letter-spacing: 0.14em; color: var(--dim); font-weight: 400; }
 .msg .who time { font-family: var(--ui); font-size: 9px; }
 .msg .body { font-size: 14px; line-height: 1.7; color: #dbe7f3; }
-.msg.user { align-items: flex-end; }
-.msg.user .who { flex-direction: row-reverse; }
-.msg.user .body {
+.msg.msg-user { align-items: flex-end; }
+.msg.msg-user .who { flex-direction: row-reverse; }
+.msg.msg-user .body {
   max-width: 78%;
   padding: 10px 14px;
   border-radius: 16px 16px 4px 16px;
@@ -407,7 +407,7 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.18);
   color: #f4f4f5;
 }
-.msg.agent .body {
+.msg.msg-agent .body {
   padding: 14px 16px;
   border-radius: 16px 16px 16px 4px;
   background: var(--glass);

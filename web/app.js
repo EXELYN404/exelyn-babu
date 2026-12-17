@@ -196,7 +196,7 @@ function actionButton(label, icon, onClick) {
 
 function addMessage(role, text, ts, typing = false) {
   const node = document.createElement('div');
-  node.className = `msg ${role === 'user' ? 'user' : 'agent'}${typing ? ' typing' : ''}`;
+  node.className = `msg ${role === 'user' ? 'msg-user' : 'msg-agent'}${typing ? ' typing' : ''}`;
   const body = document.createElement('div');
   body.className = 'body';
   if (role === 'user') {
