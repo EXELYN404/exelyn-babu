@@ -237,17 +237,27 @@ function addMessage(role, text, ts, typing = false) {
   return node;
 }
 
+function syncComposerHeight() {
+  const wrap = document.querySelector('.composer-wrap');
+  const height = wrap ? Math.round(wrap.getBoundingClientRect().height) : 150;
+  document.documentElement.style.setProperty('--composer-h', `${height}px`);
+}
+
 function dockMascot(docked) {
   const wrap = $('mascot-wrap');
-  const dock = $('chat-dock');
-  if (!wrap || !dock) return;
+  const dock = $('mascot-dock');
+  const chat = document.querySelector('.chat');
+  if (!wrap || !dock || !chat) return;
   if (docked) {
     if (wrap.parentElement !== dock) dock.append(wrap);
     wrap.classList.add('docked');
+    chat.classList.add('mascot-docked');
+    syncComposerHeight();
   } else {
     const hero = $('hero');
     if (hero && wrap.parentElement !== hero) hero.prepend(wrap);
     wrap.classList.remove('docked');
+    chat.classList.remove('mascot-docked');
   }
 }
 
@@ -957,6 +967,8 @@ paintIcons();
 $('token-input').value = token();
 $('download').setAttribute('aria-disabled', 'true');
 startClock();
+window.addEventListener('resize', syncComposerHeight);
+syncComposerHeight();
 startSprites();
 renderStarters();
 loadConfig();
