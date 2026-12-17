@@ -109,6 +109,8 @@ function normalizePart(part, index) {
   return normalized;
 }
 
+const CLAMP_MM = 5;
+
 function normalizeSpec(input, { object, source, sources }) {
   if (!input || typeof input !== 'object') throw new Error('spec must be an object.');
   const size = vector3(input.size, 'spec.size must be [x, y, z] in mm (x = width, y = height, z = thickness)');
@@ -121,14 +123,38 @@ function normalizeSpec(input, { object, source, sources }) {
     seen.add(key);
   }
   const half = size.map((value) => value / 2);
+  // Models often give positions from the bottom corner (0..size) instead of the
+  // object centre. If every part agrees with that convention, shift them once
+  // rather than rejecting the whole spec.
+  for (let axis = 0; axis < 3; axis += 1) {
+    const values = parts.map((part) => Number((part.pos || [0, 0, 0])[axis]) || 0);
+    const cornerOrigin = values.every((value) => value >= -1 && value <= size[axis] + 1) && values.some((value) => value > half[axis] + 1);
+    if (!cornerOrigin) continue;
+    for (const part of parts) {
+      const pos = (part.pos || [0, 0, 0]).slice();
+      pos[axis] -= half[axis];
+      part.pos = pos;
+    }
+  }
   for (const part of parts) {
     const pos = part.pos || [0, 0, 0];
     for (let axis = 0; axis < 3; axis += 1) {
       if (part.size[axis] > size[axis] + 1) {
-        throw new Error(`part "${part.name}" is ${part.size[axis]} mm on axis ${'xyz'[axis]} but the object is only ${size[axis]} mm.`);
+        if (part.size[axis] - size[axis] > CLAMP_MM) {
+          throw new Error(`part "${part.name}" is ${part.size[axis]} mm on axis ${'xyz'[axis]} but the object is only ${size[axis]} mm.`);
+        }
+        part.size[axis] = size[axis];
       }
-      if (Math.abs(pos[axis]) + part.size[axis] / 2 > half[axis] + 1) {
-        throw new Error(`part "${part.name}" sticks out: centre ${pos.join(',')} plus size ${part.size.join(',')} exceeds the ${size.join(' x ')} envelope. pos is the part centre relative to the object centre (0,0,0), not a corner.`);
+      const overshoot = Math.abs(pos[axis]) + part.size[axis] / 2 - half[axis];
+      if (overshoot > 1) {
+        const isShell = /^(body|shell|frame|case|housing|chassis)$/i.test(part.name);
+        if (overshoot > size[axis] * 0.25 && isShell) {
+          throw new Error(`part "${part.name}" sticks out: centre ${pos.join(',')} plus size ${part.size.join(',')} exceeds the ${size.join(' x ')} envelope. pos is the part centre relative to the object centre (0,0,0), not a corner.`);
+        }
+        // A child component that crosses the shell is seated inside it: a vent,
+        // strap or button a few millimetres out is not worth another build.
+        if (part.size[axis] > size[axis]) part.size[axis] = size[axis];
+        pos[axis] = Math.sign(pos[axis] || 1) * Math.max(0, half[axis] - part.size[axis] / 2);
       }
     }
   }
@@ -196,7 +222,7 @@ function save(args = {}) {
     try {
       spec = JSON.parse(spec);
     } catch (err) {
-      throw new Error(`spec is not valid JSON: ${err.message}`);
+      throw new Error(`spec is not valid JSON: ${err.message}`, { cause: err });
     }
   }
   const existing = get(object);

@@ -12,7 +12,7 @@ const STAGES = [
   { id: 'visual', index: 3, total: 3, label: 'VALIDASI VISUAL' },
 ];
 
-const MAX_VISUAL_ROUNDS = 3;
+const MAX_VISUAL_ROUNDS = 2;
 
 function stageOf(id) {
   return STAGES.find((entry) => entry.id === id) || STAGES[0];

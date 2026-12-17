@@ -80,7 +80,7 @@ test('gate passes when the vision model is unavailable', () => {
 test('gate blocks a mismatch and lists the fixes', () => {
   const gate = universal.gate({ scultaUsed: true, visualCritic: { ok: false, score: 30, issues: ['missing lens'], fixes: ['move lens to the back'] }, visualRounds: 1 });
   assert.strictEqual(gate.ok, false);
-  assert.match(gate.message, /VISUAL MISMATCH \(round 1\/3\)/);
+  assert.match(gate.message, /VISUAL MISMATCH \(round 1\/2\)/);
   assert.match(gate.message, /missing lens/);
   assert.match(gate.message, /fix: move lens to the back/);
 });

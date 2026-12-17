@@ -196,8 +196,11 @@ function emitShape(part, shape, ctx) {
       const declared = String(part.axis || '').toLowerCase();
       const rodAxis = declared || (sx >= sy && sx >= sz ? 'x' : sy >= sz ? 'y' : 'z');
       const rodAlong = rodAxis === 'x' ? sx : rodAxis === 'y' ? sy : sz;
-      const rodAcross = rodAxis === 'x' ? Math.min(sy, sz) : rodAxis === 'y' ? Math.min(sx, sz) : Math.min(sx, sy);
-      return roundish([rodAcross, rodAcross])
+      const cross = rodAxis === 'x' ? [sy, sz] : rodAxis === 'y' ? [sx, sz] : [sx, sy];
+      const rodAcross = Math.min(...cross);
+      // A rod is round only when both cross axes are close; a flat strap or bar
+      // must keep its rectangular section.
+      return roundish(cross)
         ? `cyl(${round(rodAcross / 2)}, ${round(rodAlong)}, segs=48, axis=${rodAxis}, at=(${at})) | bevel(top_rim, ${round(Math.min(0.6, Math.max(0.15, rodAlong / 6)))}, segs=2)`
         : `box(${round(sx)}, ${round(sy)}, ${round(sz)}, at=(${at})) | bevel(vertical, ${round(Math.min(2, Math.min(sx, sy, sz) / 4))}, segs=6)`;
     }
@@ -216,18 +219,46 @@ function emitShape(part, shape, ctx) {
   }
 }
 
+const CLAMP_MM = 5;
+
+// Child parts that overshoot the declared envelope by a few millimetres are a
+// rounding slip: slide them back so they sit on the parent shell. Anything
+// larger stays a real mismatch for the verify gate.
+function clampToEnvelope(part, envelope) {
+  if (!Array.isArray(envelope) || envelope.length !== 3) return part;
+  const pos = (part.pos || [0, 0, 0]).slice();
+  const size = (part.size || [0, 0, 0]).slice();
+  let changed = false;
+  for (let axis = 0; axis < 3; axis += 1) {
+    const half = Number(envelope[axis]) / 2;
+    if (!Number.isFinite(half)) continue;
+    if (size[axis] > half * 2 + 1) {
+      if (size[axis] - half * 2 > CLAMP_MM) continue;
+      size[axis] = half * 2;
+      changed = true;
+    }
+    const overshoot = Math.abs(pos[axis]) + size[axis] / 2 - half;
+    if (overshoot > 1 && overshoot <= CLAMP_MM) {
+      pos[axis] = Math.sign(pos[axis] || 1) * Math.max(0, half - size[axis] / 2);
+      changed = true;
+    }
+  }
+  return changed ? { ...part, pos, size } : part;
+}
+
 function generate(spec) {
   if (!spec || !Array.isArray(spec.size)) throw new Error('a saved reference with size is required.');
   const axes = order(spec.size);
   const [width, height, thickness] = oriented(spec.size, axes);
-  const parts = (spec.parts || []).map((part) => ({
+  const envelope = oriented(spec.size, axes);
+  const parts = (spec.parts || []).map((part) => clampToEnvelope({
     ...part,
     name: part.name,
     role: String(part.role || ''),
     shape: declaredShape(part),
     size: oriented(part.size, axes),
     pos: oriented(part.pos || [0, 0, 0], axes),
-  }));
+  }, envelope));
   const body = parts.find((part) => /^(body|shell|frame|case|housing|chassis)$/i.test(part.name) || part.role.toLowerCase() === 'body') || parts[0];
   const display = parts.find((part) => /display|screen/i.test(part.name) || /display|screen/i.test(part.role));
   const rest = parts.filter((part) => part !== body && part !== display);
@@ -335,7 +366,7 @@ function generate(spec) {
     const [sx, sy, sz] = part.size;
     const at = part.pos.map(round).join(', ');
     const label = `${part.name} ${part.role}`.toLowerCase();
-    let shape = '';
+    let shape;
     if (part.shape) {
       shape = emitShape(part, part.shape, ctx);
       if (!shape) throw new Error(`part "${part.name}" declares shape ${part.shape} but is missing the points it needs.`);
@@ -373,4 +404,4 @@ function generate(spec) {
   return lines.join('\n');
 }
 
-module.exports = { generate, order, oriented, SHAPES };
+module.exports = { clampToEnvelope, CLAMP_MM, generate, order, oriented, SHAPES };

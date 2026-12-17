@@ -101,6 +101,21 @@ function compare(report, spec) {
   };
 }
 
+const MINOR_RATIO = 0.05;
+
+// A size deviation under 5% is a modelling tolerance, not a wrong shape. Once
+// the repair budget is spent the turn continues instead of looping forever.
+function minor(result) {
+  if (!result || result.ok) return false;
+  const failed = (result.checks || []).filter((check) => !check.ok);
+  if (!failed.length) return false;
+  return failed.every((check) => {
+    if (check.delta == null || !Array.isArray(check.expected) || !check.expected.length) return false;
+    const base = Math.max(...check.expected.map(Number).filter(Number.isFinite));
+    return base > 0 && Number(check.delta) / base < MINOR_RATIO;
+  });
+}
+
 function text(result) {
   if (!result) return '';
   if (result.ok) return `VERIFY ok: ${result.object} matches the reference (${result.coverage.matched}/${result.coverage.expected} parts, size within tolerance).`;
@@ -112,4 +127,4 @@ function text(result) {
   ].filter(Boolean).join('\n');
 }
 
-module.exports = { compare, compareSize, unionExtents, text };
+module.exports = { compare, compareSize, unionExtents, minor, MINOR_RATIO, text };

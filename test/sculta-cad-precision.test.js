@@ -237,3 +237,52 @@ test('skill steers curved objects away from box bodies with parseable examples',
     assert.ok(['dome', 'ellipsoid', 'profile', 'loft'].includes(spec.parts[0].shape), `${spec.object} body must be curved`);
   }
 });
+
+test('a child part that overshoots the envelope by a few millimetres is seated on the shell', () => {
+  const build = require('../agent/sculta_build');
+  const envelope = [100, 200, 40];
+  const poking = { name: 'handle', size: [10, 10, 10], pos: [0, 0, 18] };
+  const seated = build.clampToEnvelope(poking, envelope);
+  assert.equal(Math.abs(seated.pos[2]) + seated.size[2] / 2, 20, 'part must touch the envelope, not cross it');
+  const far = { name: 'handle', size: [10, 10, 10], pos: [0, 0, 30] };
+  assert.deepEqual(build.clampToEnvelope(far, envelope), far, 'a large overshoot is a real mismatch');
+});
+
+test('the reference store clamps a small overshoot and still rejects a large one', () => {
+  const references = require('../agent/model_reference');
+  const object = 'Clamp Fixture';
+  const file = path.join(references.DIR, 'clamp-fixture.json');
+  const shift = (part, dz) => ({ ...part, pos: [(part.pos || [0, 0, 0])[0], (part.pos || [0, 0, 0])[1], (part.pos || [0, 0, 0])[2] + dz] });
+  const parts = IPHONE_11_SPEC.parts.map((part, index) => (index === 1 ? shift(part, 3) : part));
+  try {
+    const saved = references.save({ object, spec: { ...IPHONE_11_SPEC, parts }, source: 'user' });
+    const clamped = saved.spec.parts.find((part) => part.name === IPHONE_11_SPEC.parts[1].name);
+    assert.ok(Math.abs(clamped.pos[2]) + clamped.size[2] / 2 <= 8.3 / 2 + 0.01, 'clamped part must stay inside the envelope');
+    // A child part far outside the envelope is seated too, not rejected.
+    const pushed = IPHONE_11_SPEC.parts.map((part, index) => (index === 1 ? shift(part, 40) : part));
+    const seated = references.save({ object, spec: { ...IPHONE_11_SPEC, parts: pushed }, source: 'user' }).spec;
+    const far = seated.parts.find((part) => part.name === IPHONE_11_SPEC.parts[1].name);
+    assert.ok(Math.abs(far.pos[2]) + far.size[2] / 2 <= 8.3 / 2 + 0.01);
+    // The body itself must still describe the object.
+    const oversized = IPHONE_11_SPEC.parts.map((part, index) => (index === 0 ? { ...part, size: [200, 400, 60] } : part));
+    assert.throws(() => references.save({ object, spec: { ...IPHONE_11_SPEC, parts: oversized }, source: 'user' }), /sticks out|mm on axis/);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});
+
+test('verifier treats a deviation under five percent as minor', () => {
+  const verify = require('../agent/sculta_verify');
+  const spec = { object: 'Fixture', size: [100, 200, 40], parts: [] };
+  const close = verify.compare([{ name: 'body', size: [100, 200, 40], bbox_min: [-50, -100, -20], bbox_max: [50, 108, 20], watertight: true }], spec);
+  assert.equal(close.ok, false, '4% overshoot fails the 3% tolerance');
+  assert.equal(verify.minor(close), true, '4% overshoot is still minor');
+  const off = verify.compare([{ name: 'body', size: [100, 200, 40], bbox_min: [-50, -100, -20], bbox_max: [50, 140, 20], watertight: true }], spec);
+  assert.equal(verify.minor(off), false, '20% overshoot is not minor');
+  const missing = verify.compare([], spec);
+  assert.equal(verify.minor(missing), false, 'a missing part is never minor');
+});
+
+test('visual critic stops after two rounds', () => {
+  assert.equal(require('../agent/universal_3d').MAX_VISUAL_ROUNDS, 2);
+});
