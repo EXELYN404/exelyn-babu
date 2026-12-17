@@ -5,16 +5,20 @@ const os = require('os');
 const path = require('path');
 
 let installed = false;
-let snapshotRoot = '';
+let snapshotRoots = [];
 let dataRoot = '';
 
+function rootFor(target) {
+  if (typeof target !== 'string') return '';
+  return snapshotRoots.find((root) => target === root || target.startsWith(root + path.sep)) || '';
+}
+
 function isInsideSnapshot(target) {
-  if (typeof target !== 'string' || !snapshotRoot) return false;
-  return target === snapshotRoot || target.startsWith(snapshotRoot + path.sep);
+  return Boolean(rootFor(target));
 }
 
 function externalPath(target) {
-  return path.join(dataRoot, path.relative(snapshotRoot, target));
+  return path.join(dataRoot, path.relative(rootFor(target), target));
 }
 
 function redirect(target) {
@@ -97,7 +101,8 @@ function wrapReaddirSync() {
 function install() {
   if (installed || !process.pkg) return;
   installed = true;
-  snapshotRoot = process.pkg.entrypoint ? path.dirname(process.pkg.entrypoint) : path.resolve(__dirname, '..');
+  const entryRoot = process.pkg.entrypoint ? path.dirname(process.pkg.entrypoint) : '';
+  snapshotRoots = [...new Set([entryRoot, path.resolve(__dirname, '..')].filter(Boolean))];
   dataRoot = path.resolve(process.env.EXELYN_HOME || path.join(os.homedir(), '.exelyn-babu'));
   fs.mkdirSync(dataRoot, { recursive: true });
 
@@ -144,4 +149,4 @@ function install() {
   }
 }
 
-module.exports = { install, isInsideSnapshot, externalPath, dataRoot: () => dataRoot, snapshotRoot: () => snapshotRoot };
+module.exports = { install, isInsideSnapshot, externalPath, dataRoot: () => dataRoot, snapshotRoots: () => snapshotRoots };

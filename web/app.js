@@ -666,6 +666,9 @@ async function sendMessage(text) {
           scheduleRender(bubble, answer);
           setThink(bubble, answer, true);
         }
+        if (data.ok && data.vn) {
+          body.appendChild(createVoiceNote(data.vn, { transcript: data.text || '' }));
+        }
         if (data.ok && !answer.trim()) {
           const steps = bubble.querySelectorAll('details.tool-call').length;
           body.innerHTML = `<p class="turn-note">Selesai tanpa ringkasan teks · ${steps} langkah tool di atas.</p>`;

@@ -5,14 +5,17 @@ echo "Compiling EXELYN BABU ke single binary..."
 command -v node >/dev/null 2>&1 || { echo "Node.js required!"; exit 1; }
 
 
-# Compile
-node node_modules/@yao-pkg/pkg/lib-es5/bin.js . --targets node22-linux-arm64 --output bin/exelyn-babu
+# Compile (EXELYN_TARGET: node22-linux-x64, node22-win-x64, node22-macos-arm64, ...)
+TARGET="${EXELYN_TARGET:-node22-linux-arm64}"
+OUT="${EXELYN_OUT:-bin/exelyn-babu}"
+mkdir -p "$(dirname "$OUT")"
+node node_modules/@yao-pkg/pkg/lib-es5/bin.js . --targets "$TARGET" --output "$OUT"
 
-if [ -f bin/exelyn-babu ]; then
-    chmod +x bin/exelyn-babu
-    echo "Single binary created: bin/exelyn-babu"
-    echo "   Size: $(du -h bin/exelyn-babu | cut -f1)"
-    echo "   Run: ./bin/exelyn-babu"
+if [ -f "$OUT" ]; then
+    chmod +x "$OUT"
+    echo "Single binary created: $OUT ($TARGET)"
+    echo "   Size: $(du -h "$OUT" | cut -f1)"
+    echo "   Run: $OUT"
 else
     echo "❌ Compilation failed"
 fi

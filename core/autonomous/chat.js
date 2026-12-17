@@ -5,6 +5,8 @@ const tasks = require('./tasks');
 const policy = require('./policy');
 const notify = require('./notify');
 const vnPipeline = require('./vn/pipeline');
+const intent = require('./vn/intent');
+const scheduler = require('./vn/scheduler');
 const { state } = require('./config');
 
 const deps = {
@@ -190,7 +192,72 @@ async function quickAction(action, taskId) {
   return { ok: false, error: `aksi tidak dikenal: ${action}` };
 }
 
+async function handleIntent(text, options = {}) {
+  const parsed = intent.parse(text);
+  if (!parsed.voice) return { handled: false };
+  if (parsed.scheduled && parsed.at) {
+    let entry;
+    try {
+      entry = scheduler.schedule({ text: parsed.body, at: parsed.at, sessionId: options.sessionId });
+    } catch (err) {
+      const message = await agent({ text: `Jadwal VN gagal dibuat: ${err?.message || String(err)}`, urgency: 'LOW', zone: 'GREEN', sessionId: options.sessionId, notify: false });
+      return { handled: true, error: err.message, message };
+    }
+    const message = await agent({
+      text: `Siap. VN akan kukirim pukul ${intent.formatAt(entry.at)}.`,
+      urgency: 'LOW',
+      zone: 'GREEN',
+      sessionId: options.sessionId,
+      notify: true,
+    });
+    return { handled: true, scheduled: entry, message };
+  }
+
+  let answer = null;
+  if (deps.llm) {
+    const prompt = parsed.body
+      ? `Tulis naskah voice note singkat (maksimal 2 kalimat, bahasa Indonesia, tanpa markdown) untuk: ${parsed.body}`
+      : 'Tulis sapaan voice note singkat (maksimal 2 kalimat, bahasa Indonesia, hangat, tanpa markdown).';
+    try {
+      const result = await deps.llm.chat([
+        { role: 'system', content: 'Kamu EXELYN. Tulis naskah yang enak didengar, bukan daftar.' },
+        { role: 'user', content: prompt },
+      ], { role: 'chatter' });
+      answer = String(result?.content || result?.text || '').trim();
+    } catch {}
+  }
+  if (!answer) answer = parsed.body || 'Halo, ini EXELYN. Ada yang bisa kubantu?';
+
+  try {
+    const vn = await vnPipeline.createVoiceNote(answer);
+    const message = await agent({
+      text: answer,
+      kind: 'voice_note',
+      vn,
+      zone: 'GREEN',
+      urgency: 'LOW',
+      sessionId: options.sessionId,
+      notify: true,
+      voice: false,
+    });
+    return { handled: true, message, vn };
+  } catch (err) {
+    const message = await agent({
+      text: `Maaf, VN gagal dibuat: ${err?.message || String(err)}`,
+      urgency: 'LOW',
+      zone: 'GREEN',
+      sessionId: options.sessionId,
+      notify: true,
+    });
+    return { handled: true, error: err.message, message };
+  }
+}
+
 async function replyToMessage(text, options = {}) {
+  const voice = await handleIntent(text, { sessionId: options.sessionId });
+  if (voice.handled) {
+    return { ok: true, answer: voice.message.content, handled: true, message: voice.message, scheduled: voice.scheduled || null, error: voice.error || null };
+  }
   const source = store.getMessage(options.messageId || '');
   const taskId = source?.taskId || options.taskId;
   const task = taskId ? store.getTask(taskId) : null;
@@ -230,4 +297,4 @@ async function replyToMessage(text, options = {}) {
   return { ok: true, answer };
 }
 
-module.exports = { configure, post, agent, user, quickAction, replyToMessage, publicMessage, formatDuration, deps };
+module.exports = { configure, post, agent, user, quickAction, replyToMessage, handleIntent, publicMessage, formatDuration, deps };
