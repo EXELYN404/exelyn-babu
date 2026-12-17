@@ -59,6 +59,7 @@ function hasVerificationAfterEdit(state = {}) {
 
 function isCodingMutation(request, state = {}, ctx = {}) {
   if (ctx.codingGate === false || ctx.planOnly) return false;
+  if (state.scultaUsed || require('./tool_intent_gate').is3DModelRequest(state)) return false;
   if (changedCodeFiles(state).length) return true;
   if (state.taskFrame?.question || workspaceState.isQuestionRequest(request || state.input)) return false;
   const continuation = !state.workingMemory || state.workingMemory.continuation === true;

@@ -334,6 +334,9 @@ function select(query, options = {}) {
   if (/\b(memory|memori|ingat|remember|recall|preferensi)\b/i.test(intent)) {
     for (const name of ['memory_save', 'memory_search', 'memory_read']) push(all.find((entry) => entry.name === name));
   }
+  if (/\b(3d|glb|stl|mesh|printable|cetak 3d|roda gigi|spur gear|gear)\b/i.test(intent)) {
+    for (const name of ['sculta_model']) push(all.find((entry) => entry.name === name));
+  }
   if (/\b(git|branch|commit|diff|status|repo)\b/i.test(intent)) {
     for (const name of ['git_status', 'git_diff', 'git_branch']) push(all.find((entry) => entry.name === name));
   }
