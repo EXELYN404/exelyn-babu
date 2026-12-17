@@ -1044,6 +1044,28 @@ async function completionGate(state, ctx, step, answer = '') {
       }
     } catch {}
   }
+  const intentGate = require('./tool_intent_gate');
+  if (state.scultaUsed && Number(state.scultaParts) < 2 && /\b(iphone|phone|hp|ponsel|tablet|laptop|watch|drone|case|casing|enclosure|speaker|camera|kamera|device)\b/i.test(String(state.input || state.request || ''))) {
+    return {
+      ok: false,
+      kind: 'sculta_parts',
+      message: [
+        'SINGLE-PART 3D MODEL: this request describes a multi-part product and the build exported one fused solid.',
+        'Split it into named parts that the viewer can colour separately: frame (shell + island + buttons), screen_glass, camera_glass (and a lid or panel for enclosures), then call sculta_model again.',
+      ].join('\n'),
+    };
+  }
+  if (!state.scultaUsed && intentGate.is3DModelRequest(state)) {
+    return {
+      ok: false,
+      kind: 'sculta',
+      message: [
+        'NO 3D MODEL BUILT: this is a 3D request and sculta_model has never run in this turn.',
+        'Call sculta_model with a decomposed Sculta-Pipe script (units("mm") first, 6-12 named parts, bevel/shell detail) and report the glb path it returns.',
+        'Never claim a model exists without a sculta_model result.',
+      ].join('\n'),
+    };
+  }
   await flushDiagnostics(state, ctx, step);
   const pending = pendingTodos(state);
   if (pending.length && ctx.todoGate !== false) {
@@ -2056,6 +2078,7 @@ async function runJson(input, ctx = {}) {
       'You are in the agent loop. Use tools only when needed, and never show the JSON protocol to the user.',
       'Follow the guardrails: do not repeat a tool with the same arguments. If a tool fails, read the error and try another approach or arguments; do not give up after one failure.',
       ctx.forceIntent && ctx.forceIntent !== 'chat' ? `The user selected intent "${ctx.forceIntent}". Prioritize that flow, but still verify with tools.` : '',
+      require('./tool_intent_gate').is3DModelRequest({ input: state.input }) ? `${require('./system_prompt').CAD_PRECISION_PROTOCOL}\n${require('./system_prompt').SCULTA_PATTERN}` : '',
       ctx.isSubagent ? 'You are a subagent: focus on the subtask, summarize the result, and do not change the main objective.' : '',
       ctx.agentPrompt ? `INSTRUKSI agent custom:\n${ctx.agentPrompt}` : '',
       ctx.autonomicReflections || '',
@@ -2396,6 +2419,7 @@ function nativeSystemPrompt(ctx) {
     ctx.ambientContext || '',
     ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : '',
     ctx.tradingMode ? require('../extensions/trading_agent/prompt').TRADING_ENGINE : '',
+    require('./tool_intent_gate').is3DModelRequest(ctx) ? `${require('./system_prompt').CAD_PRECISION_PROTOCOL}\n${require('./system_prompt').SCULTA_PATTERN}` : '',
     ctx.thinkingBlock || '',
     compact ? '' : (loadContextFiles(project ? projects.primary(project) : ROOT) || ''),
     `available SKILLS (progressive disclosure; MUST call skill_view/invoke_skill when relevant):\n${skills.promptBlock(ctx.input || '', { ...skillVisibilityContext(ctx), limit: compact ? 8 : (ctx.autoContext ? 6 : 12), descriptionLimit: compact ? 100 : 90 })}`,

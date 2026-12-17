@@ -21,7 +21,14 @@ function is3DModelRequest(state = {}) {
 }
 
 function offered(ctx = {}) {
-  return Array.isArray(ctx.tools) && ctx.tools.includes(MODEL_TOOL);
+  if (Array.isArray(ctx.tools)) return ctx.tools.includes(MODEL_TOOL);
+  try {
+    const tools = require('./modern_tools');
+    const entry = tools.get(MODEL_TOOL);
+    return Boolean(entry) && tools.isAllowed(entry, ctx);
+  } catch {
+    return false;
+  }
 }
 
 function appliesTo(state = {}, ctx = {}) {
@@ -33,11 +40,12 @@ function appliesTo(state = {}, ctx = {}) {
 function message(name) {
   return [
     `3D MODEL REQUEST: ${name} is blocked because no 3D model exists yet.`,
-    'Call sculta_model with Sculta-Pipe code first (Z-up, meters, one statement per line):',
-    'a = gear(24, m=2.3077, h=10, bore=12)',
-    'h = cyl(0.014, 0.008, at=(0,0,0.009))',
-    'b = union(a, h)',
-    'The tool writes a .glb and a .png preview; report those paths. OpenSCAD or .scad files are not a deliverable.',
+    'Call sculta_model with Sculta-Pipe code. Decompose the object into 6-12 named parts with real mm sizes; one box or one cylinder is not a deliverable.',
+    'units("mm")',
+    '_shell = box(77.6, 163, 8.3, z0=0) | bevel(vertical, 12, segs=8) | bevel(top_rim, 1.1, segs=3)',
+    '_island = box(37, 37, 2, at=(-17.1, 60.3, -0.9)) | bevel(vertical, 9.5, segs=8)',
+    'phone = add(_shell, _island) | mat("titanium", color=(0.55,0.58,0.62), metallic=0.9, roughness=0.28)',
+    'The tool exports .glb/.stl/.step plus a PNG and returns parts/tris/size with quality.findings you must fix before reporting. OpenSCAD or .scad files are not a deliverable.',
   ].join('\n');
 }
 

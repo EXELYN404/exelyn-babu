@@ -213,6 +213,7 @@ async function buildProgressive(options) {
       size: result.ok && result.report ? result.report.size : null,
       verts: result.ok && result.report ? result.report.verts : 0,
       tris: result.ok && result.report ? result.report.tris : 0,
+      parts: result.ok && result.report ? result.report.parts : 0,
       glb: result.ok ? (isFinal ? final.glb : glb) : '',
       png: result.ok ? (isFinal ? final.png : png) : '',
     };
@@ -247,6 +248,7 @@ async function buildProgressive(options) {
     size: last.size,
     verts: last.verts,
     tris: last.tris,
+    parts: last.parts || 0,
     totalMs: Date.now() - buildStarted,
     stages: stageFiles.map((stage) => ({ index: stage.index, total: stage.total, label: stage.label, kind: stage.kind, ok: stage.ok, glb: stage.glb, png: stage.png, ms: stage.ms })),
     totalStages: plan.stages.length,
