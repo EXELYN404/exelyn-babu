@@ -72,13 +72,16 @@
 
     <main class="workbench" id="artifact" aria-hidden="false">
       <div class="tabbar">
+        <button type="button" class="panel-btn tabbar-btn" id="side-toggle" title="Toggle sidebar" aria-label="Toggle sidebar" aria-pressed="true">
+          <span class="ico" data-icon="panelLeft"></span>
+        </button>
         <div class="tabs" id="tabs" role="tablist" aria-label="Open editors">
-          <button type="button" class="art-tab active" data-art="welcome" role="tab" aria-selected="true">
+          <div class="art-tab active" data-art="welcome" role="tab" tabindex="0" aria-selected="true">
             <span class="tab-ico">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
             </span>
             <span class="tab-name">Welcome</span>
-          </button>
+          </div>
         </div>
         <div class="tab-actions">
           <button type="button" class="panel-btn m-only" id="m-explorer" title="Explorer" aria-label="Explorer">
@@ -98,6 +101,9 @@
       <div class="pane-stack">
         <section class="art-pane active" id="art-welcome" role="tabpanel">
           <div class="welcome">
+            <div class="welcome-mascot">
+              <img src="/assets/mascot.png" alt="Maskot EXELYN" width="120" height="120" decoding="async" />
+            </div>
             <header class="welcome-head">
               <span class="welcome-eyebrow">WORKSPACE HUB</span>
               <h1>EXELYN Workspace</h1>
@@ -314,7 +320,7 @@ c = union(a,b)</textarea>
         <section class="art-pane" id="art-files" role="tabpanel" aria-hidden="true"></section>
       </div>
 
-      <section class="bottom-panel" id="bottom" aria-label="Terminal panel">
+      <section class="bottom-panel closed" id="bottom" aria-label="Terminal panel">
         <header class="bottom-head">
           <div class="bottom-tabs" role="tablist" aria-label="Panel">
             <button type="button" class="bottom-tab active" data-bottom="terminal" role="tab" aria-selected="true">Terminal</button>
@@ -372,15 +378,13 @@ c = union(a,b)</textarea>
 
       <div class="stream" id="stream">
         <div class="hero" id="hero">
-          <div class="mascot-wrap" id="mascot-wrap" role="button" tabindex="0" aria-label="Axo mascot"><canvas id="mascot" width="320" height="320"></canvas><span class="mascot-bubble" id="mascot-bubble">Ready!</span></div>
+          <div class="mascot-wrap" id="mascot-wrap" role="button" tabindex="0" aria-label="Axo mascot"><img id="mascot" src="/assets/mascot.png" alt="Maskot EXELYN" width="132" height="132" decoding="async" draggable="false" /><span class="mascot-bubble" id="mascot-bubble">Ready!</span></div>
           <h1>What are we building today?</h1>
           <p>EXELYN siap di workspace lokal — chat, file, terminal, dan 3D.</p>
           <div class="starters" id="starters"></div>
         </div>
         <div class="messages" id="messages"></div>
       </div>
-
-      <div class="mascot-dock" id="mascot-dock"></div>
 
       <div class="ctx-pill hidden" id="ctx-pill">
         <span class="ctx-ico" id="ctx-ico"></span>
