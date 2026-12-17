@@ -75,7 +75,11 @@ export function createModelLive(deps) {
     live.hidden = false;
     el('stage-live-title').textContent = status;
     el('stage-live-sub').textContent = sub || '';
-    el('stage-live-count').textContent = count || '0/0';
+    const badge = el('stage-live-count');
+    if (badge) {
+      badge.textContent = count || '';
+      badge.hidden = !count;
+    }
     el('stage').classList.add('building');
   }
 
@@ -187,7 +191,7 @@ export function createModelLive(deps) {
       pill.textContent = 'DRAFTING';
       pill.className = 'pill small live';
     }
-    setLive('DRAFTING_GEOMETRY', 'Menyiapkan skrip geometri mesh…', '0/0');
+    setLive('DRAFTING_GEOMETRY', 'Menyiapkan skrip geometri mesh…', '');
     const textarea = el('model-script');
     if (textarea) {
       textarea.value = `# ${build.prompt.slice(0, 120)}\n# menyiapkan geometri mesh…`;
@@ -312,8 +316,9 @@ export function createModelLive(deps) {
       pill.textContent = 'COMPLETED';
       pill.className = 'pill small done';
     }
-    const total = build.result.steps || build.result.totalStages || build.total || build.result.stages.length || 0;
-    setLive('COMPLETED', `${total} langkah · ${formatMs(build.result.ms)}`, `${total}/${total}`);
+    const total = build.result.stages.length || build.result.totalStages || build.result.steps || 0;
+    const label = total === 1 ? '1 langkah' : `${total} langkah`;
+    setLive('COMPLETED', `${label} · ${formatMs(build.result.ms)}`, total ? `${total}/${total}` : '');
     setCodeLine(0);
     renderFiles(build.result);
     setAgent('done');
@@ -335,6 +340,23 @@ export function createModelLive(deps) {
     setAgent('idle');
     toast('3D build gagal', true);
     endLive(2000);
+  }
+
+  // a turn refused before it started (no provider key) must not leave the
+  // viewport stuck in DRAFTING
+  function cancelDraft() {
+    if (!build.active) return;
+    build.active = false;
+    const pill = el('step-pill');
+    if (pill) {
+      pill.textContent = '';
+      pill.className = 'pill small';
+      pill.hidden = true;
+    }
+    const live = el('stage-live');
+    if (live) live.hidden = true;
+    el('stage').classList.remove('building');
+    setAgent('idle');
   }
 
   function replayBuild() {
@@ -402,6 +424,7 @@ export function createModelLive(deps) {
     applyBuildStep,
     finishBuild,
     failBuild,
+    cancelDraft,
     replayBuild,
     renderFiles,
     appendModelCard(body, result) {

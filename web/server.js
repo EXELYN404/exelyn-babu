@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 const sessions = require('../tui/sessions');
 const meshStages = require('../agent/mesh_stages');
+const { stripReasoning, friendlyError } = require('./sanitize');
 
 const ROOT = path.join(__dirname, '..');
 const MEMORY = path.join(ROOT, 'memory');
@@ -187,6 +188,22 @@ function writeSettings(next) {
   fs.mkdirSync(SETTINGS_DIR, { recursive: true });
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2), { mode: 0o600 });
   try { fs.chmodSync(SETTINGS_FILE, 0o600); } catch {}
+}
+
+function providerReady() {
+  const settings = readSettings();
+  const env = process.env;
+  return Boolean(
+    settings.apiKey ||
+    env.NVIDIA_API_KEY ||
+    env.OPENAI_API_KEY ||
+    env.GROQ_API_KEY ||
+    env.OPENROUTER_API_KEY ||
+    env.GEMINI_API_KEY ||
+    env.MISTRAL_API_KEY ||
+    env.CEREBRAS_API_KEY ||
+    env.EXELYN_CUSTOM_API_KEY
+  );
 }
 
 function agentEnv() {
@@ -373,7 +390,15 @@ function streamMessage(req, res, text, sessionId) {
   appendMessage(target, 'user', text);
   broadcast('session', { id: target });
   let answer = '';
+  let stderrTail = '';
   let finished = false;
+  if (!providerReady()) {
+    const message = 'Provider AI belum dikonfigurasi. Buka Settings, isi API key (mis. NVIDIA), lalu kirim lagi.';
+    send('final', { ok: false, code: 'missing_api_key', error: message });
+    res.end();
+    broadcast('session', { id: target });
+    return;
+  }
   const child = spawn(process.execPath, ['main.js', 'run', text, '--json', '--cwd', ROOT], {
     cwd: ROOT,
     env: agentEnv(),
@@ -381,8 +406,18 @@ function streamMessage(req, res, text, sessionId) {
   const finish = (payload) => {
     if (finished) return;
     finished = true;
-    if (answer.trim()) appendMessage(target, 'assistant', answer.trim());
-    send('final', payload);
+    const clean = stripReasoning(answer);
+    if (clean) {
+      answer = clean;
+      appendMessage(target, 'assistant', clean);
+    }
+    const next = { ...payload };
+    if (!next.ok) {
+      const detail = next.error || stderrTail.trim().split('\n').filter(Boolean).pop() || '';
+      next.error = friendlyError(detail) || next.error;
+    }
+    next.text = clean || '';
+    send('final', next);
     res.end();
     broadcast('session', { id: target });
   };
@@ -438,7 +473,11 @@ function streamMessage(req, res, text, sessionId) {
       send('log', { line: trimmed.slice(0, 4000) });
     }
   });
-  child.stderr.on('data', (chunk) => send('stderr', { line: chunk.toString().slice(0, 2000) }));
+  child.stderr.on('data', (chunk) => {
+    const text = chunk.toString();
+    stderrTail = (stderrTail + text).slice(-4000);
+    send('stderr', { line: text.slice(0, 2000) });
+  });
   child.on('error', (err) => { clearTimeout(timer); finish({ ok: false, error: err.message }); });
   child.on('exit', (code) => {
     clearTimeout(timer);

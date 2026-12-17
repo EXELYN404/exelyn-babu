@@ -320,7 +320,7 @@ function ensureThink(bubble) {
   if (think) return think;
   think = document.createElement('details');
   think.className = 'think';
-  think.open = true;
+  think.open = false;
   think.innerHTML = '<summary><span class="spin"></span><b>Thinking</b><span class="think-state">berpikir</span></summary><div class="think-body"></div>';
   bubble.querySelector('.body').before(think);
   return think;
@@ -332,7 +332,6 @@ function setThink(bubble, text, done) {
   if (text && body.textContent !== text) body.textContent = text;
   think.querySelector('.think-state').textContent = done ? 'selesai' : 'berpikir';
   think.classList.toggle('done', Boolean(done));
-  if (done) think.open = false;
 }
 
 function ensureSteps(bubble) {
@@ -412,6 +411,8 @@ function finishTool(bubble, data) {
   out.innerHTML = clipped ? codeBlock(clipped, resultLang(clipped)) : '<p class="t-empty">tanpa output</p>';
   return card;
 }
+
+const SCRATCHPAD = /thinking process|analy[sz]e user input|identify the relevant tool|let me (think|analy[sz]e)|i need to (call|use|check)|the user (says|is asking)/i;
 
 const ANSWER_TYPES = new Set(['token', 'message', 'assistant', 'assistant_message', 'text', 'answer']);
 
@@ -493,9 +494,8 @@ async function sendMessage(text) {
         const piece = answerTextFrom(data.line || '');
         if (!piece) return;
         answer += piece;
-        if (thinking) setThink(bubble, thinking, true);
+        setThink(bubble, answer, false);
         if (!sawTool) setAgent('working');
-        scheduleRender(bubble, answer);
         return;
       }
       if (event === 'mesh:build_step') {
@@ -517,7 +517,8 @@ async function sendMessage(text) {
             thinking = data.text || thinking;
             setThink(bubble, thinking, false);
           } else if (data.text) {
-            stepStatus(bubble, data.text);
+            if (SCRATCHPAD.test(data.text)) setThink(bubble, data.text, false);
+            else stepStatus(bubble, String(data.text).split('\n')[0].replace(/\s+/g, ' ').slice(0, 110));
           }
           return;
         }
@@ -557,11 +558,17 @@ async function sendMessage(text) {
         return;
       }
       if (event === 'final') {
+        if (data.ok && typeof data.text === 'string' && data.text.trim()) {
+          answer = data.text;
+          scheduleRender(bubble, answer);
+          setThink(bubble, answer, true);
+        }
         if (data.ok && !answer.trim()) {
           const steps = bubble.querySelectorAll('details.tool-call').length;
           body.innerHTML = `<p class="turn-note">Selesai tanpa ringkasan teks · ${steps} langkah tool di atas.</p>`;
         }
         if (!data.ok) {
+          if (data.code === 'missing_api_key') modelLive.cancelDraft();
           const message = data.error || `exit ${data.code || 1}`;
           if (!answer) {
             body.innerHTML = `<div class="turn-error"><b>Agent gagal</b><p>${escapeHtml(message)}</p></div>`;
