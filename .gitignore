@@ -69,6 +69,7 @@ memory/loops/
 memory/review_state.json
 .exelyn/turn-state.json
 .exelyn/scratch/
+.exelyn/commands/
 .exelyn/artifacts/
 
 # Advanced runtime state

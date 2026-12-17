@@ -3615,40 +3615,74 @@ function selfModelTool(args = {}, ctx = {}) {
 async function scultaModel(args) {
   const script = String(firstText(args.script, args.code, args.pipe) || '').trim();
   if (!script) {
-    throw new Error('script is required. Example: {"script":"a = sphere(1)\\nb = box(1,1,1, at=(1.2,0,0))\\nc = union(a,b)"}');
+    throw new Error('script is required. Example: {"script":"a = sphere(1)\nb = box(1,1,1, at=(1.2,0,0))\nc = union(a,b)"}');
   }
-  const bin = process.env.SCULTA_BIN || path.join(__dirname, '..', 'tools', 'sculta', process.platform === 'win32' ? 'sculta.exe' : 'sculta');
-  if (!fs.existsSync(bin)) {
-    throw new Error(`Sculta binary not found at ${bin}. Run: node scripts/install-sculta.js`);
-  }
+  const stages = require('./sculta_stages');
+  const bin = process.env.SCULTA_BIN || stages.DEFAULT_BIN;
   const safeName = String(args.name || 'model').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'model';
-  const id = `${Date.now().toString(36)}-${safeName}`;
-  const dir = path.join(__dirname, '..', 'memory', 'sculta');
-  fs.mkdirSync(dir, { recursive: true });
-  const glb = path.join(dir, `${id}.glb`);
-  const png = path.join(dir, `${id}.png`);
-  const scriptFile = path.join(dir, `${id}.sculta`);
-  fs.writeFileSync(scriptFile, script, 'utf8');
-  const result = await new Promise((resolve, reject) => {
-    const child = execFile(
-      bin,
-      ['eval', '--scene', '--out', glb, '--render', png, '--size', '768', '-'],
-      { timeout: 120000, maxBuffer: 8 * 1024 * 1024 },
-      (err, stdout, stderr) => {
-        if (err) return reject(new Error(`sculta failed: ${String(stderr || stdout || err.message).slice(0, 600)}\n${SCULTA_REMINDER}`));
-        resolve({ stdout, stderr });
-      },
-    );
-    child.stdin.end(script);
+  const outDir = path.join(__dirname, '..', 'memory', 'sculta');
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const report = (stage) => stages.emitScultaEvent({
+    type: 'sculta:build_step',
+    index: stage.index,
+    total: stage.total,
+    label: stage.label,
+    kind: stage.kind,
+    line: stage.line,
+    ok: stage.ok,
+    error: stage.error || '',
+    ms: stage.ms,
+    size: stage.size,
+    verts: stage.verts,
+    tris: stage.tris,
+    glb: stages.toWebPath(stage.glb),
+    png: stages.toWebPath(stage.png),
+    script,
   });
+
+  const result = await stages
+    .buildProgressive({ script, name: safeName, outDir, bin, onStage: report })
+    .catch((err) => ({ ok: false, error: err.message, stages: [] }));
+
+  if (!result.ok) {
+    stages.emitScultaEvent({ type: 'sculta:failed', error: result.error || 'build failed', stages: result.stages || [] });
+    throw new Error(`sculta failed: ${String(result.error || 'unknown error').slice(0, 600)}\n${SCULTA_REMINDER}`);
+  }
+
   const rel = (target) => path.relative(path.join(__dirname, '..'), target).split(path.sep).join('/');
-  return JSON.stringify({
+  const payload = {
     ok: true,
-    glb: rel(glb),
-    png: rel(png),
-    script: rel(scriptFile),
-    log: String(result.stdout || '').slice(-600),
-  });
+    name: result.id,
+    glb: rel(result.glb),
+    png: rel(result.png),
+    stl: result.stl ? rel(result.stl) : '',
+    step: result.step ? rel(result.step) : '',
+    script: rel(result.sculta),
+    size: result.size,
+    verts: result.verts,
+    tris: result.tris,
+    ms: result.totalMs,
+    stages: result.stages.map((stage) => ({
+      index: stage.index,
+      total: stage.total,
+      label: stage.label,
+      kind: stage.kind,
+      ok: stage.ok,
+      ms: stage.ms,
+      glb: stages.toWebPath(stage.glb),
+      png: stages.toWebPath(stage.png),
+    })),
+    files: {
+      glb: stages.toWebPath(result.glb),
+      png: stages.toWebPath(result.png),
+      stl: stages.toWebPath(result.stl),
+      step: stages.toWebPath(result.step),
+      sculta: stages.toWebPath(result.sculta),
+    },
+  };
+  stages.emitScultaEvent({ type: 'sculta:complete', ...payload });
+  return JSON.stringify(payload);
 }
 
 const SCULTA_REMINDER = [

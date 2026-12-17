@@ -2,6 +2,8 @@ import { drawCubeSprite } from '/pixel.js';
 import { drawAxo, pulseAxo, setAxoGaze, setAxoHover, setAxoTyping } from '/axo.js';
 import { codeBlock, renderMarkdown } from '/markdown.js';
 import { iconSvg, paintIcons } from '/icons.js';
+import { isModelIntent } from '/model_intent.js';
+import { createModelLive } from '/model_live.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -17,6 +19,7 @@ const state = {
   cwd: '.',
   controller: null,
   config: null,
+  tool3d: false,
 };
 
 let toastTimer = 0;
@@ -237,6 +240,20 @@ function scrollDown() {
   stream.scrollTop = stream.scrollHeight;
 }
 
+// Late content (model cards, images, wrapped code) grows the thread after
+// scrollDown() ran, which would leave the newest message under the mascot dock.
+function stickToBottom() {
+  const stream = $('stream');
+  const messages = $('messages');
+  if (!stream || !messages || typeof window.ResizeObserver === 'undefined') return;
+  const observer = new window.ResizeObserver(() => {
+    const gap = stream.scrollHeight - stream.scrollTop - stream.clientHeight;
+    if (gap < 120) stream.scrollTop = stream.scrollHeight;
+  });
+  observer.observe(messages);
+  window.addEventListener('resize', () => scrollDown());
+}
+
 async function speakText(text) {
   const value = String(text || '').trim();
   if (!value) return;
@@ -448,6 +465,7 @@ function finishTurn(bubble, ok, message) {
 }
 
 async function sendMessage(text) {
+  modelLive.resetTurn();
   const userNode = addMessage('user', text, Date.now());
   const bubble = addMessage('agent', '', Date.now(), true);
   bubble.__started = Date.now();
@@ -480,6 +498,18 @@ async function sendMessage(text) {
         scheduleRender(bubble, answer);
         return;
       }
+      if (event === 'sculta:build_step') {
+        modelLive.applyBuildStep(data);
+        return;
+      }
+      if (event === 'sculta:complete') {
+        modelLive.finishBuild(data);
+        return;
+      }
+      if (event === 'sculta:failed') {
+        modelLive.failBuild(data);
+        return;
+      }
       if (event === 'activity') {
         const type = data.type;
         if (type === 'thinking') {
@@ -495,11 +525,20 @@ async function sendMessage(text) {
           sawTool = true;
           setAgent('working');
           toolCard(bubble, data);
-          if (!$('artifact').classList.contains('open')) openArtifact('terminal');
+          if (data.tool === 'sculta_model') {
+            if (!modelLive.isActive()) modelLive.beginDraft(text);
+            else openArtifact('model');
+          } else if (!$('artifact').classList.contains('open')) openArtifact('terminal');
           return;
         }
         if (type === 'tool_result') {
           finishTool(bubble, data);
+          if (data.tool === 'sculta_model' && !modelLive.sawComplete() && data.result) {
+            try {
+              const parsed = JSON.parse(data.result);
+              if (parsed && (parsed.glb || (parsed.files && parsed.files.glb))) modelLive.finishBuild(parsed);
+            } catch {}
+          }
           return;
         }
         if (type === 'plan' && data.detail) {
@@ -531,6 +570,7 @@ async function sendMessage(text) {
           }
         }
         finishTurn(bubble, Boolean(data.ok), data.error);
+        if (modelLive.sawComplete() && modelLive.current()) modelLive.appendModelCard(body, modelLive.current());
         setAgent(data.ok ? 'done' : 'idle');
       }
     });
@@ -680,6 +720,18 @@ function closeArtifact() {
 }
 
 /* ---------- 3d ---------- */
+const modelLive = createModelLive({
+  $,
+  state,
+  openArtifact,
+  setAgent,
+  mascotSay,
+  toast,
+  loadModels: () => { if (typeof loadModels === 'function') loadModels(); },
+});
+
+if (new URLSearchParams(window.location.search).has('debug')) window.__exelynModelLive = modelLive;
+
 function setModel(result) {
   if (!result || !result.glb) return;
   $('viewer').setAttribute('src', result.glb);
@@ -715,26 +767,13 @@ async function loadModels() {
   } catch {}
 }
 
-function pushBuildStep(index, total, label, ok, detail) {
-  const box = $('build-steps');
-  const row = document.createElement('div');
-  row.className = `build-step ${ok ? 'ok' : 'err'}`;
-  row.textContent = `STEP ${index}/${total} · ${label}${ok ? '' : ` — ${detail || 'gagal'}`}`;
-  box.append(row);
-  while (box.children.length > 6) box.removeChild(box.firstChild);
-  $('step-pill').textContent = `STEP ${index}/${total}`;
-}
-
 async function buildModel(event) {
   if (event) event.preventDefault();
   const script = $('model-script').value.trim();
   if (!script) { toast('Pipe masih kosong', true); return; }
-  openArtifact('model');
-  $('build-steps').textContent = '';
-  $('step-pill').textContent = 'BUILDING';
+  modelLive.beginDraft(script);
   const button = $('model-form').querySelector('button[type="submit"]');
   button.disabled = true;
-  setAgent('working');
   try {
     const res = await fetch('/api/model/stream', {
       method: 'POST',
@@ -745,26 +784,14 @@ async function buildModel(event) {
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     let final = null;
     await readSSE(res, (event, data) => {
-      if (event === 'step') {
-        pushBuildStep(data.index, data.total, data.label, data.ok, data.error);
-        if (data.ok) setModel(data);
-      }
+      if (event === 'step') modelLive.applyBuildStep(data);
       if (event === 'final') final = data;
     });
-    if (final && final.ok) {
-      setModel(final);
-      $('step-pill').textContent = 'READY';
-      setAgent('done');
-      toast(`Model siap · ${final.steps} langkah`);
-    } else {
-      $('step-pill').textContent = 'FAILED';
-      setAgent('idle');
-      toast((final && final.error) || 'Build gagal', true);
-    }
+    if (final && final.ok) modelLive.finishBuild(final);
+    else modelLive.failBuild(final || {});
     loadModels();
   } catch (err) {
-    $('step-pill').textContent = 'FAILED';
-    setAgent('idle');
+    modelLive.failBuild({ error: err.message });
     toast(`3D: ${err.message}`, true);
   } finally {
     button.disabled = false;
@@ -1051,8 +1078,11 @@ $('composer').addEventListener('submit', (event) => {
   event.preventDefault();
   const text = $('input').value.trim();
   if (!text || state.busy) return;
+  const wants3d = isModelIntent(text, { chip: state.tool3d });
+  state.tool3d = false;
   $('input').value = '';
   autoGrow();
+  if (wants3d) modelLive.beginDraft(text);
   sendMessage(text);
 });
 $('input').addEventListener('input', autoGrow);
@@ -1068,7 +1098,10 @@ layoutToggles();
 $('art-close').addEventListener('click', closeArtifact);
 for (const button of document.querySelectorAll('.art-tab')) button.addEventListener('click', () => openArtifact(button.dataset.art));
 for (const button of document.querySelectorAll('.drawers button')) button.addEventListener('click', () => openArtifact(button.dataset.drawer));
-for (const chip of document.querySelectorAll('[data-open]')) chip.addEventListener('click', () => openArtifact(chip.dataset.open));
+for (const chip of document.querySelectorAll('[data-open]')) chip.addEventListener('click', () => {
+  if (chip.dataset.open === 'model') state.tool3d = true;
+  openArtifact(chip.dataset.open);
+});
 $('model-form').addEventListener('submit', buildModel);
 $('wire').addEventListener('click', toggleWireframe);
 $('file-save').addEventListener('click', saveFile);
@@ -1147,6 +1180,7 @@ $('download').setAttribute('aria-disabled', 'true');
 startClock();
 window.addEventListener('resize', syncComposerHeight);
 syncComposerHeight();
+stickToBottom();
 startSprites();
 renderStarters();
 initMobile();

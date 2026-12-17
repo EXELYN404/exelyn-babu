@@ -131,8 +131,17 @@
 
       <div class="art-body">
         <section class="art-pane active" id="art-model">
-          <div class="stage">
+          <div class="stage" id="stage">
+            <div class="stage-live" id="stage-live" hidden>
+              <span class="live-dot" aria-hidden="true"></span>
+              <div class="live-text">
+                <b id="stage-live-title">DRAFTING_GEOMETRY</b>
+                <span id="stage-live-sub">Menyiapkan skrip geometri Sculta…</span>
+              </div>
+              <span class="live-count" id="stage-live-count">0/0</span>
+            </div>
             <model-viewer id="viewer" camera-controls touch-action="pan-y" auto-rotate auto-rotate-delay="900" rotation-per-second="16deg" shadow-intensity="0.7" exposure="0.92" environment-image="neutral" alt="EXELYN 3D model"></model-viewer>
+            <div class="stage-scan" id="stage-scan" hidden aria-hidden="true"></div>
             <div class="stage-empty" id="stage-empty">
               <canvas id="empty-sprite" width="56" height="56" aria-hidden="true"></canvas>
               <p>Belum ada model.</p>
@@ -142,15 +151,19 @@
               <a id="download" class="chip" download>GLB</a>
             </div>
             <div class="build-steps" id="build-steps"></div>
+            <div class="stage-files" id="stage-files" hidden></div>
           </div>
           <form class="model-form" id="model-form">
             <div class="form-head">
               <label for="model-script">SCULTA PIPE</label>
               <span class="pill small" id="step-pill">IDLE</span>
             </div>
-            <textarea id="model-script" spellcheck="false" rows="5">a = box(1.4,1.4,1.4)
+            <div class="pipe-wrap">
+              <div class="pipe-line" id="pipe-line" hidden></div>
+              <textarea id="model-script" spellcheck="false" rows="5">a = box(1.4,1.4,1.4)
 b = sphere(0.9, at=(0,0,1.2))
 c = union(a,b)</textarea>
+            </div>
             <div class="model-actions">
               <input id="model-name" type="text" placeholder="nama model" value="demo" aria-label="Model name" />
               <button type="submit" class="btn primary">Build</button>

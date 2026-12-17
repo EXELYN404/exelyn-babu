@@ -119,6 +119,10 @@ async function run(argv = [], io = {}) {
   };
   emit({ type: 'start', input, approval: args.approval, maxSteps: args.maxSteps, model: args.model || null });
 
+  // Live 3D build progress is emitted by the sculta tool mid-turn; surface it
+  // on the same NDJSON channel so web/CLI consumers can stream stages.
+  const stopScultaEvents = require('./sculta_stages').onScultaEvent((event) => emit(event));
+
   const orchestrator = require('../orchestrator');
   let result;
   try {
@@ -149,6 +153,7 @@ async function run(argv = [], io = {}) {
   } catch (err) {
     result = { success: false, error: err.message, output: null, steps: [] };
   }
+  stopScultaEvents();
   const output = result?.output || '';
   if (output) budget.add(output);
   const ok = Boolean(result?.success) && result?.blocked !== true;
