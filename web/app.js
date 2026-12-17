@@ -54,6 +54,8 @@ function setAgent(next) {
   if (next === 'done') mascotSay('Selesai!');
   $('state-pill').dataset.state = next;
   $('state-pill').textContent = next.toUpperCase();
+  const head = $('m-sub');
+  if (head) head.textContent = `EXELYN · ${next.toUpperCase()}`;
 }
 
 function askToken() {
@@ -261,6 +263,8 @@ async function openSession(id) {
     const session = await res.json();
     state.sessionId = session.id === 'default' ? '' : session.id;
     $('chat-title').textContent = session.title || 'New session';
+    const mobileTitle = $('m-title');
+    if (mobileTitle) mobileTitle.textContent = session.title || 'New session';
     $('chat-sub').textContent = 'EXELYN · local workspace';
     $('messages').textContent = '';
     const messages = session.messages || [];
@@ -276,6 +280,7 @@ async function openSession(id) {
     }
     renderSessions();
     scrollDown();
+    setDrawer(false);
   } catch (err) {
     toast(`Session: ${err.message}`, true);
   }
@@ -550,6 +555,50 @@ async function sendMessage(text) {
   }
 }
 
+/* ---------- mobile layout ---------- */
+function setDrawer(open) {
+  $('shell').classList.toggle('drawer-open', Boolean(open));
+  const menu = $('m-menu');
+  if (menu) menu.setAttribute('aria-expanded', String(Boolean(open)));
+}
+
+function syncMobile() {
+  const workspace = $('artifact').classList.contains('open');
+  for (const button of document.querySelectorAll('[data-m-tab]')) {
+    const active = (button.dataset.mTab === 'workspace') === workspace;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', String(active));
+  }
+}
+
+function initMobile() {
+  const menu = $('m-menu');
+  if (menu) menu.addEventListener('click', () => setDrawer(!$('shell').classList.contains('drawer-open')));
+  const scrim = $('m-scrim');
+  if (scrim) scrim.addEventListener('click', () => setDrawer(false));
+  const fresh = $('m-new');
+  if (fresh) fresh.addEventListener('click', newSession);
+  const close = $('m-side-close');
+  if (close) close.addEventListener('click', () => setDrawer(false));
+  const compact = window.matchMedia('(max-width: 900px)');
+  const phrase = () => {
+    $('input').placeholder = compact.matches
+      ? 'Ask anything…'
+      : 'Ask EXELYN to build, debug, or model something…';
+  };
+  phrase();
+  compact.addEventListener('change', phrase);
+  for (const button of document.querySelectorAll('[data-m-tab]')) {
+    button.addEventListener('click', () => {
+      if (button.dataset.mTab === 'workspace') openArtifact(state.lastArt || 'model');
+      else closeArtifact();
+      syncMobile();
+    });
+  }
+  window.addEventListener('keydown', (event) => { if (event.key === 'Escape') setDrawer(false); });
+  syncMobile();
+}
+
 /* ---------- artifact ---------- */
 function layoutToggles() {
   const collapsed = $('shell').classList.contains('collapsed');
@@ -574,6 +623,7 @@ function syncSplit() {
   }
   $('shell').classList.toggle('split', open);
   layoutToggles();
+  syncMobile();
 }
 
 function initSplitDrag() {
@@ -611,6 +661,7 @@ function toggleSplit() {
 function openArtifact(tab) {
   const panel = $('artifact');
   panel.classList.add('open');
+  state.lastArt = tab || state.artifact || state.lastArt || 'model';
   panel.setAttribute('aria-hidden', 'false');
   syncSplit();
   state.artifact = tab || state.artifact || 'model';
@@ -1098,6 +1149,7 @@ window.addEventListener('resize', syncComposerHeight);
 syncComposerHeight();
 startSprites();
 renderStarters();
+initMobile();
 loadConfig();
 loadRuntimeSettings();
 loadSessions().then(() => openSession(''));
