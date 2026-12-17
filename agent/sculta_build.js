@@ -280,14 +280,22 @@ function generate(spec) {
   const placed = rest.map((part) => {
     const label = `${part.name} ${part.role}`.toLowerCase();
     if (part.shape === 'loop') {
+      // A loop only moves when it sits inside the shell, and never past the
+      // object envelope the spec declared.
       const axis = 'xyz'.indexOf(surfaceAxis(part, body));
       const outer = Math.max(...part.size);
       const tube = Math.min(...part.size);
       const ring = (outer - tube) / 2;
       const sign = Math.sign(part.pos[axis]) || 1;
-      const pos = part.pos.slice();
-      pos[axis] = body.pos[axis] + sign * (body.size[axis] / 2 + ring + tube / 2 - 1);
-      return { ...part, pos };
+      const want = body.pos[axis] + sign * (body.size[axis] / 2 + ring + tube / 2 - 1);
+      const envelope = Array.isArray(spec.size) ? spec.size[axis] / 2 - outer / 2 : Infinity;
+      const target = sign * Math.min(Math.abs(want), envelope);
+      if (Math.abs(part.pos[axis]) < Math.abs(want)) {
+        const pos = part.pos.slice();
+        pos[axis] = target;
+        return { ...part, pos };
+      }
+      return part;
     }
     if (part.shape) return part;
     if (COATING_NAME.test(label)) return part;
