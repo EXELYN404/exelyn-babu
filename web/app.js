@@ -667,7 +667,7 @@ function initMobile() {
   const phrase = () => {
     $('input').placeholder = compact.matches
       ? 'Ask anything…'
-      : 'Ask EXELYN to build, debug, or model something…';
+      : 'Ask EXELYN to build, debug, or model…';
   };
   phrase();
   compact.addEventListener('change', phrase);
