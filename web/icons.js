@@ -44,7 +44,9 @@ const ICONS = {
   terminal: rect(2, 3, 12, 1) + rect(2, 4, 1, 9) + rect(13, 4, 1, 9) + rect(2, 12, 12, 1)
     + rect(4, 6, 1, 1) + rect(5, 7, 1, 1) + rect(6, 8, 1, 1) + rect(5, 9, 1, 1) + rect(4, 10, 1, 1)
     + rect(8, 10, 4, 1),
-  cube: line(8, 1, 14, 5) + line(14, 5, 8, 9) + line(8, 9, 2, 5) + line(2, 5, 8, 1)
+  cube: line(8, 1, 14, 5) + line(14, 5, 8, 9) + line(8, 9, 2, 5) + line(2, 5, 8, 1),
+  graph: rect(7, 2, 2, 2) + rect(2, 11, 2, 2) + rect(12, 11, 2, 2)
+    + line(8, 4, 3, 11) + line(8, 4, 13, 11) + rect(7, 7, 2, 2)
     + line(2, 5, 2, 10) + line(14, 5, 14, 10) + line(8, 9, 8, 14)
     + line(2, 10, 8, 14) + line(14, 10, 8, 14),
   gear: ring(8, 8, 4) + rect(7, 1, 2, 2) + rect(7, 13, 2, 2) + rect(1, 7, 2, 2) + rect(13, 7, 2, 2)
