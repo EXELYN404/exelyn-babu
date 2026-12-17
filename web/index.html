@@ -47,6 +47,7 @@
     <main class="chat">
       <header class="chat-top">
         <div class="main-tools" id="main-tools-left"></div>
+        <div class="chat-dock" id="chat-dock"></div>
         <div class="chat-title">
           <b id="chat-title">New session</b>
           <span id="chat-sub">EXELYN · local workspace</span>
@@ -173,6 +174,23 @@ c = union(a,b)</textarea>
                 <div><dt>Voice</dt><dd id="set-voice">–</dd></div>
                 <div><dt>3D engine</dt><dd id="set-sculta">–</dd></div>
               </dl>
+            </div>
+            <div class="set-block">
+              <h3>Model runtime</h3>
+              <label class="field"><span>Provider</span>
+                <select id="set-provider">
+                  <option value="nvidia">NVIDIA NIM</option>
+                  <option value="groq">Groq</option>
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="openai">OpenAI</option>
+                </select>
+              </label>
+              <label class="field"><span>API key</span><input id="set-apikey" type="password" placeholder="nvapi-…" autocomplete="off" /></label>
+              <label class="field"><span>Model</span><input id="set-model-name" type="text" placeholder="nvidia/llama-3.3-nemotron-super-49b-v1" autocomplete="off" /></label>
+              <div class="set-row">
+                <button type="button" id="set-save" class="btn">Simpan &amp; Tes</button>
+                <span class="hint" id="set-status">Key hanya disimpan lokal di server.</span>
+              </div>
             </div>
             <div class="set-block">
               <h3>Providers <span class="pill small" id="provider-count">0</span></h3>

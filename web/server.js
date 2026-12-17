@@ -169,6 +169,63 @@ function providerKeys() {
   return keys.map((key) => ({ key, set: Boolean(process.env[key]) }));
 }
 
+const SETTINGS_DIR = path.join(ROOT, '.exelyn');
+const SETTINGS_FILE = path.join(SETTINGS_DIR, 'web-settings.json');
+
+function readSettings() {
+  try {
+    const raw = fs.readFileSync(SETTINGS_FILE, 'utf8');
+    const data = JSON.parse(raw);
+    return data && typeof data === 'object' ? data : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSettings(next) {
+  fs.mkdirSync(SETTINGS_DIR, { recursive: true });
+  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2), { mode: 0o600 });
+  try { fs.chmodSync(SETTINGS_FILE, 0o600); } catch {}
+}
+
+function agentEnv() {
+  const env = { ...process.env, EXELYN_WEB: '1' };
+  const settings = readSettings();
+  if (settings.provider) env.AI_PROVIDER = String(settings.provider);
+  if (settings.model) {
+    env.EXELYN_MODEL = String(settings.model);
+    env.NIM_MODEL = String(settings.model);
+  }
+  if (settings.apiKey) {
+    const key = String(settings.apiKey);
+    const provider = String(settings.provider || 'nvidia');
+    if (provider === 'nvidia') env.NVIDIA_API_KEY = key;
+    if (provider === 'openai') env.OPENAI_API_KEY = key;
+    if (provider === 'groq') env.GROQ_API_KEY = key;
+    if (provider === 'openrouter') env.OPENROUTER_API_KEY = key;
+  }
+  return env;
+}
+
+const NIM_BASE = process.env.NIM_BASE_URL || 'https://integrate.api.nvidia.com/v1';
+
+async function testProviderKey(provider, apiKey, model) {
+  const bases = {
+    nvidia: NIM_BASE,
+    groq: 'https://api.groq.com/openai/v1',
+    openrouter: 'https://openrouter.ai/api/v1',
+    openai: 'https://api.openai.com/v1',
+  };
+  const base = bases[provider] || NIM_BASE;
+  const res = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${apiKey}` } });
+  if (!res.ok) {
+    const detail = (await res.text()).slice(0, 200);
+    throw new Error(`HTTP ${res.status} ${detail}`);
+  }
+  const data = await res.json().catch(() => ({}));
+  return Array.isArray(data.data) ? data.data.length : 0;
+}
+
 function toolRegistry() {
   try {
     const tools = require('../agent/modern_tools');
@@ -325,7 +382,7 @@ function streamMessage(req, res, text, sessionId) {
   let finished = false;
   const child = spawn(process.execPath, ['main.js', 'run', text, '--json', '--cwd', ROOT], {
     cwd: ROOT,
-    env: { ...process.env, EXELYN_WEB: '1' },
+    env: agentEnv(),
   });
   const finish = (payload) => {
     if (finished) return;
@@ -417,6 +474,36 @@ const server = http.createServer(async (req, res) => {
   const method = req.method;
 
   try {
+    if (route === '/api/settings' && method === 'GET') {
+      const settings = readSettings();
+      json(res, 200, {
+        provider: settings.provider || process.env.AI_PROVIDER || 'nvidia',
+        model: settings.model || process.env.EXELYN_MODEL || '',
+        keySet: Boolean(settings.apiKey || process.env.NVIDIA_API_KEY || process.env.OPENAI_API_KEY || process.env.GROQ_API_KEY),
+        stored: Boolean(settings.apiKey),
+      });
+      return;
+    }
+    if (route === '/api/settings' && method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const provider = String(body.provider || 'nvidia').trim();
+      const model = String(body.model || '').trim();
+      const apiKey = String(body.apiKey || '').trim();
+      const current = readSettings();
+      const key = apiKey || current.apiKey || '';
+      let checked = 0;
+      if (key) {
+        try {
+          checked = await testProviderKey(provider, key, model);
+        } catch (err) {
+          json(res, 400, { ok: false, error: `Key tidak valid: ${err.message}` });
+          return;
+        }
+      }
+      writeSettings({ provider, model, ...(key ? { apiKey: key } : {}) });
+      json(res, 200, { ok: true, provider, model, models: checked });
+      return;
+    }
     if (route === '/api/config') { json(res, 200, { ...telemetry(), providers: providerKeys(), tokenRequired: true }); return; }
     if (route === '/api/telemetry') { json(res, 200, telemetry()); return; }
     if (route === '/api/tools') { json(res, 200, { tools: toolRegistry() }); return; }
