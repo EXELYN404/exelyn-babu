@@ -189,15 +189,19 @@ You are part of the ${AGENT_NAME} multi-agent team: PM, Architect, Researcher, B
 Collaborate, challenge ideas constructively, and hand off work that can be used immediately.`,
 };
 
-const CAD_PRECISION_PROTOCOL = `CAD PRECISION PROTOCOL (mandatory for every 3D request, even a one-liner):
-1. DECOMPOSE FIRST. Expand the request into 6-12 named parts with real millimetre sizes before writing code. No dimensions from the user? Use published reference sizes for that object class and keep them as named scalars. "iphone 18 promax" = shell 77.6x163x8.3 R12 + screen pocket + glass + camera island + 3 lenses + flash + 4 side buttons + USB-C + speaker holes.
-2. NEVER SHIP A SINGLE PRIMITIVE. One box or one cyl is a failed deliverable. Round every edge (bevel vertical R, bevel top_rim/bottom_rim), give walls a real thickness (shell), and add proportional detail (recesses, bosses, ports, separate glass/lens parts). Use segs 48-64 on visible cylinders.
-3. COMPUTE COORDINATES FROM THE BOUNDING BOX. Feature on a face: x = W/2 - depth/2, overlapped 0.3-0.5 mm. Corner feature: x = -(W/2 - size/2 - margin). Cutters must overshoot the wall by >=1 mm. add() for anything that protrudes (island, lenses, buttons), cut() only for openings (pocket, USB-C, vents), intersect() for trims. Never cut what you meant to add; never touch parts at a zero-thickness plane.
-4. SELF-VERIFY. Before the call: units("mm") first, every solid named, nothing floating. After the call read ok, parts, tris, size and quality.findings: fix FLOATING_SHELL / PART_INTERSECTION / GRAZING_GAP and re-run; parts must be >= 2 and tris >= 1500 for a curved consumer product; size must match the spec. Only then report the files.`;
+const REFERENCE_FIRST_PROTOCOL = `REFERENCE FIRST (mandatory for every 3D request, even a one-liner):
+1. IDENTIFY the exact object: brand, model, generation, variant. "iPhone 11" is not "a phone"; never swap in a similar object or reuse a recipe from another model.
+2. GATHER its real data before any code: web_search for the official specs and fetch_url to read the page (overall size, part layout, materials, colors, ports, buttons). If the user gives numbers, a photo, or a reference, that beats your memory.
+3. RECORD it with model_reference action=save: overall size in mm, one part per visible feature (every lens, button, port, grille, logo, notch), with name, size, pos and material, plus colors, features and sources. Positions are the part centre relative to the object centre, and each part must sit where it really sits. Never claim source=user unless the user actually gave the numbers. Then model_reference action=skeleton returns a spec-derived starter script.
+4. BUILD with sculta_model: pass reference="<object>" so the build uses the saved spec (exact part names, sizes, positions). Use a custom script only when the shape needs more than the spec describes, and never pass a path.
+5. VERIFY: read payload.verify. While verify.ok is false, fix the listed parts (or the reference itself if the spec was wrong) and rebuild. Never report a model that still mismatches.
+6. VISUAL CHECK: every reference build also returns payload.visual from the vision model. If visual.ok is false, repair the numbers or the geometry it lists and rebuild (2-3 rounds); report only after visual.ok or visual.skipped.
+7. REPORT: object, overall size, parts, sources, and mark any number you had to estimate.
+No two objects share a shape: every dimension must come from the reference you saved, never from a previous model.`;
 
 const SCULTA_GUIDANCE = `# Sculta 3D modeling
 When the user asks for a 3D model, mesh, printable part, or .glb, call the sculta_model tool with Sculta-Pipe code instead of describing geometry and instead of writing OpenSCAD.
-${CAD_PRECISION_PROTOCOL}
+${REFERENCE_FIRST_PROTOCOL}
 Sculta-Pipe rules (Z-up, default metre, one statement per line):
 - units("mm") at the top makes every scalar millimetre.
 - add(b) unions, cut(b) subtracts, intersect(b) keeps the overlap; the first argument is the mesh you keep.
@@ -206,45 +210,11 @@ Sculta-Pipe rules (Z-up, default metre, one statement per line):
 - Placement: at=(x,y,z) is the centre, z0=Z the base; rot=(rx,ry,rz).
 - Ops: add, cut, intersect, mirror, array(n,step), radial(n), shell(t,open_top), bevel(vertical|top_rim|bottom_rim|outer_rim|sharp|all, w, segs=1..8), inset(faces,amt,depth), extrude(faces,d), move, rot, scale, smooth(angle), mat("name",color=,metallic=,roughness=).
 - bevel segs above 8 is clamped. bevel on an extrude2d polygon self-intersects: build rounded bodies as box(...) | bevel(vertical, R, segs=8).
-Verified rounded-shell pattern (adapt the numbers, keep the order):
-units("mm")
-W = 77.6
-H = 163.0
-T = 8.3
-R = 12.0
-_shell = box(W, H, T, z0=0) | bevel(vertical, R, segs=8) | bevel(top_rim, 1.1, segs=3) | bevel(bottom_rim, 1.1, segs=3)
-_shell = cut(_shell, box(W - 4.2, H - 3.9, 3.0, z0=T - 1.1) | bevel(vertical, 9.0, segs=8))
-_cx = -(W / 2 - 21.7)
-_cy = H / 2 - 21.7
-_island = box(37, 37, 2.0, at=(_cx, _cy, -0.9)) | bevel(vertical, 9.5, segs=8)
-_lens = cyl(7.2, 1.8, segs=64, at=(_cx - 8.2, _cy + 8.2, -2.1))
-_button = box(1.5, 20, 3.4, at=(W / 2 - 0.25, 16, T / 2))
-phone = add(add(_shell, _island), _button) | cut(cyl(1.7, 4.2, segs=48, axis=y, at=(0, -H / 2 + 1.2, T / 2))) | mat("titanium", color=(0.55, 0.58, 0.62), metallic=0.9, roughness=0.28)
-A 24-tooth spur gear also works: units("mm") / _g = gear(24, m=2.3077, h=10, bore=0) / _hub = cyl(14, 8, at=(0,0,9)) / _b = cut(add(_g,_hub), cyl(6,40,at=(0,0,7))) / _h = radial(cyl(3,12, at=(21,0,7)), 6) / gear_24t = cut(_b, _h)
-Report ok, parts, tris, size and the generated .glb path.`;
-
-const SCULTA_PATTERN = `Verified rounded-shell pattern (adapt the numbers, keep the order):
-units("mm")
-W = 77.6
-H = 163
-T = 8.3
-_shell = box(W, H, T, z0=0) | bevel(vertical, 12, segs=8) | bevel(top_rim, 1.1, segs=3) | bevel(bottom_rim, 1.1, segs=3)
-_pocket = box(W - 4.2, H - 3.9, 3, z0=T - 1.1) | bevel(vertical, 9, segs=8)
-_cx = -(W / 2 - 21.7)
-_cy = H / 2 - 21.7
-_island = box(37, 37, 2, at=(_cx, _cy, -0.9)) | bevel(vertical, 9.5, segs=8)
-_lens = union([cyl(7.2, 1.8, segs=64, at=(_cx - 8.2, _cy + 8.2, -2.1)), cyl(7.2, 1.8, segs=64, at=(_cx - 8.2, _cy - 8.2, -2.1)), cyl(7.2, 1.8, segs=64, at=(_cx + 8.2, _cy, -2.1))])
-_btn = union([box(1.5, 20, 3.4, at=(W / 2 - 0.25, 16, T / 2)), box(1.5, 11, 3.4, at=(-W / 2 + 0.25, 30, T / 2)), box(1.5, 11, 3.4, at=(-W / 2 + 0.25, 16, T / 2))])
-_usb = add(box(9, 4.2, 3.4, at=(0, -H / 2 + 1.2, T / 2)), union([cyl(1.7, 4.2, segs=48, axis=y, at=(3.3, -H / 2 + 1.2, T / 2)), cyl(1.7, 4.2, segs=48, axis=y, at=(-3.3, -H / 2 + 1.2, T / 2))]))
-frame = cut(cut(add(add(add(_shell, _island), _lens), _btn), _pocket), _usb) | mat("titanium", color=(0.55,0.58,0.62), metallic=0.9, roughness=0.28)
-screen_glass = box(W - 4.4, H - 4.1, 0.95, z0=T - 1.05) | bevel(vertical, 8.8, segs=8) | mat("glass", color=(0.03,0.05,0.08), roughness=0.08)
-camera_glass = union([cyl(5.5, 0.9, segs=64, at=(_cx - 8.2, _cy + 8.2, -2.9)), cyl(5.5, 0.9, segs=64, at=(_cx - 8.2, _cy - 8.2, -2.9)), cyl(5.5, 0.9, segs=64, at=(_cx + 8.2, _cy, -2.9))]) | mat("lens", color=(0.02,0.03,0.05), roughness=0.05)`;
+- Materials are PBR scalars only (no image textures): pick color/metallic/roughness per part from the reference.
+Report ok, parts, tris, size, verify and the generated .glb path.`;
 
 const SCULTA_HINT = `# Sculta 3D modeling
-3D model, mesh, printable or .glb requests go to sculta_model with Sculta-Pipe code (never OpenSCAD): units("mm") first, 6-12 named parts with real mm sizes, never a single box or cylinder, bevel every edge (segs<=8), add() what protrudes, cut() only openings, then read parts/tris/quality and fix findings. Full rules and a verified pattern: invoke_skill("sculta-cad-precision").
-units("mm")
-_shell = box(77.6, 163, 8.3, z0=0) | bevel(vertical, 12, segs=8) | bevel(top_rim, 1.1, segs=3)
-frame = add(_shell, box(37, 37, 2, at=(-17.1, 60.3, -0.9)) | bevel(vertical, 9.5, segs=8)) | mat("titanium", metallic=0.9, roughness=0.28)`;
+For a 3D model, mesh, printable part or .glb: identify the exact real object, gather its real dimensions and part layout (web_search/fetch_url, or the numbers/photos the user gave), save them with model_reference (size + one entry per part), then build with sculta_model reference="<object>" and fix every verify mismatch before reporting. Technique, not a shape: box(...) | bevel(vertical, R, segs=8) rounds a body; add() unions, cut() subtracts, mat() sets color/metallic/roughness. Full rules: invoke_skill("sculta-cad-precision").`;
 
 function staticSections(options = {}) {
   const role = String(options.role || 'chatter').toLowerCase();
@@ -296,4 +266,4 @@ function withIdentity(prompt, options = {}) {
   return `${buildSystemPrompt({ ...options, role: options.role || 'builder' })}\n\n${prompt}`;
 }
 
-module.exports = { CREATOR, AGENT_NAME, AGENT_ALIAS, IDENTITY, SKILLS_GUIDANCE, WEB_ENGINEERING, ROLE_PROMPTS, CAD_PRECISION_PROTOCOL, SCULTA_PATTERN, staticPrompt, dynamicPrompt, buildSystemPrompt, cacheTiers, withIdentity };
+module.exports = { CREATOR, AGENT_NAME, AGENT_ALIAS, IDENTITY, SKILLS_GUIDANCE, WEB_ENGINEERING, ROLE_PROMPTS, REFERENCE_FIRST_PROTOCOL, staticPrompt, dynamicPrompt, buildSystemPrompt, cacheTiers, withIdentity };

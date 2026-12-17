@@ -44,6 +44,7 @@ const ROLE_MODELS = {
     planner   : 'nvidia/nemotron-3.5-lightning-30b-a3b',
     chatter   : 'nvidia/nemotron-3.5-lightning-30b-a3b',
     decider   : 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    vision    : 'nvidia/nemotron-3.5-super-vl-120b-a12b',
     default   : 'nvidia/nemotron-3.5-lightning-30b-a3b',
   },
   groq: {
@@ -54,6 +55,7 @@ const ROLE_MODELS = {
     planner   : 'llama-3.3-70b-versatile',
     chatter   : 'llama-3.3-70b-versatile',
     decider   : 'llama-3.3-70b-versatile',
+    vision    : 'meta-llama/llama-4-scout-17b-16e-instruct',
     default   : 'llama-3.3-70b-versatile',
   },
   openrouter: {
@@ -64,12 +66,15 @@ const ROLE_MODELS = {
     planner   : 'nvidia/nemotron-3-ultra-550b-a55b:free',
     chatter   : 'nvidia/nemotron-3-ultra-550b-a55b:free',
     decider   : 'nvidia/nemotron-3-ultra-550b-a55b:free',
+    vision    : 'nvidia/nemotron-3.5-super-vl-120b-a12b',
     default   : 'nvidia/nemotron-3-ultra-550b-a55b:free',
   },
   gemini: {
+    vision    : 'gemini-2.5-flash',
     default   : 'gemini-2.5-flash',
   },
   openai: {
+    vision    : 'gpt-4o-mini',
     default   : 'gpt-4o-mini',
   },
   ollama: {

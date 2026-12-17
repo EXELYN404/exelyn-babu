@@ -133,12 +133,21 @@ function parseReport(stdout) {
       const size = sizes.length
         ? [0, 1, 2].map((axis) => Math.max(...sizes.map((entry) => Number(entry[axis]) || 0)))
         : null;
+      const partList = Object.entries(data.parts || {}).map(([name, part]) => ({
+        name,
+        size: Array.isArray(part.size) ? part.size : null,
+        bbox_min: Array.isArray(part.bbox_min) ? part.bbox_min : null,
+        bbox_max: Array.isArray(part.bbox_max) ? part.bbox_max : null,
+        watertight: part.watertight,
+        tris: Number(part.tris) || 0,
+      }));
       return {
         size,
         verts: parts.reduce((total, part) => total + (Number(part.verts) || 0), 0),
         tris: parts.reduce((total, part) => total + (Number(part.tris) || 0), 0),
         watertight: parts.every((part) => part.watertight !== false),
         parts: parts.length,
+        partList,
         elapsedMs: Number(data.elapsed_ms) || null,
       };
     } catch {
@@ -214,6 +223,7 @@ async function buildProgressive(options) {
       verts: result.ok && result.report ? result.report.verts : 0,
       tris: result.ok && result.report ? result.report.tris : 0,
       parts: result.ok && result.report ? result.report.parts : 0,
+      partList: result.ok && result.report ? result.report.partList : [],
       glb: result.ok ? (isFinal ? final.glb : glb) : '',
       png: result.ok ? (isFinal ? final.png : png) : '',
     };
@@ -248,6 +258,7 @@ async function buildProgressive(options) {
     size: last.size,
     verts: last.verts,
     tris: last.tris,
+    partList: last.partList || [],
     parts: last.parts || 0,
     totalMs: Date.now() - buildStarted,
     stages: stageFiles.map((stage) => ({ index: stage.index, total: stage.total, label: stage.label, kind: stage.kind, ok: stage.ok, glb: stage.glb, png: stage.png, ms: stage.ms })),

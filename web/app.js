@@ -498,6 +498,10 @@ async function sendMessage(text) {
         if (!sawTool) setAgent('working');
         return;
       }
+      if (event === 'sculta:pipeline') {
+        modelLive.applyPipelineStage(data);
+        return;
+      }
       if (event === 'sculta:build_step') {
         modelLive.applyBuildStep(data);
         return;

@@ -6,52 +6,172 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
+const os = require('os');
+process.env.EXELYN_REFERENCE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-ref-'));
+
 const ROOT = path.join(__dirname, '..');
 const SKILL_FILE = path.join(ROOT, 'skills', 'sculta-cad-precision', 'SKILL.md');
 const BIN = path.join(ROOT, 'tools', 'sculta', process.platform === 'win32' ? 'sculta.exe' : 'sculta');
 
-function skillText() {
-  return fs.readFileSync(SKILL_FILE, 'utf8');
+const IPHONE_11_SPEC = {
+  size: [75.7, 150.9, 8.3],
+  parts: [
+    { name: 'frame', role: 'body', size: [75.7, 150.9, 8.3], material: 'aluminium' },
+    { name: 'screen_glass', role: 'display', size: [70, 145.2, 0.9], material: 'glass' },
+    { name: 'camera_bump', role: 'camera', size: [26.5, 26.5, 1.3], material: 'glass' },
+    { name: 'camera_glass', role: 'lens', size: [9.2, 21.2, 0.5], material: 'glass' },
+    { name: 'notch', role: 'notch', size: [34, 5, 0.4], material: 'glass' },
+    { name: 'logo', role: 'badge', size: [12, 12, 0.3], material: 'metal' },
+  ],
+  colors: [{ name: 'black', hex: '#1c1c1e' }],
+  features: ['notch', 'dual vertical camera', 'apple logo'],
+};
+
+const IPHONE_11_SCRIPT = `units("mm")
+W = 75.7
+H = 150.9
+T = 8.3
+R = 12
+BEZEL = 2.85
+frame = box(W, H, T, z0=0) | bevel(vertical, R, segs=8) | bevel(top_rim, 1.0, segs=3) | bevel(bottom_rim, 1.0, segs=3)
+_pocket = box(W - 2 * BEZEL, H - 2 * BEZEL, 3, z0=T - 1.1) | bevel(vertical, R - 2, segs=8)
+frame = cut(frame, _pocket)
+_cx = -(W / 2 - 15.5)
+_cy = H / 2 - 15.5
+camera_bump = box(26.5, 26.5, 1.3, at=(_cx, _cy, -0.65)) | bevel(vertical, 6, segs=8)
+camera_glass = union([cyl(4.6, 0.5, segs=64, at=(_cx, _cy + 6, -1.55)), cyl(4.6, 0.5, segs=64, at=(_cx, _cy - 6, -1.55))]) | mat("lens", color=(0.02, 0.03, 0.05), roughness=0.05)
+screen_glass = box(W - 2 * BEZEL, H - 2 * BEZEL, 0.9, z0=T - 1.0) | bevel(vertical, R - 2, segs=8) | mat("glass", color=(0.03, 0.05, 0.08), roughness=0.08)
+logo = cyl(6, 0.3, segs=64, at=(0, 0, -0.15)) | mat("logo", color=(0.75, 0.76, 0.78), metallic=0.9, roughness=0.3)
+notch = box(34, 5, 0.4, at=(0, H / 2 - 4.5, T / 2 - 0.2)) | bevel(vertical, 2.5, segs=8) | mat("notch", color=(0.02, 0.02, 0.03), roughness=0.2)`;
+
+function build(script) {
+  const out = execFileSync(BIN, ['eval', '--strict', '--scene', '--json', '-'], {
+    input: script,
+    encoding: 'utf8',
+    timeout: 60000,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  const line = out.split('\n').reverse().find((row) => row.trim().startsWith('{'));
+  assert.ok(line, 'sculta must return a json report');
+  const report = JSON.parse(line);
+  assert.equal(report.ok, true, 'sculta build failed');
+  return report;
 }
 
-function recipeFromSkill() {
-  const block = skillText().split('```sculta').find((part) => part.includes('verified-recipe: phone'));
-  assert.ok(block, 'skill must carry the verified phone recipe');
-  return block.split('```')[0].replace('# verified-recipe: phone', '').trim();
+function partListOf(report) {
+  return Object.entries(report.parts || {}).map(([name, part]) => ({
+    name,
+    size: part.size,
+    bbox_min: part.bbox_min,
+    bbox_max: part.bbox_max,
+    watertight: part.watertight,
+    tris: part.tris,
+  }));
 }
 
-test('skill file declares its frontmatter and the four mandatory rules', () => {
-  const text = skillText();
+test('skill describes the reference-first pipeline and ships no object recipe', () => {
+  const text = fs.readFileSync(SKILL_FILE, 'utf8');
   assert.match(text, /^---\nname: sculta-cad-precision/);
-  for (const heading of ['Spec-Driven Decomposition', 'Anti-Primitive-Box Rule', 'Exact Coordinates and Boolean Rules', 'Self-Verification Gate']) {
-    assert.ok(text.includes(heading), `missing rule: ${heading}`);
+  for (const marker of ['Pipeline, in order', 'model_reference action=save', 'Reference schema', 'verify.ok', 'Kernel facts']) {
+    assert.ok(text.includes(marker), `skill missing: ${marker}`);
   }
-  assert.ok(/6.12 named sub-components/.test(text));
-  assert.ok(/bevel\(vertical/.test(text));
+  assert.doesNotMatch(text, /77\.6|163\.0/, 'skill must not carry a copyable object recipe');
 });
 
-test('system prompt carries the CAD precision protocol in full and compact modes', () => {
+test('prompt asks for a reference and carries no object dimensions', () => {
   const prompt = require('../agent/system_prompt');
   const full = prompt.staticPrompt({ role: 'agent' });
   const compact = prompt.staticPrompt({ role: 'agent', compact: true });
-  for (const marker of ['DECOMPOSE FIRST', 'NEVER SHIP A SINGLE PRIMITIVE', 'COMPUTE COORDINATES', 'SELF-VERIFY']) {
+  for (const marker of ['REFERENCE FIRST', 'IDENTIFY', 'model_reference', 'VERIFY']) {
     assert.ok(full.includes(marker), `full prompt missing ${marker}`);
   }
-  assert.ok(compact.includes('bevel(vertical'), 'compact prompt must show the rounded-shell skeleton');
-  assert.ok(compact.includes('sculta-cad-precision'), 'compact prompt must point at the skill');
+  assert.ok(prompt.REFERENCE_FIRST_PROTOCOL.includes('verify.ok'));
+  for (const text of [full, compact]) {
+    assert.doesNotMatch(text, /77\.6|163\.0|screen_glass/, 'prompt must not embed a shape to copy');
+  }
+  assert.ok(compact.includes('model_reference'), 'compact prompt must mention the reference tool');
   assert.ok(compact.length < 4000, `compact prompt must stay small, got ${compact.length}`);
-  assert.ok(prompt.CAD_PRECISION_PROTOCOL.includes('SELF-VERIFY'));
-  assert.ok(prompt.SCULTA_PATTERN.includes('screen_glass'));
 });
 
-test('intent gate demands decomposition before the first 3D build', () => {
+test('reference store validates and round-trips a spec', () => {
+  const references = require('../agent/model_reference');
+  const object = 'Test Fixture Phone';
+  const file = path.join(references.DIR, 'test-fixture-phone.json');
+  try {
+    const saved = references.save({ object, spec: IPHONE_11_SPEC, source: 'user' });
+    assert.equal(saved.spec.size.join(','), '75.7,150.9,8.3');
+    assert.equal(saved.spec.parts.length, IPHONE_11_SPEC.parts.length);
+    const loaded = references.get(object);
+    assert.deepEqual(loaded.parts.map((part) => part.name), IPHONE_11_SPEC.parts.map((part) => part.name));
+    assert.ok(references.list().some((entry) => entry.object === object));
+
+    assert.throws(() => references.save({ object, spec: { ...IPHONE_11_SPEC, size: [75.7, 150.9] }, source: 'user' }), /size must be \[x, y, z\]/);
+    assert.throws(() => references.save({ object, spec: { ...IPHONE_11_SPEC, parts: IPHONE_11_SPEC.parts.slice(0, 2) }, source: 'user' }), /at least 5/);
+    assert.throws(() => references.save({ object, spec: IPHONE_11_SPEC, source: 'web' }), /needs at least one source URL/);
+    assert.throws(() => references.save({ object, spec: { ...IPHONE_11_SPEC, parts: [IPHONE_11_SPEC.parts[0], IPHONE_11_SPEC.parts[0], IPHONE_11_SPEC.parts[1], IPHONE_11_SPEC.parts[2], IPHONE_11_SPEC.parts[3]] }, source: 'user' }), /duplicate part name/);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});
+
+test('skeleton turns a spec into a named starter script', () => {
+  const references = require('../agent/model_reference');
+  const code = references.skeleton({ object: 'iPhone 11', ...IPHONE_11_SPEC });
+  const lines = code.split('\n');
+  assert.equal(lines[0], 'units("mm")');
+  for (const part of IPHONE_11_SPEC.parts) {
+    const line = lines.find((entry) => entry.startsWith(`${part.name} = `));
+    assert.ok(line, `missing ${part.name} in skeleton`);
+    assert.match(line, /box\(|cyl\(/);
+  }
+});
+
+test('verifier accepts a matching build and explains mismatches', () => {
+  const verify = require('../agent/sculta_verify');
+  const spec = { object: 'Fixture', ...IPHONE_11_SPEC };
+  const good = IPHONE_11_SPEC.parts.map((part) => ({
+    name: part.name,
+    size: part.size,
+    bbox_min: [0, 0, 0],
+    bbox_max: part.size,
+    watertight: true,
+  }));
+  const ok = verify.compare(good, spec);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.coverage.matched, spec.parts.length);
+
+  const wrongSize = verify.compare([{ name: 'frame', size: [150, 75, 8], bbox_min: [0, 0, 0], bbox_max: [150, 75, 8], watertight: true }], spec);
+  assert.equal(wrongSize.ok, false);
+  assert.ok(wrongSize.mismatches.some((line) => /missing/.test(line)));
+  assert.match(verify.text(wrongSize), /VERIFY FAILED/);
+
+  const oversized = verify.compare([{ name: 'frame', size: [95.7, 150.9, 8.3], bbox_min: [0, 0, 0], bbox_max: [95.7, 150.9, 8.3], watertight: true }], spec);
+  assert.equal(oversized.ok, false);
+  assert.ok(oversized.mismatches.some((line) => /overall size/.test(line)));
+});
+
+test('intent gate walks reference, build, then verify', () => {
   const gate = require('../agent/tool_intent_gate');
-  const text = gate.check({ input: 'buatkan model 3d iphone 18 promax' }, { tools: ['sculta_model'] }, 'write_file');
-  assert.ok(text, 'gate must fire for a 3D request');
-  assert.match(text, /6-12 named parts/);
-  assert.match(text, /one box or one cylinder is not a deliverable/);
-  assert.match(text, /bevel\(vertical/);
-  assert.equal(gate.check({ input: 'buatkan model 3d iphone 18 promax', scultaUsed: true }, { tools: ['sculta_model'] }, 'write_file'), null);
+  const ctx = { tools: ['sculta_model'] };
+  const state = { input: 'buatkan 3d model iphone 11' };
+
+  assert.match(gate.check(state, ctx, 'sculta_model'), /blocked until the object reference exists/);
+  assert.match(gate.check(state, ctx, 'write_file'), /blocked until the object reference exists/);
+  assert.equal(gate.check(state, ctx, 'web_search'), null);
+  assert.equal(gate.check(state, ctx, 'model_reference'), null);
+  assert.equal(gate.check(state, ctx, 'invoke_skill'), null);
+
+  const withReference = { ...state, reference: IPHONE_11_SPEC };
+  assert.equal(gate.check(withReference, ctx, 'sculta_model'), null);
+  assert.equal(gate.check(withReference, ctx, 'model_reference'), null);
+  assert.match(gate.check(withReference, ctx, 'web_search'), /next step is the build/);
+  assert.match(gate.check(withReference, ctx, 'write_file'), /next step is the build/);
+
+  const built = { ...withReference, scultaUsed: true };
+  assert.equal(gate.check(built, ctx, 'sculta_model'), null);
+  assert.match(gate.check(built, ctx, 'write_file'), /does not match the reference/);
+
+  assert.equal(gate.check({ input: 'buatkan website portfolio' }, ctx, 'write_file'), null);
 });
 
 test('quality gate flags a single primitive and passes a decomposed model', () => {
@@ -69,43 +189,39 @@ test('quality gate flags a single primitive and passes a decomposed model', () =
   assert.equal(blocked.ok, false);
 });
 
-test('the compact prompt pattern builds a multi-part model', { skip: !fs.existsSync(BIN) }, () => {
-  const block = require('../agent/system_prompt').SCULTA_PATTERN.split('keep the order):')[1].trim();
-  assert.ok(block.startsWith('units("mm")'), 'compact pattern must start with units');
-  const out = execFileSync(BIN, ['eval', '--strict', '--scene', '--json', '-'], {
-    input: block,
-    encoding: 'utf8',
-    timeout: 60000,
-    maxBuffer: 8 * 1024 * 1024,
-  });
-  const report = JSON.parse(out.split('\n').reverse().find((row) => row.trim().startsWith('{')));
-  assert.equal(report.ok, true);
-  const parts = Object.keys(report.parts || {});
-  assert.deepEqual(parts.sort(), ['camera_glass', 'frame', 'screen_glass']);
-  for (const part of Object.values(report.parts)) assert.equal(part.watertight, true);
+test('a model built from the recorded spec passes verification', { skip: !fs.existsSync(BIN) }, () => {
+  const verify = require('../agent/sculta_verify');
+  const report = build(IPHONE_11_SCRIPT);
+  const result = verify.compare(partListOf(report), { object: 'iPhone 11', ...IPHONE_11_SPEC });
+  assert.equal(result.ok, true, verify.text(result));
+  assert.equal(result.coverage.matched, IPHONE_11_SPEC.parts.length);
+  const frame = report.parts.frame;
+  assert.ok(Math.abs(frame.size[0] - 75.7) < 0.2, `frame width ${frame.size[0]}`);
+  assert.ok(Math.abs(frame.size[1] - 150.9) < 0.2, `frame height ${frame.size[1]}`);
+  assert.equal(frame.watertight, true);
 });
 
-test('the recipe shipped in the skill builds watertight with real detail', { skip: !fs.existsSync(BIN) }, () => {
-  const script = recipeFromSkill();
-  const out = execFileSync(BIN, ['eval', '--strict', '--scene', '--json', '-'], {
-    input: script,
-    encoding: 'utf8',
-    timeout: 60000,
-    maxBuffer: 8 * 1024 * 1024,
-  });
-  const line = out.split('\n').reverse().find((row) => row.trim().startsWith('{'));
-  assert.ok(line, 'sculta must return a json report');
-  const report = JSON.parse(line);
-  assert.equal(report.ok, true);
-  const parts = Object.values(report.parts || {});
-  assert.ok(parts.length >= 3, `expected at least 3 parts, got ${parts.length}`);
-  for (const part of parts) {
-    assert.equal(part.watertight, true, `${part} must be watertight`);
-    assert.equal(part.non_manifold_edges, 0);
+test('sculta_model builds from a saved reference and verifies', { skip: !fs.existsSync(BIN) }, async () => {
+  const references = require('../agent/model_reference');
+  const tools = require('../agent/modern_tools');
+  const object = 'Reference Build Fixture';
+  const file = path.join(references.DIR, 'reference-build-fixture.json');
+  try {
+    const saved = references.save({ object, spec: { ...IPHONE_11_SPEC, parts: IPHONE_11_SPEC.parts.map((part) => ({ ...part, pos: part.pos || [0, 0, 0] })) }, source: 'user' });
+    const ctx = { state: { input: 'buatkan 3d model', reference: saved.spec } };
+    const payload = JSON.parse(await tools.execute('sculta_model', { reference: object, name: 'refbuild' }, ctx));
+    assert.equal(payload.verify.ok, true, payload.verifyText);
+    assert.equal(payload.parts, IPHONE_11_SPEC.parts.length);
+    assert.ok(Math.abs(payload.size[0] - 75.7) < 0.3, `width ${payload.size[0]}`);
+  } finally {
+    fs.rmSync(file, { force: true });
   }
-  const tris = parts.reduce((total, part) => total + (part.tris || 0), 0);
-  assert.ok(tris >= 1500, `expected >= 1500 tris, got ${tris}`);
-  const body = parts.find((part) => part.size && part.size[0] > 70);
-  assert.ok(body, 'the body part must span the phone envelope');
-  assert.ok(Math.abs(body.size[0] - 78.6) < 2 && Math.abs(body.size[1] - 163) < 2, `unexpected body size ${body.size}`);
+});
+
+test('a generic box fails verification against the same spec', { skip: !fs.existsSync(BIN) }, () => {
+  const verify = require('../agent/sculta_verify');
+  const report = build('units("mm")\nphone = box(150, 75, 8.5)');
+  const result = verify.compare(partListOf(report), { object: 'iPhone 11', ...IPHONE_11_SPEC });
+  assert.equal(result.ok, false);
+  assert.ok(result.mismatches.length >= 4, 'a single box must miss every reference part');
 });

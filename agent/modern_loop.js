@@ -1045,26 +1045,42 @@ async function completionGate(state, ctx, step, answer = '') {
     } catch {}
   }
   const intentGate = require('./tool_intent_gate');
-  if (state.scultaUsed && Number(state.scultaParts) < 2 && /\b(iphone|phone|hp|ponsel|tablet|laptop|watch|drone|case|casing|enclosure|speaker|camera|kamera|device)\b/i.test(String(state.input || state.request || ''))) {
-    return {
-      ok: false,
-      kind: 'sculta_parts',
-      message: [
-        'SINGLE-PART 3D MODEL: this request describes a multi-part product and the build exported one fused solid.',
-        'Split it into named parts that the viewer can colour separately: frame (shell + island + buttons), screen_glass, camera_glass (and a lid or panel for enclosures), then call sculta_model again.',
-      ].join('\n'),
-    };
-  }
-  if (!state.scultaUsed && intentGate.is3DModelRequest(state)) {
-    return {
-      ok: false,
-      kind: 'sculta',
-      message: [
-        'NO 3D MODEL BUILT: this is a 3D request and sculta_model has never run in this turn.',
-        'Call sculta_model with a decomposed Sculta-Pipe script (units("mm") first, 6-12 named parts, bevel/shell detail) and report the glb path it returns.',
-        'Never claim a model exists without a sculta_model result.',
-      ].join('\n'),
-    };
+  if (intentGate.is3DModelRequest(state)) {
+    if (!state.reference && intentGate.resolveReference) state.reference = intentGate.resolveReference(state) || state.reference;
+    if (!state.reference) {
+      return {
+        ok: false,
+        kind: 'reference',
+        message: [
+          'NO OBJECT REFERENCE: this is a 3D request and no verified spec was saved yet.',
+          'Identify the exact object, get its real dimensions and part layout (web_search/fetch_url, or the numbers the user gave), then call model_reference action=save.',
+          'A model built from memory without a reference is not an acceptable answer.',
+        ].join('\n'),
+      };
+    }
+    if (!state.scultaUsed) {
+      return {
+        ok: false,
+        kind: 'sculta',
+        message: [
+          'NO 3D MODEL BUILT: the reference exists but sculta_model has not produced a model in this turn.',
+          `Build every reference part with sculta_model using these names: ${(state.reference.parts || []).map((part) => part.name).join(', ')}.`,
+          'Never claim a model exists without a sculta_model result.',
+        ].join('\n'),
+      };
+    }
+    const visualGate = require('./universal_3d').gate(state);
+    if (!visualGate.ok) return visualGate;
+    if (state.scultaVerify && !state.scultaVerify.ok && Number(state.verifyRounds || 0) < 4) {
+      return {
+        ok: false,
+        kind: 'sculta_verify',
+        message: [
+          require('./sculta_verify').text(state.scultaVerify),
+          'Rebuild with the corrected parts, or fix the reference first if the spec itself was wrong.',
+        ].join('\n'),
+      };
+    }
   }
   await flushDiagnostics(state, ctx, step);
   const pending = pendingTodos(state);
@@ -1219,10 +1235,16 @@ function recommendSkillsText(ctx = {}, limit = 8, descriptionLimit = 220) {
 function preloadSkills(query, ctx = {}) {
   const picked = visibleSkills(skills.recommend(query, 4), ctx).slice(0, 2);
   const verify = skills.find('verification-before-completion');
+  let model3d = [];
+  try {
+    if (require('./tool_intent_gate').is3DModelRequest({ input: query })) {
+      model3d = [skills.find('universal-3d-architect'), skills.find('sculta-cad-precision')].filter(Boolean);
+    }
+  } catch {}
   const debugging = /\b(?:bug|error|debug|failure|gagal|traceback|exception)\b/i.test(String(query || ''))
     ? skills.find('systematic-debugging')
     : null;
-  const ordered = [];
+  const ordered = [...model3d];
   if (debugging) ordered.push(debugging);
   if (verify) ordered.push(verify);
   for (const skill of picked) if (!ordered.some((item) => item.slug === skill.slug)) ordered.push(skill);
@@ -1832,6 +1854,17 @@ function redirectGitTool(name, args, ctx) {
   return { name: target, args: next, reason: `${command} -> ${target}` };
 }
 
+const MUTATING_TOOLS = new Set(['write_file', 'edit_file', 'append_file', 'prepend_file', 'delete_file', 'move_file', 'apply_patch', 'sculta_model', 'run_command']);
+
+// A rebuild with the same arguments is legitimate when the saved reference
+// changed, so the repeat signature carries the reference revision.
+function repeatArgs(name, args, state) {
+  if (name !== 'sculta_model' || !state || !state.reference) return args;
+  const ref = state.reference;
+  const stamp = `${ref.updated || ref.created || ''}:${Array.isArray(ref.size) ? ref.size.join('x') : ''}`;
+  return { ...(args || {}), _reference: stamp };
+}
+
 async function executeWithTimeout(name, args, ctx) {
   const redirected = redirectGitTool(name, args, ctx);
   if (redirected) {
@@ -1864,12 +1897,22 @@ async function executeWithTimeout(name, args, ctx) {
       existed = fs.existsSync(absolute);
     } catch {}
   }
+  const signature = `${name}:${JSON.stringify(args || {})}`;
+  const failures = (ctx.state && (ctx.state.failedCalls = ctx.state.failedCalls || {})) || null;
+  if (failures && failures[signature]) {
+    failures[signature] += 1;
+    throw new Error(`DUPLICATE CALL: ${name} already failed ${failures[signature] - 1} time(s) with these exact arguments. The result will not change. Use different arguments or a different tool, or finish with what you have.`);
+  }
   try {
     const result = await Promise.race([tools.execute(name, args, ctx), timeout]);
+    if (failures && MUTATING_TOOLS.has(name)) ctx.state.failedCalls = {};
     if (absolute && !existed && ctx.state && !/^ERROR:/i.test(String(result || '')) && fs.existsSync(absolute)) {
       ctx.state.createdFiles = [...new Set([...(ctx.state.createdFiles || []), absolute])];
     }
     return result;
+  } catch (err) {
+    if (failures) failures[signature] = 1;
+    throw err;
   } finally {
     clearTimeout(timer);
   }
@@ -2058,6 +2101,12 @@ async function runJson(input, ctx = {}) {
     if (resume.reflection) state.reflection = resume.reflection;
     if (resume.observationSummary) state.observationSummary = resume.observationSummary;
     if (typeof resume.evidenceCursor === 'number') state.evidenceCursor = resume.evidenceCursor;
+    if (resume.reference && typeof resume.reference === 'object') state.reference = resume.reference;
+    if (resume.scultaUsed) state.scultaUsed = true;
+    if (resume.scultaVerify && typeof resume.scultaVerify === 'object') state.scultaVerify = resume.scultaVerify;
+    if (typeof resume.referenceInput === 'string') state.referenceInput = resume.referenceInput;
+    if (resume.visualCritic && typeof resume.visualCritic === 'object') state.visualCritic = resume.visualCritic;
+    if (Number.isFinite(resume.visualRounds)) state.visualRounds = resume.visualRounds;
   }
   ctx = freeContext(state.input, fastContext(state.input, ctx));
   await refreshMcpQuickly();
@@ -2078,7 +2127,7 @@ async function runJson(input, ctx = {}) {
       'You are in the agent loop. Use tools only when needed, and never show the JSON protocol to the user.',
       'Follow the guardrails: do not repeat a tool with the same arguments. If a tool fails, read the error and try another approach or arguments; do not give up after one failure.',
       ctx.forceIntent && ctx.forceIntent !== 'chat' ? `The user selected intent "${ctx.forceIntent}". Prioritize that flow, but still verify with tools.` : '',
-      require('./tool_intent_gate').is3DModelRequest({ input: state.input }) ? `${require('./system_prompt').CAD_PRECISION_PROTOCOL}\n${require('./system_prompt').SCULTA_PATTERN}` : '',
+      require('./tool_intent_gate').is3DModelRequest({ input: state.input }) ? require('./system_prompt').REFERENCE_FIRST_PROTOCOL : '',
       ctx.isSubagent ? 'You are a subagent: focus on the subtask, summarize the result, and do not change the main objective.' : '',
       ctx.agentPrompt ? `INSTRUKSI agent custom:\n${ctx.agentPrompt}` : '',
       ctx.autonomicReflections || '',
@@ -2255,7 +2304,7 @@ async function runJson(input, ctx = {}) {
       continue;
     }
     const args = checkedArgs.args;
-    const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
+    const repeat = guardrails.checkRepeat(state.guard, spec.name, repeatArgs(spec.name, args, state));
     if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
       const previous = guardrails.previous(state.guard, spec.name, args);
       const previousSucceeded = previous != null && !/^(ERROR|DITOLAK):/i.test(String(previous));
@@ -2310,7 +2359,7 @@ async function runJson(input, ctx = {}) {
     const durationMs = Date.now() - toolStarted;
     if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(result);
     state.callResults.set(signature, result);
-    const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
+    const failure = guardrails.recordResult(state.guard, spec.name, repeatArgs(spec.name, args, state), ok, result);
     if (ok) await recordMutation(state, ctx, spec.name, args, result);
     state.steps.push({
       role: spec.name,
@@ -2419,7 +2468,7 @@ function nativeSystemPrompt(ctx) {
     ctx.ambientContext || '',
     ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : '',
     ctx.tradingMode ? require('../extensions/trading_agent/prompt').TRADING_ENGINE : '',
-    require('./tool_intent_gate').is3DModelRequest(ctx) ? `${require('./system_prompt').CAD_PRECISION_PROTOCOL}\n${require('./system_prompt').SCULTA_PATTERN}` : '',
+    require('./tool_intent_gate').is3DModelRequest(ctx) ? require('./system_prompt').REFERENCE_FIRST_PROTOCOL : '',
     ctx.thinkingBlock || '',
     compact ? '' : (loadContextFiles(project ? projects.primary(project) : ROOT) || ''),
     `available SKILLS (progressive disclosure; MUST call skill_view/invoke_skill when relevant):\n${skills.promptBlock(ctx.input || '', { ...skillVisibilityContext(ctx), limit: compact ? 8 : (ctx.autoContext ? 6 : 12), descriptionLimit: compact ? 100 : 90 })}`,
@@ -2559,6 +2608,12 @@ function persistCheckpoint(state, ctx, step, messages) {
     taskContract: state.taskContract || null,
     createdFiles: state.createdFiles || [],
     evidenceCursor: state.evidenceCursor || 0,
+    reference: state.reference || null,
+    referenceInput: state.referenceInput || '',
+    scultaUsed: state.scultaUsed || false,
+    scultaVerify: state.scultaVerify || null,
+    visualCritic: state.visualCritic || null,
+    visualRounds: state.visualRounds || 0,
     reflection: state.reflection || '',
     observationSummary: state.observationSummary || '',
     summary: state.observations.at(-1)?.result?.slice(0, 500) || '',
@@ -3056,7 +3111,7 @@ async function runNative(input, ctx = {}) {
           messages.push({ role: 'tool', tool_call_id: call.id, name: spec.name, tool_name: spec.name, content: 'Not executed because the agent switched to another approach.' });
           continue;
         }
-        const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
+        const repeat = guardrails.checkRepeat(state.guard, spec.name, repeatArgs(spec.name, args, state));
         if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
           const previous = guardrails.previous(state.guard, spec.name, args);
           const previousSucceeded = previous != null && !/^(ERROR|DITOLAK):/i.test(String(previous));
@@ -3116,7 +3171,7 @@ async function runNative(input, ctx = {}) {
         const signature = `${item.spec.name}:${JSON.stringify(item.args)}`;
         if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(item.result);
         state.callResults.set(signature, item.result);
-        const failure = guardrails.recordResult(state.guard, item.spec.name, item.args, item.ok, item.result);
+        const failure = guardrails.recordResult(state.guard, item.spec.name, repeatArgs(item.spec.name, item.args, state), item.ok, item.result);
         const recovery = item.ok ? '' : `\n\n${failureRecoveryHint(item.spec.name, item.result)}`;
         state.steps.push({ role: item.spec.name, status: item.ok ? 'done' : 'failed', ok: item.ok, summary: cap(item.result, 160), durationMs: item.durationMs });
         state.observations.push({ step, tool: item.spec.name, args: item.args, result: `${cap(item.result, 5000)}${recovery}`, ok: item.ok });
@@ -3195,7 +3250,7 @@ async function runNative(input, ctx = {}) {
         }
         continue;
       }
-      const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
+      const repeat = guardrails.checkRepeat(state.guard, spec.name, repeatArgs(spec.name, args, state));
       if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
         const previous = guardrails.previous(state.guard, spec.name, args);
         const previousSucceeded = previous != null && !/^(ERROR|DITOLAK):/i.test(String(previous));
@@ -3240,7 +3295,7 @@ async function runNative(input, ctx = {}) {
       const durationMs = Date.now() - toolStarted;
       if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(result);
       state.callResults.set(signature, result);
-      const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
+      const failure = guardrails.recordResult(state.guard, spec.name, repeatArgs(spec.name, args, state), ok, result);
       const recovery = ok ? '' : `\n\n${failureRecoveryHint(spec.name, result)}`;
       state.steps.push({ role: spec.name, status: ok ? 'done' : 'failed', ok, summary: cap(result, 160), durationMs });
       state.observations.push({ step, tool: spec.name, args, result: `${cap(result, 5000)}${recovery}`, ok });
