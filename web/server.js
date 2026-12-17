@@ -733,6 +733,8 @@ const server = http.createServer(async (req, res) => {
       '/vendor/xterm/xterm.js': ['vendor/xterm/xterm.js', 'text/javascript; charset=utf-8'],
       '/vendor/xterm/addon-fit.js': ['vendor/xterm/addon-fit.js', 'text/javascript; charset=utf-8'],
       '/vendor/xterm/addon-web-links.js': ['vendor/xterm/addon-web-links.js', 'text/javascript; charset=utf-8'],
+      '/exelyn-logo.png': ['exelyn-logo.png', 'image/png'],
+      '/favicon.png': ['favicon.png', 'image/png'],
     };
     if (statics[route]) { serveFile(res, path.join(__dirname, statics[route][0]), statics[route][1]); return; }
 

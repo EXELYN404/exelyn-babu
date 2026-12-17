@@ -61,19 +61,22 @@ body { background: var(--ide-chrome); }
   min-width: 0;
 }
 .act-brand {
-  width: 30px;
-  height: 30px;
-  margin-bottom: 6px;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--ide-line);
-  border-radius: 6px;
-  font-family: var(--ui);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  color: var(--ide-text);
-  background: var(--ide-elev);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-decoration: none;
+}
+.act-brand img {
+  width: 28px;
+  height: 28px;
+  display: block;
+  object-fit: contain;
 }
 .act-btn {
   position: relative;
@@ -485,6 +488,7 @@ body { background: var(--ide-chrome); }
 
 /* bottom panel */
 .bottom-panel {
+  position: relative;
   flex: 0 0 var(--bottom-h);
   display: flex;
   flex-direction: column;
@@ -492,6 +496,30 @@ body { background: var(--ide-chrome); }
   border-top: 1px solid var(--ide-line);
   background: var(--ide-panel);
 }
+.bottom-resize {
+  position: absolute;
+  top: -2px;
+  left: 0;
+  right: 0;
+  height: 5px;
+  z-index: 6;
+  cursor: row-resize;
+  touch-action: none;
+  background: transparent;
+}
+.bottom-resize::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 1px;
+  background: transparent;
+  transition: background 0.12s ease;
+}
+.bottom-resize:hover::after,
+body.resizing-rows .bottom-resize::after { background: rgba(255, 255, 255, 0.35); }
+.bottom-panel.closed .bottom-resize { display: none; }
 .bottom-panel.closed { flex-basis: 30px; }
 .bottom-panel.closed .term-host,
 .bottom-panel.closed .term-log { display: none; }
@@ -758,6 +786,7 @@ button.sb-item:hover, .sb-item:hover { background: var(--ide-elev); color: var(-
   .shell.mode-terminal .bottom-panel.closed { flex-basis: auto; }
   .shell.mode-terminal .bottom-panel.closed .term-host { display: flex; }
   .shell.mode-terminal .bottom-head { flex-basis: 36px; }
+  .shell.mode-terminal .bottom-resize { display: none; }
   .shell.mode-settings .tabbar,
   .shell.mode-settings .crumbs { display: none; }
   .shell.mode-settings #art-settings.active,
@@ -1115,34 +1144,40 @@ button.sb-item:hover, .sb-item:hover { background: var(--ide-elev); color: var(-
 /* ---------- chat thread: modern, Cursor-like ---------- */
 .agent .stream { padding: 18px 18px 10px; }
 .agent.mascot-docked .stream { padding-bottom: 104px; }
-.messages { max-width: 720px; gap: 24px; }
-.msg { gap: 7px; }
+.messages { max-width: 720px; gap: 20px; }
+.msg { flex-direction: row; align-items: flex-start; gap: 12px; }
 
-.msg.agent .who {
+.msg-avatar {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+}
+.msg-avatar img {
+  width: 24px;
+  height: 24px;
+  display: block;
+  border-radius: 7px;
+  object-fit: contain;
+}
+.msg-main { flex: 1 1 auto; min-width: 0; }
+.msg-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 20px;
-}
-.msg.agent .who b {
-  font-family: var(--ui);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: #e4e4e7;
-}
-.msg.agent .who time {
-  font-family: var(--ui);
-  font-size: 10.5px;
-  color: #52525b;
+  gap: 2px;
+  margin-top: 6px;
   opacity: 0;
   transition: opacity 0.15s ease;
 }
-.msg.agent:hover .who time { opacity: 1; }
-.msg-actions { display: flex; gap: 2px; margin-left: auto; opacity: 0; transition: opacity 0.15s ease; }
 .msg.agent:hover .msg-actions,
 .msg.agent:focus-within .msg-actions { opacity: 1; }
+.msg-time {
+  font-family: var(--ui);
+  font-size: 10.5px;
+  color: #52525b;
+  margin-right: 4px;
+  font-variant-numeric: tabular-nums;
+}
 .msg-act {
   width: 22px;
   height: 22px;
@@ -1165,24 +1200,24 @@ button.sb-item:hover, .sb-item:hover { background: var(--ide-elev); color: var(-
   border: 0;
   background: transparent;
   border-radius: 0;
-  color: #ececef;
-  font-size: 14px;
+  color: #e4e4e7;
+  font-size: 13.5px;
   line-height: 1.6;
 }
 .agent .msg .body > :first-child { margin-top: 0; }
 .agent .msg .body > :last-child { margin-bottom: 0; }
 .agent .msg .who time { font-variant-numeric: tabular-nums; }
 
-.msg.user { align-items: flex-end; }
+.msg.user { justify-content: flex-end; }
 .msg.user .who { display: none; }
 .agent .msg.user .body {
-  max-width: 85%;
+  max-width: 82%;
   padding: 10px 14px;
-  border: 0;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px 16px 4px 16px;
-  background: #25252b;
+  background: #1e1e24;
   color: #f4f4f5;
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1334,16 +1369,17 @@ body { background: var(--ide-chrome); }
 /* ---------- activity bar ---------- */
 .activity { gap: 4px; padding: 8px 0; }
 .act-brand {
-  width: 32px;
-  height: 32px;
-  margin-bottom: 8px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
-  color: #fafafa;
-  font-size: 11px;
-  box-shadow: var(--ide-hl);
+  width: 28px;
+  height: 28px;
+  margin-bottom: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  opacity: 0.92;
+  transition: opacity 0.15s ease;
 }
+.act-brand:hover { opacity: 1; }
 .act-btn {
   width: 40px;
   height: 40px;
@@ -1691,10 +1727,10 @@ body { background: var(--ide-chrome); }
 .agent { background: var(--ide-panel); border-left: 1px solid var(--ide-line); }
 .agent-head { flex-basis: 48px; padding: 0 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
 .agent .stream { padding: 18px 16px 12px; }
-.messages { gap: 16px; }
+.messages { gap: 20px; }
 .agent .msg.user .body {
-  background: #25252e;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #1e1e24;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px 16px 4px 16px;
 }
 .composer-wrap { padding: 8px 14px 12px; }
@@ -1948,7 +1984,7 @@ body { background: var(--ide-chrome); }
 
 /* ---------- chat stream ---------- */
 .agent .msg.user .body {
-  background: rgba(255, 255, 255, 0.06);
+  background: #1e1e24;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px 16px 4px 16px;
 }
