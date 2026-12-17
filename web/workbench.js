@@ -19,12 +19,47 @@ function tabFor(path) {
 function setActiveTab(path) {
   activeFile = path || '';
   for (const tab of tabs.querySelectorAll('.file-tab')) tab.classList.toggle('active', tab.dataset.path === path);
-  for (const tab of tabs.querySelectorAll('.art-tab')) tab.classList.toggle('active', !path && tab.dataset.art === (path ? '' : tab.dataset.art) && tab.classList.contains('active'));
-  if (!path) {
-    for (const tab of tabs.querySelectorAll('.art-tab')) tab.classList.toggle('active', tab.dataset.art === (window.exelynApp?.state.artifact || 'model'));
-  }
+  if (path) for (const tab of tabs.querySelectorAll('.art-tab')) tab.classList.remove('active');
   setContext(path);
   updateBreadcrumb(path);
+}
+
+const ART_TABS = {
+  welcome: { label: 'Welcome', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>' },
+  model: { label: '3D Viewport', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>', close: true },
+  settings: { label: 'Settings', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.4M12 18.6V21M4.2 7.5l2 1.2M17.8 15.3l2 1.2M4.2 16.5l2-1.2M17.8 8.7l2-1.2"/></svg>', close: true },
+};
+
+function ensureArtifactTab(name) {
+  let tab = tabs.querySelector(`.art-tab[data-art="${name}"]`);
+  if (tab) return tab;
+  const meta = ART_TABS[name];
+  if (!meta) return null;
+  tab = document.createElement('button');
+  tab.type = 'button';
+  tab.className = 'art-tab';
+  tab.dataset.art = name;
+  tab.setAttribute('role', 'tab');
+  tab.innerHTML = `<span class="tab-ico">${meta.icon}</span><span class="tab-name">${meta.label}</span>${meta.close ? '<button type="button" class="tab-close" aria-label="Tutup tab"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>' : ''}`;
+  tab.addEventListener('click', (event) => {
+    if (event.target.closest('.tab-close')) return;
+    app()?.openArtifact(name);
+  });
+  tab.querySelector('.tab-close')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    closeArtifactTab(name);
+  });
+  tabs.append(tab);
+  return tab;
+}
+
+function closeArtifactTab(name) {
+  const tab = tabs.querySelector(`.art-tab[data-art="${name}"]`);
+  if (!tab) return;
+  const wasActive = tab.classList.contains('active');
+  tab.remove();
+  window.dispatchEvent(new CustomEvent('exelyn:tab-closed', { detail: { tab: name } }));
+  if (wasActive) app()?.openArtifact('welcome');
 }
 
 function addFileTab(file) {
@@ -65,7 +100,7 @@ function closeTab(path) {
       app()?.showFile(next.dataset.path);
     } else {
       setActiveTab('');
-      app()?.openArtifact('model');
+      app()?.openArtifact('welcome');
     }
   }
 }
@@ -126,7 +161,7 @@ function setStatus(values) {
   if (values.lang !== undefined) $('sb-lang').textContent = values.lang;
   if (values.pos !== undefined) $('sb-pos').textContent = values.pos;
   if (values.files !== undefined) $('sb-files').textContent = values.files;
-  if (values.workspace !== undefined) $('sb-ws').textContent = values.workspace;
+  if (values.workspace !== undefined && $('sb-ws')) $('sb-ws').textContent = values.workspace;
   if (values.model !== undefined) $('sb-model').textContent = values.model;
 }
 
@@ -177,6 +212,7 @@ function setBottom(open) {
   panel.classList.toggle('closed', !open);
   $('bottom-toggle')?.setAttribute('aria-pressed', String(open));
   if (open) panel.classList.remove('max');
+  window.dispatchEvent(new CustomEvent('exelyn:bottom', { detail: { open } }));
 }
 
 function bindBottom() {
@@ -226,7 +262,7 @@ function applyMode(mode) {
   }
   if (mode === 'code') {
     if (activeFile) app()?.showFile(activeFile);
-    else app()?.openArtifact('model');
+    else app()?.openArtifact('welcome');
   }
   if (mode === 'terminal') setBottom(true);
   if (mode === 'settings') app()?.openArtifact('settings');
@@ -238,6 +274,12 @@ function bindMobile() {
     button.addEventListener('click', () => setMode(button.dataset.mTab));
   }
   $('m-new-top')?.addEventListener('click', () => app()?.newSession());
+  $('m-explorer')?.addEventListener('click', () => {
+    shell.classList.remove('collapsed');
+    setSidePanel('explorer');
+    shell.classList.add('drawer-open');
+    if (!$('tree').children.length) app()?.loadDir('.');
+  });
   if (window.matchMedia('(max-width: 767px)').matches) {
     setMode('agent');
     setBottom(false);
@@ -256,11 +298,17 @@ function bindEvents() {
     if (tab) tab.classList.remove('dirty');
   });
   window.addEventListener('exelyn:files', (event) => {
-    setStatus({ files: `${event.detail.count} item`, workspace: event.detail.dir });
+    const detail = event.detail || {};
+    setStatus({ files: `${detail.count || 0} item`, workspace: detail.dir });
+    if ($('welcome-dir')) $('welcome-dir').textContent = detail.dir || 'workspace';
+    if ($('welcome-count')) $('welcome-count').textContent = String(detail.count || 0);
+    if ($('welcome-files')) $('welcome-files').textContent = String(detail.files || 0);
+    if ($('welcome-folders')) $('welcome-folders').textContent = String(detail.folders || 0);
   });
   window.addEventListener('exelyn:model', (event) => setStatus({ model: event.detail.model || 'auto' }));
   window.addEventListener('exelyn:artifact', (event) => {
     const tab = event.detail.tab;
+    if (tab && ART_TABS[tab]) ensureArtifactTab(tab);
     for (const item of tabs.querySelectorAll('.art-tab')) item.classList.toggle('active', item.dataset.art === tab);
     if (tab === 'code' && activeFile) {
       for (const item of tabs.querySelectorAll('.art-tab')) item.classList.remove('active');
@@ -293,12 +341,38 @@ bindEvents();
 const initialView = new URLSearchParams(location.search).get('view');
 if (initialView) setTimeout(() => setMode(initialView), 0);
 setSidePanel('explorer');
-setStatus({ lang: 'Plain Text', files: '0 item', workspace: 'workspace', model: 'auto' });
+setStatus({ lang: 'Plain Text', files: '0 item', model: 'auto' });
+setBottom(false);
 $('ctx-clear')?.addEventListener('click', () => {
   setContext('');
   for (const tab of tabs.querySelectorAll('.file-tab')) tab.classList.remove('active');
-  app()?.openArtifact('model');
+  app()?.openArtifact('welcome');
 });
+
+for (const card of document.querySelectorAll('[data-welcome]')) {
+  card.addEventListener('click', () => {
+    const action = card.dataset.welcome;
+    if (action === 'file') {
+      shell.classList.remove('collapsed');
+      setSidePanel('explorer');
+      shell.classList.add('drawer-open');
+      if (!$('tree').children.length) app()?.loadDir('.');
+      $('file-filter')?.focus();
+      return;
+    }
+    if (action === 'chat') {
+      app()?.newSession();
+      if (window.matchMedia('(max-width: 767px)').matches) setMode('agent');
+      return;
+    }
+    if (action === 'terminal') {
+      setBottom(true);
+      if (window.matchMedia('(max-width: 767px)').matches) setMode('terminal');
+      return;
+    }
+    if (action === 'model') app()?.openArtifact('model');
+  });
+}
 
 window.exelynWorkbench = {
   addFileTab,
@@ -310,6 +384,7 @@ window.exelynWorkbench = {
   setBottom,
   setMode,
   setSidePanel,
+  ensureArtifactTab,
   updateBreadcrumb,
   isMobile: () => window.matchMedia('(max-width: 767px)').matches,
 };

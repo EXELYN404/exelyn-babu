@@ -11,7 +11,7 @@
   --ide-accent: #38bdf8;
   --act-w: 48px;
   --side-w: 240px;
-  --agent-w: 384px;
+  --agent-w: 380px;
   --status-h: 22px;
   --bottom-h: 218px;
 }
@@ -715,7 +715,7 @@ button.sb-item:hover, .sb-item:hover { background: var(--ide-elev); color: var(-
   :root { --agent-w: 340px; --side-w: 220px; }
 }
 @media (max-width: 860px) {
-  :root { --side-w: 200px; --agent-w: 320px; }
+  :root { --side-w: 180px; --agent-w: 280px; }
 }
 
 @media (max-width: 767px) {
@@ -894,4 +894,131 @@ button.sb-item:hover, .sb-item:hover { background: var(--ide-elev); color: var(-
   .ctx-pill button { width: 24px; height: 24px; }
   .under-composer { padding: 2px 2px 0; }
   .under-composer #hint { display: none; }
+}
+
+
+/* ---------- welcome hub ---------- */
+.welcome {
+  height: 100%;
+  min-width: 0;
+  overflow: auto;
+  padding: 28px 28px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 820px;
+}
+.welcome-head h1 { margin: 6px 0; font-size: 26px; letter-spacing: -0.02em; color: var(--ide-text); }
+.welcome-eyebrow { font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; color: var(--ide-faint); }
+.welcome-head p { margin: 0; max-width: 560px; font-size: 13px; line-height: 1.6; color: var(--ide-dim); }
+.welcome-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 1px;
+  margin: 0;
+  border: 1px solid var(--ide-line);
+  background: var(--ide-line);
+}
+.welcome-summary > div { min-width: 0; padding: 10px 12px; background: var(--ide-panel); }
+.welcome-summary dt { font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ide-faint); }
+.welcome-summary dd { margin: 4px 0 0; font-size: 13px; color: var(--ide-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.welcome-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.welcome-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--ide-line);
+  border-radius: 4px;
+  background: var(--ide-panel);
+  color: var(--ide-text);
+  text-align: left;
+  cursor: pointer;
+}
+.welcome-card:hover { background: var(--ide-elev); border-color: #3f3f46; }
+.welcome-ico {
+  grid-row: 1 / span 2;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ide-line);
+  border-radius: 4px;
+  background: var(--ide-bg);
+  color: var(--ide-accent);
+}
+.welcome-ico svg { width: 16px; height: 16px; }
+.welcome-card b { font-size: 12.5px; font-weight: 600; }
+.welcome-card em { font-style: normal; font-family: var(--mono); font-size: 10px; color: var(--ide-faint); }
+.welcome-hint { margin: 0; font-size: 11px; color: var(--ide-faint); }
+
+/* ---------- flat surfaces, no blur or heavy shadows ---------- */
+.glass,
+.modal-card,
+.toast,
+.msg.user .body,
+.starter,
+.mascot-bubble,
+.agent,
+.primary,
+.workbench,
+.statusbar,
+.bottom-panel,
+.panel-btn,
+.stage-tools,
+.stage-live,
+.stage-files {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+.msg.user .body { background: #1c1c21; border: 1px solid var(--ide-line); }
+.agent .msg .body { color: #d6dee6; }
+.agent .msg .who { color: var(--ide-dim); }
+.stage-live .live-dot,
+#step-pill.live,
+.conn.busy .dot,
+.stage-scan.flash { animation: none !important; }
+
+/* ---------- static explorer icons ---------- */
+.tree-row .t-ico {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  animation: none !important;
+}
+.tree-row .t-ico svg { width: 16px; height: 16px; display: block; flex: 0 0 auto; }
+
+.m-only { display: none !important; }
+
+@media (max-width: 767px) {
+  .m-only { display: inline-flex !important; }
+  .shell.mode-agent .bottom-panel,
+  .shell.mode-code .bottom-panel,
+  .shell.mode-settings .bottom-panel { display: none; }
+  #split-toggle { display: none; }
+  .agent .stream { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .agent .composer-wrap { flex: 0 0 auto; }
+  .m-nav-btn { color: #a1a1aa; }
+  .m-nav-btn.active { color: #ffffff; }
+  .m-nav-btn .m-nav-label { color: inherit; }
+  input, textarea, select { font-size: 16px !important; }
+  .welcome { padding: 18px 16px; gap: 14px; }
+  .welcome-head h1 { font-size: 22px; }
+  .welcome-summary { grid-template-columns: 1fr 1fr; }
+  .welcome-actions { grid-template-columns: 1fr; }
+  .pane-stack { overflow: hidden; }
+  .facts.grid2 { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 900px) {
+  #sb-files { display: none; }
 }
