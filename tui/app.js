@@ -459,6 +459,11 @@ class App {
     status.model = this.session.model || status.model;
     status.freeProfile = Boolean(this.session.model && require('../provider/router').isFreeModel(this.session.model));
     status.attached = this.attachedSession ? this.attachedSession.id : null;
+    try {
+      const engine = require('../agent/ex_graph').get(workspace);
+      engine.load();
+      status.exGraph = engine.status();
+    } catch {}
     this.state.status = status;
     this.state.sessions = sessions.listSessions();
     this.state.session = this.session;
@@ -3157,6 +3162,140 @@ class App {
     ] : [c.faint('No matching tools.')]);
   }
 
+  exGraphEngine() {
+    return require('../agent/ex_graph').get(this.currentWorkspace());
+  }
+
+  exGraphNodeLine(node) {
+    return `${c.brand(node.name)} ${c.faint(node.type)} ${c.faint(`· ${node.file_path}:${node.start_line}`)}`;
+  }
+
+  exGraphHubs() {
+    const engine = this.exGraphEngine();
+    engine.load();
+    const overview = engine.overview({ top_k: 25 });
+    return { engine, overview };
+  }
+
+  runExGraph(args = '') {
+    const engine = this.exGraphEngine();
+    engine.load();
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const action = (parts.shift() || 'explorer').toLowerCase();
+    const status = engine.status();
+
+    if (action === 'sync') {
+      this.showToast('EX-Graph: indexing workspace…', 'info', 2000);
+      return Promise.resolve(engine.syncGraph({ force: true })).then((result) => {
+        this.refreshStatus();
+        this.openBody('EX-Graph · sync', [
+          c.brandBold('EX-GRAPH SYNC'),
+          '',
+          `${c.faint('files')} ${c.text(String(result.files ?? 0))} ${c.faint('· nodes')} ${c.text(String(result.nodes ?? 0))} ${c.faint('· edges')} ${c.text(String(result.edges ?? 0))}`,
+          `${c.faint('parsed')} ${c.text(String(result.parsed ?? 0))} ${c.faint('· unchanged')} ${c.text(String(result.unchanged ?? 0))} ${c.faint('· removed')} ${c.text(String(result.removed ?? 0))}`,
+          `${c.faint('duration')} ${c.text(`${result.last_sync_ms ?? 0}ms`)}`,
+        ]);
+      }).catch((error) => this.showToast(`EX-Graph: ${error.message}`, 'warn', 4000));
+    }
+
+    if (action === 'find' || action === 'search') {
+      const query = parts.join(' ');
+      if (!query) return this.openBody('EX-Graph · find', [c.faint('Pakai: /ex-graph find <query>')]);
+      const results = engine.search(query, { limit: 40 });
+      if (!results.length) return this.openBody('EX-Graph · find', [c.faint(`Tidak ada node untuk "${query}".`)]);
+      return this.openItems(
+        `EX-Graph · ${query} (${results.length})`,
+        results.map((node) => ({
+          label: this.exGraphNodeLine(node),
+          description: node.signature || node.file_path,
+          action: 'open-command',
+          value: 'ex-graph',
+          args: `node ${node.id}`,
+        })),
+        '↑↓ pilih · ⏎ inspeksi · esc tutup'
+      );
+    }
+
+    if (action === 'trace') {
+      const [source, target] = parts;
+      if (!source || !target) return this.openBody('EX-Graph · trace', [c.faint('Pakai: /ex-graph trace <node|query> <node|query>')]);
+      const result = engine.tracePath(source, target);
+      if (!result.ok) return this.openBody('EX-Graph · trace', [c.error(result.error)]);
+      if (!result.found) return this.openBody('EX-Graph · trace', [c.faint('Tidak ada jalur antara dua node itu.')]);
+      const lines = [c.brandBold(`EX-GRAPH TRACE · ${result.hops} hop`), ''];
+      result.path.forEach((node, index) => {
+        const edge = result.edges[index - 1];
+        if (edge) lines.push(`${c.faint('  ↓')} ${c.muted(edge.type)} ${c.faint(`line ${edge.line}`)}`);
+        lines.push(`${c.text(String(index + 1))}. ${this.exGraphNodeLine(node)}`);
+        if (node.signature) lines.push(`   ${c.faint(node.signature.slice(0, 120))}`);
+      });
+      return this.openBody('EX-Graph · trace', lines);
+    }
+
+    if (action === 'modules') {
+      const { overview } = this.exGraphHubs();
+      return this.openItems(
+        'EX-Graph · modules',
+        overview.modules.map((item) => ({
+          label: `${c.brand(item.file)} ${c.faint(`· ${item.nodes} symbol`)}`,
+          description: 'buka file',
+          action: 'read-file',
+          value: item.file,
+        })),
+        '↑↓ pilih · ⏎ buka file · esc tutup'
+      );
+    }
+
+    if (action === 'node') {
+      const id = parts.join(' ');
+      const node = engine.neighbors(id, { direction: 'both', depth: 1 });
+      if (!node.ok) return this.openBody('EX-Graph · node', [c.error(node.error || `node tidak ditemukan: ${id}`)]);
+      const target = node.node;
+      const items = [
+        { label: c.brandBold(target.name), description: `${target.type} · ${target.file_path}:${target.start_line}-${target.end_line}`, action: 'noop' },
+        { label: c.muted(target.signature || ''), description: '', action: 'noop' },
+        { label: c.faint('Open in file'), description: `${target.file_path}:${target.start_line}`, action: 'read-file', value: target.file_path },
+        { label: c.faint('Ask agent about this node'), description: 'insert context into the prompt', action: 'prefill', value: `Pakai EX-Graph: baca ${target.file_path}:${target.start_line}-${target.end_line} (${target.name}) lalu jelaskan perannya dan dampak perubahannya. ` },
+        { label: c.faint('Trace path to…'), description: `/ex-graph trace ${target.id} <target>`, action: 'prefill', value: `/ex-graph trace ${target.id} ` },
+        { label: c.faint(`Callers (${node.callers.length})`), description: 'siapa yang memanggil/mengimpor node ini', action: 'noop' },
+        ...node.callers.map((item) => ({
+          label: `  ${c.text(item.name)} ${c.faint(`${item.relation} · ${item.file_path}:${item.line}`)}`,
+          description: '',
+          action: 'open-command',
+          value: 'ex-graph',
+          args: `node ${item.id}`,
+        })),
+        { label: c.faint(`Dependencies (${node.dependencies.length})`), description: 'apa yang dipanggil/diimpor node ini', action: 'noop' },
+        ...node.dependencies.map((item) => ({
+          label: `  ${c.text(item.name)} ${c.faint(`${item.relation} · ${item.file_path}:${item.line}`)}`,
+          description: '',
+          action: 'open-command',
+          value: 'ex-graph',
+          args: `node ${item.id}`,
+        })),
+      ];
+      return this.openItems(`EX-Graph · ${target.name}`, items, '↑↓ telusuri dependensi · ⏎ buka · esc tutup');
+    }
+
+    const { overview } = this.exGraphHubs();
+    const stats = overview.stats;
+    const header = [
+      { label: c.brandBold(`⬡ EX-GRAPH · ${stats.nodes} nodes | ${stats.edges} edges`), description: `${stats.files} file · ${status.last_sync_ms}ms sync`, action: 'noop' },
+      { label: c.faint('Search node…'), description: '/ex-graph find <query>', action: 'prefill', value: '/ex-graph find ' },
+      { label: c.faint('Modules'), description: 'file dengan simbol terbanyak', action: 'open-command', value: 'ex-graph', args: 'modules' },
+      { label: c.faint('Sync now'), description: 're-index file yang berubah', action: 'open-command', value: 'ex-graph', args: 'sync' },
+      { label: c.faint('God nodes / core hubs'), description: 'node dengan degree tertinggi', action: 'noop' },
+    ];
+    const hubs = overview.god_nodes.map((node) => ({
+      label: `${c.brand(node.name)} ${c.faint(node.type)} ${c.faint(`· degree ${node.degree}`)}`,
+      description: `${node.file_path}:${node.start_line}`,
+      action: 'open-command',
+      value: 'ex-graph',
+      args: `node ${node.id}`,
+    }));
+    return this.openItems('EX-Graph Explorer', [...header, ...hubs], '↑↓ pilih · ⏎ buka · esc tutup');
+  }
+
   openBody(title, body, footer = '↑↓ scroll · esc close') {
     let lines;
     if (Array.isArray(body)) {
@@ -3506,6 +3645,8 @@ class App {
         return this.compactContext();
       case 'thinking':
         return this.runThinking(args);
+      case 'ex-graph':
+        return this.runExGraph(args);
       case 'mcp':
         return this.runMcp(args);
       case 'capabilities':

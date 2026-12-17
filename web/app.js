@@ -4,6 +4,7 @@ import { codeBlock, renderMarkdown } from '/markdown.js';
 import { iconSvg, paintIcons } from '/icons.js';
 import { isModelIntent } from '/model_intent.js';
 import { createModelLive } from '/model_live.js';
+import { createExGraph } from '/ex-graph.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -399,6 +400,35 @@ function toolCard(bubble, data) {
   return card;
 }
 
+// EX-Graph results render as a compact card (query + counts + nodes), never a
+// JSON wall, with a shortcut into the canvas.
+function exGraphCard(tool, raw) {
+  let data;
+  try {
+    data = JSON.parse(String(raw || ''));
+  } catch {
+    return '';
+  }
+  if (!data || data.ok === false) return `<p class="graph-empty">${escapeHtml((data && data.error) || 'EX-Graph: tidak ada hasil')}</p>`;
+  const item = (node) => `<li><b>${escapeHtml(node.name)}</b><span class="rel ${tool === 'ex_graph_neighbors' && node.direction === 'incoming' ? 'in' : 'out'}">${escapeHtml(node.type || node.relation || '')}</span><small>${escapeHtml(node.file_path || '')}${node.start_line || node.line ? `:${node.start_line || node.line}` : ''}</small></li>`;
+  if (tool === 'ex_graph_search') {
+    return `<div class="graph-card"><div class="gc-head">query "${escapeHtml(data.query)}" · ${data.count || 0} node · ${data.graph ? `${data.graph.nodes} nodes / ${data.graph.edges} edges` : ''}</div><ul>${(data.results || []).slice(0, 8).map(item).join('')}</ul></div>`;
+  }
+  if (tool === 'ex_graph_neighbors') {
+    const node = data.node || {};
+    return `<div class="graph-card"><div class="gc-head">${escapeHtml(node.name || '')} · ${(data.callers || []).length} callers · ${(data.dependencies || []).length} dependencies</div><ul>${[...(data.callers || []).map((entry) => ({ ...entry, direction: 'incoming' })), ...(data.dependencies || []).map((entry) => ({ ...entry, direction: 'outgoing' }))].slice(0, 10).map(item).join('')}</ul></div>`;
+  }
+  if (tool === 'ex_graph_trace_path') {
+    if (!data.found) return '<div class="graph-card"><div class="gc-head">tidak ada jalur</div></div>';
+    return `<div class="graph-card"><div class="gc-head">trace · ${data.hops} hop</div><ol class="graph-trace">${(data.path || []).map((node) => `<li><b>${escapeHtml(node.name)}</b><small>${escapeHtml(node.file_path)}:${node.start_line}</small></li>`).join('')}</ol></div>`;
+  }
+  if (tool === 'ex_graph_architecture_overview') {
+    const stats = data.stats || {};
+    return `<div class="graph-card"><div class="gc-head">${stats.files || 0} file · ${stats.nodes || 0} node · ${stats.edges || 0} edge</div><ul>${(data.god_nodes || []).slice(0, 6).map((node) => `<li><b>${escapeHtml(node.name)}</b><span class="rel out">hub</span><small>degree ${node.degree}</small></li>`).join('')}</ul></div>`;
+  }
+  return '';
+}
+
 function finishTool(bubble, data) {
   const card = toolCard(bubble, data);
   card.classList.remove('running');
@@ -406,8 +436,22 @@ function finishTool(bubble, data) {
   card.classList.add(failed ? 'err' : 'ok');
   card.querySelector('.t-state').textContent = failed ? 'gagal' : 'ok';
   const text = String(data.result || '').trim();
-  const clipped = text.length > 6000 ? `${text.slice(0, 6000)}\n… (dipotong)` : text;
   const out = card.querySelector('.t-out');
+  if (String(data.tool || '').startsWith('ex_graph_')) {
+    out.innerHTML = exGraphCard(data.tool, text) || '<p class="t-empty">tanpa output</p>';
+    const canvasBtn = document.createElement('button');
+    canvasBtn.type = 'button';
+    canvasBtn.className = 'chip';
+    canvasBtn.textContent = 'Lihat di kanvas';
+    canvasBtn.addEventListener('click', () => {
+      openArtifact('graph');
+      const first = String(data.result || '').match(/"id"\s*:\s*"([^"]+)"/);
+      if (first) graphView.selectById(first[1]);
+    });
+    out.appendChild(canvasBtn);
+    return card;
+  }
+  const clipped = text.length > 6000 ? `${text.slice(0, 6000)}\n… (dipotong)` : text;
   out.innerHTML = clipped ? codeBlock(clipped, resultLang(clipped)) : '<p class="t-empty">tanpa output</p>';
   return card;
 }
@@ -721,6 +765,7 @@ function openArtifact(tab) {
   if (state.artifact === 'files' && !$('tree').children.length) loadDir('.');
   if (state.artifact === 'settings') loadConfig();
   if (state.artifact === 'model') loadModels();
+  if (state.artifact === 'graph') graphView.mount();
 }
 
 function closeArtifact() {
@@ -729,6 +774,9 @@ function closeArtifact() {
   state.artifact = '';
   syncSplit();
 }
+
+/* ---------- ex-graph ---------- */
+const graphView = createExGraph({ $, state, toast, openArtifact, openFile });
 
 /* ---------- 3d ---------- */
 const modelLive = createModelLive({
@@ -741,7 +789,10 @@ const modelLive = createModelLive({
   loadModels: () => { if (typeof loadModels === 'function') loadModels(); },
 });
 
-if (new URLSearchParams(window.location.search).has('debug')) window.__exelynModelLive = modelLive;
+if (new URLSearchParams(window.location.search).has('debug')) {
+  window.__exelynModelLive = modelLive;
+  window.__exelynGraph = graphView;
+}
 
 function setModel(result) {
   if (!result || !result.glb) return;
@@ -1106,7 +1157,15 @@ $('input').addEventListener('keydown', (event) => {
 $('stop').addEventListener('click', () => { if (state.controller) state.controller.abort(); });
 $('new-session').addEventListener('click', newSession);
 layoutToggles();
+const deepArt = new URLSearchParams(window.location.search).get('art');
+if (deepArt) openArtifact(deepArt);
 $('art-close').addEventListener('click', closeArtifact);
+try {
+  const events = new EventSource('/api/events');
+  events.addEventListener('graph', (event) => {
+    try { graphView.onServerSync(JSON.parse(event.data)); } catch {}
+  });
+} catch {}
 for (const button of document.querySelectorAll('.art-tab')) button.addEventListener('click', () => openArtifact(button.dataset.art));
 for (const button of document.querySelectorAll('.drawers button')) button.addEventListener('click', () => openArtifact(button.dataset.drawer));
 for (const chip of document.querySelectorAll('[data-open]')) chip.addEventListener('click', () => {

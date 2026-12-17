@@ -709,6 +709,10 @@ function renderWelcome(state, width) {
   const workspace = status.workspace || process.cwd();
   const tools = status.toolCount || 0;
   lines.push(`  ${c.faint('workspace')} ${c.muted(ellipsizeMiddle(workspace, Math.max(16, width - 14)))}`);
+  if (width >= 48 && status.exGraph && status.exGraph.nodes) {
+    const graph = status.exGraph;
+    lines.push(`  ${c.faint('ex-graph')} ${c.text(`${graph.nodes} nodes`)} ${c.faint('·')} ${c.text(`${graph.edges} edges`)} ${c.faint('·')} ${graph.state === 'indexing' ? c.warn('indexing') : c.success('synced')}`);
+  }
   if (width >= 48 && status.project) {
     lines.push(`  ${c.faint('project')} ${c.text(status.project.id)} ${c.faint('·')} ${c.text(String(status.project.folders?.length || 0))} ${c.muted('folder')}`);
   }
@@ -873,9 +877,13 @@ function renderStatus(state, width) {
   const plan = status.planMode ? `${c.warn('plan')}` : '';
   const queue = status.queueCount ? `${c.faint('queue')} ${c.text(String(status.queueCount))}` : '';
   const offline = status.offline ? c.warn('offline') : '';
+  const graph = status.exGraph;
+  const graphChip = graph && graph.nodes
+    ? `${c.faint('⬡')} ${graph.state === 'indexing' ? c.warn('indexing') : c.text(`${graph.nodes}n/${graph.edges}e`)}`
+    : '';
   const right = width < 60
     ? `${scroll}${elapsed}${plan ? `${plan} ` : ''}${queue ? `${queue} ` : ''}${offline ? `${offline} ` : ''}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))}`
-    : `${scroll}${elapsed}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('·')} ${c.faint('skills')} ${c.text(String(status.memory?.skills ?? 0))}${ctx ? ` ${c.faint('·')} ${ctx}` : ''}${todo ? ` ${c.faint('·')} ${todo}` : ''}${plan ? ` ${c.faint('·')} ${plan}` : ''}${queue ? ` ${c.faint('·')} ${queue}` : ''}${offline ? ` ${c.faint('·')} ${offline}` : ''}`;
+    : `${scroll}${elapsed}${c.faint('mem')} ${c.text(String(status.memory?.short ?? 0))} ${c.faint('·')} ${c.faint('skills')} ${c.text(String(status.memory?.skills ?? 0))}${ctx ? ` ${c.faint('·')} ${ctx}` : ''}${todo ? ` ${c.faint('·')} ${todo}` : ''}${plan ? ` ${c.faint('·')} ${plan}` : ''}${graphChip ? ` ${c.faint('·')} ${graphChip}` : ''}${queue ? ` ${c.faint('·')} ${queue}` : ''}${offline ? ` ${c.faint('·')} ${offline}` : ''}`;
   return lineWithBg(compose(left, right, width), width, palette.surface);
 }
 

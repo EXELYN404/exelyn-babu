@@ -223,6 +223,59 @@ function pushDiffLines(lines, text, marker, width, maxLines, color, lang = '') {
   }
 }
 
+// EX-Graph cards stay one glance wide: the query, the counts, and the few
+// nodes that matter. The JSON stays in the full view (Ctrl+O).
+function exGraphPreview(name, args, result, width, max) {
+  const lines = [];
+  let data;
+  try {
+    data = JSON.parse(result);
+  } catch {
+    return lines;
+  }
+  const query = asText(argValue(args, 'query', 'node_id', 'source_query_or_id'));
+  if (name === 'ex_graph_search') {
+    lines.push(`${c.faint('query')} ${c.strong(query || '')} ${c.faint('·')} ${c.text(String(data.count ?? 0))} ${c.faint('node')}${data.graph ? ` ${c.faint(`· ${data.graph.nodes} nodes / ${data.graph.edges} edges`)}` : ''}`);
+    for (const node of (data.results || []).slice(0, max)) {
+      lines.push(`  ${c.brand(node.name)} ${c.faint(node.type)} ${c.faint(`· ${node.file_path}:${node.start_line}`)}`);
+    }
+    return lines;
+  }
+  if (name === 'ex_graph_neighbors') {
+    const node = data.node || {};
+    lines.push(`${c.strong(node.name || query)} ${c.faint(`${node.type || ''} · ${node.file_path || ''}:${node.start_line || ''}`)}`);
+    if (node.signature) lines.push(c.faint(node.signature.slice(0, Math.max(20, width - 4))));
+    lines.push(`${c.faint('callers')} ${c.text(String((data.callers || []).length))} ${c.faint('· dependencies')} ${c.text(String((data.dependencies || []).length))}`);
+    for (const item of [...(data.callers || []), ...(data.dependencies || [])].slice(0, max)) {
+      lines.push(`  ${c.muted(item.relation)} ${c.brand(item.name)} ${c.faint(`· ${item.file_path}:${item.line}`)}`);
+    }
+    return lines;
+  }
+  if (name === 'ex_graph_trace_path') {
+    if (!data.found) {
+      lines.push(c.faint('no path'));
+      return lines;
+    }
+    lines.push(`${c.faint('hops')} ${c.text(String(data.hops))}`);
+    for (const node of data.path || []) {
+      lines.push(`  ${c.brand(node.name)} ${c.faint(`· ${node.file_path}:${node.start_line}`)}`);
+    }
+    return lines;
+  }
+  if (name === 'ex_graph_architecture_overview') {
+    const stats = data.stats || {};
+    lines.push(`${c.faint('files')} ${c.text(String(stats.files ?? 0))} ${c.faint('· nodes')} ${c.text(String(stats.nodes ?? 0))} ${c.faint('· edges')} ${c.text(String(stats.edges ?? 0))}`);
+    for (const module of (data.modules || []).slice(0, Math.max(3, Math.floor(max / 2)))) {
+      lines.push(`  ${c.brand(module.file)} ${c.faint(`· ${module.nodes} symbol`)}`);
+    }
+    for (const hub of (data.god_nodes || []).slice(0, Math.max(2, Math.floor(max / 2)))) {
+      lines.push(`  ${c.muted('hub')} ${c.brand(hub.name)} ${c.faint(`· degree ${hub.degree}`)}`);
+    }
+    return lines;
+  }
+  return lines;
+}
+
 function previewBody(message, width, expanded) {
   const args = toolArgs(message);
   const name = String(message.name || '');
@@ -301,6 +354,14 @@ function previewBody(message, width, expanded) {
       for (const chunk of wrapped) lines.push(chunk);
     }
     return lines;
+  }
+
+  if (name.startsWith('ex_graph_') && result) {
+    const preview = exGraphPreview(name, args, result, width, max);
+    if (preview.length) {
+      lines.push(...preview);
+      return lines;
+    }
   }
 
   if (result) {

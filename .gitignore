@@ -36,6 +36,7 @@ skills/*/SKILL.md
 mcp.json
 
 # Generated code intelligence and traces
+.exelyn/
 .exelyn/repo-map*.json
 .exelyn/semantic/
 .exelyn/semantic-index.json
@@ -140,3 +141,4 @@ memory/mesh/
 
 # local web runtime settings (holds provider API key)
 .exelyn/web-settings.json
+.exelyn/
