@@ -370,18 +370,10 @@ async function streamModel(req, res, script, name) {
   res.end();
 }
 
-// EX-Graph boots with the server: load the saved index, refresh in the
-// background, and push a live update to every open canvas.
-const graphEngine = exGraph.bootstrap(ROOT, { inline: true });
-if (graphEngine) {
-  graphEngine.on((event) => {
-    if (event.type === 'ex_graph:sync_done') {
-      broadcast('graph', { ok: true, nodes: event.nodes, edges: event.edges, files: event.files, state: 'ready', updated_at: event.updated_at, message: event.message });
-    } else if (event.type === 'ex_graph:sync_start') {
-      broadcast('graph', { ok: true, state: 'indexing' });
-    }
-  });
-}
+// EX-Graph is a headless engine: load the saved index at boot and refresh it
+// in the background. Agent turns re-check it, so changed files are re-parsed
+// before the graph is queried.
+exGraph.bootstrap(ROOT, { inline: true });
 
 const clients = new Set();
 function broadcast(event, data) {
@@ -718,7 +710,6 @@ const server = http.createServer(async (req, res) => {
       '/model_intent.js': ['model_intent.js', 'text/javascript; charset=utf-8'],
       '/model_live.js': ['model_live.js', 'text/javascript; charset=utf-8'],
       '/markdown.js': ['markdown.js', 'text/javascript; charset=utf-8'],
-      '/ex-graph.js': ['ex-graph.js', 'text/javascript; charset=utf-8'],
       '/vendor/model-viewer.min.js': ['vendor/model-viewer.min.js', 'text/javascript; charset=utf-8'],
       '/vendor/three.module.js': ['vendor/three.module.js', 'text/javascript; charset=utf-8'],
     };

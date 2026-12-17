@@ -76,7 +76,6 @@ const COMMANDS = [
   { name: 'tools', aliases: ['plugins'], group: 'Tools', usage: '/tools', description: 'List built-in tools, toolsets, plugins, and Termux:API' },
   { name: 'tool', aliases: ['run'], group: 'Tools', usage: '/tool <name> <input>', description: 'Run a plugin or Termux:API tool' },
   { name: 'toolsets', aliases: ['toolset-list'], group: 'Tools', usage: '/toolsets', description: 'View dynamic toolsets and their active status' },
-  { name: 'ex-graph', aliases: ['exgraph', 'graph'], group: 'Tools', usage: '/ex-graph [hubs|find <q>|node <id>|trace <a> <b>|modules|sync]', description: 'EX-Graph explorer: hubs, dependencies, search, jump to file' },
   { name: 'toolset', aliases: [], group: 'Tools', usage: '/toolset <enable|disable> <name>', description: 'Enable or disable a toolset' },
   { name: 'projects', aliases: ['project-list'], group: 'Tools', usage: '/projects', description: 'List multi-folder projects' },
   { name: 'project', aliases: ['workspace'], group: 'Tools', usage: '/project [new|use|add|remove|delete|info]', description: 'Manage multi-folder projects' },
