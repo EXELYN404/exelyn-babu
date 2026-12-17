@@ -17,6 +17,8 @@ const state = {
   artifact: '',
   filePath: '',
   cwd: '.',
+  treeRoot: [],
+  expanded: new Set(),
   controller: null,
   config: null,
   tool3d: false,
@@ -233,14 +235,15 @@ function syncComposerHeight() {
 
 function dockMascot(docked) {
   const wrap = $('mascot-wrap');
-  const slot = $('agent-mascot');
+  const dock = $('mascot-dock');
   const panel = document.querySelector('.agent');
   const hero = $('hero');
-  if (!wrap || !slot || !panel) return;
+  if (!wrap || !dock || !panel) return;
   if (docked) {
-    if (wrap.parentElement !== slot) slot.append(wrap);
+    if (wrap.parentElement !== dock) dock.append(wrap);
     wrap.classList.add('docked');
     panel.classList.add('mascot-docked');
+    syncComposerHeight();
   } else {
     if (hero && wrap.parentElement !== hero) hero.prepend(wrap);
     wrap.classList.remove('docked');
@@ -1110,22 +1113,102 @@ function toggleWireframe() {
 }
 
 /* ---------- files ---------- */
+const treeCache = new Map();
+
+async function fetchDir(dirPath) {
+  const res = await api(`/api/files?path=${encodeURIComponent(dirPath || '.')}`);
+  const data = await res.json();
+  return data.entries || [];
+}
+
 async function loadDir(rel) {
+  const target = rel || '.';
   try {
-    const res = await api(`/api/files?path=${encodeURIComponent(rel || '.')}`);
-    const data = await res.json();
-    state.cwd = data.path || '.';
-    state.entries = data.entries || [];
+    if (target !== '.') {
+      treeCache.set(target, await fetchDir(target));
+      state.expanded.add(target);
+      renderTree();
+      return;
+    }
+    const entries = await fetchDir('.');
+    treeCache.clear();
+    treeCache.set('.', entries);
+    state.treeRoot = entries;
+    state.entries = entries;
+    state.cwd = '.';
     renderTree();
-    const label = state.cwd === '.' ? 'workspace' : `workspace/${state.cwd}`;
-    $('file-dir').textContent = label;
-    $('term-cwd').textContent = label;
-    const files = state.entries.filter((entry) => entry.type !== 'dir').length;
+    $('file-dir').textContent = 'workspace';
+    $('term-cwd').textContent = 'workspace';
+    const files = entries.filter((entry) => entry.type !== 'dir').length;
     window.dispatchEvent(new CustomEvent('exelyn:files', {
-      detail: { count: state.entries.length, files, folders: state.entries.length - files, dir: label },
+      detail: { count: entries.length, files, folders: entries.length - files, dir: 'workspace' },
     }));
   } catch (err) {
     toast(`Files: ${err.message}`, true);
+  }
+}
+
+async function toggleDir(dirPath) {
+  if (state.expanded.has(dirPath)) {
+    state.expanded.delete(dirPath);
+    renderTree();
+    return;
+  }
+  state.expanded.add(dirPath);
+  renderTree();
+  if (treeCache.has(dirPath)) return;
+  try {
+    treeCache.set(dirPath, await fetchDir(dirPath));
+  } catch (err) {
+    state.expanded.delete(dirPath);
+    toast(`Folder: ${err.message}`, true);
+  }
+  renderTree();
+}
+
+function treeRow(entry, options = {}) {
+  const isDir = entry.type === 'dir';
+  const expanded = isDir && state.expanded.has(entry.path);
+  const row = document.createElement('div');
+  row.className = `tree-row ${isDir ? 'dir' : 'file'}${entry.path === state.filePath ? ' active' : ''}`;
+  row.tabIndex = 0;
+  row.setAttribute('role', 'treeitem');
+  if (isDir) row.setAttribute('aria-expanded', String(expanded));
+  const chev = isDir
+    ? `<span class="t-chev${expanded ? ' open' : ''}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg></span>`
+    : '<span class="t-chev"></span>';
+  const icon = isDir ? folderIcon(entry.name) : fileIcon(entry.name);
+  const size = isDir || options.hideSize ? '' : `<span class="t-size">${formatBytes(entry.size)}</span>`;
+  row.innerHTML = `${chev}<span class="t-ico">${icon}</span><span class="t-name">${escapeHtml(options.label || entry.name)}</span>${size}`;
+  const open = () => (isDir ? toggleDir(entry.path) : openFile(entry.path));
+  row.addEventListener('click', open);
+  row.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+    else if (event.key === 'ArrowRight' && isDir && !expanded) open();
+    else if (event.key === 'ArrowLeft' && isDir && expanded) open();
+  });
+  return row;
+}
+
+function treeNote(text) {
+  const note = document.createElement('div');
+  note.className = 'tree-empty';
+  note.textContent = text;
+  return note;
+}
+
+function renderBranch(container, entries) {
+  for (const entry of entries) {
+    container.append(treeRow(entry));
+    if (entry.type !== 'dir' || !state.expanded.has(entry.path)) continue;
+    const kids = document.createElement('div');
+    kids.className = 'tree-kids';
+    kids.setAttribute('role', 'group');
+    const children = treeCache.get(entry.path);
+    if (!children) kids.append(treeNote('Memuat...'));
+    else if (!children.length) kids.append(treeNote('Folder kosong.'));
+    else renderBranch(kids, children);
+    container.append(kids);
   }
 }
 
@@ -1133,37 +1216,25 @@ function renderTree() {
   const filter = ($('file-filter').value || '').trim().toLowerCase();
   const tree = $('tree');
   tree.textContent = '';
-  const entries = (state.entries || []).filter((entry) => !filter || entry.name.toLowerCase().includes(filter));
-  if (state.cwd !== '.' && !filter) {
-    const up = document.createElement('div');
-    up.className = 'tree-row dir';
-    up.innerHTML = `<span class="t-chev"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4 6 8l4 4"/></svg></span><span class="t-ico">${folderIcon('..')}</span><span class="t-name">..</span>`;
-    up.addEventListener('click', () => loadDir(state.cwd.split('/').slice(0, -1).join('/') || '.'));
-    tree.append(up);
+  const root = state.treeRoot || [];
+  if (!filter) {
+    if (root.length) renderBranch(tree, root);
+    else tree.append(treeNote('Folder kosong.'));
+  } else {
+    const flat = [];
+    const walk = (entries) => {
+      for (const entry of entries) {
+        flat.push(entry);
+        const kids = treeCache.get(entry.path);
+        if (kids) walk(kids);
+      }
+    };
+    walk(root);
+    const hits = flat.filter((entry) => entry.path.toLowerCase().includes(filter));
+    if (!hits.length) tree.append(treeNote(`Tidak ada yang cocok dengan "${filter}".`));
+    for (const entry of hits) tree.append(treeRow(entry, { label: entry.path }));
   }
-  if (!entries.length) {
-    const empty = document.createElement('div');
-    empty.className = 'tree-empty';
-    empty.textContent = filter ? `Tidak ada yang cocok dengan "${filter}".` : 'Folder kosong.';
-    tree.append(empty);
-  }
-  for (const entry of entries) {
-    const row = document.createElement('div');
-    const isDir = entry.type === 'dir';
-    row.className = `tree-row ${isDir ? 'dir' : 'file'}${entry.path === state.filePath ? ' active' : ''}`;
-    row.tabIndex = 0;
-    const icon = isDir ? folderIcon(entry.name) : fileIcon(entry.name);
-    const chev = isDir
-      ? '<span class="t-chev"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg></span>'
-      : '<span class="t-chev"></span>';
-    const size = isDir ? '' : `<span class="t-size">${formatBytes(entry.size)}</span>`;
-    row.innerHTML = `${chev}<span class="t-ico">${icon}</span><span class="t-name">${escapeHtml(entry.name)}</span>${size}`;
-    const open = () => (isDir ? loadDir(entry.path) : openFile(entry.path));
-    row.addEventListener('click', open);
-    row.addEventListener('keydown', (event) => { if (event.key === 'Enter') open(); });
-    tree.append(row);
-  }
-  $('file-count').textContent = `${entries.length} item`;
+  $('file-count').textContent = `${root.length} item`;
 }
 
 const fileCache = new Map();

@@ -1,16 +1,16 @@
 /* EXELYN workbench — flat dark IDE layout on top of the component styles. */
 :root {
-  --ide-bg: #19191d;
-  --ide-panel: #161619;
-  --ide-elev: #1e1e23;
+  --ide-bg: #16161a;
+  --ide-panel: #111114;
+  --ide-elev: #1c1c22;
   --ide-line: #26262a;
-  --ide-line-soft: #212126;
+  --ide-line-soft: #202026;
   --ide-text: #ececef;
   --ide-dim: #a1a1aa;
   --ide-faint: #7d7d87;
   --ide-accent: #38bdf8;
-  --ide-chrome: #141416;
-  --ide-agent: #151518;
+  --ide-chrome: #0f0f12;
+  --ide-agent: #111114;
   --act-w: 48px;
   --side-w: 240px;
   --agent-w: 380px;
@@ -181,15 +181,13 @@ body { background: var(--ide-chrome); }
   cursor: pointer;
   position: relative;
 }
-.tree-row::before {
-  content: '';
-  position: absolute;
-  left: 22px;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--ide-line-soft);
-  opacity: 0;
+.tree-kids {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-left: 15px;
+  padding-left: 7px;
+  border-left: 1px solid var(--ide-line-soft);
 }
 .tree-row:hover { background: rgba(255, 255, 255, 0.06); }
 .tree-row.active { background: rgba(56, 189, 248, 0.14); }
@@ -207,8 +205,13 @@ body { background: var(--ide-chrome); }
   width: 12px;
   height: 12px;
   flex: 0 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--ide-faint);
 }
+.tree-row .t-chev svg { width: 12px; height: 12px; transition: transform 0.12s ease; }
+.tree-row .t-chev.open svg { transform: rotate(90deg); }
 .files-foot {
   flex: 0 0 24px;
   display: flex;
@@ -1085,6 +1088,9 @@ button.sb-item:hover, .sb-item:hover { background: var(--ide-elev); color: var(-
 .toast,
 .tree-empty {
   font-family: var(--ui);
+  padding: 6px 10px;
+  font-size: 11.5px;
+  color: var(--ide-faint);
 }
 
 #side-title { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; }
@@ -1148,32 +1154,9 @@ button.sb-item:hover, .sb-item:hover { background: var(--ide-elev); color: var(-
   38% { transform: translateY(-7px) scale(1.03); }
   70% { transform: translateY(-2px) scale(1.01); }
 }
-.agent-mascot {
-  display: none;
-  width: 36px;
-  height: 36px;
-  flex: 0 0 36px;
-  align-items: center;
-  justify-content: center;
-}
-.agent-mascot:not(:empty) { display: inline-flex; }
-.agent-mascot #mascot-wrap,
-.agent-mascot #mascot,
-.agent-mascot .mascot-fallback { width: 36px; height: 36px; }
-.agent-mascot #mascot-wrap::after { display: none; }
-.agent-mascot .mascot-bubble {
-  top: calc(100% + 6px);
-  left: 50%;
-  bottom: auto;
-  transform: translate(-50%, -4px) scale(0.96);
-  font-size: 10px;
-  padding: 4px 8px;
-  z-index: 8;
-}
-.agent-mascot .mascot-bubble.show { transform: translate(-50%, 0) scale(1); }
-
 /* ---------- chat thread: modern, Cursor-like ---------- */
 .agent .stream { padding: 18px 18px 10px; }
+.agent.mascot-docked .stream { padding-bottom: 104px; }
 .messages { max-width: 720px; gap: 24px; }
 .msg { gap: 7px; }
 
@@ -1225,7 +1208,7 @@ button.sb-item:hover, .sb-item:hover { background: var(--ide-elev); color: var(-
   background: transparent;
   border-radius: 0;
   color: #ececef;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.6;
 }
 .agent .msg .body > :first-child { margin-top: 0; }
@@ -1241,7 +1224,7 @@ button.sb-item:hover, .sb-item:hover { background: var(--ide-elev); color: var(-
   border-radius: 16px 16px 4px 16px;
   background: #25252b;
   color: #f4f4f5;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1289,13 +1272,13 @@ button.sb-item:hover, .sb-item:hover { background: var(--ide-elev); color: var(-
 .composer {
   gap: 6px;
   padding: 10px 12px;
-  border-radius: 12px;
-  background: #1e1e23;
-  border: 1px solid #2e2e36;
+  border-radius: 16px;
+  background: #1c1c22;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   transition: border-color 0.15s ease, background 0.15s ease;
 }
-.composer:focus-within { border-color: #71717a; background: #1e1e23; }
-.composer textarea { font-size: 13.5px; line-height: 1.6; color: #ececef; }
+.composer:focus-within { border-color: #71717a; background: #1c1c22; }
+.composer textarea { font-size: 14px; line-height: 1.6; color: #ececef; }
 .composer .send {
   width: 30px;
   height: 30px;
@@ -1313,19 +1296,19 @@ button.sb-item:hover, .sb-item:hover { background: var(--ide-elev); color: var(-
 .welcome-head h1 { font-size: 27px; font-weight: 600; letter-spacing: -0.025em; }
 .welcome-eyebrow { font-family: var(--ui); font-size: 10.5px; letter-spacing: 0.14em; color: #71717a; }
 .welcome-head p { color: #a1a1aa; }
-.welcome-summary { border-radius: 12px; border-color: #232329; overflow: hidden; }
-.welcome-summary > div { background: #121215; padding: 12px 14px; }
+.welcome-summary { border-radius: 12px; border-color: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.welcome-summary > div { background: #1c1c22; padding: 12px 14px; }
 .welcome-summary dt { font-family: var(--ui); font-size: 10px; letter-spacing: 0.1em; color: #71717a; }
 .welcome-actions { gap: 10px; }
 .welcome-card {
   border-radius: 12px;
-  border-color: #232329;
-  background: #121215;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #1c1c22;
   padding: 14px;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
-.welcome-card:hover { background: #18181b; border-color: #3f3f46; }
-.welcome-ico { border-radius: 8px; border-color: #27272a; background: #0f0f12; }
+.welcome-card:hover { background: #22222a; border-color: rgba(255, 255, 255, 0.16); }
+.welcome-ico { border-radius: 8px; border-color: rgba(255, 255, 255, 0.08); background: #14141a; }
 .welcome-card em { font-family: var(--ui); font-size: 10.5px; color: #71717a; }
 #art-settings .panel-card {
   border-radius: 12px;
@@ -1364,12 +1347,7 @@ button.sb-item:hover, .sb-item:hover { background: var(--ide-elev); color: var(-
   .m-nav-btn.active { color: #ffffff; }
   .m-nav-btn .m-nav-label { color: inherit; }
   input, textarea, select { font-size: 16px !important; }
-  .agent.mascot-docked .agent-head { display: flex; }
-  .agent.mascot-docked .agent-id { display: none; }
-  .agent-mascot,
-  .agent-mascot #mascot-wrap,
-  .agent-mascot #mascot,
-  .agent-mascot .mascot-fallback { width: 28px; height: 28px; flex-basis: 28px; }
+  .agent.mascot-docked .stream { padding-bottom: 84px; }
   .agent .stream { padding: 14px 14px 8px; }
   .messages { gap: 20px; }
   .welcome { padding: 18px 16px; gap: 14px; }
