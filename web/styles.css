@@ -536,7 +536,7 @@ body {
   white-space: nowrap;
   max-width: 60%;
 }
-.t-ico {
+.tool-call .t-ico {
   width: 9px;
   height: 9px;
   flex: 0 0 auto;

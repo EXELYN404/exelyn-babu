@@ -714,8 +714,8 @@ function openArtifact(tab) {
   const panel = $('artifact');
   panel.classList.add('open');
   panel.setAttribute('aria-hidden', 'false');
-  state.lastArt = tab || state.artifact || 'model';
-  state.artifact = tab || 'model';
+  state.lastArt = tab || state.artifact || 'welcome';
+  state.artifact = tab || 'welcome';
   const workbench = window.exelynWorkbench;
   if (state.artifact === 'files') {
     $('shell').classList.remove('collapsed');
@@ -730,6 +730,7 @@ function openArtifact(tab) {
     return;
   }
   for (const pane of document.querySelectorAll('.art-pane')) pane.classList.toggle('active', pane.id === `art-${state.artifact}`);
+  if (state.artifact === 'model') ensureViewer();
   window.dispatchEvent(new CustomEvent('exelyn:artifact', { detail: { tab: state.artifact } }));
   if (state.artifact === 'settings') loadConfig();
   if (state.artifact === 'model') loadModels();
@@ -737,7 +738,7 @@ function openArtifact(tab) {
 }
 
 function closeArtifact() {
-  openArtifact('model');
+  openArtifact('welcome');
 }
 
 /* ---------- syntax highlighting ---------- */
@@ -920,16 +921,23 @@ function setConn(target, state, text) {
 }
 
 /* ---------- editors ---------- */
-const codeEditor = createEditor({
-  area: $('code-editor'),
-  textarea: $('file-editor'),
-  highlight: $('code-hl'),
-  gutter: $('code-gutter'),
-  active: $('code-active'),
-  stats: $('code-stats'),
-  position: $('code-pos'),
-  wrapButton: $('file-wrap'),
-});
+let codeEditor = null;
+
+function getCodeEditor() {
+  if (!codeEditor) {
+    codeEditor = createEditor({
+      area: $('code-editor'),
+      textarea: $('file-editor'),
+      highlight: $('code-hl'),
+      gutter: $('code-gutter'),
+      active: $('code-active'),
+      stats: $('code-stats'),
+      position: $('code-pos'),
+      wrapButton: $('file-wrap'),
+    });
+  }
+  return codeEditor;
+}
 const pipeEditor = createEditor({
   area: $('pipe-editor'),
   textarea: $('model-script'),
@@ -953,10 +961,51 @@ if (new URLSearchParams(window.location.search).has('debug')) {
   window.__exelynModelLive = modelLive;
 }
 
+const MODEL_VIEWER_SRC = '/vendor/model-viewer.min.js';
+let viewerScript = null;
+
+function ensureViewer() {
+  let viewer = $('viewer');
+  if (viewer) return viewer;
+  viewer = document.createElement('model-viewer');
+  viewer.id = 'viewer';
+  viewer.setAttribute('camera-controls', '');
+  viewer.setAttribute('touch-action', 'pan-y');
+  viewer.setAttribute('auto-rotate', '');
+  viewer.setAttribute('auto-rotate-delay', '900');
+  viewer.setAttribute('rotation-per-second', '16deg');
+  viewer.setAttribute('shadow-intensity', '0.7');
+  viewer.setAttribute('exposure', '0.92');
+  viewer.setAttribute('environment-image', 'neutral');
+  viewer.setAttribute('alt', 'EXELYN 3D model');
+  $('stage').insertBefore(viewer, $('stage-empty'));
+  if (!customElements.get('model-viewer') && !viewerScript) {
+    viewerScript = document.createElement('script');
+    viewerScript.type = 'module';
+    viewerScript.src = MODEL_VIEWER_SRC;
+    document.head.append(viewerScript);
+  }
+  return viewer;
+}
+
+function disposeViewer() {
+  const viewer = $('viewer');
+  if (!viewer) return;
+  try {
+    viewer.removeAttribute('src');
+    if (typeof viewer.pause === 'function') viewer.pause();
+  } catch {}
+  viewer.remove();
+  $('stage-empty').style.display = '';
+  $('stage-live').hidden = true;
+  $('build-steps').textContent = '';
+}
+
 function setModel(result) {
   if (!result || !result.glb) return;
-  $('viewer').setAttribute('src', result.glb);
-  if (result.png) $('viewer').setAttribute('poster', result.png);
+  const viewer = ensureViewer();
+  viewer.setAttribute('src', result.glb);
+  if (result.png) viewer.setAttribute('poster', result.png);
   $('stage-empty').style.display = 'none';
   $('download').href = result.glb;
   $('download').setAttribute('aria-disabled', 'false');
@@ -1027,7 +1076,8 @@ async function buildModel(event) {
 }
 
 function toggleWireframe() {
-  const model = $('viewer').model;
+  const viewer = $('viewer');
+  const model = viewer ? viewer.model : null;
   if (!model) { toast('Belum ada model', true); return; }
   let on = false;
   model.traverse((object) => {
@@ -1054,7 +1104,10 @@ async function loadDir(rel) {
     const label = state.cwd === '.' ? 'workspace' : `workspace/${state.cwd}`;
     $('file-dir').textContent = label;
     $('term-cwd').textContent = label;
-    window.dispatchEvent(new CustomEvent('exelyn:files', { detail: { count: state.entries.length, dir: label } }));
+    const files = state.entries.filter((entry) => entry.type !== 'dir').length;
+    window.dispatchEvent(new CustomEvent('exelyn:files', {
+      detail: { count: state.entries.length, files, folders: state.entries.length - files, dir: label },
+    }));
   } catch (err) {
     toast(`Files: ${err.message}`, true);
   }
@@ -1122,8 +1175,9 @@ function showFile(filePath, content, size) {
   $('file-lang').textContent = LANG_LABEL[lang] || 'TEXT';
   $('file-meta').textContent = `${formatBytes(size !== undefined ? size : new Blob([text]).size)} · ${text.split('\n').length} baris`;
   $('file-save').disabled = false;
-  codeEditor.setLang(lang);
-  codeEditor.setValue(text);
+  const editor = getCodeEditor();
+  editor.setLang(lang);
+  editor.setValue(text);
   openArtifact('code');
   window.dispatchEvent(new CustomEvent('exelyn:file-open', {
     detail: { path: filePath, size: size !== undefined ? size : new Blob([text]).size, lang },
@@ -1156,8 +1210,14 @@ const QUICK = [
 
 const termLog = { entries: [], chars: 0, queued: false };
 
+function bottomOpen() {
+  const panel = $('bottom');
+  return Boolean(panel) && !panel.classList.contains('closed');
+}
+
 function termRender() {
   termLog.queued = false;
+  if (!bottomOpen()) return;
   const out = $('term-out');
   out.innerHTML = termLog.entries.map((entry) => `<div class="line ${entry.cls}">${entry.html}</div>`).join('');
   out.scrollTop = out.scrollHeight;
@@ -1167,14 +1227,19 @@ function termWrite(text, cls = '') {
   if (!text) return;
   termLog.entries.push({ cls, raw: String(text), html: ansiToHtml(text) });
   termLog.chars += String(text).length;
-  while (termLog.chars > 200000 && termLog.entries.length > 1) {
+  while ((termLog.chars > 120000 || termLog.entries.length > 240) && termLog.entries.length > 1) {
     termLog.chars -= termLog.entries.shift().raw.length;
   }
+  if (!bottomOpen()) return;
   if (!termLog.queued) {
     termLog.queued = true;
     requestAnimationFrame(termRender);
   }
 }
+
+window.addEventListener('exelyn:bottom', (event) => {
+  if (event.detail && event.detail.open) termRender();
+});
 
 async function runCommand(command) {
   openArtifact('terminal');
@@ -1570,8 +1635,11 @@ loadConfig();
 loadRuntimeSettings();
 loadSessions().then(() => openSession(''));
 loadDir('.');
-loadModels();
 loadTools();
+
+window.addEventListener('exelyn:tab-closed', (event) => {
+  if (event.detail && event.detail.tab === 'model') disposeViewer();
+});
 
 /* ---------- workbench bridge ---------- */
 window.exelynApp = {
@@ -1583,5 +1651,7 @@ window.exelynApp = {
   openArtifact,
   closeArtifact,
   newSession,
+  ensureViewer,
+  disposeViewer,
   syncLayout: () => { layoutToggles(); syncSplit(); },
 };

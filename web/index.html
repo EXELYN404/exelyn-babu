@@ -11,7 +11,6 @@
   <link rel="stylesheet" href="/vendor/prism.css" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/ide.css" />
-  <script type="module" src="/vendor/model-viewer.min.js"></script>
 </head>
 <body>
   <div class="shell" id="shell">
@@ -74,20 +73,17 @@
     <main class="workbench" id="artifact" aria-hidden="false">
       <div class="tabbar">
         <div class="tabs" id="tabs" role="tablist" aria-label="Open editors">
-          <button type="button" class="art-tab active" data-art="model" role="tab" aria-selected="true">
+          <button type="button" class="art-tab active" data-art="welcome" role="tab" aria-selected="true">
             <span class="tab-ico">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
             </span>
-            <span class="tab-name">3D Viewport</span>
-          </button>
-          <button type="button" class="art-tab" data-art="settings" role="tab" aria-selected="false">
-            <span class="tab-ico">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-            </span>
-            <span class="tab-name">Settings</span>
+            <span class="tab-name">Welcome</span>
           </button>
         </div>
         <div class="tab-actions">
+          <button type="button" class="panel-btn m-only" id="m-explorer" title="Explorer" aria-label="Explorer">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H5a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V10z"/><path d="M13 3v7h7"/></svg>
+          </button>
           <button type="button" class="panel-btn" id="bottom-toggle" title="Toggle terminal" aria-label="Toggle terminal">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 14h18"/></svg>
           </button>
@@ -100,7 +96,46 @@
       <div class="crumbs" id="crumbs" aria-label="Breadcrumb"></div>
 
       <div class="pane-stack">
-        <section class="art-pane active" id="art-model" role="tabpanel">
+        <section class="art-pane active" id="art-welcome" role="tabpanel">
+          <div class="welcome">
+            <header class="welcome-head">
+              <span class="welcome-eyebrow">WORKSPACE HUB</span>
+              <h1>EXELYN Workspace</h1>
+              <p>Chat, file, terminal, dan 3D dalam satu tempat. Mulai dari explorer di kiri atau pilih aksi cepat di bawah.</p>
+            </header>
+            <dl class="welcome-summary">
+              <div><dt>Folder aktif</dt><dd id="welcome-dir">workspace</dd></div>
+              <div><dt>Item</dt><dd id="welcome-count">0</dd></div>
+              <div><dt>File</dt><dd id="welcome-files">0</dd></div>
+              <div><dt>Folder</dt><dd id="welcome-folders">0</dd></div>
+            </dl>
+            <div class="welcome-actions">
+              <button type="button" class="welcome-card" data-welcome="file">
+                <span class="welcome-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H5a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V10z"/><path d="M13 3v7h7"/></svg></span>
+                <b>Open File</b>
+                <em>Telusuri file di explorer</em>
+              </button>
+              <button type="button" class="welcome-card" data-welcome="chat">
+                <span class="welcome-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M12 8v8M8 12h8"/></svg></span>
+                <b>New Chat Session</b>
+                <em>Mulai percakapan baru</em>
+              </button>
+              <button type="button" class="welcome-card" data-welcome="terminal">
+                <span class="welcome-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="m7 9 3 3-3 3M13 15h4"/></svg></span>
+                <b>Open Terminal</b>
+                <em>Jalankan perintah workspace</em>
+              </button>
+              <button type="button" class="welcome-card" data-welcome="model">
+                <span class="welcome-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg></span>
+                <b>3D Studio</b>
+                <em>Buka viewport 3D</em>
+              </button>
+            </div>
+            <p class="welcome-hint">Tip: tekan Ctrl+` untuk terminal, atau klik file di explorer untuk membuka tab editor.</p>
+          </div>
+        </section>
+
+        <section class="art-pane" id="art-model" role="tabpanel">
           <div class="stage" id="stage">
             <div class="stage-live" id="stage-live" hidden>
               <span class="live-dot" aria-hidden="true"></span>
@@ -110,7 +145,6 @@
               </div>
               <span class="live-count" id="stage-live-count">0/0</span>
             </div>
-            <model-viewer id="viewer" camera-controls touch-action="pan-y" auto-rotate auto-rotate-delay="900" rotation-per-second="16deg" shadow-intensity="0.7" exposure="0.92" environment-image="neutral" alt="EXELYN 3D model"></model-viewer>
             <div class="stage-scan" id="stage-scan" hidden aria-hidden="true"></div>
             <div class="stage-empty" id="stage-empty">
               <svg class="stage-cube" viewBox="0 0 64 64" width="66" height="66" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">
@@ -380,7 +414,6 @@ c = union(a,b)</textarea>
           Terminal
         </button>
         <span class="sb-item" id="sb-files">0 file</span>
-        <span class="sb-item" id="sb-ws">workspace</span>
       </div>
       <div class="sb-right">
         <span class="sb-item" id="sb-pos">Ln 1, Col 1</span>
