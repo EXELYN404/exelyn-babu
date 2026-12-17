@@ -223,7 +223,10 @@ function setBottom(open) {
   const panel = $('bottom');
   panel.classList.toggle('closed', !open);
   $('bottom-toggle')?.setAttribute('aria-pressed', String(open));
-  if (open) panel.classList.remove('max');
+  if (!open) {
+    panel.style.flexBasis = '';
+    panel.closest('.workbench')?.classList.remove('full');
+  }
   window.dispatchEvent(new CustomEvent('exelyn:bottom', { detail: { open } }));
 }
 
@@ -234,8 +237,15 @@ function bindBottom() {
   $('sb-terminal')?.addEventListener('click', () => setBottom(panel.classList.contains('closed')));
   $('bottom-max')?.addEventListener('click', () => {
     panel.classList.remove('closed');
-    panel.style.flexBasis = '';
-    panel.classList.toggle('max');
+    const workbench = panel.closest('.workbench');
+    if (workbench?.classList.contains('full')) {
+      workbench.classList.remove('full');
+      panel.style.flexBasis = '';
+    } else {
+      workbench?.classList.add('full');
+      panel.style.flexBasis = `${availableHeight(panel, false)}px`;
+    }
+    window.dispatchEvent(new CustomEvent('exelyn:bottom', { detail: { open: true } }));
   });
   bindBottomResize(panel);
   for (const tab of document.querySelectorAll('.bottom-tab')) {
@@ -256,22 +266,40 @@ function bindBottom() {
 }
 
 /* ---------- bottom panel drag resize ---------- */
+const RESIZE_MIN = 80;
+const RESIZE_FLOOR = 48;
+const RESIZE_SNAP = 0.88;
+
+function availableHeight(panel, keepCrumbs = true) {
+  const workbench = panel.closest('.workbench');
+  if (!workbench) return window.innerHeight;
+  const tabbar = workbench.querySelector('.tabbar');
+  const crumbs = workbench.querySelector('.crumbs');
+  let reserve = tabbar ? tabbar.offsetHeight : 0;
+  if (keepCrumbs && crumbs && window.getComputedStyle(crumbs).display !== 'none') reserve += crumbs.offsetHeight;
+  return Math.max(RESIZE_MIN, workbench.clientHeight - reserve);
+}
+
 function bindBottomResize(panel) {
   const handle = $('bottom-resize');
   if (!handle) return;
-  const min = 120;
-  const max = () => Math.round(window.innerHeight * 0.75);
+  const workbench = panel.closest('.workbench');
   let drag = null;
 
-  const apply = (height) => {
-    panel.style.flexBasis = `${Math.max(min, Math.min(max(), height))}px`;
+  const resize = (height) => {
+    const full = availableHeight(panel, false);
+    const snapped = height >= full * RESIZE_SNAP;
+    const limit = snapped ? full : availableHeight(panel);
+    const next = snapped ? full : Math.max(RESIZE_FLOOR, Math.min(limit, height));
+    workbench?.classList.toggle('full', snapped);
+    panel.style.flexBasis = `${next}px`;
+    return next;
   };
 
   handle.addEventListener('pointerdown', (event) => {
     if (panel.classList.contains('closed')) return;
     event.preventDefault();
-    panel.classList.remove('max');
-    drag = { y: event.clientY, height: panel.getBoundingClientRect().height };
+    drag = { y: event.clientY, height: panel.getBoundingClientRect().height, last: panel.getBoundingClientRect().height };
     document.body.classList.add('resizing-rows');
     try {
       handle.setPointerCapture(event.pointerId);
@@ -280,17 +308,26 @@ function bindBottomResize(panel) {
 
   handle.addEventListener('pointermove', (event) => {
     if (!drag) return;
-    apply(drag.height + (drag.y - event.clientY));
+    drag.last = resize(drag.height + (drag.y - event.clientY));
   });
 
   const stop = () => {
     if (!drag) return;
+    const { last } = drag;
     drag = null;
     document.body.classList.remove('resizing-rows');
+    if (last < RESIZE_MIN) {
+      setBottom(false);
+      return;
+    }
     window.dispatchEvent(new CustomEvent('exelyn:bottom', { detail: { open: true } }));
   };
   handle.addEventListener('pointerup', stop);
   handle.addEventListener('pointercancel', stop);
+
+  window.addEventListener('resize', () => {
+    if (workbench?.classList.contains('full')) panel.style.flexBasis = `${availableHeight(panel, false)}px`;
+  });
 }
 
 /* ---------- mobile workspace switcher ---------- */
