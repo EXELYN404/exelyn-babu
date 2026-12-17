@@ -40,6 +40,10 @@ const spring = (part, target, stiffness, damping, dt) => {
   return part.x;
 };
 
+export function axoFailed() {
+  return failed;
+}
+
 export function setAxoGaze(x, y) {
   S.gaze.x = clamp(x, -1, 1);
   S.gaze.y = clamp(y, -1, 1);
