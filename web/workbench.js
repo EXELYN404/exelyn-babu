@@ -30,21 +30,31 @@ const ART_TABS = {
   settings: { label: 'Settings', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.4M12 18.6V21M4.2 7.5l2 1.2M17.8 15.3l2 1.2M4.2 16.5l2-1.2M17.8 8.7l2-1.2"/></svg>', close: true },
 };
 
+const CLOSE_ICON = '<button type="button" class="tab-close" aria-label="Tutup tab"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg></button>';
+
+function onTabKey(event, activate) {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  activate();
+}
+
 function ensureArtifactTab(name) {
   let tab = tabs.querySelector(`.art-tab[data-art="${name}"]`);
   if (tab) return tab;
   const meta = ART_TABS[name];
   if (!meta) return null;
-  tab = document.createElement('button');
-  tab.type = 'button';
+  tab = document.createElement('div');
   tab.className = 'art-tab';
   tab.dataset.art = name;
   tab.setAttribute('role', 'tab');
-  tab.innerHTML = `<span class="tab-ico">${meta.icon}</span><span class="tab-name">${meta.label}</span>${meta.close ? '<button type="button" class="tab-close" aria-label="Tutup tab"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>' : ''}`;
+  tab.tabIndex = 0;
+  tab.innerHTML = `<span class="tab-ico">${meta.icon}</span><span class="tab-name">${meta.label}</span>${meta.close ? CLOSE_ICON : ''}`;
+  const activate = () => app()?.openArtifact(name);
   tab.addEventListener('click', (event) => {
     if (event.target.closest('.tab-close')) return;
-    app()?.openArtifact(name);
+    activate();
   });
+  tab.addEventListener('keydown', (event) => onTabKey(event, activate));
   tab.querySelector('.tab-close')?.addEventListener('click', (event) => {
     event.stopPropagation();
     closeArtifactTab(name);
@@ -65,16 +75,18 @@ function closeArtifactTab(name) {
 function addFileTab(file) {
   let tab = tabFor(file.path);
   if (!tab) {
-    tab = document.createElement('button');
-    tab.type = 'button';
+    tab = document.createElement('div');
     tab.className = 'file-tab';
     tab.dataset.path = file.path;
     tab.setAttribute('role', 'tab');
-    tab.innerHTML = `<span class="tab-ico">${fileIcon(file.path)}</span><span class="tab-name">${escapeHtml(file.path.split('/').pop())}</span><span class="tab-dot" aria-hidden="true"></span><button type="button" class="tab-close" aria-label="Tutup tab"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>`;
+    tab.tabIndex = 0;
+    tab.innerHTML = `<span class="tab-ico">${fileIcon(file.path)}</span><span class="tab-name">${escapeHtml(file.path.split('/').pop())}</span><span class="tab-dot" aria-hidden="true"></span>${CLOSE_ICON}`;
+    const activate = () => app()?.showFile(file.path);
     tab.addEventListener('click', (event) => {
       if (event.target.closest('.tab-close')) return;
-      app()?.showFile(file.path);
+      activate();
     });
+    tab.addEventListener('keydown', (event) => onTabKey(event, activate));
     tab.querySelector('.tab-close').addEventListener('click', (event) => {
       event.stopPropagation();
       closeTab(file.path);

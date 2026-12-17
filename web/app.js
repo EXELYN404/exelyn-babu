@@ -1,5 +1,3 @@
-import { drawCubeSprite } from '/pixel.js';
-import { drawAxo, pulseAxo, setAxoGaze, setAxoHover, setAxoTyping } from '/axo.js';
 import { codeBlock, renderMarkdown } from '/markdown.js';
 import { iconSvg, paintIcons } from '/icons.js';
 import { isModelIntent } from '/model_intent.js';
@@ -203,7 +201,6 @@ function addMessage(role, text, ts, typing = false) {
   });
   $('messages').append(node);
   $('hero').classList.add('hidden');
-  dockMascot(true);
   scrollDown();
   return node;
 }
@@ -212,24 +209,6 @@ function syncComposerHeight() {
   const wrap = document.querySelector('.composer-wrap');
   const height = wrap ? Math.round(wrap.getBoundingClientRect().height) : 150;
   document.documentElement.style.setProperty('--composer-h', `${height}px`);
-}
-
-function dockMascot(docked) {
-  const wrap = $('mascot-wrap');
-  const dock = $('mascot-dock');
-  const chat = document.querySelector('.chat');
-  if (!wrap || !dock || !chat) return;
-  if (docked) {
-    if (wrap.parentElement !== dock) dock.append(wrap);
-    wrap.classList.add('docked');
-    chat.classList.add('mascot-docked');
-    syncComposerHeight();
-  } else {
-    const hero = $('hero');
-    if (hero && wrap.parentElement !== hero) hero.prepend(wrap);
-    wrap.classList.remove('docked');
-    chat.classList.remove('mascot-docked');
-  }
 }
 
 function scrollDown() {
@@ -286,10 +265,8 @@ async function openSession(id) {
     const messages = session.messages || [];
     if (!messages.length) {
       $('hero').classList.remove('hidden');
-      dockMascot(false);
     } else {
       $('hero').classList.add('hidden');
-      dockMascot(true);
       for (const msg of messages.slice(-80)) {
         addMessage(msg.role === 'user' ? 'user' : 'agent', String(msg.content || ''), msg.ts);
       }
@@ -666,6 +643,11 @@ function layoutToggles() {
   }
   const splitToggle = $('split-toggle');
   if (splitToggle) splitToggle.setAttribute('aria-pressed', String(!$('shell').classList.contains('agent-hidden')));
+  const tabToggle = $('side-toggle');
+  if (tabToggle) {
+    tabToggle.setAttribute('aria-pressed', String(!collapsed));
+    tabToggle.classList.toggle('on', !collapsed);
+  }
 }
 
 function syncSplit() {
@@ -1369,17 +1351,6 @@ function startClock() {
   setInterval(tick, 30000);
 }
 
-function startSprites() {
-  const loop = (t) => {
-    requestAnimationFrame(loop);
-    const mascot = $('mascot');
-    if (mascot) drawAxo(mascot, state.agent, t);
-    const cube = $('empty-sprite');
-    if (cube) drawCubeSprite(cube, t);
-  };
-  requestAnimationFrame(loop);
-}
-
 function autoGrow() {
   const el = $('input');
   el.style.height = 'auto';
@@ -1388,43 +1359,31 @@ function autoGrow() {
 
 /* ---------- wiring ---------- */
 $('split-toggle').addEventListener('click', toggleSplit);
-$('sidebar-toggle').addEventListener('click', () => {
+const toggleSidebar = () => {
+  if (window.matchMedia('(max-width: 767px)').matches) {
+    $('m-explorer')?.click();
+    return;
+  }
   $('shell').classList.toggle('collapsed');
   layoutToggles();
-});
+};
+$('sidebar-toggle').addEventListener('click', toggleSidebar);
+$('side-toggle').addEventListener('click', toggleSidebar);
 initSplitDrag();
 
-let typingTimer = 0;
-const markTyping = () => {
-  setAxoTyping(true);
-  clearTimeout(typingTimer);
-  typingTimer = setTimeout(() => setAxoTyping(false), 1200);
-};
-$('input').addEventListener('input', markTyping);
-$('input').addEventListener('focus', () => setAxoTyping(true));
-$('input').addEventListener('blur', () => setAxoTyping(false));
-$('mascot-wrap').addEventListener('mouseenter', () => setAxoHover(true));
-$('mascot-wrap').addEventListener('mouseleave', () => setAxoHover(false));
-
-window.addEventListener('mousemove', (event) => {
-  const canvas = $('mascot');
-  if (!canvas) return;
-  const rect = canvas.getBoundingClientRect();
-  const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2;
-  const reach = Math.max(240, window.innerWidth / 2);
-  setAxoGaze((event.clientX - cx) / reach, (event.clientY - cy) / reach);
-});
-
-$('mascot-wrap').addEventListener('click', () => {
-  pulseAxo(performance.now());
+const greet = () => {
+  const wrap = $('mascot-wrap');
+  if (!wrap) return;
+  wrap.classList.remove('hop');
+  void wrap.offsetWidth;
+  wrap.classList.add('hop');
   mascotSay(MASCOT_LINES[Math.floor(Math.random() * MASCOT_LINES.length)]);
-});
+};
+$('mascot-wrap').addEventListener('click', greet);
 $('mascot-wrap').addEventListener('keydown', (event) => {
   if (event.key !== 'Enter' && event.key !== ' ') return;
   event.preventDefault();
-  pulseAxo(performance.now());
-  mascotSay(MASCOT_LINES[Math.floor(Math.random() * MASCOT_LINES.length)]);
+  greet();
 });
 
 $('composer').addEventListener('submit', (event) => {
@@ -1628,7 +1587,6 @@ startClock();
 window.addEventListener('resize', syncComposerHeight);
 syncComposerHeight();
 stickToBottom();
-startSprites();
 renderStarters();
 initMobile();
 loadConfig();
