@@ -85,10 +85,14 @@ function heredocLines(text) {
   return lines;
 }
 
+const FS_COMMAND = /^(?:ls|cat|find|du|tree|stat|head|tail|less|more|grep|rg|wc|file|realpath|readlink|tar|zip|unzip|cp|mv|rm|mkdir|touch|chmod|chown|ln|sed|awk|sort|uniq|diff|source|\.)$/;
+
 function scanLine(line, root) {
   const tokens = String(line || '').match(/(?:[^\s"'`;&|<>()]+|"[^"]*"|'[^']*')/g) || [];
-  for (const token of tokens) {
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
     const value = token.includes('=') && !token.startsWith('=') ? token.slice(token.indexOf('=') + 1) : token;
+    if (value === '/' && !FS_COMMAND.test(tokens[index - 1] || '')) continue;
     const target = candidateTarget(value, root);
     if (!target) continue;
     if (inside(target, root) && realInside(target, root)) continue;
@@ -106,6 +110,9 @@ function assertCommand(command, ctx = {}) {
 
   for (const line of heredocLines(text)) {
     if (!line.trim()) continue;
+    if (/(?:^|[;&|]\s*)cd\s+(?:\/(?:\s|$|["'])|~(?=\s|$|["']))/i.test(line)) {
+      throw new Error(`Access outside the workspace is blocked: cd outside ${root} is not allowed.`);
+    }
     if (/(?:^|[;&|]\s*)cd\s+(?:[^;&|]*?)(?:\.\.(?:\/|["']|\s|$)|\$HOME|\$\{HOME\}|~(?:\/|["']|\s|$))/i.test(line)) {
       throw new Error(`Access outside the workspace is blocked: cd outside ${root} is not allowed.`);
     }

@@ -1,5 +1,6 @@
 import { drawCubeSprite } from '/pixel.js';
 import { drawAxo, pulseAxo, setAxoGaze, setAxoHover, setAxoTyping } from '/axo.js';
+import { codeBlock, renderMarkdown } from '/markdown.js';
 import { iconSvg, paintIcons } from '/icons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -104,38 +105,6 @@ async function readSSE(res, onEvent) {
 
 function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
-function renderMarkdown(source) {
-  const blocks = [];
-  let text = escapeHtml(source).replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
-    blocks.push(code);
-    return `\u0000C${blocks.length - 1}\u0000`;
-  });
-  text = text
-    .replace(/^### (.*)$/gm, '<h3>$1</h3>')
-    .replace(/^## (.*)$/gm, '<h2>$1</h2>')
-    .replace(/^# (.*)$/gm, '<h1>$1</h1>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
-  const out = [];
-  let inList = false;
-  for (const line of text.split('\n')) {
-    const item = line.match(/^\s*[-*] (.*)$/);
-    if (item) {
-      if (!inList) { out.push('<ul>'); inList = true; }
-      out.push(`<li>${item[1]}</li>`);
-      continue;
-    }
-    if (inList) { out.push('</ul>'); inList = false; }
-    if (/^\u0000C\d+\u0000$/.test(line.trim())) { out.push(line.trim()); continue; }
-    if (line.trim()) out.push(`<p>${line}</p>`);
-  }
-  if (inList) out.push('</ul>');
-  return out.join('').replace(/\u0000C(\d+)\u0000/g, (_, index) => (
-    `<pre><button class="copy" type="button">COPY</button><code>${escapeHtml(blocks[Number(index)])}</code></pre>`
-  ));
 }
 
 function timeLabel(ts) {
@@ -324,24 +293,105 @@ async function newSession() {
   }
 }
 
-function ensureSteps(node) {
-  let box = node.querySelector('details.steps');
+function ensureThink(bubble) {
+  let think = bubble.querySelector('details.think');
+  if (think) return think;
+  think = document.createElement('details');
+  think.className = 'think';
+  think.open = true;
+  think.innerHTML = '<summary><span class="spin"></span><b>Thinking</b><span class="think-state">berpikir</span></summary><div class="think-body"></div>';
+  bubble.querySelector('.body').before(think);
+  return think;
+}
+
+function setThink(bubble, text, done) {
+  const think = ensureThink(bubble);
+  const body = think.querySelector('.think-body');
+  if (text && body.textContent !== text) body.textContent = text;
+  think.querySelector('.think-state').textContent = done ? 'selesai' : 'berpikir';
+  think.classList.toggle('done', Boolean(done));
+  if (done) think.open = false;
+}
+
+function ensureSteps(bubble) {
+  let box = bubble.querySelector('.steps');
   if (box) return box;
-  box = document.createElement('details');
+  box = document.createElement('div');
   box.className = 'steps';
-  box.innerHTML = '<summary>steps</summary>';
-  node.querySelector('.body').after(box);
+  bubble.querySelector('.body').before(box);
   return box;
 }
 
-function addStep(node, kind, label, detail) {
-  const box = ensureSteps(node);
+function stepStatus(bubble, text) {
+  if (!text) return;
+  const box = ensureSteps(bubble);
+  const last = box.querySelector('.step-status:last-child');
+  if (last && last.dataset.text === text) return;
   const row = document.createElement('div');
-  row.className = `step ${kind === 'ok' ? 'ok' : kind === 'err' ? 'err' : ''}`;
-  row.innerHTML = `<b>${escapeHtml(label)}</b><span>${escapeHtml(detail || '')}</span>`;
+  row.className = 'step-status';
+  row.dataset.text = text;
+  row.innerHTML = `<i></i><span>${escapeHtml(text)}</span>`;
   box.append(row);
-  box.querySelector('summary').textContent = `${box.querySelectorAll('.step').length} steps`;
 }
+
+function summarizeArgs(raw) {
+  if (!raw) return '';
+  try {
+    const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    const pick = value.path || value.command || value.query || value.file || value.url || value.name;
+    if (typeof pick === 'string') return pick.length > 90 ? `${pick.slice(0, 88)}…` : pick;
+  } catch {}
+  return '';
+}
+
+function prettyJson(raw) {
+  try {
+    return JSON.stringify(typeof raw === 'string' ? JSON.parse(raw) : raw, null, 2);
+  } catch {
+    return String(raw || '');
+  }
+}
+
+function resultLang(text) {
+  const trimmed = text.trim();
+  if (/^(\{|\[)/.test(trimmed)) return 'json';
+  if (/^(diff --git|@@ |--- |\+\+\+ )/m.test(trimmed)) return 'diff';
+  if (/^(def |class |import |from )/m.test(trimmed)) return 'py';
+  if (/^(const |let |function |import |export |class )/m.test(trimmed)) return 'js';
+  return '';
+}
+
+function toolCard(bubble, data) {
+  const cards = bubble.__tools || (bubble.__tools = new Map());
+  if (data.id && cards.has(data.id)) return cards.get(data.id);
+  const card = document.createElement('details');
+  card.className = 'tool-call running';
+  card.innerHTML = `<summary><span class="t-ico"></span><b>${escapeHtml(data.tool || 'tool')}</b><code>${escapeHtml(summarizeArgs(data.args))}</code><span class="t-state">jalan</span></summary><div class="t-body"><div class="t-out"></div></div>`;
+  if (data.args) {
+    const argsBox = document.createElement('div');
+    argsBox.className = 't-args';
+    argsBox.innerHTML = codeBlock(prettyJson(data.args), 'json');
+    card.querySelector('.t-body').prepend(argsBox);
+  }
+  ensureSteps(bubble).append(card);
+  if (data.id) cards.set(data.id, card);
+  return card;
+}
+
+function finishTool(bubble, data) {
+  const card = toolCard(bubble, data);
+  card.classList.remove('running');
+  const failed = data.ok === false;
+  card.classList.add(failed ? 'err' : 'ok');
+  card.querySelector('.t-state').textContent = failed ? 'gagal' : 'ok';
+  const text = String(data.result || '').trim();
+  const clipped = text.length > 6000 ? `${text.slice(0, 6000)}\n… (dipotong)` : text;
+  const out = card.querySelector('.t-out');
+  out.innerHTML = clipped ? codeBlock(clipped, resultLang(clipped)) : '<p class="t-empty">tanpa output</p>';
+  return card;
+}
+
+const ANSWER_TYPES = new Set(['token', 'message', 'assistant', 'assistant_message', 'text', 'answer']);
 
 function extractText(line) {
   try {
@@ -356,11 +406,50 @@ function extractText(line) {
   }
 }
 
+function answerTextFrom(line) {
+  try {
+    const data = JSON.parse(line);
+    if (!data || !ANSWER_TYPES.has(data.type)) return '';
+    const pick = data.text || data.message || data.content;
+    return typeof pick === 'string' ? pick : '';
+  } catch {
+    return '';
+  }
+}
+
+function scheduleRender(bubble, answer) {
+  if (bubble.__raf) return;
+  bubble.__raf = requestAnimationFrame(() => {
+    bubble.__raf = 0;
+    bubble.__text = answer;
+    bubble.querySelector('.body').innerHTML = renderMarkdown(answer);
+    scrollDown();
+  });
+}
+
+function finishTurn(bubble, ok, message) {
+  let foot = bubble.querySelector('.turn-foot');
+  if (!foot) {
+    foot = document.createElement('div');
+    foot.className = 'turn-foot';
+    bubble.append(foot);
+  }
+  const seconds = ((Date.now() - (bubble.__started || Date.now())) / 1000).toFixed(1);
+  foot.classList.toggle('err', !ok);
+  foot.innerHTML = ok
+    ? `<span class="tf-dot ok"></span>selesai · ${seconds}s`
+    : `<span class="tf-dot err"></span>${escapeHtml(message || 'gagal')}`;
+  bubble.classList.remove('typing');
+}
+
 async function sendMessage(text) {
-  addMessage('user', text, Date.now());
+  const userNode = addMessage('user', text, Date.now());
   const bubble = addMessage('agent', '', Date.now(), true);
+  bubble.__started = Date.now();
   const body = bubble.querySelector('.body');
   let answer = '';
+  let thinking = '';
+  let sawTool = false;
   state.busy = true;
   $('stop').classList.remove('hidden');
   const sendBtn = $('send');
@@ -378,37 +467,75 @@ async function sendMessage(text) {
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     await readSSE(res, (event, data) => {
       if (event === 'log') {
-        const piece = extractText(data.line || '');
-        if (piece) {
-          answer += (answer ? '\n' : '') + piece;
-          body.innerHTML = renderMarkdown(answer);
+        const piece = answerTextFrom(data.line || '');
+        if (!piece) return;
+        answer += piece;
+        if (thinking) setThink(bubble, thinking, true);
+        if (!sawTool) setAgent('working');
+        scheduleRender(bubble, answer);
+        return;
+      }
+      if (event === 'activity') {
+        const type = data.type;
+        if (type === 'thinking') {
+          if (data.kind === 'reasoning') {
+            thinking = data.text || thinking;
+            setThink(bubble, thinking, false);
+          } else if (data.text) {
+            stepStatus(bubble, data.text);
+          }
+          return;
+        }
+        if (type === 'tool_start') {
+          sawTool = true;
           setAgent('working');
-          scrollDown();
+          toolCard(bubble, data);
+          if (!$('artifact').classList.contains('open')) openArtifact('terminal');
+          return;
         }
-      } else if (event === 'activity') {
-        addStep(bubble, data.type === 'tool' ? 'tool' : data.type, data.tool || data.type, data.detail);
-        setAgent('working');
-        if ((data.tool || data.type === 'tool') && !$('artifact').classList.contains('open')) openArtifact('terminal');
-      } else if (event === 'stderr') {
-        if (/error/i.test(data.line || '')) {
-          answer += `\n${data.line}`;
-          body.innerHTML = renderMarkdown(answer);
+        if (type === 'tool_result') {
+          finishTool(bubble, data);
+          return;
         }
-      } else if (event === 'final') {
-        if (!data.ok && !answer) {
-          answer = data.error || 'Agent gagal menyelesaikan permintaan.';
-          body.innerHTML = renderMarkdown(answer);
+        if (type === 'plan' && data.detail) {
+          stepStatus(bubble, data.detail);
+          return;
         }
-        addStep(bubble, data.ok ? 'ok' : 'err', data.ok ? 'done' : 'stop', data.ok ? '' : (data.error || `exit ${data.code}`));
+        if (type === 'final' || type === 'runtime_final') {
+          if (thinking) setThink(bubble, thinking, true);
+        }
+        return;
+      }
+      if (event === 'stderr') {
+        if (/error|traceback|exception/i.test(data.line || '')) {
+          stepStatus(bubble, String(data.line).slice(0, 240));
+        }
+        return;
+      }
+      if (event === 'final') {
+        if (data.ok && !answer.trim()) {
+          const steps = bubble.querySelectorAll('details.tool-call').length;
+          body.innerHTML = `<p class="turn-note">Selesai tanpa ringkasan teks · ${steps} langkah tool di atas.</p>`;
+        }
+        if (!data.ok) {
+          const message = data.error || `exit ${data.code || 1}`;
+          if (!answer) {
+            body.innerHTML = `<div class="turn-error"><b>Agent gagal</b><p>${escapeHtml(message)}</p></div>`;
+          } else {
+            body.insertAdjacentHTML('beforeend', `<div class="turn-error small"><b>Berhenti</b><p>${escapeHtml(message)}</p></div>`);
+          }
+        }
+        finishTurn(bubble, Boolean(data.ok), data.error);
         setAgent(data.ok ? 'done' : 'idle');
       }
     });
   } catch (err) {
     if (err.name === 'AbortError') {
-      addStep(bubble, 'err', 'stopped', 'dibatalkan');
+      finishTurn(bubble, false, 'dibatalkan');
       setAgent('idle');
     } else {
       body.innerHTML = renderMarkdown(answer || `Gagal: ${err.message}`);
+      finishTurn(bubble, false, err.message);
       setAgent('idle');
       toast(`Agent: ${err.message}`, true);
     }
@@ -419,7 +546,7 @@ async function sendMessage(text) {
     if (sendBtn) sendBtn.disabled = false;
     bubble.classList.remove('typing');
     scrollDown();
-    await loadSessions();
+    userNode.classList.add('sent');
   }
 }
 

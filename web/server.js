@@ -406,14 +406,29 @@ function streamMessage(req, res, text, sessionId) {
       if (!trimmed) continue;
       try {
         const data = JSON.parse(trimmed);
-        const piece = data.message || data.output || data.content || data.text || data.result;
-        if (typeof piece === 'string' && piece.trim()) answer += (answer ? '\n' : '') + piece.trim();
-        if (data.type && data.type !== 'start') {
-          send('activity', {
+        const isAnswerText = !data.type || ['token', 'message', 'assistant', 'assistant_message', 'text', 'answer'].includes(data.type);
+        const piece = isAnswerText ? (data.message || data.output || data.content || data.text) : '';
+        if (typeof piece === 'string' && piece.trim()) answer += piece.trim();
+        if (data.type === 'final' && typeof data.output === 'string' && data.output.trim()) answer = data.output.trim();
+        if (data.type && data.type !== 'start' && data.type !== 'token') {
+          const activity = {
             type: data.type,
+            step: data.step || 0,
+            id: data.id || '',
             tool: data.tool || data.tool_name || data.name || '',
-            detail: String(data.summary || data.detail || data.reason || data.mode || '').slice(0, 200),
-          });
+            kind: data.kind || '',
+            ok: typeof data.ok === 'boolean' ? data.ok : null,
+            text: typeof data.text === 'string' ? data.text.slice(0, 4000) : '',
+            detail: String(data.summary || data.detail || data.reason || data.mode || '').slice(0, 300),
+          };
+          if (data.args) {
+            try { activity.args = JSON.stringify(data.args).slice(0, 1200); } catch {}
+          }
+          if (typeof data.result === 'string') activity.result = data.result.slice(0, 8000);
+          else if (data.result != null) {
+            try { activity.result = JSON.stringify(data.result).slice(0, 8000); } catch {}
+          }
+          send('activity', activity);
         }
       } catch {
         if (!trimmed.startsWith('{')) answer += (answer ? '\n' : '') + trimmed;
@@ -613,6 +628,7 @@ const server = http.createServer(async (req, res) => {
       '/pixel.js': ['pixel.js', 'text/javascript; charset=utf-8'],
       '/axo.js': ['axo.js', 'text/javascript; charset=utf-8'],
       '/icons.js': ['icons.js', 'text/javascript; charset=utf-8'],
+      '/markdown.js': ['markdown.js', 'text/javascript; charset=utf-8'],
       '/vendor/model-viewer.min.js': ['vendor/model-viewer.min.js', 'text/javascript; charset=utf-8'],
       '/vendor/three.module.js': ['vendor/three.module.js', 'text/javascript; charset=utf-8'],
     };

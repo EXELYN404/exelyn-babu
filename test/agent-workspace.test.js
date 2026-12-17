@@ -329,3 +329,19 @@ test('viewport lists are not treated as project paths', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('guard allows arithmetic slashes but still blocks root escapes', () => {
+  const dir = tempWorkspace();
+  const allows = [
+    'node -e "const m = 60 / 26; console.log(m)"',
+    `cd ${dir} && node -e "const r = a / b / c"`,
+    'grep -n "src/agent" README.md',
+  ];
+  for (const command of allows) {
+    assert.doesNotThrow(() => workspaceGuard.assertCommand(command, { workspace: dir }), command);
+  }
+  const blocks = ['cd /', 'cd ..', 'cat /etc/passwd', 'node /tmp/escape.js'];
+  for (const command of blocks) {
+    assert.throws(() => workspaceGuard.assertCommand(command, { workspace: dir }), command);
+  }
+});
