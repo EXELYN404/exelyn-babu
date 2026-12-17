@@ -10,6 +10,7 @@ const sessions = require('../tui/sessions');
 const scultaStages = require('../agent/sculta_stages');
 const exGraph = require('../agent/ex_graph');
 const { stripReasoning, friendlyError } = require('./sanitize');
+const terminal = require('./term');
 
 const ROOT = path.join(__dirname, '..');
 const MEMORY = path.join(ROOT, 'memory');
@@ -727,6 +728,11 @@ const server = http.createServer(async (req, res) => {
       '/vendor/three.module.js': ['vendor/three.module.js', 'text/javascript; charset=utf-8'],
       '/vendor/prism.js': ['vendor/prism.js', 'text/javascript; charset=utf-8'],
       '/vendor/prism.css': ['vendor/prism.css', 'text/css; charset=utf-8'],
+      '/terminal.js': ['terminal.js', 'text/javascript; charset=utf-8'],
+      '/vendor/xterm/xterm.css': ['vendor/xterm/xterm.css', 'text/css; charset=utf-8'],
+      '/vendor/xterm/xterm.js': ['vendor/xterm/xterm.js', 'text/javascript; charset=utf-8'],
+      '/vendor/xterm/addon-fit.js': ['vendor/xterm/addon-fit.js', 'text/javascript; charset=utf-8'],
+      '/vendor/xterm/addon-web-links.js': ['vendor/xterm/addon-web-links.js', 'text/javascript; charset=utf-8'],
     };
     if (statics[route]) { serveFile(res, path.join(__dirname, statics[route][0]), statics[route][1]); return; }
 
@@ -737,10 +743,12 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+const termSockets = terminal.attach(server, { authorized });
+
 if (require.main === module) {
   server.listen(PORT, HOST, () => {
     console.log(`EXELYN web http://${HOST}:${PORT} token=${TOKEN}`);
   });
 }
 
-module.exports = { server, resolveSessionId };
+module.exports = { server, resolveSessionId, termSockets };

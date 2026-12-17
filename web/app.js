@@ -4,6 +4,14 @@ import { iconSvg, paintIcons } from '/icons.js';
 import { isModelIntent } from '/model_intent.js';
 import { createModelLive } from '/model_live.js';
 import { fileIcon, folderIcon } from '/fileicons.js';
+import {
+  clearTerminal,
+  ensureTerminal,
+  refitTerminal,
+  restartTerminal,
+  runInTerminal,
+  terminalText,
+} from '/terminal.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -527,6 +535,7 @@ async function sendMessage(text) {
       if (event === 'log') {
         const piece = answerTextFrom(data.line || '');
         if (!piece) return;
+        termWrite(piece);
         answer += piece;
         setThink(bubble, answer, false);
         if (!sawTool) setAgent('working');
@@ -1288,13 +1297,6 @@ async function saveFile() {
 }
 
 /* ---------- terminal ---------- */
-const QUICK = [
-  ['git status', 'git status --short'],
-  ['npm test', 'npm test'],
-  ['ls', 'ls -la'],
-  ['node -v', 'node -v'],
-];
-
 const termLog = { entries: [], chars: 0, queued: false };
 
 function bottomOpen() {
@@ -1305,7 +1307,8 @@ function bottomOpen() {
 function termRender() {
   termLog.queued = false;
   if (!bottomOpen()) return;
-  const out = $('term-out');
+  const out = $('term-log');
+  if (!out) return;
   out.innerHTML = termLog.entries.map((entry) => `<div class="line ${entry.cls}">${entry.html}</div>`).join('');
   out.scrollTop = out.scrollHeight;
 }
@@ -1325,30 +1328,22 @@ function termWrite(text, cls = '') {
 }
 
 window.addEventListener('exelyn:bottom', (event) => {
-  if (event.detail && event.detail.open) termRender();
+  if (!event.detail || !event.detail.open) return;
+  ensureTerminal();
+  requestAnimationFrame(() => refitTerminal());
+  termRender();
 });
 
-async function runCommand(command) {
-  openArtifact('terminal');
-  termWrite(`$ ${command}`, 'cmd');
-  setAgent('working');
-  try {
-    const res = await fetch('/api/exec', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Web-Token': token() },
-      body: JSON.stringify({ command, cwd: '.' }),
-    });
-    if (res.status === 401) { askToken(); throw new Error('token diperlukan'); }
-    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-    await readSSE(res, (event, data) => {
-      if (event === 'chunk') termWrite(data.text, data.stream === 'stderr' ? 'err' : '');
-      if (event === 'exit') termWrite(`exit ${data.code}`, data.code === 0 ? 'ok' : 'err');
-    });
-    setAgent('idle');
-  } catch (err) {
-    termWrite(`error: ${err.message}`, 'err');
-    setAgent('idle');
-  }
+function showTerminal() {
+  const panel = $('bottom');
+  if (!panel || panel.classList.contains('closed')) openArtifact('terminal');
+  ensureTerminal();
+  requestAnimationFrame(() => refitTerminal());
+}
+
+function runCommand(command) {
+  showTerminal();
+  runInTerminal(command);
 }
 
 /* ---------- settings ---------- */
@@ -1614,17 +1609,28 @@ $('file-filter').addEventListener('input', renderTree);
 $('file-refresh').addEventListener('click', () => loadDir(state.cwd || '.'));
 
 /* terminal toolbar */
+$('term-new').addEventListener('click', () => {
+  showTerminal();
+  requestAnimationFrame(() => {
+    restartTerminal();
+    toast('Terminal baru dijalankan');
+  });
+});
 $('term-clear').addEventListener('click', () => {
+  showTerminal();
+  restartTerminal();
   termLog.entries = [];
   termLog.chars = 0;
   termRender();
+  toast('Sesi terminal dihentikan');
 });
 $('term-copy').addEventListener('click', async () => {
-  const text = termLog.entries.map((entry) => entry.raw).join('');
-  if (!text.trim()) { toast('Log masih kosong', true); return; }
+  const panel = $('bottom');
+  const text = panel && panel.classList.contains('logs') ? termLog.entries.map((entry) => entry.raw).join('') : terminalText();
+  if (!text.trim()) { toast('Belum ada output', true); return; }
   try {
     await navigator.clipboard.writeText(text);
-    toast('Log terminal disalin');
+    toast('Output terminal disalin');
   } catch {
     toast('Gagal menyalin', true);
   }
@@ -1668,13 +1674,6 @@ $('set-key-toggle').addEventListener('click', () => {
 $('file-save').addEventListener('click', saveFile);
 $('file-editor').addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key === 's') { event.preventDefault(); saveFile(); }
-});
-$('term-form').addEventListener('submit', (event) => {
-  event.preventDefault();
-  const command = $('term-input').value.trim();
-  if (!command) return;
-  $('term-input').value = '';
-  runCommand(command);
 });
 $('tool-search').addEventListener('input', () => renderTools($('tool-search').value));
 async function loadRuntimeSettings() {
@@ -1727,14 +1726,6 @@ $('token-modal-save').addEventListener('click', () => {
 });
 $('token-modal-cancel').addEventListener('click', () => $('token-modal').classList.add('hidden'));
 $('tts-play').addEventListener('click', () => speakText($('tts-text').value));
-for (const [label, command] of QUICK) {
-  const chip = document.createElement('button');
-  chip.type = 'button';
-  chip.className = 'chip';
-  chip.textContent = label;
-  chip.addEventListener('click', () => runCommand(command));
-  $('quick').append(chip);
-}
 
 paintIcons();
 $('token-input').value = token();
@@ -1768,4 +1759,6 @@ window.exelynApp = {
   ensureViewer,
   disposeViewer,
   syncLayout: () => { layoutToggles(); syncSplit(); },
+  runCommand,
+  terminal: { ensure: ensureTerminal, refit: refitTerminal, restart: restartTerminal, clear: clearTerminal },
 };
