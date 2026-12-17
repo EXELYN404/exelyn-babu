@@ -281,6 +281,21 @@ function assertDesignSkill(file, ctx = {}, action = 'write') {
   throw new Error(`DESIGN SKILL GATE: ${action} ${rel(file, ctx)} is a UI file, but the required design skill has not been loaded. Call skill_view("frontend-design") first, follow its house rules, then retry. Do not write UI from general knowledge.`);
 }
 
+async function buildmeshSource(source, name, ctx = {}) {
+  try {
+    const report = JSON.parse(await meshModel({ script: source, name }));
+    if (ctx.state) ctx.state.meshUsed = true;
+    const quality = report.quality || {};
+    return [
+      `mesh BUILD ok: parts=${report.parts} tris=${report.tris} size=${(report.size || []).join('x')} glb=${report.glb}`,
+      quality.findings && quality.findings.length ? `findings: ${quality.findings.join(' | ')}` : '',
+      quality.advice && quality.advice.length ? `advice: ${quality.advice.join(' | ')}` : '',
+    ].filter(Boolean).join('\n');
+  } catch (err) {
+    return `mesh BUILD failed: ${String(err.message || err).slice(0, 800)}`;
+  }
+}
+
 async function writeFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
@@ -312,7 +327,11 @@ async function writeFile(args, ctx) {
   fs.writeFileSync(file, review.content, 'utf8');
   try { require('./repo_map').updateFile(file, ctx); } catch {}
   const emptyNote = review.content.length ? '' : ' File is still empty (0 bytes); fill it with write_file/edit_file if this is a code file.';
-  return `File written: ${rel(file, ctx)} (${review.content.length} characters) · checkpoint ${checkpoint.id}.${emptyNote}`;
+  const base = `File written: ${rel(file, ctx)} (${review.content.length} characters) · checkpoint ${checkpoint.id}.${emptyNote}`;
+  if (path.extname(file).toLowerCase() === '.mesh' && review.content.trim()) {
+    return `${base}\n${await buildmeshSource(review.content, path.basename(file, '.mesh'), ctx)}`;
+  }
+  return base;
 }
 
 async function insertFile(args, ctx) {
@@ -887,7 +906,17 @@ function skillList(args = {}) {
 function skillView(args, ctx = {}) {
   const key = args.name || args.id || args.slug;
   const skill = skills.find(key);
-  if (!skill) return `skill not found: ${key}`;
+  if (!skill) {
+    const tool = get(String(key || '').trim());
+    if (tool) {
+      return [
+        `${key} is a tool, not a skill: call it directly instead of loading it as a skill.`,
+        `Call: ${tool.name} with args ${tool.args}`,
+        tool.name === 'model_tool' ? 'Decompose the object into 6-12 named parts first (units("mm"), bevel, shell, ports), then send the whole script in one call.' : '',
+      ].filter(Boolean).join('\n');
+    }
+    return `skill not found: ${key}`;
+  }
   if (ctx.state) {
     if (!ctx.state.loadedSkills) ctx.state.loadedSkills = new Set();
     if (!ctx.state.readFiles) ctx.state.readFiles = new Set();
@@ -3612,10 +3641,38 @@ function selfModelTool(args = {}, ctx = {}) {
   return require('./self_model').tool({ ...args, workspace: args.workspace || ctx.workspace });
 }
 
-async function meshModel(args) {
-  const script = String(firstText(args.script, args.code, args.pipe) || '').trim();
+async function meshLint(bin, file) {
+  try {
+    const { stdout } = await execFileAsync(bin, ['lint', '--json', file], { timeout: 20000, maxBuffer: 4 * 1024 * 1024 });
+    const line = String(stdout || '').split('\n').reverse().find((row) => row.trim().startsWith('{'));
+    return line ? JSON.parse(line) : null;
+  } catch {
+    return null;
+  }
+}
+
+function cadQuality({ parts, tris, lint }) {
+  const findings = ((lint && lint.findings) || []).map((entry) => `${entry.code}: ${entry.message}`.slice(0, 180));
+  const blocking = ((lint && lint.findings) || []).filter((entry) => entry.severity === 'error');
+  const advice = [];
+  if (Number(parts) < 2) advice.push('one solid is not a deliverable: decompose into 6-12 named parts (shell, screen, camera, buttons, ports)');
+  if (Number(tris) < 1500) advice.push('tris is low for a curved product: raise segs to 48-64 and add bevel/detail');
+  if (blocking.length) advice.push('fix the blocking lint findings, then call model_tool again');
+  else if (findings.length) advice.push('review the findings: separate glass/lens parts may float, a floating or intersecting frame may not');
+  return { ok: blocking.length === 0, parts: Number(parts) || 0, tris: Number(tris) || 0, findings, advice };
+}
+
+async function meshModel(args, ctx = {}) {
+  let script = String(firstText(args.script, args.code, args.pipe) || '').trim();
+  const scriptFile = String(firstText(args.script_file, args.file, args.path) || '').trim();
+  if (!script && scriptFile) {
+    const root = path.resolve(process.cwd());
+    const target = path.resolve(root, scriptFile);
+    if (!target.startsWith(root)) throw new Error('script_file must stay inside the workspace.');
+    script = fs.readFileSync(target, 'utf8').trim();
+  }
   if (!script) {
-    throw new Error('script is required. Example: {"script":"a = sphere(1)\nb = box(1,1,1, at=(1.2,0,0))\nc = union(a,b)"}');
+    throw new Error('script or script_file is required. Example: {"script":"a = sphere(1)\nb = box(1,1,1, at=(1.2,0,0))\nc = union(a,b)"}');
   }
   const stages = require('./mesh_stages');
   const bin = process.env.mesh_BIN || stages.DEFAULT_BIN;
@@ -3668,9 +3725,11 @@ async function meshModel(args) {
       mesh: rel(result.mesh),
     },
     size: result.size,
+    parts: result.parts,
     verts: result.verts,
     tris: result.tris,
     ms: result.totalMs,
+    quality: cadQuality({ parts: result.parts, tris: result.tris, lint: await meshLint(bin, result.mesh) }),
     stages: result.stages.map((stage) => ({
       index: stage.index,
       total: stage.total,
@@ -3689,12 +3748,18 @@ async function meshModel(args) {
       mesh: stages.toWebPath(result.mesh),
     },
   };
+  if (ctx.state) {
+    ctx.state.meshUsed = true;
+    ctx.state.meshParts = payload.parts;
+    ctx.state.meshTris = payload.tris;
+  }
   stages.emitmeshEvent({ type: 'mesh:complete', ...payload });
   return JSON.stringify(payload);
 }
 
 const mesh_REMINDER = [
-  'mesh-Pipe reminder: start with units("mm"); add(b) unions and cut(b) subtracts with the kept mesh first;',
+  'mesh-Pipe reminder: start with units("mm"); decompose the object into 6-12 named parts; add(b) unions and cut(b) subtracts with the kept mesh first;',
+  'Rounded bodies are box(...) | bevel(vertical, R, segs=8); bevel segs caps at 8 and bevel on an extrude2d polygon self-intersects;',
   'radial(mesh, n) clones a part; prefix throwaway parts with _ so only the final part exports.',
   'Working gear example: units("mm") / _g = gear(24, m=2.3077, h=10, bore=0) / _hub = cyl(14, 8, at=(0,0,9)) /',
   '_body = cut(add(_g, _hub), cyl(6, 40, at=(0,0,7))) / _holes = radial(cyl(3, 12, at=(21,0,7)), 6) /',
@@ -3702,7 +3767,7 @@ const mesh_REMINDER = [
 ].join('\n');
 
 const EXTRA_TOOLS = [
-  tool('model_tool', 'media', 'Generate a watertight 3D model from mesh-Pipe code and export .glb + .png preview. Start with units(\"mm\"), unite with add(b), subtract with cut(b), clone with radial(mesh,n); parts named _x are locals. Example: units(\"mm\"); _g = gear(24, m=2.3077, h=10, bore=0); _h = cyl(14, 8, at=(0,0,9)); g = cut(add(_g,_h), cyl(6,40,at=(0,0,7))). Use for any 3D model request.', '{"script":"a = sphere(1)\\nb = box(1,1,1, at=(1.2,0,0))\\nc = union(a,b)","name":"demo"}', 'write', meshModel, { cache: false, approval: true }),
+  tool('model_tool', 'media', 'Generate a watertight multi-part 3D model from mesh-Pipe code and export .glb/.stl/.step + .png. Decompose every request into 6-12 named parts with real mm sizes; a single box or cylinder is not a deliverable. Round edges with bevel(vertical, R, segs=8), hollow with shell(t), cut only openings (ports, pockets), add() everything that protrudes. Start with units(\"mm\"). Returns parts, tris, size and quality.findings you must fix before reporting. Example: units(\"mm\"); _s = box(77.6,163,8.3,z0=0) | bevel(vertical,12,segs=8); _c = box(37,37,2,at=(-17.1,60.3,-0.9)) | bevel(vertical,9.5,segs=8); phone = add(_s,_c) | mat(\"titanium\", metallic=0.9, roughness=0.28).', '{"script":"units(\\"mm\\")\\n_s = box(77.6,163,8.3,z0=0) | bevel(vertical,12,segs=8)\\nphone = _s | mat(\\"titanium\\", metallic=0.9)","name":"phone","script_file":"optional/path.mesh"}', 'write', meshModel, { cache: false, approval: true }),
   tool('ask_oracle', 'agent', 'Second opinion.', '{"question":"...","context":""}', 'read', askOracle),
   tool('self_model', 'agent', 'Inspect this agent from its live source, config, registry, toolsets, and runtime. Use for questions about identity, capabilities, architecture, version, or tools; never guess.', '{"action":"snapshot|identity|capabilities|architecture|tools|skills|toolsets|profile|sources|runtime|docs|refresh","query":""}', 'read', selfModelTool, { cache: false }),
   tool('agent_metrics', 'agent', 'Token, cost, latency, and model error metrics.', '{"reset":false,"limit":10}', 'read', agentMetrics, { cache: false }),
@@ -4467,6 +4532,7 @@ async function execute(name, args, ctx = {}) {
 }
 
 module.exports = { commandTimeoutMs, validateSchema, parseJsonOutput, schemaFor, finishTask,
+  cadQuality, meshLint,
   TOOLS,
   registerExtension,
   unregisterExtension,

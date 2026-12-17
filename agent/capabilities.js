@@ -314,10 +314,10 @@ function select(query, options = {}) {
   const picked = [];
   const seen = new Set();
   let tokens = 0;
-  const push = (entry) => {
+  const push = (entry, required = false) => {
     if (!entry || seen.has(entry.id)) return;
     if (entry.kind === 'skill') return;
-    if (tokens + entry.tokens > budget.tokens && picked.length >= 8) return;
+    if (!required && tokens + entry.tokens > budget.tokens && picked.length >= 8) return;
     seen.add(entry.id);
     picked.push(entry);
     tokens += entry.tokens;
@@ -334,8 +334,9 @@ function select(query, options = {}) {
   if (/\b(memory|memori|ingat|remember|recall|preferensi)\b/i.test(intent)) {
     for (const name of ['memory_save', 'memory_search', 'memory_read']) push(all.find((entry) => entry.name === name));
   }
-  if (/\b(3d|glb|stl|mesh|printable|cetak 3d|roda gigi|spur gear|gear)\b/i.test(intent)) {
-    for (const name of ['model_tool']) push(all.find((entry) => entry.name === name));
+  if (/\b(3d|glb|stl|mesh|printable|cetak 3d|cad|roda gigi|spur gear|gear|enclosure|casing)\b|\bmodel\s+3d\b/i.test(intent)) {
+    // a 3D turn is impossible without this tool, so it survives the token budget
+    for (const name of ['model_tool']) push(all.find((entry) => entry.name === name), true);
   }
   if (/\b(git|branch|commit|diff|status|repo)\b/i.test(intent)) {
     for (const name of ['git_status', 'git_diff', 'git_branch']) push(all.find((entry) => entry.name === name));
