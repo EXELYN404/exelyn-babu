@@ -4,7 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>EXELYN — Agent</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2309090b'/%3E%3Crect x='3' y='3' width='10' height='10' fill='%2338BDF8'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="apple-touch-icon" href="/exelyn-logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -16,7 +17,7 @@
 <body>
   <div class="shell" id="shell">
     <aside class="activity" id="activity" aria-label="Activity bar">
-      <div class="act-brand" aria-label="EXELYN">EX</div>
+      <a class="act-brand" href="/" aria-label="EXELYN"><img src="/exelyn-logo.png" alt="EXELYN" width="28" height="28" /></a>
       <button type="button" class="act-btn active" data-act="explorer" aria-label="Explorer" title="Explorer">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H5a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V10z"/><path d="M13 3v7h7"/></svg>
       </button>
@@ -320,6 +321,7 @@ c = union(a,b)</textarea>
       </div>
 
       <section class="bottom-panel closed" id="bottom" aria-label="Terminal panel">
+        <div class="bottom-resize" id="bottom-resize" role="separator" aria-orientation="horizontal" aria-label="Resize terminal panel" title="Tarik untuk mengubah tinggi"></div>
         <header class="bottom-head">
           <div class="bottom-tabs" role="tablist" aria-label="Panel">
             <button type="button" class="bottom-tab active" data-bottom="terminal" role="tab" aria-selected="true">Terminal</button>

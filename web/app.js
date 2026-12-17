@@ -199,24 +199,33 @@ function addMessage(role, text, ts, typing = false) {
   node.className = `msg ${role === 'user' ? 'user' : 'agent'}${typing ? ' typing' : ''}`;
   const body = document.createElement('div');
   body.className = 'body';
-  if (role === 'user') body.textContent = text;
-  else body.innerHTML = renderMarkdown(text);
-  node.append(body);
+  if (role === 'user') {
+    body.textContent = text;
+    node.append(body);
+  } else {
+    body.innerHTML = renderMarkdown(text);
+  }
 
   if (role !== 'user') {
-    const who = document.createElement('div');
-    who.className = 'who';
-    who.innerHTML = `<b>EXELYN</b><time>${timeLabel(ts)}</time>`;
+    const avatar = document.createElement('div');
+    avatar.className = 'msg-avatar';
+    avatar.innerHTML = '<img src="/exelyn-logo.png" alt="EXELYN" width="24" height="24" loading="lazy" />';
+    const main = document.createElement('div');
+    main.className = 'msg-main';
     const actions = document.createElement('div');
     actions.className = 'msg-actions';
+    const time = document.createElement('time');
+    time.className = 'msg-time';
+    time.textContent = timeLabel(ts);
     actions.append(
+      time,
       actionButton('Copy', COPY_ICON, () => {
         navigator.clipboard.writeText(body.textContent || '').then(() => toast('Disalin')).catch(() => toast('Clipboard tidak tersedia', true));
       }),
       actionButton('Bacakan', SPEAK_ICON, () => speakText(body.textContent)),
     );
-    who.append(actions);
-    node.prepend(who);
+    main.append(body, actions);
+    node.append(avatar, main);
   }
 
   node.addEventListener('click', (event) => {
@@ -478,18 +487,18 @@ function scheduleRender(bubble, answer) {
   });
 }
 
-function finishTurn(bubble, ok, message) {
+function finishTurn(bubble, ok) {
   let foot = bubble.querySelector('.turn-foot');
   if (!foot) {
     foot = document.createElement('div');
     foot.className = 'turn-foot';
-    bubble.append(foot);
+    (bubble.querySelector('.msg-main') || bubble).append(foot);
   }
   const seconds = ((Date.now() - (bubble.__started || Date.now())) / 1000).toFixed(1);
   foot.classList.toggle('err', !ok);
   foot.innerHTML = ok
     ? `<span class="tf-dot ok"></span>selesai · ${seconds}s`
-    : `<span class="tf-dot err"></span>${escapeHtml(message || 'gagal')}`;
+    : `<span class="tf-dot err"></span>gagal · ${seconds}s`;
   bubble.classList.remove('typing');
 }
 
@@ -623,18 +632,18 @@ async function sendMessage(text) {
             body.insertAdjacentHTML('beforeend', `<div class="turn-error small"><b>Berhenti</b><p>${escapeHtml(message)}</p></div>`);
           }
         }
-        finishTurn(bubble, Boolean(data.ok), data.error);
+        finishTurn(bubble, Boolean(data.ok));
         if (modelLive.sawComplete() && modelLive.current()) modelLive.appendModelCard(body, modelLive.current());
         setAgent(data.ok ? 'done' : 'idle');
       }
     });
   } catch (err) {
     if (err.name === 'AbortError') {
-      finishTurn(bubble, false, 'dibatalkan');
+      finishTurn(bubble, false);
       setAgent('idle');
     } else {
       body.innerHTML = renderMarkdown(answer || `Gagal: ${err.message}`);
-      finishTurn(bubble, false, err.message);
+      finishTurn(bubble, false);
       setAgent('idle');
       toast(`Agent: ${err.message}`, true);
     }

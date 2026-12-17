@@ -14,6 +14,9 @@ const state = {
   queue: [],
   exited: false,
   catalogue: '',
+  retries: 0,
+  retryTimer: 0,
+  fitting: 0,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -37,9 +40,13 @@ function send(payload) {
 export function refitTerminal() {
   if (!state.term || !state.fit || !state.host) return;
   if (!state.host.clientWidth || !state.host.clientHeight) return;
-  try {
-    state.fit.fit();
-  } catch {}
+  if (state.fitting) return;
+  state.fitting = requestAnimationFrame(() => {
+    state.fitting = 0;
+    try {
+      state.fit.fit();
+    } catch {}
+  });
 }
 
 function connect() {
@@ -57,6 +64,7 @@ function connect() {
   state.ws = socket;
 
   socket.addEventListener('open', () => {
+    state.retries = 0;
     for (const chunk of state.queue.splice(0)) state.term.write(chunk);
     refitTerminal();
   });
@@ -84,13 +92,23 @@ function connect() {
   socket.addEventListener('close', () => {
     if (state.ws !== socket) return;
     state.ws = null;
-    if (!state.exited) state.term.write('\r\n\x1b[38;5;245m[koneksi terputus · tekan + untuk sesi baru]\x1b[0m\r\n');
+    if (state.exited) return;
+    if (state.retries < 6) {
+      const delay = Math.min(2000, 150 * 2 ** state.retries);
+      state.retries += 1;
+      state.retryTimer = setTimeout(connect, delay);
+      return;
+    }
+    state.term.write('\r\n\x1b[38;5;245m[terminal tidak tersambung · tekan + untuk sesi baru]\x1b[0m\r\n');
   });
   socket.addEventListener('error', () => {});
 }
 
 export function ensureTerminal() {
-  if (state.term) return state.term;
+  if (state.term) {
+    if (!state.ws && !state.exited && !state.retryTimer) connect();
+    return state.term;
+  }
   state.host = $('term-host');
   const Terminal = window.Terminal;
   const FitAddon = window.FitAddon && window.FitAddon.FitAddon;
@@ -140,6 +158,9 @@ export function ensureTerminal() {
 export function restartTerminal() {
   const term = ensureTerminal();
   if (!term) return;
+  clearTimeout(state.retryTimer);
+  state.retryTimer = 0;
+  state.retries = 0;
   if (state.ws) {
     const stale = state.ws;
     state.ws = null;
