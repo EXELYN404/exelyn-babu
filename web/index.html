@@ -103,12 +103,16 @@
               <h1>EXELYN Workspace</h1>
               <p>Chat, file, terminal, dan 3D dalam satu tempat. Mulai dari explorer di kiri atau pilih aksi cepat di bawah.</p>
             </header>
-            <dl class="welcome-summary">
-              <div><dt>Folder aktif</dt><dd id="welcome-dir">workspace</dd></div>
-              <div><dt>Item</dt><dd id="welcome-count">0</dd></div>
-              <div><dt>File</dt><dd id="welcome-files">0</dd></div>
-              <div><dt>Folder</dt><dd id="welcome-folders">0</dd></div>
-            </dl>
+            <div class="welcome-status" role="status">
+              <span class="ws-dot" aria-hidden="true"></span>
+              <span class="ws-strong" id="welcome-dir">workspace</span>
+              <span class="ws-sep" aria-hidden="true">•</span>
+              <span><b id="welcome-count">0</b> items</span>
+              <span class="ws-sep" aria-hidden="true">•</span>
+              <span><b id="welcome-files">0</b> files</span>
+              <span class="ws-sep" aria-hidden="true">•</span>
+              <span><b id="welcome-folders">0</b> folders</span>
+            </div>
             <div class="welcome-actions">
               <button type="button" class="welcome-card" data-welcome="file">
                 <span class="welcome-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H5a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V10z"/><path d="M13 3v7h7"/></svg></span>

@@ -275,7 +275,7 @@ function applyMode(mode) {
   if (mode === 'code') {
     const file = activeFile || app()?.state?.filePath;
     if (file) app()?.showFile(file);
-    else app()?.openArtifact('welcome');
+    else if (app()?.state?.artifact !== 'model') app()?.openArtifact('welcome');
   }
   if (mode === 'terminal') setBottom(true);
   if (mode === 'settings') app()?.openArtifact('settings');
@@ -306,10 +306,12 @@ function bindEvents() {
   window.addEventListener('exelyn:file-dirty', (event) => {
     const tab = tabFor(event.detail.path);
     if (tab) tab.classList.toggle('dirty', Boolean(event.detail.dirty));
+    $('file-save')?.classList.toggle('dirty', Boolean(event.detail.dirty));
   });
   window.addEventListener('exelyn:file-saved', (event) => {
     const tab = tabFor(event.detail.path);
     if (tab) tab.classList.remove('dirty');
+    $('file-save')?.classList.remove('dirty');
   });
   window.addEventListener('exelyn:files', (event) => {
     const detail = event.detail || {};
