@@ -12,6 +12,7 @@ build/
 memory/*.db
 memory/*.json
 memory/sessions/
+memory/reference/
 memory/autonomy/
 memory/working/
 memory/MEMORY.md

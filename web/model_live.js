@@ -226,6 +226,36 @@ export function createModelLive(deps) {
     row.classList.add('active');
   }
 
+  // Stage 1-3 of the universal pipeline (research, synthesis, visual check).
+  // Shown in the same live banner so the user sees the real progress.
+  function applyPipelineStage(step) {
+    if (!step || !step.stage) return;
+    if (!build.active && !build.prompt) build.active = true;
+    openPanel();
+    build.pipeline = build.pipeline || {};
+    build.pipeline[step.stage] = { status: step.status, detail: step.detail || '' };
+    const pill = el('step-pill');
+    if (pill) {
+      pill.textContent = `TAHAP ${step.index}/${step.total} · ${step.label}`;
+      pill.className = 'pill small live';
+    }
+    const status = String(step.status || '').toUpperCase();
+    setLive(`${step.label} · ${status}`, step.detail || '', `${step.index}/${step.total}`);
+    const body = el('build-steps');
+    if (body) {
+      const row = document.createElement('div');
+      const state = step.status === 'done' ? 'ok' : step.status === 'retry' ? 'err' : '';
+      row.className = `build-step ${state}${step.status === 'active' ? ' active' : ''}`;
+      const kind = document.createElement('span');
+      kind.className = 'kind';
+      kind.textContent = `TAHAP ${step.index}`;
+      const text = document.createElement('span');
+      text.textContent = `${step.label} · ${step.detail || step.status || ''}`.slice(0, 90);
+      row.append(kind, text);
+      body.append(row);
+    }
+  }
+
   function applyBuildStep(step) {
     if (!step) return;
     build.active = true;
@@ -421,6 +451,7 @@ export function createModelLive(deps) {
 
   return {
     beginDraft,
+    applyPipelineStage,
     applyBuildStep,
     finishBuild,
     failBuild,

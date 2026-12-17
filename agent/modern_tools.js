@@ -3662,7 +3662,54 @@ function cadQuality({ parts, tris, lint }) {
   return { ok: blocking.length === 0, parts: Number(parts) || 0, tris: Number(tris) || 0, findings, advice };
 }
 
+function modelReference(args = {}, ctx = {}) {
+  const references = require('./object_reference');
+  const action = String(args.action || 'get').toLowerCase();
+  if (action === 'list') {
+    const items = references.list();
+    if (!items.length) return 'No saved references yet. Research the object, then save it with object_reference action=save.';
+    return items.map((item) => `- ${item.object} [${item.source}] ${item.size.join(' x ')} mm, ${item.parts} parts, updated ${item.updated}`).join('\n');
+  }
+  const object = String(args.object || '').trim();
+  if (!object) throw new Error('object is required, e.g. "iPhone 11".');
+  if (action === 'get') {
+    const spec = references.get(object);
+    if (!spec) {
+      return `No reference saved for "${object}". Get the real object data first (web_search + fetch_url, or the numbers the user gave), then save it with object_reference action=save before building.`;
+    }
+    if (ctx.state) ctx.state.reference = spec;
+    return references.summarize(spec);
+  }
+  if (action === 'save') {
+    const source = String(args.source || '').toLowerCase();
+    const input = String((ctx.state && (ctx.state.input || ctx.state.request)) || '');
+    const userGaveNumbers = /\d+(?:[.,]\d+)?\s*(?:mm|cm|m\b|in\b|inch|")/i.test(input) || /\d+(?:[.,]\d+)?\s*[x\u00d7]\s*\d+/i.test(input);
+    if (source === 'user' && !userGaveNumbers && !references.get(object)) {
+      throw new Error('source "user" needs the user to have given dimensions or a reference. Research the object with web_search/fetch_url and save with source "web", or save with source "model" and mark the numbers as estimates.');
+    }
+    const result = references.save({ object, spec: args.spec, source: args.source, sources: args.sources });
+    if (ctx.state) {
+      ctx.state.reference = result.spec;
+      ctx.state.referenceInput = ctx.state.input;
+    }
+    const universal = require('./universal_mesh');
+    if (ctx.state && !(ctx.state.pipeline && ctx.state.pipeline.research)) universal.researchStart(ctx.state);
+    universal.researchDone(ctx.state, result.spec);
+    const warnings = universal.specWarnings(result.spec);
+    return [`Saved ${result.file}`, references.summarize(result.spec), ...warnings.map((line) => `warning: ${line}`), 'Next: model_tool with reference="<object>" to build every part from this spec.'].join('\n');
+  }
+  if (action === 'skeleton') {
+    const spec = references.get(object) || (ctx.state && ctx.state.reference);
+    if (!spec) throw new Error(`No reference saved for "${object}". Save one first.`);
+    const code = references.skeleton(spec);
+    if (ctx.state) ctx.state.skeleton = code;
+    return `Spec-derived starter script for ${spec.object}. Keep the part names and sizes, then refine the shape (round the body, cut openings, add detail) before building. Do not submit it unchanged.\n${code}`;
+  }
+  throw new Error('action must be get, save, skeleton, or list.');
+}
+
 async function meshModel(args, ctx = {}) {
+  const universal = require('./universal_mesh');
   let script = String(firstText(args.script, args.code, args.pipe) || '').trim();
   const scriptFile = String(firstText(args.script_file, args.file, args.path) || '').trim();
   if (!script && scriptFile) {
@@ -3671,9 +3718,36 @@ async function meshModel(args, ctx = {}) {
     if (!target.startsWith(root)) throw new Error('script_file must stay inside the workspace.');
     script = fs.readFileSync(target, 'utf8').trim();
   }
-  if (!script) {
-    throw new Error('script or script_file is required. Example: {"script":"a = sphere(1)\nb = box(1,1,1, at=(1.2,0,0))\nc = union(a,b)"}');
+  const referenceName = String(firstText(args.reference, args.reference_name, args.object) || '').trim();
+  if (!script && referenceName) {
+    const references = require('./object_reference');
+    // Never inherit the previous object's spec: a mug is not an iPhone.
+    const sameObject = (candidate) => {
+      if (!candidate || !candidate.object) return false;
+      const norm = (value) => String(value).toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const wanted = norm(referenceName);
+      const saved = norm(candidate.object);
+      return Boolean(wanted) && (wanted === saved || wanted.includes(saved) || saved.includes(wanted));
+    };
+    const inherited = ctx.state && ctx.state.reference;
+    const spec = references.get(referenceName) || (sameObject(inherited) ? inherited : null);
+    if (!spec) {
+      const saved = references.list().map((entry) => entry.object).join(', ') || 'none';
+      throw new Error(`No reference saved for "${referenceName}". Saved references: ${saved}. Pass the object name (not a file path) or save the spec with object_reference action=save first.`);
+    }
+    script = require('./mesh_build').generate(spec);
+    if (ctx.state) {
+      ctx.state.reference = spec;
+      ctx.state.referenceInput = ctx.state.input;
+    }
   }
+  if (!script) {
+    throw new Error('script or reference is required. Pass reference="<object>" to build straight from the saved spec, or script="<mesh-Pipe source>".');
+  }
+  if (typeof args.script === 'object' && args.script !== null && !Array.isArray(args.script)) {
+    throw new Error('script must be the mesh-Pipe source string, not an object.');
+  }
+  script = script.replace(/\b(cube|cuboid|box3d)\s*\(/gi, 'box(').replace(/\bcylinder\s*\(/gi, 'cyl(').replace(/\bsphere3d\s*\(/gi, 'sphere(');
   const stages = require('./mesh_stages');
   const bin = process.env.mesh_BIN || stages.DEFAULT_BIN;
   const safeName = String(args.name || 'model').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'model';
@@ -3698,13 +3772,17 @@ async function meshModel(args, ctx = {}) {
     script,
   });
 
+  universal.synthesisStart(ctx.state, ctx.state && ctx.state.reference);
   const result = await stages
     .buildProgressive({ script, name: safeName, outDir, bin, onStage: report })
     .catch((err) => ({ ok: false, error: err.message, stages: [] }));
 
   if (!result.ok) {
     stages.emitmeshEvent({ type: 'mesh:failed', error: result.error || 'build failed', stages: result.stages || [] });
-    throw new Error(`mesh failed: ${String(result.error || 'unknown error').slice(0, 600)}\n${mesh_REMINDER}`);
+    const detail = result.error === 'script kosong'
+      ? 'the script had no mesh-Pipe statements. Send real lines, for example: units("mm") then frame = box(W, H, T, z0=0) | bevel(vertical, R, segs=8)'
+      : String(result.error || 'unknown error').slice(0, 600);
+    throw new Error(`mesh failed: ${detail}\n${mesh_REMINDER}`);
   }
 
   const rel = (target) => path.relative(path.join(__dirname, '..'), target).split(path.sep).join('/');
@@ -3748,6 +3826,31 @@ async function meshModel(args, ctx = {}) {
       mesh: stages.toWebPath(result.mesh),
     },
   };
+  universal.synthesisDone(ctx.state, result);
+  if (ctx.state && ctx.state.reference) {
+    const verify = require('./mesh_verify').compare(result.partList, ctx.state.reference);
+    payload.verify = verify;
+    payload.verifyText = require('./mesh_verify').text(verify);
+    if (!verify.ok) ctx.state.verifyRounds = Number(ctx.state.verifyRounds || 0) + 1;
+    else ctx.state.verifyRounds = 0;
+    ctx.state.meshVerify = verify;
+    if (verify.ok && result.png) {
+      universal.nextVisualRound(ctx.state);
+      universal.visualStart(ctx.state);
+      const critic = require('./render_critic');
+      const report = await critic.review({
+        image: result.png,
+        object: ctx.state.reference.object,
+        spec: ctx.state.reference,
+        previous: (ctx.state.visualCritic && ctx.state.visualCritic.issues) || [],
+      });
+      report.round = universal.visualRounds(ctx.state);
+      ctx.state.visualCritic = report;
+      universal.visualDone(ctx.state, report);
+      payload.visual = report;
+      payload.visualText = critic.text(report);
+    }
+  }
   if (ctx.state) {
     ctx.state.meshUsed = true;
     ctx.state.meshParts = payload.parts;
@@ -3758,16 +3861,29 @@ async function meshModel(args, ctx = {}) {
 }
 
 const mesh_REMINDER = [
-  'mesh-Pipe reminder: start with units("mm"); decompose the object into 6-12 named parts; add(b) unions and cut(b) subtracts with the kept mesh first;',
-  'Rounded bodies are box(...) | bevel(vertical, R, segs=8); bevel segs caps at 8 and bevel on an extrude2d polygon self-intersects;',
-  'radial(mesh, n) clones a part; prefix throwaway parts with _ so only the final part exports.',
-  'Working gear example: units("mm") / _g = gear(24, m=2.3077, h=10, bore=0) / _hub = cyl(14, 8, at=(0,0,9)) /',
-  '_body = cut(add(_g, _hub), cyl(6, 40, at=(0,0,7))) / _holes = radial(cyl(3, 12, at=(21,0,7)), 6) /',
-  'gear_24t = cut(_body, _holes)',
+  'mesh-Pipe syntax, copy it exactly:',
+  '- units("mm") first; one statement per line; `name = expr`.',
+  '- Primitives: box(sx, sy, sz), cyl(r, h, segs=48), sphere(r), cone(r0, r1, h), torus(R, r). There is no cube() or cylinder().',
+  '- Booleans: add(a, b) unions, cut(a, b) removes b from a, union([a, b, c]) unions a list. The first argument is the mesh you keep. Never use + or -.',
+  '- Placement: at=(x, y, z) is the centre, z0=Z is the base.',
+  '- Detail: box(...) | bevel(vertical, R, segs=8) rounds it, shell(t) hollows it, mat("name", color=(r, g, b), metallic=, roughness=) colours it.',
+  '- Export: a plain name is a scene part, a _name is a helper.',
 ].join('\n');
 
+const mesh_ARGS_EXAMPLE = JSON.stringify({
+  script: [
+    'units("mm")',
+    'frame = box(W, H, T, at=(0, 0, 0)) | bevel(vertical, R, segs=8)',
+    'screen_glass = box(W - 5.7, H - 5.7, 0.9, at=(0, 0, T / 2 - 0.5)) | bevel(vertical, R - 2, segs=8)',
+  ].join('\n'),
+  reference: 'iPhone 11',
+  name: 'object',
+  script_file: 'optional/path.mesh',
+});
+
 const EXTRA_TOOLS = [
-  tool('model_tool', 'media', 'Generate a watertight multi-part 3D model from mesh-Pipe code and export .glb/.stl/.step + .png. Decompose every request into 6-12 named parts with real mm sizes; a single box or cylinder is not a deliverable. Round edges with bevel(vertical, R, segs=8), hollow with shell(t), cut only openings (ports, pockets), add() everything that protrudes. Start with units(\"mm\"). Returns parts, tris, size and quality.findings you must fix before reporting. Example: units(\"mm\"); _s = box(77.6,163,8.3,z0=0) | bevel(vertical,12,segs=8); _c = box(37,37,2,at=(-17.1,60.3,-0.9)) | bevel(vertical,9.5,segs=8); phone = add(_s,_c) | mat(\"titanium\", metallic=0.9, roughness=0.28).', '{"script":"units(\\"mm\\")\\n_s = box(77.6,163,8.3,z0=0) | bevel(vertical,12,segs=8)\\nphone = _s | mat(\\"titanium\\", metallic=0.9)","name":"phone","script_file":"optional/path.mesh"}', 'write', meshModel, { cache: false, approval: true }),
+  tool('object_reference', 'media', 'Save, read, or turn into a starter script the verified specification of the real object (overall size, one entry per part with its size/position/material, colors, features, sources) before any 3D build. pos is the part centre relative to the object centre (0,0,0); every part must fit inside the overall envelope and the body must equal it. Get returns the stored spec and arms the size/part verification. Save validates and stores it. Never store geometry, only facts about the object.', '{"action":"save|get|skeleton|list","object":"iPhone 11","source":"web|user|model","sources":["https://..."],"spec":{"size":[75.7,150.9,8.3],"parts":[{"name":"frame","role":"body","size":[75.7,150.9,8.3],"pos":[0,0,4.15],"material":"aluminium"}],"colors":[{"name":"black","hex":"#1c1c1e"}],"features":["notch","dual camera"]}}', 'read', modelReference, { cache: false }),
+  tool('model_tool', 'media', 'Build a watertight multi-part 3D model from mesh-Pipe code and export .glb/.stl/.step + .png. Build one exported part per reference part, using the exact reference names and sizes, in real mm. Round edges with bevel(vertical, R, segs=8), hollow with shell(t), cut only openings, add() everything that protrudes, and start with units("mm"). Returns parts, tris, size, quality.findings, and a verify block that compares the build with the saved reference; fix every mismatch before reporting.', mesh_ARGS_EXAMPLE, 'write', meshModel, { cache: false, approval: true }),
   tool('ask_oracle', 'agent', 'Second opinion.', '{"question":"...","context":""}', 'read', askOracle),
   tool('self_model', 'agent', 'Inspect this agent from its live source, config, registry, toolsets, and runtime. Use for questions about identity, capabilities, architecture, version, or tools; never guess.', '{"action":"snapshot|identity|capabilities|architecture|tools|skills|toolsets|profile|sources|runtime|docs|refresh","query":""}', 'read', selfModelTool, { cache: false }),
   tool('agent_metrics', 'agent', 'Token, cost, latency, and model error metrics.', '{"reset":false,"limit":10}', 'read', agentMetrics, { cache: false }),
@@ -4068,6 +4184,7 @@ const REQUIRED_ARGS = {
   todo_write: ['todos'],
   skill_view: ['name'],
   invoke_skill: ['name'],
+  object_reference: ['action', 'object'],
   skill_run: ['name', 'script'],
   tool_call: ['calls'],
   delegate_task: ['task'],
@@ -4407,6 +4524,11 @@ async function execute(name, args, ctx = {}) {
   if (!intent.ok) {
     if (ctx.audit) ctx.audit({ type: 'intent_firewall', tool: name, ok: false, reason: intent.reason });
     throw new Error(intent.reason);
+  }
+  const gateBlock = require('./intent_gate').check(ctx.state || {}, ctx, name);
+  if (gateBlock) {
+    if (ctx.audit) ctx.audit({ type: 'intent_gate', tool: name, ok: false, reason: gateBlock });
+    throw new Error(gateBlock);
   }
   const runtimeOS = require('./runtime_os');
   const runtimeGuard = runtimeOS.beforeTool(name, normalized, ctx);

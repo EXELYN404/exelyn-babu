@@ -335,8 +335,8 @@ function select(query, options = {}) {
     for (const name of ['memory_save', 'memory_search', 'memory_read']) push(all.find((entry) => entry.name === name));
   }
   if (/\b(3d|glb|stl|mesh|printable|cetak 3d|cad|roda gigi|spur gear|gear|enclosure|casing)\b|\bmodel\s+3d\b/i.test(intent)) {
-    // a 3D turn is impossible without this tool, so it survives the token budget
-    for (const name of ['model_tool']) push(all.find((entry) => entry.name === name), true);
+    // a 3D turn is impossible without these tools, so they survive the token budget
+    for (const name of ['model_tool', 'object_reference']) push(all.find((entry) => entry.name === name), true);
   }
   if (/\b(git|branch|commit|diff|status|repo)\b/i.test(intent)) {
     for (const name of ['git_status', 'git_diff', 'git_branch']) push(all.find((entry) => entry.name === name));
