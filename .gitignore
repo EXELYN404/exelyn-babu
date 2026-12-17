@@ -135,3 +135,6 @@ docs/exelyn-openhands-parity-plan.md
 
 # mesh generated models
 memory/mesh/
+
+# local web runtime settings (holds provider API key)
+.exelyn/web-settings.json
