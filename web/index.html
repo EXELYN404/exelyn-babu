@@ -38,9 +38,6 @@
           <button type="button" class="panel-btn side-close" id="m-side-close" aria-label="Tutup">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
           </button>
-          <button type="button" class="panel-btn" id="sidebar-toggle" aria-pressed="true" title="Toggle sidebar">
-            <span class="ico" data-icon="panelLeft"></span>
-          </button>
         </div>
       </div>
 
@@ -101,9 +98,6 @@
       <div class="pane-stack">
         <section class="art-pane active" id="art-welcome" role="tabpanel">
           <div class="welcome">
-            <div class="welcome-mascot">
-              <img src="/assets/mascot.png" alt="Maskot EXELYN" width="120" height="120" decoding="async" />
-            </div>
             <header class="welcome-head">
               <span class="welcome-eyebrow">WORKSPACE HUB</span>
               <h1>EXELYN Workspace</h1>
@@ -378,13 +372,15 @@ c = union(a,b)</textarea>
 
       <div class="stream" id="stream">
         <div class="hero" id="hero">
-          <div class="mascot-wrap" id="mascot-wrap" role="button" tabindex="0" aria-label="Axo mascot"><img id="mascot" src="/assets/mascot.png" alt="Maskot EXELYN" width="132" height="132" decoding="async" draggable="false" /><span class="mascot-bubble" id="mascot-bubble">Ready!</span></div>
+          <div class="mascot-wrap" id="mascot-wrap" role="button" tabindex="0" aria-label="Maskot EXELYN"><canvas id="mascot" width="320" height="320"></canvas><img class="mascot-fallback hidden" id="mascot-fallback" src="/assets/mascot.png" alt="Maskot EXELYN" width="132" height="132" decoding="async" draggable="false" /><span class="mascot-bubble" id="mascot-bubble">Ready!</span></div>
           <h1>What are we building today?</h1>
           <p>EXELYN siap di workspace lokal — chat, file, terminal, dan 3D.</p>
           <div class="starters" id="starters"></div>
         </div>
         <div class="messages" id="messages"></div>
       </div>
+
+      <div class="mascot-dock" id="mascot-dock"></div>
 
       <div class="ctx-pill hidden" id="ctx-pill">
         <span class="ctx-ico" id="ctx-ico"></span>

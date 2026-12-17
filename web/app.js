@@ -1,3 +1,4 @@
+import { axoFailed, drawAxo, pulseAxo, setAxoGaze, setAxoHover, setAxoTyping } from '/axo.js';
 import { codeBlock, renderMarkdown } from '/markdown.js';
 import { iconSvg, paintIcons } from '/icons.js';
 import { isModelIntent } from '/model_intent.js';
@@ -169,27 +170,45 @@ async function loadSessions() {
 }
 
 /* ---------- chat ---------- */
+const COPY_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A2.5 2.5 0 0 0 12.5 3H6.5A2.5 2.5 0 0 0 4 5.5v6A2.5 2.5 0 0 0 6.5 14"/></svg>';
+const SPEAK_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3l4 3.5V6L7 9.5z"/><path d="M15 9a4 4 0 0 1 0 6M17.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>';
+
+function actionButton(label, icon, onClick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'msg-act';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.innerHTML = icon;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
 function addMessage(role, text, ts, typing = false) {
   const node = document.createElement('div');
   node.className = `msg ${role === 'user' ? 'user' : 'agent'}${typing ? ' typing' : ''}`;
-  const who = document.createElement('div');
-  who.className = 'who';
-  who.innerHTML = `<b>${role === 'user' ? 'YOU' : 'EXELYN'}</b><time>${timeLabel(ts)}</time>`;
-  if (role !== 'user') {
-    const speak = document.createElement('button');
-    speak.type = 'button';
-    speak.className = 'chip';
-    speak.style.padding = '1px 6px';
-    speak.innerHTML = iconSvg('sound');
-    speak.title = 'Bacakan (TTS)';
-    speak.addEventListener('click', () => speakText(node.querySelector('.body').textContent));
-    who.append(speak);
-  }
   const body = document.createElement('div');
   body.className = 'body';
   if (role === 'user') body.textContent = text;
   else body.innerHTML = renderMarkdown(text);
-  node.append(who, body);
+  node.append(body);
+
+  if (role !== 'user') {
+    const who = document.createElement('div');
+    who.className = 'who';
+    who.innerHTML = `<b>EXELYN</b><time>${timeLabel(ts)}</time>`;
+    const actions = document.createElement('div');
+    actions.className = 'msg-actions';
+    actions.append(
+      actionButton('Copy', COPY_ICON, () => {
+        navigator.clipboard.writeText(body.textContent || '').then(() => toast('Disalin')).catch(() => toast('Clipboard tidak tersedia', true));
+      }),
+      actionButton('Bacakan', SPEAK_ICON, () => speakText(body.textContent)),
+    );
+    who.append(actions);
+    node.prepend(who);
+  }
+
   node.addEventListener('click', (event) => {
     const button = event.target.closest('.copy');
     if (!button) return;
@@ -201,6 +220,7 @@ function addMessage(role, text, ts, typing = false) {
   });
   $('messages').append(node);
   $('hero').classList.add('hidden');
+  dockMascot(true);
   scrollDown();
   return node;
 }
@@ -209,6 +229,24 @@ function syncComposerHeight() {
   const wrap = document.querySelector('.composer-wrap');
   const height = wrap ? Math.round(wrap.getBoundingClientRect().height) : 150;
   document.documentElement.style.setProperty('--composer-h', `${height}px`);
+}
+
+function dockMascot(docked) {
+  const wrap = $('mascot-wrap');
+  const dock = $('mascot-dock');
+  const panel = document.querySelector('.agent');
+  const hero = $('hero');
+  if (!wrap || !dock || !panel) return;
+  if (docked) {
+    if (wrap.parentElement !== dock) dock.append(wrap);
+    wrap.classList.add('docked');
+    panel.classList.add('mascot-docked');
+    syncComposerHeight();
+  } else {
+    if (hero && wrap.parentElement !== hero) hero.prepend(wrap);
+    wrap.classList.remove('docked');
+    panel.classList.remove('mascot-docked');
+  }
 }
 
 function scrollDown() {
@@ -265,8 +303,10 @@ async function openSession(id) {
     const messages = session.messages || [];
     if (!messages.length) {
       $('hero').classList.remove('hidden');
+      dockMascot(false);
     } else {
       $('hero').classList.add('hidden');
+      dockMascot(true);
       for (const msg of messages.slice(-80)) {
         addMessage(msg.role === 'user' ? 'user' : 'agent', String(msg.content || ''), msg.ts);
       }
@@ -636,11 +676,6 @@ function initMobile() {
 /* ---------- workbench ---------- */
 function layoutToggles() {
   const collapsed = $('shell').classList.contains('collapsed');
-  const sideToggle = $('sidebar-toggle');
-  if (sideToggle) {
-    sideToggle.innerHTML = `<span class="ico">${iconSvg(collapsed ? 'panelLeftOpen' : 'panelLeftClose')}</span>`;
-    sideToggle.setAttribute('aria-pressed', String(!collapsed));
-  }
   const splitToggle = $('split-toggle');
   if (splitToggle) splitToggle.setAttribute('aria-pressed', String(!$('shell').classList.contains('agent-hidden')));
   const tabToggle = $('side-toggle');
@@ -1160,10 +1195,10 @@ function showFile(filePath, content, size) {
   const editor = getCodeEditor();
   editor.setLang(lang);
   editor.setValue(text);
-  openArtifact('code');
   window.dispatchEvent(new CustomEvent('exelyn:file-open', {
     detail: { path: filePath, size: size !== undefined ? size : new Blob([text]).size, lang },
   }));
+  openArtifact('code');
   window.dispatchEvent(new CustomEvent('exelyn:lang', { detail: { path: filePath } }));
   renderTree();
 }
@@ -1367,20 +1402,71 @@ const toggleSidebar = () => {
   $('shell').classList.toggle('collapsed');
   layoutToggles();
 };
-$('sidebar-toggle').addEventListener('click', toggleSidebar);
 $('side-toggle').addEventListener('click', toggleSidebar);
 initSplitDrag();
 
+/* ---------- mascot ---------- */
+let mascotRaf = 0;
+let mascotFallback = false;
+
+function mascotLoop(t) {
+  const canvas = $('mascot');
+  if (!canvas) {
+    mascotRaf = 0;
+    return;
+  }
+  drawAxo(canvas, state.agent, t);
+  if (!mascotFallback && axoFailed()) {
+    mascotFallback = true;
+    canvas.classList.add('hidden');
+    $('mascot-fallback')?.classList.remove('hidden');
+  }
+  mascotRaf = document.hidden ? 0 : requestAnimationFrame(mascotLoop);
+}
+
+function startMascot() {
+  if (!mascotRaf && !document.hidden) mascotRaf = requestAnimationFrame(mascotLoop);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    window.cancelAnimationFrame(mascotRaf);
+    mascotRaf = 0;
+  } else {
+    startMascot();
+  }
+});
+startMascot();
+
+let typingTimer = 0;
+const markTyping = () => {
+  setAxoTyping(true);
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(() => setAxoTyping(false), 1200);
+};
+$('input').addEventListener('input', markTyping);
+$('input').addEventListener('focus', () => setAxoTyping(true));
+$('input').addEventListener('blur', () => setAxoTyping(false));
+
+const mascotWrap = $('mascot-wrap');
+mascotWrap.addEventListener('mouseenter', () => setAxoHover(true));
+mascotWrap.addEventListener('mouseleave', () => setAxoHover(false));
+
+window.addEventListener('mousemove', (event) => {
+  const canvas = $('mascot');
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width) return;
+  const reach = Math.max(240, window.innerWidth / 2);
+  setAxoGaze((event.clientX - (rect.left + rect.width / 2)) / reach, (event.clientY - (rect.top + rect.height / 2)) / reach);
+});
+
 const greet = () => {
-  const wrap = $('mascot-wrap');
-  if (!wrap) return;
-  wrap.classList.remove('hop');
-  void wrap.offsetWidth;
-  wrap.classList.add('hop');
+  pulseAxo();
   mascotSay(MASCOT_LINES[Math.floor(Math.random() * MASCOT_LINES.length)]);
 };
-$('mascot-wrap').addEventListener('click', greet);
-$('mascot-wrap').addEventListener('keydown', (event) => {
+mascotWrap.addEventListener('click', greet);
+mascotWrap.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter' && event.key !== ' ') return;
   event.preventDefault();
   greet();

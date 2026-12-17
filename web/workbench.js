@@ -273,7 +273,8 @@ function applyMode(mode) {
     button.setAttribute('aria-selected', String(active));
   }
   if (mode === 'code') {
-    if (activeFile) app()?.showFile(activeFile);
+    const file = activeFile || app()?.state?.filePath;
+    if (file) app()?.showFile(file);
     else app()?.openArtifact('welcome');
   }
   if (mode === 'terminal') setBottom(true);
