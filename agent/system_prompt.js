@@ -214,6 +214,15 @@ Sculta-Pipe rules (Z-up, default metre, one statement per line):
 - Materials are PBR scalars only (no image textures): pick color/metallic/roughness per part from the reference.
 Report ok, parts, tris, size, verify and the generated .glb path.`;
 
+const CODEBASE_GRAPH = `# Codebase knowledge graph (EX-Graph)
+The workspace is indexed as a graph of files, classes, functions, interfaces, and the IMPORTS / CALLS / INHERITS / DEFINES relations between them. It is built and refreshed automatically; you never need to start it.
+- New or unfamiliar project: call ex_graph_architecture_overview before reading files, so you know the modules and the hub symbols.
+- Before reading many files or grepping repeatedly, call ex_graph_search to get node_id, file_path and line ranges, then read only those ranges.
+- Before editing a shared symbol, call ex_graph_neighbors on its node_id to see the callers and dependents (blast radius). Use ex_graph_trace_path to explain how two symbols connect.
+- If these tools are missing from your current tool list, invoke them through tool_call instead of skipping the graph.
+- Treat graph hits as pointers, not proof: open the file before you claim what the code does.
+- Skip the graph for a single known file or a trivial one-line fix; it exists to save reads, not to add steps.`;
+
 const SCULTA_HINT = `# Sculta 3D modeling
 For a 3D model, mesh, printable part or .glb: identify the exact real object, gather its real dimensions and part layout (web_search/fetch_url, or the numbers/photos the user gave), save them with model_reference (size + one entry per part), then build with sculta_model reference="<object>" and fix every verify mismatch before reporting. Technique, not a shape: box(...) | bevel(vertical, R, segs=8) rounds a body; add() unions, cut() subtracts, mat() sets color/metallic/roughness. Full rules: invoke_skill("sculta-cad-precision").`;
 
@@ -221,7 +230,7 @@ function staticSections(options = {}) {
   const role = String(options.role || 'chatter').toLowerCase();
   const sections = options.compact
     ? [COMPACT_IDENTITY, COMPACT_ROUTING, COMPACT_PROTOCOL, SCULTA_HINT, MEMORY_GUIDANCE, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter]
-    : [CORE_IDENTITY, TOOL_PROTOCOL, TOOL_SELECTION, THINKING_PROTOCOL, OPERATING_PRINCIPLES, MEMORY_GUIDANCE, SKILLS_GUIDANCE, SCULTA_GUIDANCE, PRODUCT_CONTEXT, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter];
+    : [CORE_IDENTITY, TOOL_PROTOCOL, TOOL_SELECTION, THINKING_PROTOCOL, OPERATING_PRINCIPLES, CODEBASE_GRAPH, MEMORY_GUIDANCE, SKILLS_GUIDANCE, SCULTA_GUIDANCE, PRODUCT_CONTEXT, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter];
   return sections.filter(Boolean);
 }
 
@@ -267,4 +276,4 @@ function withIdentity(prompt, options = {}) {
   return `${buildSystemPrompt({ ...options, role: options.role || 'builder' })}\n\n${prompt}`;
 }
 
-module.exports = { CREATOR, AGENT_NAME, AGENT_ALIAS, IDENTITY, SKILLS_GUIDANCE, WEB_ENGINEERING, ROLE_PROMPTS, REFERENCE_FIRST_PROTOCOL, staticPrompt, dynamicPrompt, buildSystemPrompt, cacheTiers, withIdentity };
+module.exports = { CREATOR, AGENT_NAME, AGENT_ALIAS, IDENTITY, SKILLS_GUIDANCE, WEB_ENGINEERING, CODEBASE_GRAPH, ROLE_PROMPTS, REFERENCE_FIRST_PROTOCOL, staticPrompt, dynamicPrompt, buildSystemPrompt, cacheTiers, withIdentity };

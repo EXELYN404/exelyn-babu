@@ -275,6 +275,8 @@ function search(query, options = {}) {
     .map((item) => item.entry);
 }
 
+const CODE_GRAPH_QUERY = /\b(kode|code|kodebase|codebase|repo|fungsi|function|metode|method|class|kelas|arsitektur|architecture|dependensi|dependency|dependencies|import|simbol|symbol|graph|trace|dipanggil|caller|callers|refactor|debug|bug)\b/i;
+
 const ESSENTIAL_TOOLS = [
   'tool_search',
   'tool_describe',
@@ -343,6 +345,12 @@ function select(query, options = {}) {
   }
   if (/\b(background|lama|long|build|server|watch)\b/i.test(intent)) {
     for (const name of ['command_status', 'command_output']) push(all.find((entry) => entry.name === name));
+  }
+  if (profileName !== 'free' && CODE_GRAPH_QUERY.test(intent)) {
+    // Code navigation turns are cheaper on the graph than on repeated file reads.
+    for (const name of ['ex_graph_search', 'ex_graph_neighbors', 'ex_graph_architecture_overview']) {
+      push(all.find((entry) => entry.name === name));
+    }
   }
   if (options.tradingMode) {
     for (const name of TRADING_TOOL_NAMES) push(all.find((entry) => entry.name === name));

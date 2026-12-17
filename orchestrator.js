@@ -102,6 +102,12 @@ async function run(input, ctx = {}) {
   const mem = memory.loadMemory();
   const requestedProject = ctx.project || (process.env.EXELYN_PROJECT ? projects.get(process.env.EXELYN_PROJECT) : null);
   const workspace = ctx.workspace ? path.resolve(ctx.workspace) : projects.primary(requestedProject || projects.active());
+  // EX-Graph: load the saved index now and refresh it in a detached worker, so
+  // the turn never waits for indexing and the graph tools stay instant.
+  try {
+    const exGraph = require('./agent/ex_graph').bootstrap(workspace);
+    if (exGraph) ctx.exGraph = exGraph;
+  } catch {}
   const relevant = memory.retrieveRelevant(input, 5, workspace);
   const history = Array.isArray(ctx.history)
     ? ctx.history

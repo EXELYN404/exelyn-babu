@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 const sessions = require('../tui/sessions');
 const scultaStages = require('../agent/sculta_stages');
+const exGraph = require('../agent/ex_graph');
 const { stripReasoning, friendlyError } = require('./sanitize');
 
 const ROOT = path.join(__dirname, '..');
@@ -369,6 +370,19 @@ async function streamModel(req, res, script, name) {
   res.end();
 }
 
+// EX-Graph boots with the server: load the saved index, refresh in the
+// background, and push a live update to every open canvas.
+const graphEngine = exGraph.bootstrap(ROOT, { inline: true });
+if (graphEngine) {
+  graphEngine.on((event) => {
+    if (event.type === 'ex_graph:sync_done') {
+      broadcast('graph', { ok: true, nodes: event.nodes, edges: event.edges, files: event.files, state: 'ready', updated_at: event.updated_at, message: event.message });
+    } else if (event.type === 'ex_graph:sync_start') {
+      broadcast('graph', { ok: true, state: 'indexing' });
+    }
+  });
+}
+
 const clients = new Set();
 function broadcast(event, data) {
   const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -563,6 +577,32 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/config') { json(res, 200, { ...telemetry(), providers: providerKeys(), tokenRequired: true }); return; }
     if (route === '/api/telemetry') { json(res, 200, telemetry()); return; }
     if (route === '/api/tools') { json(res, 200, { tools: toolRegistry() }); return; }
+    if (route === '/api/ex-graph') {
+      const engine = exGraph.get(ROOT);
+      if (url.searchParams.get('sync') === '1') await engine.syncGraph();
+      else engine.load();
+      json(res, 200, engine.snapshot({ limit: Number(url.searchParams.get('limit')) || 450, level: url.searchParams.get('level') || 'symbol' }));
+      return;
+    }
+    if (route === '/api/ex-graph/status') { json(res, 200, exGraph.get(ROOT).status()); return; }
+    if (route === '/api/ex-graph/search') {
+      const engine = exGraph.get(ROOT);
+      engine.load();
+      json(res, 200, { ok: true, results: engine.search(url.searchParams.get('q') || '', { limit: Number(url.searchParams.get('limit')) || 25, node_type: url.searchParams.get('type') || 'all' }) });
+      return;
+    }
+    if (route === '/api/ex-graph/node') {
+      const engine = exGraph.get(ROOT);
+      engine.load();
+      json(res, 200, engine.neighbors(url.searchParams.get('id') || '', { direction: url.searchParams.get('direction') || 'both', depth: Number(url.searchParams.get('depth')) || 1 }));
+      return;
+    }
+    if (route === '/api/ex-graph/trace') {
+      const engine = exGraph.get(ROOT);
+      engine.load();
+      json(res, 200, engine.tracePath(url.searchParams.get('a') || '', url.searchParams.get('b') || ''));
+      return;
+    }
     if (route === '/api/models') { json(res, 200, { models: listModels() }); return; }
     if (route === '/api/sessions' && method === 'GET') { json(res, 200, { sessions: listSessions() }); return; }
     if (route === '/api/session') { json(res, 200, readSession(url.searchParams.get('id') || '')); return; }
@@ -609,6 +649,12 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/sessions' && method === 'DELETE') {
       const ok = Boolean(sessions.deleteSession(url.searchParams.get('id') || ''));
       json(res, ok ? 200 : 404, { ok });
+      return;
+    }
+    if (route === '/api/ex-graph/sync' && method === 'POST') {
+      const engine = exGraph.get(ROOT);
+      const result = await engine.syncGraph({ force: true });
+      json(res, 200, { ok: result.ok !== false, ...engine.status() });
       return;
     }
     if (route === '/api/message' && method === 'POST') {
@@ -672,6 +718,7 @@ const server = http.createServer(async (req, res) => {
       '/model_intent.js': ['model_intent.js', 'text/javascript; charset=utf-8'],
       '/model_live.js': ['model_live.js', 'text/javascript; charset=utf-8'],
       '/markdown.js': ['markdown.js', 'text/javascript; charset=utf-8'],
+      '/ex-graph.js': ['ex-graph.js', 'text/javascript; charset=utf-8'],
       '/vendor/model-viewer.min.js': ['vendor/model-viewer.min.js', 'text/javascript; charset=utf-8'],
       '/vendor/three.module.js': ['vendor/three.module.js', 'text/javascript; charset=utf-8'],
     };
