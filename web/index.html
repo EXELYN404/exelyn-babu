@@ -37,7 +37,6 @@
         <button type="button" data-drawer="files"><span class="ico" data-icon="files"></span><span>Files</span></button>
         <button type="button" data-drawer="terminal"><span class="ico" data-icon="terminal"></span><span>Terminal</span></button>
         <button type="button" data-drawer="model"><span class="ico" data-icon="cube"></span><span>3D Studio</span></button>
-        <button type="button" data-drawer="graph"><span class="ico" data-icon="graph"></span><span>EX-Graph</span></button>
         <button type="button" data-drawer="settings"><span class="ico" data-icon="gear"></span><span>Settings</span></button>
       </nav>
 
@@ -125,7 +124,6 @@
           <button type="button" class="art-tab" data-art="code">Code</button>
           <button type="button" class="art-tab" data-art="terminal">Terminal</button>
           <button type="button" class="art-tab" data-art="files">Files</button>
-          <button type="button" class="art-tab" data-art="graph">EX-Graph</button>
           <button type="button" class="art-tab" data-art="settings">Settings</button>
         </div>
         <button type="button" class="panel-btn" id="art-close" title="Close split canvas"><span class="ico" data-icon="panelRightClose"></span></button>
@@ -198,37 +196,6 @@ c = union(a,b)</textarea>
         <section class="art-pane" id="art-files">
           <div class="crumbs" id="crumbs"></div>
           <div class="tree" id="tree"></div>
-        </section>
-
-        <section class="art-pane" id="art-graph">
-          <div class="graph-toolbar">
-            <input id="graph-search" type="search" placeholder="cari node, file, atau simbol…" aria-label="Search nodes" autocomplete="off" />
-            <div class="graph-filters" role="group" aria-label="Level graf">
-              <button type="button" class="graph-level active" data-level="file">FILES</button>
-              <button type="button" class="graph-level" data-level="symbol">SYMBOL</button>
-            </div>
-            <div class="graph-filters" role="group" aria-label="Filter node">
-              <button type="button" class="graph-filter active" data-type="all">ALL</button>
-              <button type="button" class="graph-filter" data-type="file">FILE</button>
-              <button type="button" class="graph-filter" data-type="function">FN</button>
-              <button type="button" class="graph-filter" data-type="class">CLASS</button>
-            </div>
-            <button type="button" id="graph-sync" class="chip">Sync</button>
-            <button type="button" id="graph-reset" class="chip">Reset</button>
-          </div>
-          <div class="graph-stats" id="graph-stats">memuat graf…</div>
-          <div class="graph-stage">
-            <canvas id="graph-canvas" aria-label="EX-Graph dependency canvas"></canvas>
-          </div>
-          <form class="graph-trace" id="graph-trace-form">
-            <input id="graph-trace-a" placeholder="dari node / query" aria-label="Dari node" autocomplete="off" />
-            <span aria-hidden="true">→</span>
-            <input id="graph-trace-b" placeholder="ke node / query" aria-label="Ke node" autocomplete="off" />
-            <button type="submit" class="chip">Trace</button>
-          </form>
-          <div class="graph-inspector" id="graph-inspector">
-            <p class="graph-empty">Klik node untuk melihat dependensi. Pencarian menyorot node, Enter membuka node teratas.</p>
-          </div>
         </section>
 
         <section class="art-pane" id="art-settings">
