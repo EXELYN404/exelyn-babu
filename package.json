@@ -92,7 +92,6 @@
     "node-fetch": "^3.3.2",
     "node-html-parser": "^7.1.0",
     "node-pty": "^1.1.0",
-    "opusscript": "^0.1.1",
     "pdf-parse": "^1.1.1",
     "playwright-core": "^1.52.0",
     "prismjs": "^1.29.0",
@@ -125,10 +124,7 @@
       "AGENTS.md",
       "docs/**/*",
       "core/autonomous/**/*",
-      "web/vn.js",
-      "node_modules/sql.js/dist/sql-wasm.wasm",
-      "node_modules/opusscript/build/*.wasm",
-      "node_modules/opusscript/build/*.js"
+      "node_modules/sql.js/dist/sql-wasm.wasm"
     ],
     "scripts": [
       "provider/*.js",

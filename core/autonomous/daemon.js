@@ -11,8 +11,6 @@ const awareness = require('./awareness');
 const chat = require('./chat');
 const notify = require('./notify');
 const executors = require('./executors');
-const vnPipeline = require('./vn/pipeline');
-const scheduler = require('./vn/scheduler');
 const { createDiscovery } = require('./sync/discovery');
 const { createPeer } = require('./sync/peer');
 const routing = require('./sync/routing');
@@ -114,7 +112,6 @@ async function runTask(task, options = {}) {
       zone,
       taskId: fresh.id,
       quickActions: policy.quickActions(zone, fresh.id),
-      voice: zone === 'GREEN',
       meta: { kind: fresh.payload?.kind },
     });
     return result;
@@ -181,36 +178,7 @@ async function pollNotifications() {
   });
 }
 
-async function processScheduledVn() {
-  for (const entry of scheduler.due()) {
-    try {
-      const vn = await vnPipeline.createVoiceNote(entry.text);
-      await chat.agent({
-        text: entry.text,
-        kind: 'voice_note',
-        vn,
-        zone: 'GREEN',
-        urgency: 'LOW',
-        sessionId: entry.sessionId,
-        title: entry.title,
-        voice: false,
-        notify: true,
-      });
-    } catch (err) {
-      await chat.agent({
-        text: `VN terjadwal gagal dibuat: ${err?.message || String(err)}`,
-        zone: 'GREEN',
-        urgency: 'MEDIUM',
-        sessionId: entry.sessionId,
-        notify: true,
-      });
-    }
-    scheduler.remove(entry.id);
-  }
-}
-
 async function tick() {
-  await processScheduledVn();
   const aware = await awareness.detect(true);
   emit('autonomy:awareness', aware);
   if (!aware.allowProactive) return;
@@ -233,7 +201,6 @@ async function tick() {
       text: text || 'Hai, aku di sini kalau ada yang mau dikerjakan atau sekadar mau ngobrol.',
       urgency: 'LOW',
       zone: 'GREEN',
-      voice: true,
       meta: { proactive: true },
     });
   }
@@ -387,7 +354,6 @@ function status() {
     tasks: open.map(tasks.summarize),
     pending: store.pendingOutbox(50).length,
     devices: routing.summarizeDevices(),
-    vn: store.getState('vn:last', null),
     sync: { port: state.syncPort, discoveryPort: state.discoveryPort, peers: runtime.peer ? runtime.peer.clients.size : 0 },
   };
 }

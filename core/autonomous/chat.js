@@ -4,9 +4,6 @@ const store = require('./store');
 const tasks = require('./tasks');
 const policy = require('./policy');
 const notify = require('./notify');
-const vnPipeline = require('./vn/pipeline');
-const intent = require('./vn/intent');
-const scheduler = require('./vn/scheduler');
 const { state } = require('./config');
 
 const deps = {
@@ -44,7 +41,6 @@ async function post(input) {
     taskId: input.taskId || null,
     sourceDevice: input.sourceDevice || state.deviceName,
     kind: input.kind || 'text',
-    vnId: input.vnId || null,
     quickActions: input.quickActions || [],
     meta: input.meta || {},
     createdAt: input.createdAt || Date.now(),
@@ -63,7 +59,7 @@ async function post(input) {
     await notify.send({
       id: message.id,
       title: input.title || 'EXELYN',
-      body: message.kind === 'voice_note' ? `🎤 Pesan suara (${formatDuration(input.vn?.durationMs || 0)})` : message.content,
+      body: message.content,
       urgency: message.urgency,
       actions: message.quickActions,
       reply: true,
@@ -77,13 +73,7 @@ function callbackBase() {
   return { base: `http://127.0.0.1:${state.webPort}`, token: require('./config').webToken() };
 }
 
-function formatDuration(ms) {
-  const total = Math.max(0, Math.round(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
-
 function publicMessage(message) {
-  const vn = message.vnId ? store.getVn(message.vnId) : null;
   return {
     id: message.id,
     sessionId: message.sessionId,
@@ -94,7 +84,6 @@ function publicMessage(message) {
     taskId: message.taskId,
     sourceDevice: message.sourceDevice,
     kind: message.kind,
-    vn: vn ? vnPipeline.publicVoiceNote(vn) : null,
     quickActions: message.quickActions,
     meta: message.meta,
     createdAt: message.createdAt,
@@ -104,29 +93,7 @@ function publicMessage(message) {
 async function agent(options = {}) {
   const urgency = options.urgency || 'LOW';
   const zone = options.zone || 'GREEN';
-  let kind = options.kind || 'text';
-  let voiceNote = options.vn || null;
-  let content = String(options.text || '');
-
-  if (options.voice && kind === 'text') {
-    const awareness = deps.awareness ? await deps.awareness() : null;
-    let llmMode = null;
-    if (typeof deps.deliveryMode === 'function') {
-      try { llmMode = await deps.deliveryMode(content, { urgency, zone, awareness }); } catch {}
-    }
-    const decision = await vnPipeline.maybeVoiceNote(content, {
-      context: { title: options.title, summary: content, kind: options.kind, urgency, zone },
-      urgency,
-      zone,
-      awareness,
-      quiet: awareness?.quiet,
-      llmMode,
-    });
-    if (decision.mode === 'VOICE_NOTE') {
-      kind = 'voice_note';
-      voiceNote = decision.voiceNote;
-    }
-  }
+  const content = String(options.text || '');
 
   return post({
     sessionId: options.sessionId,
@@ -135,10 +102,9 @@ async function agent(options = {}) {
     urgency,
     zone,
     taskId: options.taskId,
-    kind,
-    vnId: voiceNote?.id,
+    kind: 'text',
     quickActions: options.quickActions || policy.quickActions(zone, options.taskId),
-    meta: { ...(options.meta || {}), deliveryMode: kind === 'voice_note' ? 'VOICE_NOTE' : 'TEXT', vn: voiceNote ? vnPipeline.publicVoiceNote(voiceNote) : null },
+    meta: options.meta || {},
     notify: options.notify,
     title: options.title,
   });
@@ -192,72 +158,7 @@ async function quickAction(action, taskId) {
   return { ok: false, error: `aksi tidak dikenal: ${action}` };
 }
 
-async function handleIntent(text, options = {}) {
-  const parsed = intent.parse(text);
-  if (!parsed.voice) return { handled: false };
-  if (parsed.scheduled && parsed.at) {
-    let entry;
-    try {
-      entry = scheduler.schedule({ text: parsed.body, at: parsed.at, sessionId: options.sessionId });
-    } catch (err) {
-      const message = await agent({ text: `Jadwal VN gagal dibuat: ${err?.message || String(err)}`, urgency: 'LOW', zone: 'GREEN', sessionId: options.sessionId, notify: false });
-      return { handled: true, error: err.message, message };
-    }
-    const message = await agent({
-      text: `Siap. VN akan kukirim pukul ${intent.formatAt(entry.at)}.`,
-      urgency: 'LOW',
-      zone: 'GREEN',
-      sessionId: options.sessionId,
-      notify: true,
-    });
-    return { handled: true, scheduled: entry, message };
-  }
-
-  let answer = null;
-  if (deps.llm) {
-    const prompt = parsed.body
-      ? `Tulis naskah voice note singkat (maksimal 2 kalimat, bahasa Indonesia, tanpa markdown) untuk: ${parsed.body}`
-      : 'Tulis sapaan voice note singkat (maksimal 2 kalimat, bahasa Indonesia, hangat, tanpa markdown).';
-    try {
-      const result = await deps.llm.chat([
-        { role: 'system', content: 'Kamu EXELYN. Tulis naskah yang enak didengar, bukan daftar.' },
-        { role: 'user', content: prompt },
-      ], { role: 'chatter' });
-      answer = String(result?.content || result?.text || '').trim();
-    } catch {}
-  }
-  if (!answer) answer = parsed.body || 'Halo, ini EXELYN. Ada yang bisa kubantu?';
-
-  try {
-    const vn = await vnPipeline.createVoiceNote(answer);
-    const message = await agent({
-      text: answer,
-      kind: 'voice_note',
-      vn,
-      zone: 'GREEN',
-      urgency: 'LOW',
-      sessionId: options.sessionId,
-      notify: true,
-      voice: false,
-    });
-    return { handled: true, message, vn };
-  } catch (err) {
-    const message = await agent({
-      text: `Maaf, VN gagal dibuat: ${err?.message || String(err)}`,
-      urgency: 'LOW',
-      zone: 'GREEN',
-      sessionId: options.sessionId,
-      notify: true,
-    });
-    return { handled: true, error: err.message, message };
-  }
-}
-
 async function replyToMessage(text, options = {}) {
-  const voice = await handleIntent(text, { sessionId: options.sessionId });
-  if (voice.handled) {
-    return { ok: true, answer: voice.message.content, handled: true, message: voice.message, scheduled: voice.scheduled || null, error: voice.error || null };
-  }
   const source = store.getMessage(options.messageId || '');
   const taskId = source?.taskId || options.taskId;
   const task = taskId ? store.getTask(taskId) : null;
@@ -297,4 +198,4 @@ async function replyToMessage(text, options = {}) {
   return { ok: true, answer };
 }
 
-module.exports = { configure, post, agent, user, quickAction, replyToMessage, handleIntent, publicMessage, formatDuration, deps };
+module.exports = { configure, post, agent, user, quickAction, replyToMessage, publicMessage, deps };

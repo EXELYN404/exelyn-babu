@@ -42,12 +42,6 @@ async function main(argv) {
     console.log(JSON.stringify(fn(), null, 2));
     return 0;
   }
-  if (command === 'vn') {
-    const text = rest.join(' ') || 'Halo, ini pesan suara dari EXELYN.';
-    const record = await autonomy.vn.createVoiceNote(text);
-    console.log(JSON.stringify({ id: record.id, path: record.path, durationMs: record.durationMs, bytes: record.bytes, engine: record.engine }, null, 2));
-    return 0;
-  }
   console.error(`perintah tidak dikenal: ${command}`);
   return 1;
 }

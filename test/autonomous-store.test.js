@@ -12,7 +12,7 @@ process.env.AI_PROVIDER = '__none__';
 
 const store = require('../core/autonomous/store');
 
-test('store: pesan, tugas, vn, outbox, perangkat tersimpan di SQLite', async () => {
+test('store: pesan, tugas, outbox, perangkat tersimpan di SQLite', async () => {
   await store.init();
   const message = store.insertMessage({ sender: 'AGENT_PROACTIVE', content: 'halo', urgency: 'MEDIUM', zone: 'GREEN', quickActions: [{ id: 'undo', action: 'undo', taskId: 't1' }] });
   assert.ok(message.id.startsWith('msg_'));
@@ -23,8 +23,6 @@ test('store: pesan, tugas, vn, outbox, perangkat tersimpan di SQLite', async () 
   const task = store.saveTask({ id: 'task_x', title: 'Uji', zone: 'YELLOW', status: 'PENDING', steps: ['a'], payload: { kind: 'tidy_files' } });
   assert.equal(store.getTask(task.id).payload.kind, 'tidy_files');
 
-  store.saveVn({ id: 'vn_x', path: '/tmp/x.ogg', durationMs: 1200, waveform: [0.1, 0.2], bytes: 10, text: 'halo' });
-  assert.deepEqual(store.getVn('vn_x').waveform, [0.1, 0.2]);
 
   const queued = store.enqueue('chat', { id: 'm1' }, 'device-a');
   assert.equal(store.pendingOutbox().length, 1);
