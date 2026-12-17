@@ -233,15 +233,14 @@ function syncComposerHeight() {
 
 function dockMascot(docked) {
   const wrap = $('mascot-wrap');
-  const dock = $('mascot-dock');
+  const slot = $('agent-mascot');
   const panel = document.querySelector('.agent');
   const hero = $('hero');
-  if (!wrap || !dock || !panel) return;
+  if (!wrap || !slot || !panel) return;
   if (docked) {
-    if (wrap.parentElement !== dock) dock.append(wrap);
+    if (wrap.parentElement !== slot) slot.append(wrap);
     wrap.classList.add('docked');
     panel.classList.add('mascot-docked');
-    syncComposerHeight();
   } else {
     if (hero && wrap.parentElement !== hero) hero.prepend(wrap);
     wrap.classList.remove('docked');

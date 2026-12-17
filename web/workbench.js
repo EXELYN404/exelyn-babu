@@ -287,6 +287,7 @@ function bindMobile() {
     button.addEventListener('click', () => setMode(button.dataset.mTab));
   }
   $('m-new-top')?.addEventListener('click', () => app()?.newSession());
+  $('m-new')?.addEventListener('click', () => app()?.newSession());
   $('m-explorer')?.addEventListener('click', () => {
     shell.classList.remove('collapsed');
     setSidePanel('explorer');
