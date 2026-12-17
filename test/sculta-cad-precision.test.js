@@ -225,3 +225,15 @@ test('a generic box fails verification against the same spec', { skip: !fs.exist
   assert.equal(result.ok, false);
   assert.ok(result.mismatches.length >= 4, 'a single box must miss every reference part');
 });
+
+test('skill steers curved objects away from box bodies with parseable examples', () => {
+  const file = path.join(__dirname, '..', 'skills', 'universal-3d-architect', 'SKILL.md');
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, /Never box a curved body/);
+  const blocks = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((match) => JSON.parse(match[1]));
+  assert.ok(blocks.length >= 3, 'skill needs worked specs');
+  for (const spec of blocks) {
+    assert.ok(Array.isArray(spec.parts) && spec.parts.length >= 3, `${spec.object} needs parts`);
+    assert.ok(['dome', 'ellipsoid', 'profile', 'loft'].includes(spec.parts[0].shape), `${spec.object} body must be curved`);
+  }
+});

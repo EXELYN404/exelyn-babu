@@ -4489,6 +4489,18 @@ function normalizeToolArgs(name, args) {
   } else if (name === 'tool_forge') {
     next.name = firstText(next.name, next.tool, next.id);
     next.implementation = firstText(next.implementation, next.code, next.body);
+  } else if (name === 'model_reference') {
+    next.object = firstText(next.object, next.name, next.reference, next.reference_name, next.object_name, next.title);
+    next.action = firstText(next.action, next.mode, next.op, 'list');
+    const nested = next.spec || next.data || next.payload || next.reference_data;
+    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+      for (const key of ['size', 'parts', 'colors', 'features', 'sources', 'object']) {
+        if (next[key] === undefined && nested[key] !== undefined) next[key] = nested[key];
+      }
+    }
+  } else if (name === 'sculta_model') {
+    next.reference = firstText(next.reference, next.object, next.name, next.reference_name);
+    if (!next.script) next.script = firstText(next.code, next.source);
   } else if (name === 'plugin_manage') {
     next.action = firstText(next.action, next.command, next.mode, 'list');
     next.name = firstText(next.name, next.plugin, next.id);
