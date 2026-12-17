@@ -168,7 +168,7 @@ function telemetry() {
 }
 
 function providerKeys() {
-  const keys = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'MISTRAL_API_KEY', 'XAI_API_KEY'];
+  const keys = ['NVIDIA_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'MISTRAL_API_KEY', 'XAI_API_KEY'];
   return keys.map((key) => ({ key, set: Boolean(process.env[key]) }));
 }
 
@@ -566,7 +566,7 @@ const server = http.createServer(async (req, res) => {
       json(res, 200, { ok: true, provider, model, models: checked });
       return;
     }
-    if (route === '/api/config') { json(res, 200, { ...telemetry(), providers: providerKeys(), tokenRequired: true }); return; }
+    if (route === '/api/config') { json(res, 200, { ...telemetry(), providers: providerKeys(), shell: path.basename(process.env.SHELL || 'bash'), tokenRequired: true }); return; }
     if (route === '/api/telemetry') { json(res, 200, telemetry()); return; }
     if (route === '/api/tools') { json(res, 200, { tools: toolRegistry() }); return; }
     if (route === '/api/ex-graph') {

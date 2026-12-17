@@ -143,66 +143,141 @@
             <model-viewer id="viewer" camera-controls touch-action="pan-y" auto-rotate auto-rotate-delay="900" rotation-per-second="16deg" shadow-intensity="0.7" exposure="0.92" environment-image="neutral" alt="EXELYN 3D model"></model-viewer>
             <div class="stage-scan" id="stage-scan" hidden aria-hidden="true"></div>
             <div class="stage-empty" id="stage-empty">
-              <canvas id="empty-sprite" width="56" height="56" aria-hidden="true"></canvas>
-              <p>Belum ada model.</p>
+              <svg class="stage-cube" viewBox="0 0 64 64" width="66" height="66" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">
+                <path d="M32 5.5 54.5 18 32 30.5 9.5 18z" />
+                <path d="M9.5 18v26L32 56.5 54.5 44V18" />
+                <path d="M32 30.5v26" />
+              </svg>
+              <b>Belum ada model</b>
+              <span>Tulis skrip Sculpta atau muat contoh untuk mulai.</span>
+              <button type="button" class="btn primary sm" id="stage-sample">Load Sample Model</button>
             </div>
             <div class="stage-tools">
-              <button type="button" id="wire" class="chip">WIREFRAME</button>
-              <a id="download" class="chip" download>GLB</a>
+              <button type="button" id="wire" class="ptool">Wireframe</button>
+              <button type="button" id="stage-grid" class="ptool" aria-pressed="true">Grid</button>
+              <button type="button" id="stage-reset" class="ptool">Reset Camera</button>
+              <a id="download" class="ptool" download>GLB</a>
             </div>
             <div class="build-steps" id="build-steps"></div>
             <div class="stage-files" id="stage-files" hidden></div>
           </div>
-          <form class="model-form" id="model-form">
-            <div class="form-head">
-              <label for="model-script">SCULTA PIPE</label>
-              <span class="pill small" id="step-pill">IDLE</span>
+
+          <form class="panel-card" id="model-form">
+            <div class="panel-head">
+              <span class="panel-title">Sculpta Pipe</span>
+              <div class="panel-head-right">
+                <span class="badge" id="pipe-lang">SCULPTA</span>
+                <span class="pill small" id="step-pill">IDLE</span>
+              </div>
             </div>
-            <div class="pipe-wrap">
-              <div class="pipe-line" id="pipe-line" hidden></div>
-              <textarea id="model-script" spellcheck="false" rows="5">a = box(1.4,1.4,1.4)
+            <div class="code-editor pipe-editor" id="pipe-editor">
+              <div class="ce-gutter" id="pipe-gutter" aria-hidden="true"></div>
+              <div class="ce-area">
+                <pre class="ce-hl" id="pipe-hl" aria-hidden="true"><code></code></pre>
+                <textarea id="model-script" spellcheck="false" rows="6" aria-label="Sculpta script">a = box(1.4,1.4,1.4)
 b = sphere(0.9, at=(0,0,1.2))
 c = union(a,b)</textarea>
+                <div class="pipe-line" id="pipe-line" hidden></div>
+              </div>
             </div>
             <div class="model-actions">
-              <input id="model-name" type="text" placeholder="nama model" value="demo" aria-label="Model name" />
-              <button type="submit" class="btn primary">Build</button>
+              <label class="field grow"><span>Nama model</span><input id="model-name" type="text" placeholder="nama model" value="demo" aria-label="Model name" /></label>
+              <button type="submit" class="btn primary" id="model-run">
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M4 2.6 13 8l-9 5.4z" /></svg>
+                Run Build
+              </button>
             </div>
           </form>
-          <div class="gallery" id="gallery"></div>
+
+          <div class="panel-card gallery-card">
+            <div class="panel-head">
+              <span class="panel-title">Model Library</span>
+              <span class="pill small" id="gallery-count">0</span>
+            </div>
+            <div class="gallery" id="gallery"></div>
+          </div>
         </section>
 
         <section class="art-pane" id="art-code">
-          <div class="code-head">
-            <span id="file-path">pilih file…</span>
-            <div class="code-actions">
-              <span id="file-meta"></span>
-              <button type="button" id="file-save" class="btn" disabled>Save</button>
+          <div class="panel-card code-card">
+            <div class="code-toolbar">
+              <span class="file-glyph" id="file-glyph" aria-hidden="true"></span>
+              <div class="file-title">
+                <b id="file-path">pilih file…</b>
+                <span id="file-meta">Belum ada file dibuka</span>
+              </div>
+              <span class="badge" id="file-lang">TEXT</span>
+              <div class="code-actions">
+                <button type="button" class="btn ghost sm" id="file-wrap" aria-pressed="false">Wrap</button>
+                <button type="button" class="btn ghost sm" id="file-copy">Copy</button>
+                <button type="button" class="btn primary sm" id="file-save" disabled>Save</button>
+              </div>
+            </div>
+            <div class="code-editor" id="code-editor">
+              <div class="ce-gutter" id="code-gutter" aria-hidden="true"></div>
+              <div class="ce-area">
+                <pre class="ce-hl" id="code-hl" aria-hidden="true"><code></code></pre>
+                <div class="ce-active" id="code-active" aria-hidden="true"></div>
+                <textarea id="file-editor" spellcheck="false" placeholder="// buka file dari tab Files" aria-label="Editor"></textarea>
+              </div>
+            </div>
+            <div class="code-status">
+              <span id="code-pos">Ln 1, Col 1</span>
+              <span id="code-stats">0 baris</span>
             </div>
           </div>
-          <textarea id="file-editor" spellcheck="false" placeholder="// buka file dari tab Files" aria-label="Editor"></textarea>
         </section>
 
         <section class="art-pane" id="art-terminal">
-          <div class="term-out" id="term-out"></div>
-          <form class="term-form" id="term-form">
-            <span class="caret">$</span>
-            <input id="term-input" type="text" autocomplete="off" placeholder="jalankan perintah…" aria-label="Command" />
-            <button type="submit" class="send small" aria-label="Run">↵</button>
-          </form>
-          <div class="quick" id="quick"></div>
+          <div class="panel-card term-card">
+            <div class="term-head">
+              <span class="term-light" id="term-light" aria-hidden="true"></span>
+              <b id="term-shell">bash</b>
+              <span class="term-cwd" id="term-cwd">workspace</span>
+              <div class="term-actions">
+                <button type="button" class="btn ghost sm" id="term-clear">Clear</button>
+                <button type="button" class="btn ghost sm" id="term-copy">Copy Log</button>
+              </div>
+            </div>
+            <div class="term-out" id="term-out" role="log" aria-live="polite"></div>
+            <form class="term-form" id="term-form">
+              <span class="caret">$</span>
+              <input id="term-input" type="text" autocomplete="off" placeholder="jalankan perintah…" aria-label="Command" />
+              <button type="submit" class="term-run" aria-label="Run">↵</button>
+            </form>
+            <div class="quick" id="quick"></div>
+          </div>
         </section>
 
         <section class="art-pane" id="art-files">
-          <div class="crumbs" id="crumbs"></div>
-          <div class="tree" id="tree"></div>
+          <div class="panel-card files-card">
+            <div class="files-bar">
+              <div class="crumbs" id="crumbs"></div>
+              <div class="files-actions">
+                <div class="input-group compact">
+                  <input id="file-filter" type="search" placeholder="filter nama…" aria-label="Filter file" autocomplete="off" />
+                </div>
+                <button type="button" class="icon-btn" id="file-refresh" title="Refresh" aria-label="Refresh">
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.7-4" /><path d="M13.5 2.5V6H10" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="tree" id="tree"></div>
+            <div class="files-foot">
+              <span id="file-count">0 item</span>
+              <span id="file-dir">workspace</span>
+            </div>
+          </div>
         </section>
 
         <section class="art-pane" id="art-settings">
           <div class="settings">
-            <div class="set-block">
-              <h3>Runtime</h3>
-              <dl class="facts">
+            <div class="panel-card">
+              <div class="panel-head">
+                <span class="panel-title">Runtime</span>
+                <span class="badge ok" id="runtime-badge">online</span>
+              </div>
+              <dl class="facts grid2">
                 <div><dt>Version</dt><dd id="set-version">–</dd></div>
                 <div><dt>Platform</dt><dd id="set-platform">–</dd></div>
                 <div><dt>Node</dt><dd id="set-node">–</dd></div>
@@ -211,43 +286,69 @@ c = union(a,b)</textarea>
                 <div><dt>3D engine</dt><dd id="set-sculta">–</dd></div>
               </dl>
             </div>
-            <div class="set-block">
-              <h3>Model runtime</h3>
-              <label class="field"><span>Provider</span>
-                <select id="set-provider">
-                  <option value="nvidia">NVIDIA NIM</option>
-                  <option value="groq">Groq</option>
-                  <option value="openrouter">OpenRouter</option>
-                  <option value="openai">OpenAI</option>
-                </select>
+
+            <div class="panel-card">
+              <div class="panel-head">
+                <span class="panel-title">Model Runtime</span>
+                <span class="conn" id="set-conn"><i class="dot"></i><span id="set-conn-text">belum dikonfigurasi</span></span>
+              </div>
+              <div class="field">
+                <span>Provider</span>
+                <div class="select" id="set-provider-select">
+                  <button type="button" class="select-btn" id="set-provider-btn" aria-haspopup="listbox" aria-expanded="false">
+                    <span id="set-provider-label">NVIDIA NIM</span>
+                    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 6.5 8 10.5 12 6.5" /></svg>
+                  </button>
+                  <div class="select-menu" id="set-provider-menu" role="listbox" aria-label="Provider"></div>
+                </div>
+                <input type="hidden" id="set-provider" value="nvidia" />
+              </div>
+              <label class="field"><span>API key</span>
+                <div class="input-group">
+                  <input id="set-apikey" type="password" placeholder="nvapi-…" autocomplete="off" />
+                  <button type="button" class="icon-btn" id="set-key-toggle" title="Tampilkan key" aria-label="Tampilkan key">
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" /><circle cx="8" cy="8" r="2" /></svg>
+                  </button>
+                </div>
               </label>
-              <label class="field"><span>API key</span><input id="set-apikey" type="password" placeholder="nvapi-…" autocomplete="off" /></label>
               <label class="field"><span>Model</span><input id="set-model-name" type="text" placeholder="nvidia/llama-3.3-nemotron-super-49b-v1" autocomplete="off" /></label>
               <div class="set-row">
-                <button type="button" id="set-save" class="btn">Simpan &amp; Tes</button>
-                <span class="hint" id="set-status">Key hanya disimpan lokal di server.</span>
+                <button type="button" id="set-save" class="btn primary">Simpan &amp; Tes</button>
+                <span class="conn" id="set-status"><i class="dot"></i><span>Key hanya disimpan lokal di server.</span></span>
               </div>
             </div>
-            <div class="set-block">
-              <h3>Providers <span class="pill small" id="provider-count">0</span></h3>
+
+            <div class="panel-card">
+              <div class="panel-head">
+                <span class="panel-title">Providers</span>
+                <span class="pill small" id="provider-count">0 aktif</span>
+              </div>
               <div class="providers" id="providers"></div>
               <p class="hint">Isi key di <code>.env</code> lalu restart server.</p>
             </div>
-            <div class="set-block">
-              <h3>Akses</h3>
+
+            <div class="panel-card">
+              <div class="panel-head"><span class="panel-title">Akses</span></div>
               <label class="field"><span>Web token</span><input id="token-input" type="password" placeholder="token…" autocomplete="off" /></label>
-              <button type="button" id="token-save" class="btn">Simpan token</button>
-              <p class="hint">Token ada di <code>web/.token</code> pada server.</p>
+              <div class="set-row">
+                <button type="button" id="token-save" class="btn">Simpan token</button>
+                <span class="hint">Token ada di <code>web/.token</code> pada server.</span>
+              </div>
             </div>
-            <div class="set-block">
-              <h3>Suara</h3>
+
+            <div class="panel-card">
+              <div class="panel-head"><span class="panel-title">Suara</span></div>
               <div class="tts-row">
                 <input id="tts-text" type="text" value="Halo, saya Exelyn." aria-label="TTS text" />
                 <button type="button" id="tts-play" class="btn">Tes</button>
               </div>
             </div>
-            <div class="set-block">
-              <h3>Tools <span class="pill small" id="tool-total">0</span></h3>
+
+            <div class="panel-card">
+              <div class="panel-head">
+                <span class="panel-title">Tools</span>
+                <span class="pill small" id="tool-total">0</span>
+              </div>
               <input id="tool-search" class="tool-search" type="search" placeholder="cari tool…" aria-label="Search tools" />
               <div class="tool-list" id="tool-list"></div>
             </div>
