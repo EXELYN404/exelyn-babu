@@ -232,8 +232,23 @@ function addMessage(role, text, ts, typing = false) {
   });
   $('messages').append(node);
   $('hero').classList.add('hidden');
+  dockMascot(true);
   scrollDown();
   return node;
+}
+
+function dockMascot(docked) {
+  const wrap = $('mascot-wrap');
+  const dock = $('chat-dock');
+  if (!wrap || !dock) return;
+  if (docked) {
+    if (wrap.parentElement !== dock) dock.append(wrap);
+    wrap.classList.add('docked');
+  } else {
+    const hero = $('hero');
+    if (hero && wrap.parentElement !== hero) hero.prepend(wrap);
+    wrap.classList.remove('docked');
+  }
 }
 
 function scrollDown() {
@@ -272,8 +287,10 @@ async function openSession(id) {
     const messages = session.messages || [];
     if (!messages.length) {
       $('hero').classList.remove('hidden');
+      dockMascot(false);
     } else {
       $('hero').classList.add('hidden');
+      dockMascot(true);
       for (const msg of messages.slice(-80)) {
         addMessage(msg.role === 'user' ? 'user' : 'agent', String(msg.content || ''), msg.ts);
       }
@@ -336,7 +353,8 @@ async function sendMessage(text) {
   let answer = '';
   state.busy = true;
   $('stop').classList.remove('hidden');
-  $('send').disabled = true;
+  const sendBtn = $('send');
+  if (sendBtn) sendBtn.disabled = true;
   setAgent('thinking');
   state.controller = new AbortController();
   try {
@@ -388,7 +406,7 @@ async function sendMessage(text) {
     state.busy = false;
     state.controller = null;
     $('stop').classList.add('hidden');
-    $('send').disabled = false;
+    if (sendBtn) sendBtn.disabled = false;
     bubble.classList.remove('typing');
     scrollDown();
     await loadSessions();
@@ -877,6 +895,47 @@ $('term-form').addEventListener('submit', (event) => {
   runCommand(command);
 });
 $('tool-search').addEventListener('input', () => renderTools($('tool-search').value));
+async function loadRuntimeSettings() {
+  try {
+    const res = await api('/api/settings');
+    const data = await res.json();
+    $('set-provider').value = data.provider || 'nvidia';
+    $('set-model-name').value = data.model || '';
+    $('set-apikey').value = '';
+    $('set-apikey').placeholder = data.keySet ? '•••••• tersimpan' : 'nvapi-…';
+    $('set-status').textContent = data.keySet ? 'Key tersimpan di server.' : 'Belum ada key.';
+  } catch (err) {
+    $('set-status').textContent = err.message;
+  }
+}
+
+$('set-save').addEventListener('click', async () => {
+  const button = $('set-save');
+  const status = $('set-status');
+  button.disabled = true;
+  status.textContent = 'Menguji key…';
+  try {
+    const res = await api('/api/settings', {
+      method: 'POST',
+      body: JSON.stringify({
+        provider: $('set-provider').value,
+        apiKey: $('set-apikey').value.trim(),
+        model: $('set-model-name').value.trim(),
+      }),
+    });
+    const data = await res.json();
+    status.textContent = data.models ? `Tersimpan · ${data.models} model tersedia` : 'Tersimpan.';
+    $('set-apikey').value = '';
+    $('set-apikey').placeholder = '•••••• tersimpan';
+    toast('Runtime model tersimpan');
+  } catch (err) {
+    status.textContent = err.message;
+    toast(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
 $('token-save').addEventListener('click', () => { setToken($('token-input').value.trim()); toast('Token disimpan'); });
 $('token-modal-save').addEventListener('click', () => {
   setToken($('token-modal-input').value.trim());
@@ -901,6 +960,7 @@ startClock();
 startSprites();
 renderStarters();
 loadConfig();
+loadRuntimeSettings();
 loadSessions().then(() => openSession(''));
 loadModels();
 loadTools();

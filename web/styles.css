@@ -287,6 +287,18 @@ body {
   text-align: center;
   gap: 8px;
 }
+.chat-dock { flex: 0 0 auto; width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; }
+.chat-dock:empty { display: none; }
+#mascot-wrap.docked { width: 52px; height: 52px; flex: 0 0 auto; }
+#mascot-wrap.docked #mascot { width: 52px; height: 52px; }
+#mascot-wrap.docked .mascot-bubble { display: none; }
+#mascot-wrap.docked::after { width: 44px; height: 8px; bottom: 0; opacity: 0.55; }
+.set-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.set-row .hint { margin: 0; }
+.set-block select {
+  width: 100%; padding: 7px 9px; border-radius: 8px; color: var(--text);
+  background: rgba(11, 18, 25, 0.85); border: 1px solid var(--line); font-size: 12px;
+}
 .mascot-wrap {
   position: relative;
   padding: 0;
