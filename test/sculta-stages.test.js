@@ -77,3 +77,9 @@ test('build events reach file sinks and in-process listeners', () => {
     try { fs.unlinkSync(file); } catch {}
   }
 });
+
+test('literal assignments stay out of the build stages', () => {
+  const plan = stages.planStages('units("mm")\n_g = gear(16, m=2, h=8, bore=6)\n_name = "gear16"');
+  assert.equal(plan.stages.length, 1);
+  assert.equal(plan.preamble.includes('_name = "gear16"'), true);
+});

@@ -75,7 +75,8 @@ function planStages(script) {
   const parts = [];
   for (const statement of statements) {
     const trimmed = statement.trim();
-    const assignsPart = /^[A-Za-z_][\w]*\s*=/.test(trimmed) || GEO_VERBS.has(callName(trimmed));
+    const literal = /^[A-Za-z_][\w]*\s*=\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|-?\d+(?:\.\d+)?)\s*;?$/.test(trimmed);
+    const assignsPart = !literal && (/^[A-Za-z_][\w]*\s*=/.test(trimmed) || GEO_VERBS.has(callName(trimmed)));
     if (!assignsPart) preamble.push(trimmed);
     else parts.push(trimmed);
   }
