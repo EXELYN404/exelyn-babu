@@ -11,6 +11,7 @@ const path = require('path');
 
 const DIR = process.env.EXELYN_REFERENCE_DIR ? path.resolve(process.env.EXELYN_REFERENCE_DIR) : path.join(__dirname, '..', 'memory', 'reference');
 const SOURCES = new Set(['web', 'user', 'model']);
+const SHAPES = require('./sculta_build').SHAPES;
 
 function slugify(name) {
   return String(name || '')
@@ -41,13 +42,51 @@ function offset3(value, label) {
   return numbers.map((entry) => Math.round(entry * 1000) / 1000);
 }
 
+function points2(value, label, min) {
+  if (!Array.isArray(value) || value.length < min) throw new Error(`${label} needs at least ${min} [r, z] points.`);
+  return value.map((entry) => {
+    if (!Array.isArray(entry) || entry.length < 2) throw new Error(`${label} points must be [r, z] pairs.`);
+    const pair = [Number(entry[0]), Number(entry[1])];
+    if (pair.some((number) => !Number.isFinite(number))) throw new Error(`${label} points must be numbers.`);
+    if (pair[0] < 0) throw new Error(`${label} radius cannot be negative.`);
+    return pair.map((number) => Math.round(number * 1000) / 1000);
+  });
+}
+
+function points3(value, label, min) {
+  if (!Array.isArray(value) || value.length < min) throw new Error(`${label} needs at least ${min} [x, y, z] points.`);
+  return value.map((entry) => {
+    if (!Array.isArray(entry) || entry.length < 3) throw new Error(`${label} points must be [x, y, z] triples.`);
+    const point = entry.slice(0, 3).map(Number);
+    if (point.some((number) => !Number.isFinite(number))) throw new Error(`${label} points must be numbers.`);
+    return point.map((number) => Math.round(number * 1000) / 1000);
+  });
+}
+
+function sectionsOf(value, label) {
+  if (!Array.isArray(value) || value.length < 2) throw new Error(`${label} needs at least 2 sections.`);
+  return value.map((section, index) => {
+    if (!section || typeof section !== 'object') throw new Error(`${label}[${index}] must be { z, points }.`);
+    const z = Number(section.z);
+    if (!Number.isFinite(z)) throw new Error(`${label}[${index}].z must be a number.`);
+    return { z: Math.round(z * 1000) / 1000, points: points2(section.points, `${label}[${index}].points`, 3) };
+  });
+}
+
+function positive(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.round(number * 1000) / 1000 : 0;
+}
+
 function normalizePart(part, index) {
   const label = `parts[${index}]`;
   if (!part || typeof part !== 'object') throw new Error(`${label} must be an object.`);
   const name = String(part.name || '').trim();
   if (!name) throw new Error(`${label}.name is required; use the exact name the build must export.`);
   if (!/^[a-z][a-z0-9_]*$/i.test(name)) throw new Error(`${label}.name "${name}" must be a simple identifier (letters, digits, underscore).`);
-  return {
+  const shape = String(part.shape || '').toLowerCase();
+  if (shape && !SHAPES.has(shape)) throw new Error(`${label}.shape "${shape}" is not one of: ${[...SHAPES].join(', ')}.`);
+  const normalized = {
     name,
     role: String(part.role || 'body').trim(),
     size: vector3(part.size, `${label}.size`),
@@ -57,6 +96,17 @@ function normalizePart(part, index) {
     axis: /^[xyz]$/i.test(String(part.axis || '')) ? String(part.axis).toLowerCase() : '',
     note: String(part.note || '').trim(),
   };
+  if (shape) normalized.shape = shape;
+  if (shape === 'profile') normalized.profile = points2(part.profile, `${label}.profile`, 3);
+  if (shape === 'sweep') normalized.path = points3(part.path, `${label}.path`, 2);
+  if (shape === 'loft') normalized.sections = sectionsOf(part.sections, `${label}.sections`);
+  if (positive(part.thickness)) normalized.thickness = positive(part.thickness);
+  if (positive(part.wall)) normalized.wall = positive(part.wall);
+  if (positive(part.radius_bottom)) normalized.radius_bottom = positive(part.radius_bottom);
+  if (positive(part.radius_top)) normalized.radius_top = positive(part.radius_top);
+  if (part.hollow === true) normalized.hollow = true;
+  if (shape === 'dome' && normalized.hollow === true) delete normalized.hollow;
+  return normalized;
 }
 
 function normalizeSpec(input, { object, source, sources }) {
