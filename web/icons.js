@@ -34,6 +34,7 @@ function ring(cx, cy, r, thickness = 1) {
 
 const ICONS = {
   plus: rect(7, 3, 2, 10) + rect(3, 7, 10, 2),
+  menu: rect(2, 4, 12, 1) + rect(2, 8, 12, 1) + rect(2, 12, 12, 1),
   close: line(4, 4, 11, 11) + line(11, 4, 4, 11),
   send: rect(3, 7, 9, 2) + rect(9, 5, 1, 2) + rect(9, 9, 1, 2) + rect(10, 6, 2, 1) + rect(10, 9, 2, 1) + rect(12, 7, 1, 2),
   chat: rect(4, 3, 8, 1) + rect(3, 4, 1, 8) + rect(12, 4, 1, 8) + rect(4, 12, 5, 1)

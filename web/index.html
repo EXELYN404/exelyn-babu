@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>EXELYN — Agent</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2306080D'/%3E%3Crect x='3' y='3' width='10' height='10' fill='%2338BDF8'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -19,6 +19,9 @@
       <div class="side-top">
         <div class="brand"><b>EXELYN</b><span>AGENT</span></div>
         <div class="side-tools" id="side-tools">
+          <button type="button" class="panel-btn side-close" id="m-side-close" aria-label="Tutup">
+            <span class="ico" data-icon="close"></span>
+          </button>
           <button type="button" class="panel-btn" id="sidebar-toggle" aria-pressed="true" title="Toggle sessions sidebar">
             <span class="ico" data-icon="panelLeft"></span>
           </button>
@@ -44,7 +47,27 @@
       </div>
     </aside>
 
+    <div class="m-scrim" id="m-scrim" aria-hidden="true"></div>
+
     <main class="chat">
+      <header class="m-bar">
+        <button type="button" class="m-btn" id="m-menu" aria-label="Sesi" aria-controls="sidebar" aria-expanded="false">
+          <span class="ico" data-icon="menu"></span>
+        </button>
+        <div class="m-head">
+          <b id="m-title">New session</b>
+          <span id="m-sub">EXELYN · IDLE</span>
+        </div>
+        <button type="button" class="m-btn" id="m-new" aria-label="Sesi baru">
+          <span class="ico" data-icon="plus"></span>
+        </button>
+      </header>
+
+      <div class="m-seg" role="tablist" aria-label="Tampilan">
+        <button type="button" class="m-seg-btn active" data-m-tab="chat" role="tab" aria-selected="true">Chat</button>
+        <button type="button" class="m-seg-btn" data-m-tab="workspace" role="tab" aria-selected="false">Workspace</button>
+      </div>
+
       <header class="chat-top">
         <div class="main-tools" id="main-tools-left"></div>
         <div class="chat-title">
