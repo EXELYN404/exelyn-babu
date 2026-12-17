@@ -151,7 +151,6 @@ function appendRichMessage(sessionId, message) {
       urgency: message.urgency || 'LOW',
       zone: message.zone || null,
       taskId: message.taskId || null,
-      vn: message.vn || null,
       quickActions: message.quickActions || [],
       sourceDevice: message.sourceDevice || '',
       proactive: message.sender === 'AGENT_PROACTIVE',
@@ -434,15 +433,6 @@ async function streamMessage(req, res, text, sessionId) {
   const started = appendMessage(target, 'user', text);
   send('session', { id: target, title: started ? started.title : '' });
   broadcast('session', { id: target });
-  try {
-    const voice = await autonomy.handleChatIntent(text, { sessionId: target });
-    if (voice && voice.handled) {
-      send('final', { ok: true, text: voice.message.content, vn: voice.message.vn || null, scheduled: voice.scheduled || null });
-      res.end();
-      broadcast('session', { id: target });
-      return;
-    }
-  } catch {}
   let answer = '';
   let stderrTail = '';
   let finished = false;
@@ -676,44 +666,6 @@ const server = http.createServer(async (req, res) => {
       json(res, 200, { devices: autonomy.routing.summarizeDevices() });
       return;
     }
-    if (route.startsWith('/api/autonomous/vn/') && method === 'GET') {
-      await autonomy.init();
-      const id = route.slice('/api/autonomous/vn/'.length);
-      const record = autonomy.store.getVn(id);
-      if (!record || !fs.existsSync(record.path)) { json(res, 404, { error: 'voice note tidak ditemukan' }); return; }
-      const stat = fs.statSync(record.path);
-      const range = req.headers.range;
-      if (range) {
-        const match = /bytes=(\d*)-(\d*)/.exec(range);
-        const start = match && match[1] ? Number(match[1]) : 0;
-        const end = match && match[2] ? Number(match[2]) : stat.size - 1;
-        res.writeHead(206, {
-          'Content-Type': record.mime,
-          'Content-Length': end - start + 1,
-          'Content-Range': `bytes ${start}-${end}/${stat.size}`,
-          'Accept-Ranges': 'bytes',
-          'Cache-Control': 'public, max-age=31536000, immutable',
-        });
-        fs.createReadStream(record.path, { start, end }).pipe(res);
-        return;
-      }
-      res.writeHead(200, { 'Content-Type': record.mime, 'Content-Length': stat.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=31536000, immutable' });
-      fs.createReadStream(record.path).pipe(res);
-      return;
-    }
-    if (route === '/api/autonomous/schedule-vn') {
-      if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
-      if (method === 'GET') return json(res, 200, { schedules: autonomy.scheduler.list() });
-      if (method === 'POST') {
-        const body = await readBody(req);
-        try {
-          const entry = autonomy.scheduler.schedule({ text: body.text, at: body.at, sessionId: body.sessionId });
-          return json(res, 200, { ok: true, schedule: entry });
-        } catch (err) {
-          return json(res, 400, { ok: false, error: err.message });
-        }
-      }
-    }
     if (route === '/api/autonomous/reply' && method === 'POST') {
       if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
       await autonomy.init();
@@ -753,20 +705,6 @@ const server = http.createServer(async (req, res) => {
       const task = autonomy.tasks.create({ title: String(body.title || kind), zone, payload: { kind, ...(body.payload || {}) }, sessionId: body.sessionId || null });
       const result = await autonomy.runTask(task);
       json(res, 200, { taskId: task.id, zone, result });
-      return;
-    }
-    if (route === '/api/autonomous/speak' && method === 'POST') {
-      if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
-      await autonomy.init();
-      const body = JSON.parse((await readBody(req)) || '{}');
-      const text = String(body.text || '').trim();
-      if (!text) { json(res, 400, { error: 'text is required' }); return; }
-      try {
-        const record = await autonomy.vn.createVoiceNote(text);
-        json(res, 200, autonomy.vn.publicVoiceNote(record));
-      } catch (err) {
-        json(res, 502, { error: err.message });
-      }
       return;
     }
     if (route === '/api/events') {
@@ -870,7 +808,6 @@ const server = http.createServer(async (req, res) => {
       '/fileicons.js': ['fileicons.js', 'text/javascript; charset=utf-8'],
       '/pixel.js': ['pixel.js', 'text/javascript; charset=utf-8'],
       '/axo.js': ['axo.js', 'text/javascript; charset=utf-8'],
-      '/vn.js': ['vn.js', 'text/javascript; charset=utf-8'],
       '/icons.js': ['icons.js', 'text/javascript; charset=utf-8'],
       '/model_intent.js': ['model_intent.js', 'text/javascript; charset=utf-8'],
       '/model_live.js': ['model_live.js', 'text/javascript; charset=utf-8'],

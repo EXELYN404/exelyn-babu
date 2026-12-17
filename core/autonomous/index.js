@@ -7,11 +7,8 @@ const policy = require('./policy');
 const tasks = require('./tasks');
 const awareness = require('./awareness');
 const chat = require('./chat');
-const scheduler = require('./vn/scheduler');
 const notify = require('./notify');
 const daemon = require('./daemon');
-const vn = require('./vn/pipeline');
-const tts = require('./vn/tts');
 const routing = require('./sync/routing');
 const executors = require('./executors');
 
@@ -36,11 +33,7 @@ const api = {
   tasks,
   awareness,
   chat,
-  scheduler,
-  handleChatIntent: chat.handleIntent,
   notify,
-  vn,
-  tts,
   routing,
   executors,
 };

@@ -42,16 +42,6 @@ CREATE TABLE IF NOT EXISTS messages (
   delivered INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS messages_session ON messages(session_id, created_at);
-CREATE TABLE IF NOT EXISTS vn (
-  id TEXT PRIMARY KEY,
-  path TEXT NOT NULL,
-  mime TEXT NOT NULL,
-  duration_ms INTEGER NOT NULL,
-  waveform TEXT NOT NULL,
-  bytes INTEGER NOT NULL,
-  text TEXT NOT NULL,
-  created_at INTEGER NOT NULL
-);
 CREATE TABLE IF NOT EXISTS outbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL,
@@ -85,7 +75,6 @@ let dirty = false;
 
 function ensureDir() {
   fs.mkdirSync(state.dir, { recursive: true });
-  fs.mkdirSync(state.vnDir, { recursive: true });
   fs.mkdirSync(state.snapshotDir, { recursive: true });
 }
 
@@ -286,30 +275,6 @@ function listTasks(filter = {}) {
   return all(`SELECT * FROM tasks ${where} ORDER BY updated_at DESC LIMIT ?`, params).map(hydrateTask);
 }
 
-function saveVn(vn) {
-  run(
-    `INSERT INTO vn (id, path, mime, duration_ms, waveform, bytes, text, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [vn.id, vn.path, vn.mime || 'audio/ogg', vn.durationMs, JSON.stringify(vn.waveform || []), vn.bytes || 0, vn.text || '', vn.createdAt || Date.now()],
-  );
-  return vn;
-}
-
-function getVn(id) {
-  const row = get('SELECT * FROM vn WHERE id = ?', [id]);
-  if (!row) return null;
-  return {
-    id: row.id,
-    path: row.path,
-    mime: row.mime,
-    durationMs: Number(row.duration_ms),
-    waveform: parse(row.waveform, []),
-    bytes: Number(row.bytes),
-    text: row.text,
-    createdAt: Number(row.created_at),
-  };
-}
-
 function enqueue(kind, payload, target) {
   run('INSERT INTO outbox (kind, payload, target, created_at) VALUES (?, ?, ?, ?)', [kind, JSON.stringify(payload), target || null, Date.now()]);
   const row = get('SELECT * FROM outbox WHERE id = (SELECT MAX(id) FROM outbox)');
@@ -380,7 +345,6 @@ const api = {
   init, run, all, get, flush, close, newId,
   insertMessage, listMessages, getMessage, setMessageSession, markDelivered, hydrateMessage,
   saveTask, getTask, listTasks,
-  saveVn, getVn,
   enqueue, pendingOutbox, markOutboxSent, bumpOutboxAttempt,
   upsertDevice, listDevices, pruneDevices,
   getState, setState,

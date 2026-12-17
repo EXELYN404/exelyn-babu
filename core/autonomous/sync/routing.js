@@ -4,9 +4,9 @@ const store = require('../store');
 const { state } = require('../config');
 
 const CAPS = () => {
-  if (state.platform === 'android') return ['notifications', 'mobile', 'voice'];
+  if (state.platform === 'android') return ['notifications', 'mobile'];
   if (state.platform === 'windows' || state.platform === 'macos' || state.platform === 'linux') {
-    return ['cli', 'files', 'desktop', 'ide', 'voice'];
+    return ['cli', 'files', 'desktop', 'ide'];
   }
   return ['files'];
 };

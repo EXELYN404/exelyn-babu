@@ -3,7 +3,6 @@ import { codeBlock, renderMarkdown } from '/markdown.js';
 import { iconSvg, paintIcons } from '/icons.js';
 import { isModelIntent } from '/model_intent.js';
 import { createModelLive } from '/model_live.js';
-import { createVoiceNote } from '/vn.js';
 import { fileIcon, folderIcon } from '/fileicons.js';
 import {
   clearTerminal,
@@ -234,9 +233,6 @@ function addMessage(role, text, ts, typing = false, meta = {}) {
   if (role === 'user') {
     body.textContent = text;
     node.append(body);
-  } else if (meta.kind === 'voice_note' && meta.vn) {
-    const bubble = createVoiceNote(meta.vn, { transcript: text });
-    body.append(bubble.node);
   } else {
     body.innerHTML = renderMarkdown(text);
   }
@@ -367,7 +363,6 @@ async function openSession(id) {
       for (const msg of messages.slice(-80)) {
         addMessage(msg.role === 'user' ? 'user' : 'agent', String(msg.content || ''), msg.ts, false, {
           kind: msg.kind,
-          vn: msg.vn,
           quickActions: msg.quickActions,
           urgency: msg.urgency,
           zone: msg.zone,
@@ -665,9 +660,6 @@ async function sendMessage(text) {
           answer = data.text;
           scheduleRender(bubble, answer);
           setThink(bubble, answer, true);
-        }
-        if (data.ok && data.vn) {
-          body.appendChild(createVoiceNote(data.vn, { transcript: data.text || '' }));
         }
         if (data.ok && !answer.trim()) {
           const steps = bubble.querySelectorAll('details.tool-call').length;
@@ -1815,7 +1807,6 @@ function handleIncomingChat(message) {
   const role = message.sender === 'USER' ? 'user' : 'agent';
   addMessage(role, String(message.content || ''), message.createdAt || Date.now(), false, {
     kind: message.kind,
-    vn: message.vn,
     quickActions: message.quickActions,
     urgency: message.urgency,
     zone: message.zone,
