@@ -3635,7 +3635,7 @@ async function meshModel(args) {
       ['eval', '--scene', '--out', glb, '--render', png, '--size', '768', '-'],
       { timeout: 120000, maxBuffer: 8 * 1024 * 1024 },
       (err, stdout, stderr) => {
-        if (err) return reject(new Error(`mesh failed: ${String(stderr || stdout || err.message).slice(0, 800)}`));
+        if (err) return reject(new Error(`mesh failed: ${String(stderr || stdout || err.message).slice(0, 600)}\n${mesh_REMINDER}`));
         resolve({ stdout, stderr });
       },
     );
@@ -3651,8 +3651,16 @@ async function meshModel(args) {
   });
 }
 
+const mesh_REMINDER = [
+  'mesh-Pipe reminder: start with units("mm"); add(b) unions and cut(b) subtracts with the kept mesh first;',
+  'radial(mesh, n) clones a part; prefix throwaway parts with _ so only the final part exports.',
+  'Working gear example: units("mm") / _g = gear(24, m=2.3077, h=10, bore=0) / _hub = cyl(14, 8, at=(0,0,9)) /',
+  '_body = cut(add(_g, _hub), cyl(6, 40, at=(0,0,7))) / _holes = radial(cyl(3, 12, at=(21,0,7)), 6) /',
+  'gear_24t = cut(_body, _holes)',
+].join('\n');
+
 const EXTRA_TOOLS = [
-  tool('model_tool', 'media', 'Generate a watertight 3D model from mesh-Pipe code and export .glb + .png preview. Syntax: a = sphere(1); b = box(1,1,1, at=(1.2,0,0)); c = union(a,b); cut/intersect/bevel/shell/array/radial/gear/cyl/cone/torus. Use for any 3D model request.', '{"script":"a = sphere(1)\\nb = box(1,1,1, at=(1.2,0,0))\\nc = union(a,b)","name":"demo"}', 'write', meshModel, { cache: false, approval: true }),
+  tool('model_tool', 'media', 'Generate a watertight 3D model from mesh-Pipe code and export .glb + .png preview. Start with units(\"mm\"), unite with add(b), subtract with cut(b), clone with radial(mesh,n); parts named _x are locals. Example: units(\"mm\"); _g = gear(24, m=2.3077, h=10, bore=0); _h = cyl(14, 8, at=(0,0,9)); g = cut(add(_g,_h), cyl(6,40,at=(0,0,7))). Use for any 3D model request.', '{"script":"a = sphere(1)\\nb = box(1,1,1, at=(1.2,0,0))\\nc = union(a,b)","name":"demo"}', 'write', meshModel, { cache: false, approval: true }),
   tool('ask_oracle', 'agent', 'Second opinion.', '{"question":"...","context":""}', 'read', askOracle),
   tool('self_model', 'agent', 'Inspect this agent from its live source, config, registry, toolsets, and runtime. Use for questions about identity, capabilities, architecture, version, or tools; never guess.', '{"action":"snapshot|identity|capabilities|architecture|tools|skills|toolsets|profile|sources|runtime|docs|refresh","query":""}', 'read', selfModelTool, { cache: false }),
   tool('agent_metrics', 'agent', 'Token, cost, latency, and model error metrics.', '{"reset":false,"limit":10}', 'read', agentMetrics, { cache: false }),

@@ -1817,6 +1817,13 @@ async function executeWithTimeout(name, args, ctx) {
     name = redirected.name;
     args = redirected.args;
   }
+  const intentGate = require('./intent_gate');
+  const blocked = intentGate.check(ctx.state, ctx, name);
+  if (blocked) {
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'intent_gate', message: blocked.split('\n')[0], tool: name, step: ctx.step });
+    throw new Error(blocked);
+  }
+  intentGate.note(ctx.state, name);
   const critique = await require('./action_critic').review(ctx.state, name, args, ctx);
   if (!critique.ok) {
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'action_critic', message: critique.reason, tool: name, step: ctx.step });

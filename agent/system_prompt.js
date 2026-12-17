@@ -190,18 +190,29 @@ Collaborate, challenge ideas constructively, and hand off work that can be used 
 };
 
 const mesh_GUIDANCE = `# mesh 3D modeling
-When the user asks for a 3D model, mesh, printable part, or .glb, call the model_tool tool with mesh-Pipe code instead of describing geometry.
-mesh-Pipe (Z-up, meters, one statement per line):
-- Primitives: sphere(r), box(sx,sy,sz), cyl(r,h,segs=32), cone(r0,r1,h), torus(R,r), gear(z,m=,h=,bore=), pipe(ro,ri,h), text3d("T")
-- Placement as keyword args: at=(x,y,z), z0=, rot=(rx,ry,rz)
-- Ops: union(a,b), cut(a,b, at=(x,y,z)), intersect(a,b), add(b, at=), bevel(edges,w), shell(t), array(n,step), radial(n), mirror(x), move(x,y,z), rot(rx,ry,rz), scale(sx,sy,sz), smooth(angle)
-- Assign to names: a = sphere(1); the tool exports every part to .glb and renders a .png preview.
+When the user asks for a 3D model, mesh, printable part, or .glb, call the model_tool tool with mesh-Pipe code instead of describing geometry and instead of writing OpenSCAD.
+mesh-Pipe rules (Z-up, default metre, one statement per line):
+- units("mm") at the top makes every scalar millimetre.
+- add(b) unions, cut(b) subtracts, intersect(b) keeps the overlap; the first argument is the mesh you keep.
+- Names starting with _ are locals and are not exported; the last plain name is the deliverable.
+- Primitives: box(sx,sy,sz), cyl(r,h,segs=32), cone(r0,r1,h), sphere(r), torus(R,r), pipe(ro,ri,h), gear(z,m=,h=,bore=), text3d("T").
+- Placement: at=(x,y,z) is the centre, z0=Z the base; rot=(rx,ry,rz).
+- Ops: add, cut, intersect, mirror, array(n,step), radial(n), shell(t), bevel(edges,w), move, rot, scale, smooth(angle).
+Verified pattern for a 24-tooth spur gear, OD 60 mm, 10 mm thick, 8 mm hub, 12 mm bore, keyway, 6 lightening holes:
+units("mm")
+_g = gear(24, m=2.3077, h=10, bore=0)
+_hub = cyl(14, 8, at=(0,0,9))
+_body = cut(add(_g, _hub), cyl(6, 40, at=(0,0,7)))
+_key = box(2.4, 1.8, 14, at=(0, 6.9, 7))
+_holes = radial(cyl(3, 12, at=(21, 0, 7)), 6)
+gear_24t = cut(cut(_body, _key), _holes)
 Confirm the result JSON has ok: true and report the generated .glb path.`;
 
 const mesh_HINT = `# mesh 3D modeling
-For any 3D model, mesh, printable part, or .glb request, call model_tool with mesh-Pipe code (Z-up, meters, one statement per line) instead of describing geometry or writing OpenSCAD.
-Primitives: sphere(r), box(sx,sy,sz), cyl(r,h,segs), cone(r0,r1,h), torus(R,r), gear(z,m=,h=,bore=), pipe(ro,ri,h). Place with at=(x,y,z), z0=, rot=(rx,ry,rz). Ops: union(a,b), cut(a, at=), intersect, bevel, shell, radial(n), array(n,step), move, rot, scale, smooth.
-Assign statements to names (a = gear(24, m=2.3077, h=10, bore=12)); the tool writes .glb + .png and returns their paths.`;
+For 3D model, mesh, printable or .glb requests call model_tool with mesh-Pipe code; do not write OpenSCAD.
+units("mm") makes scalars millimetres; add(b) unions and cut(b) subtracts, kept mesh first; radial(mesh,n) clones; _names are locals.
+Working gear: units("mm") / _g = gear(24, m=2.3077, h=10, bore=0) / _hub = cyl(14, 8, at=(0,0,9)) / _b = cut(add(_g,_hub), cyl(6,40,at=(0,0,7))) / _x = box(2.4,1.8,14, at=(0,6.9,7)) / _h = radial(cyl(3,12, at=(21,0,7)), 6) / gear_24t = cut(cut(_b,_x), _h)
+Ops: add, cut, intersect, bevel, shell, array, radial, move, rot, scale, smooth.`;
 
 function staticSections(options = {}) {
   const role = String(options.role || 'chatter').toLowerCase();

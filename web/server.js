@@ -409,7 +409,10 @@ function streamMessage(req, res, text, sessionId) {
         const isAnswerText = !data.type || ['token', 'message', 'assistant', 'assistant_message', 'text', 'answer'].includes(data.type);
         const piece = isAnswerText ? (data.message || data.output || data.content || data.text) : '';
         if (typeof piece === 'string' && piece.trim()) answer += piece.trim();
-        if (data.type === 'final' && typeof data.output === 'string' && data.output.trim()) answer = data.output.trim();
+        if (data.type === 'final') {
+          const spoken = [data.output, data.text].find((value) => typeof value === 'string' && value.trim());
+          if (spoken) answer = spoken.trim();
+        }
         if (data.type && data.type !== 'start' && data.type !== 'token') {
           const activity = {
             type: data.type,
