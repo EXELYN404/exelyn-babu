@@ -132,6 +132,15 @@ function appendMessage(id, role, content) {
   } catch { return null; }
 }
 
+function resolveSessionId(id) {
+  if (id) {
+    const existing = sessions.loadSession(id);
+    return existing ? existing.id : sessions.createSession('Sesi baru').id;
+  }
+  const latest = sessions.latestSession();
+  return latest ? latest.id : sessions.createSession('Sesi baru').id;
+}
+
 function telemetry() {
   const total = os.totalmem();
   const used = total - os.freemem();
@@ -392,8 +401,9 @@ function sse(res) {
 
 function streamMessage(req, res, text, sessionId) {
   const send = sse(res);
-  const target = sessionId || (readSession().id !== 'default' ? readSession().id : '');
-  appendMessage(target, 'user', text);
+  const target = resolveSessionId(sessionId);
+  const started = appendMessage(target, 'user', text);
+  send('session', { id: target, title: started ? started.title : '' });
   broadcast('session', { id: target });
   let answer = '';
   let stderrTail = '';
@@ -703,7 +713,10 @@ const server = http.createServer(async (req, res) => {
       '/': ['index.html', 'text/html; charset=utf-8'],
       '/index.html': ['index.html', 'text/html; charset=utf-8'],
       '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
+      '/ide.css': ['ide.css', 'text/css; charset=utf-8'],
       '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+      '/workbench.js': ['workbench.js', 'text/javascript; charset=utf-8'],
+      '/fileicons.js': ['fileicons.js', 'text/javascript; charset=utf-8'],
       '/pixel.js': ['pixel.js', 'text/javascript; charset=utf-8'],
       '/axo.js': ['axo.js', 'text/javascript; charset=utf-8'],
       '/icons.js': ['icons.js', 'text/javascript; charset=utf-8'],
@@ -712,6 +725,8 @@ const server = http.createServer(async (req, res) => {
       '/markdown.js': ['markdown.js', 'text/javascript; charset=utf-8'],
       '/vendor/model-viewer.min.js': ['vendor/model-viewer.min.js', 'text/javascript; charset=utf-8'],
       '/vendor/three.module.js': ['vendor/three.module.js', 'text/javascript; charset=utf-8'],
+      '/vendor/prism.js': ['vendor/prism.js', 'text/javascript; charset=utf-8'],
+      '/vendor/prism.css': ['vendor/prism.css', 'text/css; charset=utf-8'],
     };
     if (statics[route]) { serveFile(res, path.join(__dirname, statics[route][0]), statics[route][1]); return; }
 
@@ -722,6 +737,10 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`EXELYN web http://${HOST}:${PORT} token=${TOKEN}`);
-});
+if (require.main === module) {
+  server.listen(PORT, HOST, () => {
+    console.log(`EXELYN web http://${HOST}:${PORT} token=${TOKEN}`);
+  });
+}
+
+module.exports = { server, resolveSessionId };

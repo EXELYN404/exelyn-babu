@@ -4,133 +4,103 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>EXELYN — Agent</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2306080D'/%3E%3Crect x='3' y='3' width='10' height='10' fill='%2338BDF8'/%3E%3C/svg%3E" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2309090b'/%3E%3Crect x='3' y='3' width='10' height='10' fill='%2338BDF8'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Silkscreen:wght@400;700&family=Pixelify+Sans:wght@400;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/vendor/prism.css" />
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/ide.css" />
   <script type="module" src="/vendor/model-viewer.min.js"></script>
 </head>
 <body>
-  <div class="ambient" aria-hidden="true"><i class="orb a"></i><i class="orb b"></i><i class="orb c"></i></div>
-
   <div class="shell" id="shell">
-    <aside class="sidebar glass" id="sidebar">
-      <div class="side-top">
-        <div class="brand"><b>EXELYN</b><span>AGENT</span></div>
+    <aside class="activity" id="activity" aria-label="Activity bar">
+      <div class="act-brand" aria-label="EXELYN">EX</div>
+      <button type="button" class="act-btn active" data-act="explorer" aria-label="Explorer" title="Explorer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H5a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V10z"/><path d="M13 3v7h7"/></svg>
+      </button>
+      <button type="button" class="act-btn" data-act="sessions" aria-label="Sessions" title="Sessions">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M8.5 11h7M8.5 14.5h4"/></svg>
+      </button>
+      <button type="button" class="act-btn" data-act="model" aria-label="3D Studio" title="3D Studio">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>
+      </button>
+      <div class="act-spacer"></div>
+      <button type="button" class="act-btn" data-act="settings" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </aside>
+
+    <aside class="primary" id="sidebar" aria-label="Sidebar">
+      <div class="primary-head">
+        <span id="side-title">EXPLORER</span>
         <div class="side-tools" id="side-tools">
           <button type="button" class="panel-btn side-close" id="m-side-close" aria-label="Tutup">
-            <span class="ico" data-icon="close"></span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
           </button>
-          <button type="button" class="panel-btn" id="sidebar-toggle" aria-pressed="true" title="Toggle sessions sidebar">
+          <button type="button" class="panel-btn" id="sidebar-toggle" aria-pressed="true" title="Toggle sidebar">
             <span class="ico" data-icon="panelLeft"></span>
           </button>
         </div>
       </div>
 
-      <button type="button" class="new-session" id="new-session"><span>+</span><em>New Session</em></button>
+      <div class="side-panel" id="side-explorer">
+        <div class="side-search">
+          <input id="file-filter" type="search" placeholder="Filter files" aria-label="Filter file" autocomplete="off" />
+          <button type="button" class="icon-btn" id="file-refresh" title="Refresh" aria-label="Refresh">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+          </button>
+        </div>
+        <div class="tree" id="tree"></div>
+        <div class="files-foot">
+          <span id="file-count">0 item</span>
+          <span id="file-dir">workspace</span>
+        </div>
+      </div>
 
-      <div class="side-label">Sessions</div>
-      <div class="sessions" id="sessions"></div>
-
-      <nav class="drawers" aria-label="Workspace">
-        <button type="button" data-drawer="files"><span class="ico" data-icon="files"></span><span>Files</span></button>
-        <button type="button" data-drawer="terminal"><span class="ico" data-icon="terminal"></span><span>Terminal</span></button>
-        <button type="button" data-drawer="model"><span class="ico" data-icon="cube"></span><span>3D Studio</span></button>
-        <button type="button" data-drawer="settings"><span class="ico" data-icon="gear"></span><span>Settings</span></button>
-      </nav>
-
-      <div class="side-foot" id="side-foot">
-        <span class="dot" id="conn-dot"></span>
-        <span id="conn-text">Online</span>
-        <span class="model-chip" id="model-chip">auto</span>
+      <div class="side-panel hidden" id="side-sessions">
+        <button type="button" class="new-session" id="new-session"><span>+</span><em>New Session</em></button>
+        <div class="side-label">Sessions</div>
+        <div class="sessions" id="sessions"></div>
+        <div class="side-foot">
+          <span class="model-chip" id="model-chip">auto</span>
+        </div>
       </div>
     </aside>
 
     <div class="m-scrim" id="m-scrim" aria-hidden="true"></div>
 
-    <main class="chat">
-      <header class="m-bar">
-        <button type="button" class="m-btn" id="m-menu" aria-label="Sesi" aria-controls="sidebar" aria-expanded="false">
-          <span class="ico" data-icon="menu"></span>
-        </button>
-        <div class="m-head">
-          <b id="m-title">New session</b>
-          <span id="m-sub">EXELYN · IDLE</span>
+    <main class="workbench" id="artifact" aria-hidden="false">
+      <div class="tabbar">
+        <div class="tabs" id="tabs" role="tablist" aria-label="Open editors">
+          <button type="button" class="art-tab active" data-art="model" role="tab" aria-selected="true">
+            <span class="tab-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>
+            </span>
+            <span class="tab-name">3D Viewport</span>
+          </button>
+          <button type="button" class="art-tab" data-art="settings" role="tab" aria-selected="false">
+            <span class="tab-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+            </span>
+            <span class="tab-name">Settings</span>
+          </button>
         </div>
-        <button type="button" class="m-btn" id="m-new" aria-label="Sesi baru">
-          <span class="ico" data-icon="plus"></span>
-        </button>
-      </header>
-
-      <div class="m-seg" role="tablist" aria-label="Tampilan">
-        <button type="button" class="m-seg-btn active" data-m-tab="chat" role="tab" aria-selected="true">Chat</button>
-        <button type="button" class="m-seg-btn" data-m-tab="workspace" role="tab" aria-selected="false">Workspace</button>
-      </div>
-
-      <header class="chat-top">
-        <div class="main-tools" id="main-tools-left"></div>
-        <div class="chat-title">
-          <b id="chat-title">New session</b>
-          <span id="chat-sub">EXELYN · local workspace</span>
-        </div>
-        <div class="chat-actions">
-          <span class="pill" id="state-pill" data-state="idle">IDLE</span>
-          <div class="main-tools" id="main-tools-right">
-            <button type="button" class="panel-btn" id="split-toggle" aria-pressed="false" title="Toggle split canvas">
-              <span class="ico" data-icon="panelRight"></span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <div class="stream" id="stream">
-        <div class="hero" id="hero">
-          <div class="mascot-wrap" id="mascot-wrap" role="button" tabindex="0" aria-label="Axo mascot"><canvas id="mascot" width="320" height="320"></canvas><span class="mascot-bubble" id="mascot-bubble">Ready!</span></div>
-          <h1>What are we building today?</h1>
-          <p>EXELYN agent siap di workspace lokal ini — chat, file, terminal, dan 3D.</p>
-          <div class="starters" id="starters"></div>
-        </div>
-        <div class="messages" id="messages"></div>
-      </div>
-
-      <div class="mascot-dock" id="mascot-dock"></div>
-      <div class="composer-wrap">
-        <form class="composer" id="composer">
-          <textarea id="input" rows="1" placeholder="Ask EXELYN to build, debug, or model something…"></textarea>
-          <div class="composer-bar">
-            <div class="chips">
-              <button type="button" class="chip" data-open="model"><span class="ico" data-icon="cube"></span>3D</button>
-              <button type="button" class="chip" data-open="files"><span class="ico" data-icon="files"></span>Files</button>
-              <button type="button" class="chip" data-open="terminal"><span class="ico" data-icon="terminal"></span>Terminal</button>
-            </div>
-            <span class="model-tag" id="composer-model">auto</span>
-            <button type="submit" class="send" aria-label="Send"><span class="ico" data-icon="send"></span></button>
-          </div>
-        </form>
-        <div class="under-composer">
-          <span id="hint">Enter kirim · Shift+Enter baris baru</span>
-          <button type="button" id="stop" class="chip stop hidden"><span class="ico" data-icon="close"></span>Stop</button>
+        <div class="tab-actions">
+          <button type="button" class="panel-btn" id="bottom-toggle" title="Toggle terminal" aria-label="Toggle terminal">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 14h18"/></svg>
+          </button>
+          <button type="button" class="panel-btn" id="split-toggle" aria-pressed="true" title="Toggle agent panel" aria-label="Toggle agent panel">
+            <span class="ico" data-icon="panelRight"></span>
+          </button>
         </div>
       </div>
-    </main>
 
-    <div class="split-handle" id="split-handle" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
+      <div class="crumbs" id="crumbs" aria-label="Breadcrumb"></div>
 
-    <aside class="artifact" id="artifact" aria-hidden="true">
-      <header class="art-head">
-        <div class="art-tabs" role="tablist">
-          <button type="button" class="art-tab active" data-art="model">3D Viewport</button>
-          <button type="button" class="art-tab" data-art="code">Code</button>
-          <button type="button" class="art-tab" data-art="terminal">Terminal</button>
-          <button type="button" class="art-tab" data-art="files">Files</button>
-          <button type="button" class="art-tab" data-art="settings">Settings</button>
-        </div>
-        <button type="button" class="panel-btn" id="art-close" title="Close split canvas"><span class="ico" data-icon="panelRightClose"></span></button>
-      </header>
-
-      <div class="art-body">
-        <section class="art-pane active" id="art-model">
+      <div class="pane-stack">
+        <section class="art-pane active" id="art-model" role="tabpanel">
           <div class="stage" id="stage">
             <div class="stage-live" id="stage-live" hidden>
               <span class="live-dot" aria-hidden="true"></span>
@@ -198,84 +168,36 @@ c = union(a,b)</textarea>
           </div>
         </section>
 
-        <section class="art-pane" id="art-code">
-          <div class="panel-card code-card">
-            <div class="code-toolbar">
-              <span class="file-glyph" id="file-glyph" aria-hidden="true"></span>
-              <div class="file-title">
-                <b id="file-path">pilih file…</b>
-                <span id="file-meta">Belum ada file dibuka</span>
-              </div>
-              <span class="badge" id="file-lang">TEXT</span>
-              <div class="code-actions">
-                <button type="button" class="btn ghost sm" id="file-wrap" aria-pressed="false">Wrap</button>
-                <button type="button" class="btn ghost sm" id="file-copy">Copy</button>
-                <button type="button" class="btn primary sm" id="file-save" disabled>Save</button>
-              </div>
+        <section class="art-pane" id="art-code" role="tabpanel">
+          <div class="editor-head">
+            <span class="file-glyph" id="file-glyph" aria-hidden="true"></span>
+            <div class="file-title">
+              <b id="file-path">pilih file…</b>
+              <span id="file-meta">Belum ada file dibuka</span>
             </div>
-            <div class="code-editor" id="code-editor">
-              <div class="ce-gutter" id="code-gutter" aria-hidden="true"></div>
-              <div class="ce-area">
-                <pre class="ce-hl" id="code-hl" aria-hidden="true"><code></code></pre>
-                <div class="ce-active" id="code-active" aria-hidden="true"></div>
-                <textarea id="file-editor" spellcheck="false" placeholder="// buka file dari tab Files" aria-label="Editor"></textarea>
-              </div>
+            <span class="badge" id="file-lang">TEXT</span>
+            <div class="code-actions">
+              <button type="button" class="btn ghost sm" id="file-wrap" aria-pressed="false">Wrap</button>
+              <button type="button" class="btn ghost sm" id="file-copy">Copy</button>
+              <button type="button" class="btn primary sm" id="file-save" disabled>Save</button>
             </div>
-            <div class="code-status">
-              <span id="code-pos">Ln 1, Col 1</span>
-              <span id="code-stats">0 baris</span>
+          </div>
+          <div class="code-editor" id="code-editor">
+            <div class="ce-gutter" id="code-gutter" aria-hidden="true"></div>
+            <div class="ce-area">
+              <pre class="ce-hl" id="code-hl" aria-hidden="true"><code></code></pre>
+              <div class="ce-active" id="code-active" aria-hidden="true"></div>
+              <textarea id="file-editor" spellcheck="false" placeholder="// buka file dari explorer" aria-label="Editor"></textarea>
             </div>
           </div>
         </section>
 
-        <section class="art-pane" id="art-terminal">
-          <div class="panel-card term-card">
-            <div class="term-head">
-              <span class="term-light" id="term-light" aria-hidden="true"></span>
-              <b id="term-shell">bash</b>
-              <span class="term-cwd" id="term-cwd">workspace</span>
-              <div class="term-actions">
-                <button type="button" class="btn ghost sm" id="term-clear">Clear</button>
-                <button type="button" class="btn ghost sm" id="term-copy">Copy Log</button>
-              </div>
-            </div>
-            <div class="term-out" id="term-out" role="log" aria-live="polite"></div>
-            <form class="term-form" id="term-form">
-              <span class="caret">$</span>
-              <input id="term-input" type="text" autocomplete="off" placeholder="jalankan perintah…" aria-label="Command" />
-              <button type="submit" class="term-run" aria-label="Run">↵</button>
-            </form>
-            <div class="quick" id="quick"></div>
-          </div>
-        </section>
-
-        <section class="art-pane" id="art-files">
-          <div class="panel-card files-card">
-            <div class="files-bar">
-              <div class="crumbs" id="crumbs"></div>
-              <div class="files-actions">
-                <div class="input-group compact">
-                  <input id="file-filter" type="search" placeholder="filter nama…" aria-label="Filter file" autocomplete="off" />
-                </div>
-                <button type="button" class="icon-btn" id="file-refresh" title="Refresh" aria-label="Refresh">
-                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.7-4" /><path d="M13.5 2.5V6H10" /></svg>
-                </button>
-              </div>
-            </div>
-            <div class="tree" id="tree"></div>
-            <div class="files-foot">
-              <span id="file-count">0 item</span>
-              <span id="file-dir">workspace</span>
-            </div>
-          </div>
-        </section>
-
-        <section class="art-pane" id="art-settings">
+        <section class="art-pane" id="art-settings" role="tabpanel">
           <div class="settings">
             <div class="panel-card">
               <div class="panel-head">
                 <span class="panel-title">Runtime</span>
-                <span class="badge ok" id="runtime-badge">online</span>
+                <span class="badge" id="runtime-badge">local</span>
               </div>
               <dl class="facts grid2">
                 <div><dt>Version</dt><dd id="set-version">–</dd></div>
@@ -354,12 +276,156 @@ c = union(a,b)</textarea>
             </div>
           </div>
         </section>
+
+        <section class="art-pane" id="art-files" role="tabpanel" aria-hidden="true"></section>
+      </div>
+
+      <section class="bottom-panel" id="bottom" aria-label="Terminal panel">
+        <header class="bottom-head">
+          <div class="bottom-tabs" role="tablist" aria-label="Panel">
+            <button type="button" class="bottom-tab active" data-bottom="terminal" role="tab" aria-selected="true">Terminal</button>
+            <button type="button" class="bottom-tab" data-bottom="logs" role="tab" aria-selected="false">Logs</button>
+          </div>
+          <div class="bottom-actions">
+            <span class="term-cwd" id="term-cwd">workspace</span>
+            <button type="button" class="panel-btn" id="term-clear" title="Clear" aria-label="Clear">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+            </button>
+            <button type="button" class="panel-btn" id="term-copy" title="Copy log" aria-label="Copy log">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="1.5"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>
+            </button>
+            <button type="button" class="panel-btn" id="bottom-max" title="Maximize" aria-label="Maximize">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/></svg>
+            </button>
+            <button type="button" class="panel-btn" id="bottom-close" title="Close" aria-label="Close">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+        </header>
+        <div class="term-out" id="term-out" role="log" aria-live="polite"></div>
+        <form class="term-form" id="term-form">
+          <span class="caret">$</span>
+          <input id="term-input" type="text" autocomplete="off" placeholder="jalankan perintah…" aria-label="Command" />
+          <button type="submit" class="term-run" aria-label="Run">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 14 0M13 6l6 6-6 6"/></svg>
+          </button>
+        </form>
+        <div class="quick" id="quick"></div>
+      </section>
+    </main>
+
+    <div class="split-handle" id="split-handle" role="separator" aria-orientation="vertical" title="Resize agent panel"></div>
+
+    <aside class="agent" id="agent" aria-label="EXELYN agent">
+      <header class="agent-head">
+        <div class="agent-id">
+          <b>EXELYN AGENT</b>
+          <span id="chat-sub">local workspace</span>
+        </div>
+        <div class="agent-actions">
+          <button type="button" class="panel-btn" id="agent-history" title="Sessions" aria-label="Sessions">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3.5 2"/></svg>
+          </button>
+          <button type="button" class="panel-btn" id="m-new" title="New chat" aria-label="New chat">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="agent-title">
+        <b id="chat-title">New session</b>
+      </div>
+
+      <div class="stream" id="stream">
+        <div class="hero" id="hero">
+          <div class="mascot-wrap" id="mascot-wrap" role="button" tabindex="0" aria-label="Axo mascot"><canvas id="mascot" width="320" height="320"></canvas><span class="mascot-bubble" id="mascot-bubble">Ready!</span></div>
+          <h1>What are we building today?</h1>
+          <p>EXELYN siap di workspace lokal — chat, file, terminal, dan 3D.</p>
+          <div class="starters" id="starters"></div>
+        </div>
+        <div class="messages" id="messages"></div>
+      </div>
+
+      <div class="mascot-dock" id="mascot-dock"></div>
+
+      <div class="ctx-pill hidden" id="ctx-pill">
+        <span class="ctx-ico" id="ctx-ico"></span>
+        <span class="ctx-name" id="ctx-name"></span>
+        <button type="button" id="ctx-clear" aria-label="Lepas konteks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="composer-wrap">
+        <form class="composer" id="composer">
+          <textarea id="input" rows="1" placeholder="Ask EXELYN to build, debug, or model something…"></textarea>
+          <div class="composer-bar">
+            <span class="model-tag" id="composer-model">auto</span>
+            <button type="submit" class="send" aria-label="Send">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+            </button>
+          </div>
+        </form>
+        <div class="under-composer">
+          <span id="hint">Enter kirim · Shift+Enter baris baru</span>
+          <button type="button" id="stop" class="chip stop hidden">Stop</button>
+        </div>
       </div>
     </aside>
+
+    <footer class="statusbar" id="statusbar">
+      <div class="sb-left">
+        <button type="button" class="sb-item" id="sb-terminal" title="Toggle terminal">
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 4 4-4 4M11 15h6"/></svg>
+          Terminal
+        </button>
+        <span class="sb-item" id="sb-files">0 file</span>
+        <span class="sb-item" id="sb-ws">workspace</span>
+      </div>
+      <div class="sb-right">
+        <span class="sb-item" id="sb-pos">Ln 1, Col 1</span>
+        <span class="sb-item">Spaces: 2</span>
+        <span class="sb-item">UTF-8</span>
+        <span class="sb-item" id="sb-lang">Plain Text</span>
+        <span class="sb-item" id="sb-model">auto</span>
+      </div>
+    </footer>
   </div>
 
+  <header class="m-bar" id="m-bar">
+    <button type="button" class="m-btn" id="m-menu" aria-label="Menu" aria-controls="sidebar" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <div class="m-head">
+      <b id="m-title">New session</b>
+      <span id="m-sub">workspace</span>
+    </div>
+    <button type="button" class="m-btn" id="m-new-top" aria-label="New chat">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </header>
+
+  <nav class="m-nav" id="m-nav" aria-label="Workspace">
+    <button type="button" class="m-nav-btn active" data-m-tab="agent" aria-label="Agent">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg>
+      <span>Agent</span>
+    </button>
+    <button type="button" class="m-nav-btn" data-m-tab="code" aria-label="Code and 3D">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6"/></svg>
+      <span>Code</span>
+    </button>
+    <button type="button" class="m-nav-btn" data-m-tab="terminal" aria-label="Terminal">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>
+      <span>Terminal</span>
+    </button>
+    <button type="button" class="m-nav-btn" data-m-tab="settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      <span>Settings</span>
+    </button>
+  </nav>
+
   <div class="modal hidden" id="token-modal">
-    <div class="modal-card glass">
+    <div class="modal-card">
       <h3>Token diperlukan</h3>
       <p>Aksi tulis butuh token. Ambil dari <code>web/.token</code> di server.</p>
       <input id="token-modal-input" type="password" placeholder="token…" autocomplete="off" />
@@ -371,6 +437,8 @@ c = union(a,b)</textarea>
   </div>
 
   <div class="toast" id="toast" role="status"></div>
+  <script src="/vendor/prism.js"></script>
+  <script type="module" src="/workbench.js"></script>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

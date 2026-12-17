@@ -4,6 +4,7 @@ import { codeBlock, renderMarkdown } from '/markdown.js';
 import { iconSvg, paintIcons } from '/icons.js';
 import { isModelIntent } from '/model_intent.js';
 import { createModelLive } from '/model_live.js';
+import { fileIcon, folderIcon } from '/fileicons.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -23,6 +24,7 @@ const state = {
 };
 
 let toastTimer = 0;
+let sessionRequest = 0;
 
 /* ---------- core helpers ---------- */
 function token() { return localStorage.getItem('exelyn_token') || ''; }
@@ -55,10 +57,8 @@ function mascotSay(text) {
 function setAgent(next) {
   state.agent = next;
   if (next === 'done') mascotSay('Selesai!');
-  $('state-pill').dataset.state = next;
-  $('state-pill').textContent = next.toUpperCase();
   const head = $('m-sub');
-  if (head) head.textContent = `EXELYN · ${next.toUpperCase()}`;
+  if (head) head.textContent = 'workspace';
 }
 
 function askToken() {
@@ -164,12 +164,9 @@ async function loadSessions() {
     const res = await api('/api/sessions');
     const data = await res.json();
     state.sessions = data.sessions || [];
-    $('conn-dot').className = 'dot ok';
-    $('conn-text').textContent = 'Online';
     renderSessions();
   } catch {
-    $('conn-dot').className = 'dot bad';
-    $('conn-text').textContent = 'Offline';
+    renderSessions();
   }
 }
 
@@ -274,15 +271,17 @@ async function speakText(text) {
 }
 
 async function openSession(id) {
+  const request = ++sessionRequest;
   state.sessionId = id || '';
   try {
     const res = await api(`/api/session?id=${encodeURIComponent(state.sessionId)}`);
     const session = await res.json();
+    if (request !== sessionRequest) return;
     state.sessionId = session.id === 'default' ? '' : session.id;
     $('chat-title').textContent = session.title || 'New session';
     const mobileTitle = $('m-title');
     if (mobileTitle) mobileTitle.textContent = session.title || 'New session';
-    $('chat-sub').textContent = 'EXELYN · local workspace';
+    $('chat-sub').textContent = 'local workspace';
     $('messages').textContent = '';
     const messages = session.messages || [];
     if (!messages.length) {
@@ -299,12 +298,14 @@ async function openSession(id) {
     scrollDown();
     setDrawer(false);
   } catch (err) {
+    if (request !== sessionRequest) return;
     toast(`Session: ${err.message}`, true);
   }
 }
 
 async function newSession() {
   try {
+    window.exelynWorkbench?.setContext?.('');
     const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: 'New session' }) });
     const created = await res.json();
     await loadSessions();
@@ -466,6 +467,8 @@ function finishTurn(bubble, ok, message) {
 }
 
 async function sendMessage(text) {
+  const context = window.exelynWorkbench?.getContext?.();
+  if (context) text = `${text}\n\nKonteks file aktif: ${context}`;
   modelLive.resetTurn();
   const userNode = addMessage('user', text, Date.now());
   const bubble = addMessage('agent', '', Date.now(), true);
@@ -490,6 +493,18 @@ async function sendMessage(text) {
     if (res.status === 401) { askToken(); throw new Error('token diperlukan'); }
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     await readSSE(res, (event, data) => {
+      if (event === 'session') {
+        if (data.id && data.id !== state.sessionId) {
+          state.sessionId = data.id;
+          sessionRequest += 1;
+          if (data.title) {
+            $('chat-title').textContent = data.title;
+            const mobileTitle = $('m-title');
+            if (mobileTitle) mobileTitle.textContent = data.title;
+          }
+        }
+        return;
+      }
       if (event === 'log') {
         const piece = answerTextFrom(data.line || '');
         if (!piece) return;
@@ -533,7 +548,7 @@ async function sendMessage(text) {
           if (data.tool === 'sculta_model') {
             if (!modelLive.isActive()) modelLive.beginDraft(text);
             else openArtifact('model');
-          } else if (!$('artifact').classList.contains('open')) openArtifact('terminal');
+          } else if (window.exelynWorkbench && !window.exelynWorkbench.isMobile()) window.exelynWorkbench.setBottom(true);
           return;
         }
         if (type === 'tool_result') {
@@ -603,10 +618,11 @@ async function sendMessage(text) {
     bubble.classList.remove('typing');
     scrollDown();
     userNode.classList.add('sent');
+    loadSessions();
   }
 }
 
-/* ---------- mobile layout ---------- */
+/* ---------- workspace layout ---------- */
 function setDrawer(open) {
   $('shell').classList.toggle('drawer-open', Boolean(open));
   const menu = $('m-menu');
@@ -614,12 +630,11 @@ function setDrawer(open) {
 }
 
 function syncMobile() {
-  const workspace = $('artifact').classList.contains('open');
-  for (const button of document.querySelectorAll('[data-m-tab]')) {
-    const active = (button.dataset.mTab === 'workspace') === workspace;
-    button.classList.toggle('active', active);
-    button.setAttribute('aria-selected', String(active));
-  }
+  const workbench = window.exelynWorkbench;
+  if (!workbench || !workbench.isMobile()) return;
+  if (state.artifact === 'terminal') workbench.setMode('terminal');
+  else if (state.artifact === 'settings') workbench.setMode('settings');
+  else if (state.artifact === 'code' || state.artifact === 'model') workbench.setMode('code');
 }
 
 function initMobile() {
@@ -627,11 +642,9 @@ function initMobile() {
   if (menu) menu.addEventListener('click', () => setDrawer(!$('shell').classList.contains('drawer-open')));
   const scrim = $('m-scrim');
   if (scrim) scrim.addEventListener('click', () => setDrawer(false));
-  const fresh = $('m-new');
-  if (fresh) fresh.addEventListener('click', newSession);
   const close = $('m-side-close');
   if (close) close.addEventListener('click', () => setDrawer(false));
-  const compact = window.matchMedia('(max-width: 900px)');
+  const compact = window.matchMedia('(max-width: 767px)');
   const phrase = () => {
     $('input').placeholder = compact.matches
       ? 'Ask anything…'
@@ -639,42 +652,30 @@ function initMobile() {
   };
   phrase();
   compact.addEventListener('change', phrase);
-  for (const button of document.querySelectorAll('[data-m-tab]')) {
-    button.addEventListener('click', () => {
-      if (button.dataset.mTab === 'workspace') openArtifact(state.lastArt || 'model');
-      else closeArtifact();
-      syncMobile();
-    });
-  }
   window.addEventListener('keydown', (event) => { if (event.key === 'Escape') setDrawer(false); });
   syncMobile();
 }
 
-/* ---------- artifact ---------- */
+/* ---------- workbench ---------- */
 function layoutToggles() {
   const collapsed = $('shell').classList.contains('collapsed');
-  const splitOpen = $('artifact').classList.contains('open');
   const sideToggle = $('sidebar-toggle');
+  if (sideToggle) {
+    sideToggle.innerHTML = `<span class="ico">${iconSvg(collapsed ? 'panelLeftOpen' : 'panelLeftClose')}</span>`;
+    sideToggle.setAttribute('aria-pressed', String(!collapsed));
+  }
   const splitToggle = $('split-toggle');
-  if (!sideToggle || !splitToggle) return;
-  if (collapsed) $('main-tools-left').append(sideToggle);
-  else $('side-tools').append(sideToggle);
-  splitToggle.classList.toggle('hidden', splitOpen);
-  sideToggle.innerHTML = `<span class="ico">${iconSvg(collapsed ? 'panelLeftOpen' : 'panelLeftClose')}</span>`;
-  sideToggle.classList.toggle('on', !collapsed);
-  sideToggle.setAttribute('aria-pressed', String(!collapsed));
+  if (splitToggle) splitToggle.setAttribute('aria-pressed', String(!$('shell').classList.contains('agent-hidden')));
 }
 
 function syncSplit() {
-  const open = $('artifact').classList.contains('open');
+  const hidden = $('shell').classList.contains('agent-hidden');
   const toggle = $('split-toggle');
   if (toggle) {
-    toggle.classList.toggle('on', open);
-    toggle.setAttribute('aria-pressed', String(open));
+    toggle.classList.toggle('on', !hidden);
+    toggle.setAttribute('aria-pressed', String(!hidden));
   }
-  $('shell').classList.toggle('split', open);
   layoutToggles();
-  syncMobile();
 }
 
 function initSplitDrag() {
@@ -684,8 +685,8 @@ function initSplitDrag() {
   const move = (event) => {
     if (!dragging) return;
     const rect = shell.getBoundingClientRect();
-    const percent = ((rect.right - event.clientX) / rect.width) * 100;
-    shell.style.setProperty('--split', `${Math.max(28, Math.min(62, percent))}%`);
+    const width = Math.max(300, Math.min(560, rect.right - event.clientX));
+    shell.style.setProperty('--agent-w', `${Math.round(width)}px`);
   };
   const stop = () => {
     dragging = false;
@@ -693,7 +694,7 @@ function initSplitDrag() {
     document.body.style.cursor = '';
   };
   handle.addEventListener('pointerdown', (event) => {
-    if (!$('artifact').classList.contains('open')) return;
+    if ($('shell').classList.contains('agent-hidden')) return;
     dragging = true;
     handle.classList.add('dragging');
     document.body.style.cursor = 'col-resize';
@@ -705,29 +706,38 @@ function initSplitDrag() {
 }
 
 function toggleSplit() {
-  if ($('artifact').classList.contains('open')) closeArtifact();
-  else openArtifact(state.artifact || 'model');
+  $('shell').classList.toggle('agent-hidden');
+  syncSplit();
 }
 
 function openArtifact(tab) {
   const panel = $('artifact');
   panel.classList.add('open');
-  state.lastArt = tab || state.artifact || state.lastArt || 'model';
   panel.setAttribute('aria-hidden', 'false');
-  syncSplit();
-  state.artifact = tab || state.artifact || 'model';
-  for (const button of document.querySelectorAll('.art-tab')) button.classList.toggle('active', button.dataset.art === state.artifact);
+  state.lastArt = tab || state.artifact || 'model';
+  state.artifact = tab || 'model';
+  const workbench = window.exelynWorkbench;
+  if (state.artifact === 'files') {
+    $('shell').classList.remove('collapsed');
+    workbench?.setSidePanel('explorer');
+    if (!$('tree').children.length) loadDir('.');
+    workbench?.setMode('code');
+    return;
+  }
+  if (state.artifact === 'terminal') {
+    workbench?.setBottom(true);
+    workbench?.setMode('terminal');
+    return;
+  }
   for (const pane of document.querySelectorAll('.art-pane')) pane.classList.toggle('active', pane.id === `art-${state.artifact}`);
-  if (state.artifact === 'files' && !$('tree').children.length) loadDir('.');
+  window.dispatchEvent(new CustomEvent('exelyn:artifact', { detail: { tab: state.artifact } }));
   if (state.artifact === 'settings') loadConfig();
   if (state.artifact === 'model') loadModels();
+  syncMobile();
 }
 
 function closeArtifact() {
-  $('artifact').classList.remove('open');
-  $('artifact').setAttribute('aria-hidden', 'true');
-  state.artifact = '';
-  syncSplit();
+  openArtifact('model');
 }
 
 /* ---------- syntax highlighting ---------- */
@@ -743,23 +753,6 @@ const LANG_LABEL = {
   json: 'JSON', css: 'CSS', html: 'HTML', sql: 'SQL', yaml: 'YAML', toml: 'TOML',
   sh: 'SH', md: 'MD', pipe: 'SCULPTA', text: 'TEXT',
 };
-const KEYWORDS = {
-  js: 'break case catch class const continue debugger default delete do else export extends finally for function if import in instanceof let new return static super switch this throw try typeof var void while with yield async await of get set true false null undefined',
-  ts: 'break case catch class const continue default delete do else export extends finally for function if import in instanceof interface let new return static super switch this throw try type typeof var void while yield async await of get set enum implements private public protected readonly abstract declare namespace as satisfies true false null undefined',
-  py: 'and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield None True False self',
-  rs: 'as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while Some None Ok Err',
-  go: 'break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var nil true false',
-  java: 'abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for if implements import instanceof int interface long new package private protected public return short static super switch this throw throws try void volatile while true false null',
-  rb: 'alias and begin break case class def defined do else elsif end ensure false for if in module next nil not or redo rescue retry return self super then true undef unless until when while yield',
-  php: 'abstract and array as break callable case catch class clone const continue declare default do echo else elseif empty enddeclare endfor endforeach endif endswitch endwhile extends final finally fn for foreach function global goto if implements include instanceof interface isset list namespace new or print private protected public require return static switch throw trait try unset use var while yield true false null',
-  sql: 'select from where insert into values update set delete create table alter drop join left right inner outer full on group by order having limit offset as and or not null primary key foreign references index unique distinct union all case when then else end desc asc exists',
-  yaml: 'true false null yes no on off',
-  toml: 'true false',
-  json: 'true false null',
-  sh: 'if then else elif fi for while do done case esac function echo export local return cd source alias unset read set shift trap exit',
-  pipe: 'box sphere cyl cylinder cone torus gear union cut intersect at rotate translate scale extrude revolve loft poly path text fillet chamfer mirror array',
-};
-const LINE_COMMENT = { js: '//', ts: '//', rs: '//', go: '//', java: '//', php: '//', css: null, html: null, py: '#', sh: '#', yaml: '#', toml: '#', rb: '#', pipe: '#', sql: '--', json: null, md: null };
 const MAX_HIGHLIGHT = 160000;
 
 function escapeChars(text) {
@@ -771,93 +764,19 @@ function langForPath(filePath) {
   return LANG_BY_EXT[ext] || 'text';
 }
 
+const PRISM_LANG = {
+  js: 'javascript', ts: 'typescript', py: 'python', rs: 'rust', go: 'go',
+  java: 'java', rb: 'ruby', php: 'php', json: 'json', css: 'css', html: 'markup',
+  sql: 'sql', yaml: 'yaml', toml: 'toml', sh: 'bash', md: 'markdown',
+};
+
 function highlightSource(source, lang) {
   const text = String(source || '');
-  if (text.length > MAX_HIGHLIGHT || lang === 'text' || lang === 'md') return escapeChars(text);
-  const words = new Set((KEYWORDS[lang] || '').split(' ').filter(Boolean));
-  const line = LINE_COMMENT[lang] || null;
-  const block = ['js', 'ts', 'rs', 'go', 'java', 'php', 'css', 'html'].includes(lang);
-  const isJson = lang === 'json';
-  const isHtml = lang === 'html';
-  const isCss = lang === 'css';
-  let out = '';
-  let i = 0;
-  const emit = (cls, chunk) => {
-    out += cls ? `<span class="tk-${cls}">${escapeChars(chunk)}</span>` : escapeChars(chunk);
-  };
-  const scanString = (start) => {
-    const quote = text[start];
-    let j = start + 1;
-    while (j < text.length) {
-      if (text[j] === '\\') { j += 2; continue; }
-      if (text[j] === quote) { j += 1; break; }
-      if (quote !== '`' && text[j] === '\n') break;
-      j += 1;
-    }
-    return j;
-  };
-  while (i < text.length) {
-    const ch = text[i];
-    if (line && text.startsWith(line, i)) {
-      let j = text.indexOf('\n', i);
-      if (j < 0) j = text.length;
-      emit('com', text.slice(i, j));
-      i = j;
-      continue;
-    }
-    if (block && ch === '/' && text[i + 1] === '*') {
-      let j = text.indexOf('*/', i + 2);
-      j = j < 0 ? text.length : j + 2;
-      emit('com', text.slice(i, j));
-      i = j;
-      continue;
-    }
-    if (isHtml && ch === '<' && /[A-Za-z/!]/.test(text[i + 1] || '')) {
-      let j = text.indexOf('>', i);
-      j = j < 0 ? text.length : j + 1;
-      const tag = text.slice(i, j);
-      out += tag.replace(/(<\/?)([A-Za-z0-9-]+)|("[^"]*")|=|([A-Za-z-]+)(?==)/g, (match, open, name, quoted, eq, attr) => {
-        if (name) return `${escapeChars(open)}<span class="tk-tag">${escapeChars(name)}</span>`;
-        if (quoted) return `<span class="tk-str">${escapeChars(quoted)}</span>`;
-        if (attr) return `<span class="tk-attr">${escapeChars(attr)}</span>`;
-        return escapeChars(match);
-      });
-      i = j;
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === '`') {
-      const j = scanString(i);
-      const raw = text.slice(i, j);
-      const after = text.slice(j, j + 40).match(/^\s*:/);
-      emit(isJson && after ? 'key' : 'str', raw);
-      i = j;
-      continue;
-    }
-    if (/[0-9]/.test(ch) && !/[A-Za-z_$]/.test(text[i - 1] || '')) {
-      let j = i;
-      while (j < text.length && /[0-9a-fA-FxX._]/.test(text[j])) j += 1;
-      emit('num', text.slice(i, j));
-      i = j;
-      continue;
-    }
-    if (/[A-Za-z_$@-]/.test(ch)) {
-      let j = i;
-      while (j < text.length && /[A-Za-z0-9_$-]/.test(text[j])) j += 1;
-      const word = text.slice(i, j);
-      const rest = text.slice(j, j + 2);
-      const prev = text[i - 1] || '';
-      if (isCss && /^\s*:/.test(rest)) emit('key', word);
-      else if (isCss && word.startsWith('@')) emit('kw', word);
-      else if (words.has(word)) emit('kw', word);
-      else if (/^\(/.test(rest) && /[\w.)]/.test(prev)) emit('fn', word);
-      else emit('', word);
-      i = j;
-      continue;
-    }
-    emit('', ch);
-    i += 1;
-  }
-  return out;
+  if (text.length > MAX_HIGHLIGHT) return escapeChars(text);
+  const name = PRISM_LANG[lang];
+  const grammar = name && window.Prism && window.Prism.languages[name];
+  if (grammar) return window.Prism.highlight(text, grammar, name);
+  return escapeChars(text);
 }
 
 function lineNumbersHtml(count) {
@@ -962,22 +881,6 @@ function ansiToHtml(input) {
 }
 
 /* ---------- files helpers ---------- */
-const FOLDER_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"><path d="M1.6 4.2h4.2L7.4 6h7v7.8H1.6z"/></svg>';
-const FILE_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"><path d="M3.6 1.6h5.2L12.4 5v9.4H3.6z"/><path d="M8.6 1.6V5h3.8"/></svg>';
-
-function extClass(name) {
-  const ext = String(name || '').split('.').pop().toLowerCase();
-  const map = {
-    js: 'ftype-js', mjs: 'ftype-js', cjs: 'ftype-js', jsx: 'ftype-js',
-    ts: 'ftype-ts', tsx: 'ftype-ts', mts: 'ftype-ts',
-    json: 'ftype-json', py: 'ftype-py', rs: 'ftype-rs', md: 'ftype-md',
-    css: 'ftype-css', scss: 'ftype-css', html: 'ftype-html', htm: 'ftype-html',
-    sh: 'ftype-sh', bash: 'ftype-sh', yml: 'ftype-yml', yaml: 'ftype-yml',
-    png: 'ftype-img', jpg: 'ftype-img', jpeg: 'ftype-img', gif: 'ftype-img', svg: 'ftype-img', webp: 'ftype-img',
-  };
-  return map[ext] || '';
-}
-
 function formatBytes(bytes) {
   const value = Number(bytes) || 0;
   if (value < 1024) return `${value} B`;
@@ -1148,10 +1051,10 @@ async function loadDir(rel) {
     state.cwd = data.path || '.';
     state.entries = data.entries || [];
     renderTree();
-    renderCrumbs();
     const label = state.cwd === '.' ? 'workspace' : `workspace/${state.cwd}`;
     $('file-dir').textContent = label;
     $('term-cwd').textContent = label;
+    window.dispatchEvent(new CustomEvent('exelyn:files', { detail: { count: state.entries.length, dir: label } }));
   } catch (err) {
     toast(`Files: ${err.message}`, true);
   }
@@ -1165,7 +1068,7 @@ function renderTree() {
   if (state.cwd !== '.' && !filter) {
     const up = document.createElement('div');
     up.className = 'tree-row dir';
-    up.innerHTML = `<span class="t-ico">${FOLDER_SVG}</span><span class="t-name">..</span>`;
+    up.innerHTML = `<span class="t-chev"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4 6 8l4 4"/></svg></span><span class="t-ico">${folderIcon('..')}</span><span class="t-name">..</span>`;
     up.addEventListener('click', () => loadDir(state.cwd.split('/').slice(0, -1).join('/') || '.'));
     tree.append(up);
   }
@@ -1177,12 +1080,16 @@ function renderTree() {
   }
   for (const entry of entries) {
     const row = document.createElement('div');
-    row.className = `tree-row ${entry.type === 'dir' ? 'dir' : 'file'}${entry.path === state.filePath ? ' active' : ''}`;
+    const isDir = entry.type === 'dir';
+    row.className = `tree-row ${isDir ? 'dir' : 'file'}${entry.path === state.filePath ? ' active' : ''}`;
     row.tabIndex = 0;
-    const icon = entry.type === 'dir' ? FOLDER_SVG : FILE_SVG;
-    const size = entry.type === 'dir' ? '' : `<span class="t-size">${formatBytes(entry.size)}</span>`;
-    row.innerHTML = `<span class="t-ico ${entry.type === 'dir' ? '' : extClass(entry.name)}">${icon}</span><span class="t-name">${escapeHtml(entry.name)}</span>${size}`;
-    const open = () => (entry.type === 'dir' ? loadDir(entry.path) : openFile(entry.path));
+    const icon = isDir ? folderIcon(entry.name) : fileIcon(entry.name);
+    const chev = isDir
+      ? '<span class="t-chev"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg></span>'
+      : '<span class="t-chev"></span>';
+    const size = isDir ? '' : `<span class="t-size">${formatBytes(entry.size)}</span>`;
+    row.innerHTML = `${chev}<span class="t-ico">${icon}</span><span class="t-name">${escapeHtml(entry.name)}</span>${size}`;
+    const open = () => (isDir ? loadDir(entry.path) : openFile(entry.path));
     row.addEventListener('click', open);
     row.addEventListener('keydown', (event) => { if (event.key === 'Enter') open(); });
     tree.append(row);
@@ -1190,56 +1097,49 @@ function renderTree() {
   $('file-count').textContent = `${entries.length} item`;
 }
 
-function renderCrumbs() {
-  const crumbs = $('crumbs');
-  crumbs.textContent = '';
-  const root = document.createElement('button');
-  root.type = 'button';
-  root.textContent = 'workspace';
-  root.addEventListener('click', () => loadDir('.'));
-  crumbs.append(root);
-  const parts = state.cwd === '.' ? [] : state.cwd.split('/').filter(Boolean);
-  for (let i = 0; i < parts.length; i += 1) {
-    const sep = document.createElement('span');
-    sep.className = 'sep';
-    sep.textContent = '/';
-    crumbs.append(sep);
-    const seg = document.createElement('button');
-    seg.type = 'button';
-    seg.textContent = parts[i];
-    const target = parts.slice(0, i + 1).join('/');
-    seg.addEventListener('click', () => loadDir(target));
-    crumbs.append(seg);
-  }
-}
+const fileCache = new Map();
 
 async function openFile(filePath) {
   try {
     const res = await api(`/api/file?path=${encodeURIComponent(filePath)}`);
     const data = await res.json();
-    state.filePath = data.path;
-    const lang = langForPath(data.path);
-    $('file-path').textContent = data.path;
-    $('file-glyph').className = `file-glyph ${extClass(data.path)}`;
-    $('file-glyph').innerHTML = FILE_SVG;
-    $('file-lang').textContent = LANG_LABEL[lang] || 'TEXT';
-    $('file-meta').textContent = `${formatBytes(data.size)} · ${data.content.split('\n').length} baris`;
-    $('file-save').disabled = false;
-    codeEditor.setLang(lang);
-    codeEditor.setValue(data.content);
-    openArtifact('code');
+    fileCache.set(data.path, data.content);
+    showFile(data.path, data.content, data.size);
     renderTree();
   } catch (err) {
     toast(`File: ${err.message}`, true);
   }
 }
 
+function showFile(filePath, content, size) {
+  const text = content !== undefined ? content : fileCache.get(filePath);
+  if (text === undefined) { openFile(filePath); return; }
+  state.filePath = filePath;
+  const lang = langForPath(filePath);
+  $('file-path').textContent = filePath;
+  $('file-glyph').className = 'file-glyph';
+  $('file-glyph').innerHTML = fileIcon(filePath);
+  $('file-lang').textContent = LANG_LABEL[lang] || 'TEXT';
+  $('file-meta').textContent = `${formatBytes(size !== undefined ? size : new Blob([text]).size)} · ${text.split('\n').length} baris`;
+  $('file-save').disabled = false;
+  codeEditor.setLang(lang);
+  codeEditor.setValue(text);
+  openArtifact('code');
+  window.dispatchEvent(new CustomEvent('exelyn:file-open', {
+    detail: { path: filePath, size: size !== undefined ? size : new Blob([text]).size, lang },
+  }));
+  window.dispatchEvent(new CustomEvent('exelyn:lang', { detail: { path: filePath } }));
+  renderTree();
+}
+
 async function saveFile() {
   if (!state.filePath) return;
   try {
-    await api('/api/file', { method: 'POST', body: JSON.stringify({ path: state.filePath, content: $('file-editor').value }) });
     const value = $('file-editor').value;
+    await api('/api/file', { method: 'POST', body: JSON.stringify({ path: state.filePath, content: value }) });
+    fileCache.set(state.filePath, value);
     $('file-meta').textContent = `${formatBytes(new Blob([value]).size)} · ${value.split('\n').length} baris`;
+    window.dispatchEvent(new CustomEvent('exelyn:file-saved', { detail: { path: state.filePath } }));
     toast(`Tersimpan: ${state.filePath}`);
   } catch (err) {
     toast(`Simpan gagal: ${err.message}`, true);
@@ -1336,7 +1236,7 @@ async function loadConfig() {
     $('set-sculta').textContent = data.sculta ? 'sculta v0.4.7' : 'missing';
     $('composer-model').textContent = data.model;
     $('model-chip').textContent = data.model;
-    if (data.shell) $('term-shell').textContent = data.shell;
+    window.dispatchEvent(new CustomEvent('exelyn:model', { detail: { model: data.model } }));
     if (data.workspace) $('term-cwd').textContent = data.workspace;
     const active = (data.providers || []).filter((p) => p.set);
     $('provider-count').textContent = `${active.length} aktif`;
@@ -1483,9 +1383,8 @@ $('input').addEventListener('keydown', (event) => {
 $('stop').addEventListener('click', () => { if (state.controller) state.controller.abort(); });
 $('new-session').addEventListener('click', newSession);
 layoutToggles();
-$('art-close').addEventListener('click', closeArtifact);
+$('art-close')?.addEventListener('click', closeArtifact);
 for (const button of document.querySelectorAll('.art-tab')) button.addEventListener('click', () => openArtifact(button.dataset.art));
-for (const button of document.querySelectorAll('.drawers button')) button.addEventListener('click', () => openArtifact(button.dataset.drawer));
 for (const chip of document.querySelectorAll('[data-open]')) chip.addEventListener('click', () => {
   if (chip.dataset.open === 'model') state.tool3d = true;
   openArtifact(chip.dataset.open);
@@ -1670,5 +1569,19 @@ initMobile();
 loadConfig();
 loadRuntimeSettings();
 loadSessions().then(() => openSession(''));
+loadDir('.');
 loadModels();
 loadTools();
+
+/* ---------- workbench bridge ---------- */
+window.exelynApp = {
+  state,
+  openFile,
+  showFile,
+  saveFile,
+  loadDir,
+  openArtifact,
+  closeArtifact,
+  newSession,
+  syncLayout: () => { layoutToggles(); syncSplit(); },
+};
