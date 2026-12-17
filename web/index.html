@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/vendor/prism.css" />
+  <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/ide.css" />
 </head>
@@ -326,10 +327,13 @@ c = union(a,b)</textarea>
           </div>
           <div class="bottom-actions">
             <span class="term-cwd" id="term-cwd">workspace</span>
-            <button type="button" class="panel-btn" id="term-clear" title="Clear" aria-label="Clear">
+            <button type="button" class="panel-btn" id="term-new" title="New terminal" aria-label="New terminal">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <button type="button" class="panel-btn" id="term-clear" title="Kill session" aria-label="Kill session">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
             </button>
-            <button type="button" class="panel-btn" id="term-copy" title="Copy log" aria-label="Copy log">
+            <button type="button" class="panel-btn" id="term-copy" title="Copy output" aria-label="Copy output">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="1.5"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>
             </button>
             <button type="button" class="panel-btn" id="bottom-max" title="Maximize" aria-label="Maximize">
@@ -340,15 +344,8 @@ c = union(a,b)</textarea>
             </button>
           </div>
         </header>
-        <div class="term-out" id="term-out" role="log" aria-live="polite"></div>
-        <form class="term-form" id="term-form">
-          <span class="caret">$</span>
-          <input id="term-input" type="text" autocomplete="off" placeholder="jalankan perintah…" aria-label="Command" />
-          <button type="submit" class="term-run" aria-label="Run">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 14 0M13 6l6 6-6 6"/></svg>
-          </button>
-        </form>
-        <div class="quick" id="quick"></div>
+        <div class="term-host" id="term-host" aria-label="Terminal"></div>
+        <div class="term-log" id="term-log" role="log" aria-live="polite"></div>
       </section>
     </main>
 
@@ -475,6 +472,9 @@ c = union(a,b)</textarea>
 
   <div class="toast" id="toast" role="status"></div>
   <script src="/vendor/prism.js"></script>
+  <script src="/vendor/xterm/xterm.js"></script>
+  <script src="/vendor/xterm/addon-fit.js"></script>
+  <script src="/vendor/xterm/addon-web-links.js"></script>
   <script type="module" src="/workbench.js"></script>
   <script type="module" src="/app.js"></script>
 </body>
