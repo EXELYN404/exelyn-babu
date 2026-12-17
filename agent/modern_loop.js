@@ -1072,15 +1072,31 @@ async function completionGate(state, ctx, step, answer = '') {
     }
     const visualGate = require('./universal_mesh').gate(state);
     if (!visualGate.ok) return visualGate;
-    if (state.meshVerify && !state.meshVerify.ok && Number(state.verifyRounds || 0) < 4) {
-      return {
-        ok: false,
-        kind: 'mesh_verify',
-        message: [
-          require('./mesh_verify').text(state.meshVerify),
-          'Rebuild with the corrected parts, or fix the reference first if the spec itself was wrong.',
-        ].join('\n'),
-      };
+    if (state.meshVerify && !state.meshVerify.ok) {
+      const verify = require('./mesh_verify');
+      if (Number(state.verifyRounds || 0) < 2) {
+        return {
+          ok: false,
+          kind: 'mesh_verify',
+          message: [
+            verify.text(state.meshVerify),
+            'Rebuild with the corrected parts, or fix the reference first if the spec itself was wrong.',
+          ].join('\n'),
+        };
+      }
+      if (!state.verifyAccepted) {
+        state.verifyAccepted = true;
+        if (ctx.onEvent) {
+          ctx.onEvent({
+            type: 'guardrail',
+            kind: 'verify_tolerance',
+            message: verify.minor(state.meshVerify)
+              ? `VERIFY accepted with a deviation under ${Math.round(verify.MINOR_RATIO * 100)}%: ${state.meshVerify.object}.`
+              : `VERIFY accepted after 2 repair rounds: ${state.meshVerify.object} still reports ${(state.meshVerify.mismatches || []).length} mismatch(es).`,
+            step,
+          });
+        }
+      }
     }
   }
   await flushDiagnostics(state, ctx, step);
@@ -1264,7 +1280,10 @@ function buildPrompt(state, ctx) {
   const compact = Boolean(ctx.fast || isSmallTask(state.input, ctx) || Number(ctx.maxSteps) <= 1);
   const project = resolveProject(ctx);
   const contextFiles = compact ? '' : loadContextFiles(project ? projects.primary(project) : ROOT);
-  const allowed = Array.isArray(ctx.tools) ? ctx.tools : null;
+  const researchLocked = Number((ctx.state || {}).researchCalls || 0) > RESEARCH_CAP;
+  const allowed = Array.isArray(ctx.tools)
+    ? ctx.tools.filter((name) => !(researchLocked && RESEARCH_TOOLS.has(name)))
+    : null;
   const skillContext = skillVisibilityContext({ ...ctx, tools: allowed || ctx.tools });
   const skillLimit = compact ? 5 : (ctx.autoContext ? 6 : 12);
   const skillIndex = skills.promptBlock(state.input, { ...skillContext, limit: skillLimit, descriptionLimit: compact ? 100 : 90 });
@@ -1311,6 +1330,7 @@ PROTOCOL
 
 TOOLS AVAILABLE
 ${tools.describe(allowed, ctx)}
+${researchLocked ? 'RESEARCH DISABLED: the search budget for this turn is spent. Call object_reference action=save with the size and parts you have, then build with model_tool.' : ''}
 
 PROJECT
 ${project ? `${project.id} · ${project.name}\n${(project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n')}` : '(default)'}
@@ -1447,17 +1467,32 @@ const RESEARCH_TOOLS = new Set(['web_search', 'fetch_url']);
 // The agent loop only pays off a skill or a search when the model then acts on
 // it. Without a closing instruction a small model keeps re-loading skills and
 // re-searching, which is the main source of slow 3D turns.
+const RESEARCH_CAP = 4;
+const ORACLE_CAP = 1;
+
+// Research is the step that eats a 3D turn: the model keeps searching instead
+// of building. The cap is enforced on the tool, not asked for in the prompt.
+function researchBudget(state, name) {
+  if (name === 'ask_oracle') {
+    state.oracleCalls = (state.oracleCalls || 0) + 1;
+    if (state.oracleCalls > ORACLE_CAP) return 'ORACLE BUDGET EXHAUSTED: decide from what you already know and continue with object_reference or model_tool.';
+    return '';
+  }
+  if (!RESEARCH_TOOLS.has(name)) return '';
+  state.researchCalls = (state.researchCalls || 0) + 1;
+  if (state.researchCalls > RESEARCH_CAP) {
+    return 'RESEARCH BUDGET EXHAUSTED: stop searching. Call object_reference action=save with the size and parts you already have, then build with model_tool.';
+  }
+  return '';
+}
+
 function skillOrResearchNudge(name, result, state = {}) {
   const text = typeof result === 'string' ? result : String(result == null ? '' : result);
   if (SKILL_LOAD_TOOLS.has(name)) {
     return `${text}\n\nSKILL LOADED. Do not call invoke_skill or skill_view again this turn; apply this skill and move on to the build or verify tool.`;
   }
-  if (RESEARCH_TOOLS.has(name)) {
-    state.researchCalls = (state.researchCalls || 0) + 1;
-    if (state.researchCalls >= 4 && !state.researchNudged) {
-      state.researchNudged = true;
-      return `${text}\n\nRESEARCH BUDGET REACHED: use what you already have. Call object_reference action=save now with the measured size and parts, then build with model_tool.`;
-    }
+  if (RESEARCH_TOOLS.has(name) && state.researchCalls === RESEARCH_CAP) {
+    return `${text}\n\nRESEARCH BUDGET: one search left. Use it only if a size is still unknown, then save the reference and build.`;
   }
   return text;
 }
@@ -1925,6 +1960,8 @@ async function executeWithTimeout(name, args, ctx) {
     failures[signature] += 1;
     throw new Error(`DUPLICATE CALL: ${name} already failed ${failures[signature] - 1} time(s) with these exact arguments. The result will not change. Use different arguments or a different tool, or finish with what you have.`);
   }
+  const researchStop = researchBudget(ctx.state || {}, name);
+  if (researchStop) throw new Error(researchStop);
   try {
     const raw = await Promise.race([tools.execute(name, args, ctx), timeout]);
     const result = skillOrResearchNudge(name, raw, ctx.state);
@@ -2866,7 +2903,10 @@ async function runNative(input, ctx = {}) {
     ctx = { ...ctx, thinkingBlock: thinking.promptBlock(state) };
     const thinkingText = liveThinkingText(state, step);
     if (ctx.onEvent) ctx.onEvent({ type: 'thinking', text: thinkingText, step, done: false, live: true, kind: 'status' });
-    const nativeTools = tools.nativeSchemas(ctx.tools, ctx);
+    const nativeTools = tools.nativeSchemas(ctx.tools, ctx).filter((schema) => {
+      const toolName = schema && schema.function ? schema.function.name : '';
+      return !(Number((ctx.state || {}).researchCalls || 0) > RESEARCH_CAP && RESEARCH_TOOLS.has(toolName));
+    });
     const canStream = Boolean(
       ctx.stream &&
       typeof ctx.onToken === 'function' &&
