@@ -3838,9 +3838,12 @@ async function scultaModel(args, ctx = {}) {
       universal.nextVisualRound(ctx.state);
       universal.visualStart(ctx.state);
       const critic = require('./visual_critic');
+      // Judge the render against what the user asked for, not against the
+      // reference name: a copied template would otherwise pass itself.
+      const asked = String((ctx.state && ctx.state.input) || '').trim();
       const report = await critic.review({
         image: result.png,
-        object: ctx.state.reference.object,
+        object: asked ? `${asked} (saved reference: ${ctx.state.reference.object})` : ctx.state.reference.object,
         spec: ctx.state.reference,
         previous: (ctx.state.visualCritic && ctx.state.visualCritic.issues) || [],
       });

@@ -27,7 +27,8 @@ const SHELL_TOOLS = new Set(['run_command', 'bash', 'terminal', 'shell', 'exec',
 const EVIDENCE_TOOLS = new Set(['web_audit', 'web_verify', 'security_scan', 'run_command', 'run_script', 'test_run', 'git_diff']);
 
 const CONTINUATION = /^(bisa|bisakah|dapat|boleh|tolong|mohon|ubah|ubahkan|ganti|gantikan|tambah|tambahkan|kurangi|hapus|hapuskan|jadikan|lanjut|lanjutkan|terus|teruskan|sekarang|tadi|yang tadi|itu|ini|file|program|game|aplikasi|kode|script|versi|animasi|interaktif|tampilan|ui)\b/i;
-const CONTINUATION_BUAT = /^buat(?:kan)?\b.*\b(jadi|menjadi|versi|animasi|interaktif|3d|ulang|lagi|tambahan|modifikasi)\b/i;
+// "3d" is not a continuation cue: "buatkan 3d model mug" is a new object, not an edit.
+const CONTINUATION_BUAT = /^buat(?:kan)?\b.*\b(jadi|menjadi|versi|animasi|interaktif|ulang|lagi|tambahan|modifikasi)\b/i;
 const QUESTION = /^(apa|apakah|bagaimana|gimana|kenapa|mengapa|jelaskan|ceritakan|what|how|why|explain|tell me)\b/i;
 const QUESTION_WORD = /\b(?:apa|apakah|bagaimana|gimana|kenapa|mengapa|siapa|mana|kapan|berapa|what|how|why|who|when|where|which)\b/i;
 const QUESTION_REFERENCE = /\b(?:tadi|sebelumnya|di atas|tersebut|file|kode|program|aplikasi|project|proyek|hasil|hasilnya)\b/i;

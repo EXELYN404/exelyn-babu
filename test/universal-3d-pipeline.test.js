@@ -185,7 +185,7 @@ test('build sizes the shell from the body part, not the whole envelope', () => {
   const script = build.generate(SPEC);
   assert.match(script, /^W = 120$/m);
   assert.match(script, /^T = 20$/m);
-  assert.match(script, /_body = box\(W, H, T, at=\(0, 0, -140\)\)/);
+  assert.match(script, /_body = (?:box\(W, H, T|cyl\(60, 20, segs=96), at=\(0, 0, -140\)\)/);
   assert.match(script, /# Test Lamp: 120 x 120 x 340 mm/);
 });
 
@@ -222,4 +222,20 @@ test('intent gate ignores a reference restored from another request', () => {
   const state = { input: 'buatkan 3d model mug', reference: { object: 'iPhone 11' }, referenceInput: 'buatkan 3d model iphone 11' };
   assert.strictEqual(gate.resolveReference(state), null);
   assert.strictEqual(gate.stageOf(state), 'reference');
+});
+
+test('a new 3D object is not treated as a continuation of the previous one', () => {
+  const workingMemory = require('../utils/working_memory');
+  const previous = {
+    goal: 'build the phone',
+    latest: 'buatkan 3d model iphone 11',
+    continuation: true,
+    requests: ['buatkan 3d model iphone 11'],
+    artifacts: [{ path: 'memory/reference/iphone-11.json', action: 'mentioned', tool: 'run_command' }],
+  };
+  const fresh = workingMemory.derive([], 'buatkan 3d model mug keramik sederhana', previous);
+  assert.strictEqual(fresh.continuation, false);
+  assert.deepStrictEqual(fresh.artifacts, []);
+  const edit = workingMemory.derive([], 'buatkan ulang versi 3d yang lebih besar', previous);
+  assert.strictEqual(edit.continuation, true);
 });

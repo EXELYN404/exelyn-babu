@@ -60,6 +60,30 @@ function overlapsBody(part, body) {
   });
 }
 
+const ROUND_NAME = /(mug|cup|glass|bottle|vase|pot|jar|can|barrel|drum|bucket|bowl|planter|tube|knob|dial|wheel|rotor|lens|coin|disc|disk|cap|lid|ring|rim|lip|bulb|ball|sphere|globe|roll|bobbin)/;
+const HOLLOW_NAME = /(mug|cup|glass|bottle|vase|pot|jar|can|barrel|drum|bucket|bowl|planter)/;
+const HANDLE_NAME = /(handle|grip|bail|loop)/;
+const SURFACE_NAME = /(rim|lip|band|badge|logo|label|sticker|trim|stripe|panel|screen|display|grille|vent|seal|gasket|ring)/;
+
+function roundish(size) {
+  const [x, y] = size;
+  return Math.abs(x - y) <= Math.max(1, Math.min(x, y) * 0.08);
+}
+
+// Boxes for slabs, cylinders for round parts, a torus for a handle: the shape
+// follows the part, so a mug is not a brick.
+function shapeOf(part, isBody) {
+  const name = `${part.name} ${part.role}`.toLowerCase();
+  if (HANDLE_NAME.test(name)) return 'torus';
+  if (ROUND_NAME.test(name) && roundish(part.size)) return 'cyl';
+  if (isBody && roundish(part.size)) return 'cyl';
+  return 'box';
+}
+
+function isHollow(part, objectName) {
+  return HOLLOW_NAME.test(`${objectName || ''} ${part.name} ${part.role}`.toLowerCase()) && roundish(part.size);
+}
+
 function surfaceAxis(part, body) {
   const declared = String(part.axis || '').toLowerCase();
   if (declared === 'x' || declared === 'y' || declared === 'z') return declared;
@@ -100,10 +124,22 @@ function generate(spec) {
   lines.push(`H = ${round(shellH)}`);
   lines.push(`T = ${round(shellT)}`);
   lines.push(`R = ${round(radius)}`);
-  lines.push(`_body = box(W, H, T, at=(${shellAt})) | bevel(vertical, R, segs=8)`);
+  const bodyShape = shapeOf(body, true);
+  if (bodyShape === 'cyl') {
+    lines.push(`_body = cyl(${round(shellW / 2)}, ${round(shellT)}, segs=96, at=(${shellAt})) | bevel(top_rim, ${round(Math.min(2, shellW * 0.03))}, segs=2)`);
+  } else {
+    lines.push(`_body = box(W, H, T, at=(${shellAt})) | bevel(vertical, R, segs=8)`);
+  }
 
   const cutters = [];
   const faceZ = body.pos[2] + shellT / 2;
+  const hollowBody = bodyShape === 'cyl' && isHollow(body, spec.object);
+  const wall = Math.max(1.5, shellW * 0.04);
+  const cavityR = hollowBody ? shellW / 2 - wall : 0;
+  if (hollowBody) {
+    lines.push(`_cavity = cyl(${round(cavityR)}, ${round(shellT)}, segs=96, at=(${round(body.pos[0])}, ${round(body.pos[1])}, ${round(body.pos[2] + wall / 2 + 0.2)}))`);
+    cutters.push('_cavity');
+  }
   if (display) {
     const pocketWidth = Math.min(display.size[0], shellW - 3);
     const pocketHeight = Math.min(display.size[1], shellH - 3);
@@ -113,7 +149,19 @@ function generate(spec) {
   }
   // A part that sinks into the shell is merged with it by the engine and then
   // disappears from verification, so cut a seat for it first.
-  const embedded = rest.filter((part) => overlapsBody(part, body));
+  // A surface feature sits on the shell; only parts that sink into it need a seat.
+  const placed = rest.map((part) => {
+    if (!SURFACE_NAME.test(`${part.name} ${part.role}`.toLowerCase())) return part;
+    if (!overlapsBody(part, body)) return part;
+    const axis = 'xyz'.indexOf(surfaceAxis(part, body));
+    const offset = Math.abs(part.pos[axis] - body.pos[axis]);
+    if (offset < body.size[axis] / 2 - part.size[axis] / 2) return part;
+    const sign = Math.sign(part.pos[axis] - body.pos[axis]) || 1;
+    const pos = part.pos.slice();
+    pos[axis] = body.pos[axis] + sign * (body.size[axis] / 2 + part.size[axis] / 2 - 0.3);
+    return { ...part, pos };
+  });
+  const embedded = placed.filter((part) => overlapsBody(part, body));
   embedded.forEach((part, index) => {
     const clearance = 0.6;
     const seat = `_seat${index}`;
@@ -133,17 +181,35 @@ function generate(spec) {
     lines.push(`${display.name} = box(${round(display.size[0])}, ${round(display.size[1])}, ${round(display.size[2])}, at=(${displayPos.map(round).join(', ')})) | bevel(vertical, ${round(Math.max(1, radius - 2))}, segs=8) | mat("${display.name}", color=(${colorOf(display)}), metallic=0, roughness=0.08)`);
   }
 
-  for (const part of rest) {
+  for (const part of placed) {
     const [sx, sy, sz] = part.size;
     const at = part.pos.map(round).join(', ');
     const aspect = Math.max(sx, sy) / Math.max(0.01, Math.min(sx, sy));
-    const roundish = aspect < 1.6 && /lens|dial|knob|screw|button|port|rotor|motor|wheel|cap|foot|bolt/i.test(`${part.role} ${part.name}`);
+    const roundSurface = aspect < 1.6 && /lens|dial|knob|screw|button|port|rotor|motor|wheel|cap|foot|bolt/i.test(`${part.role} ${part.name}`);
     const axis = surfaceAxis(part, body);
     const along = axis === 'x' ? sx : axis === 'y' ? sy : sz;
     const across = axis === 'x' ? Math.min(sy, sz) : axis === 'y' ? Math.min(sx, sz) : Math.min(sx, sy);
     const radius = across / 2;
     let shape;
-    if (roundish) {
+    const kind = shapeOf(part, false);
+    const bandName = /(band|stripe|collar|trim|ring)/.test(`${part.name} ${part.role}`.toLowerCase());
+    const bandOnRoundBody = bodyShape === 'cyl' && bandName
+      && !/(base|bottom|foot|top|seat|lid)/.test(`${part.name} ${part.role}`.toLowerCase())
+      && Math.max(sx, sy) / 2 > shellW / 2;
+    const openRim = hollowBody && /(rim|lip|mouth|collar)/.test(`${part.name} ${part.role}`.toLowerCase()) && Math.max(sx, sy) / 2 > cavityR;
+    if (openRim) {
+      // the rim of a hollow body is a ring, not a lid
+      shape = `pipe(${round(Math.max(sx, sy) / 2)}, ${round(cavityR)}, ${round(sz)}, segs=96, at=(${at}))`;
+    } else if (bandOnRoundBody) {
+      // a decorative band is a tube around the shell, not a disc inside it
+      const outer = Math.max(sx, sy) / 2;
+      const inner = Math.max(1, Math.min(outer - 1, shellW / 2 - 0.5));
+      shape = `pipe(${round(outer)}, ${round(inner)}, ${round(sz)}, segs=96, at=(${at}))`;
+    } else if (kind === 'torus') {
+      const outer = Math.max(sx, sy, sz);
+      const tube = Math.min(sx, sy, sz);
+      shape = `torus(${round((outer - tube) / 2)}, ${round(tube / 2)}, segs=48, rings=16, at=(${at})) | rot(90, 0, 0)`;
+    } else if (roundSurface || kind === 'cyl') {
       const chamfer = round(Math.min(0.6, Math.max(0.15, along / 6)));
       shape = `cyl(${round(radius)}, ${round(along)}, segs=48, axis=${axis}, at=(${at})) | bevel(top_rim, ${chamfer}, segs=2)`;
       if (/lens/i.test(`${part.role} ${part.name}`)) {

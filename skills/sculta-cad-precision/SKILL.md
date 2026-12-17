@@ -20,6 +20,12 @@ triggers:
 - casing
 ---
 
+> **The iPhone 11 example is syntax only.** It shows how a reference is written
+> and built. Never build the example object, and never reuse its numbers for a
+> different object: research the object the user asked for and write its own
+> measurements.
+
+
 # Sculta CAD Precision
 
 The model must match the object the user named, not a shape you already know.
