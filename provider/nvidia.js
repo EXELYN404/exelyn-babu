@@ -37,6 +37,14 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+// Qwen and other reasoning models spend the whole budget on hidden thinking
+// tokens unless the chat template is told to answer directly.
+const THINKING_MODEL = /(qwen3|qwen4|reasoning|thinking)/i;
+function thinkingOff(model) {
+  if (String(process.env.EXELYN_ENABLE_THINKING || '') === '1') return {};
+  return THINKING_MODEL.test(String(model || '')) ? { chat_template_kwargs: { enable_thinking: false } } : {};
+}
+
 function buildPayload(model, options = {}, stream = false) {
   const payload = {
     model,
@@ -51,6 +59,7 @@ function buildPayload(model, options = {}, stream = false) {
     max_tokens: tokenBudget(model, options.maxTokens || 1024),
     temperature: options.temperature ?? 0.7,
     stream: Boolean(stream),
+    ...thinkingOff(model),
   };
   if (options.topP != null) payload.top_p = options.topP;
   if (options.tools) {
@@ -78,6 +87,7 @@ async function callOnce(prompt, options = {}) {
     messages,
     max_tokens: tokenBudget(options.model || DEFAULT_MODEL(), options.maxTokens || MAX_TOKENS),
     temperature: options.temperature ?? 0.7,
+    ...thinkingOff(options.model || DEFAULT_MODEL()),
     stream: false,
   });
 
@@ -249,6 +259,7 @@ async function stream(prompt, options = {}, onToken) {
     max_tokens: tokenBudget(options.model || DEFAULT_MODEL(), options.maxTokens || 1024),
     temperature: options.temperature ?? 0.7,
     stream: true,
+    ...thinkingOff(options.model || DEFAULT_MODEL()),
   });
 
   return new Promise((resolve, reject) => {

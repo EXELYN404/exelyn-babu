@@ -1054,6 +1054,7 @@ async function completionGate(state, ctx, step, answer = '') {
         message: [
           'NO OBJECT REFERENCE: this is a 3D request and no verified spec was saved yet.',
           'Identify the exact object, get its real dimensions and part layout (web_search/fetch_url, or the numbers the user gave), then call object_reference action=save.',
+          'Declare a shape for every part: a curved object (helmet, spoon, teapot, bottle, shoe, ball) must use dome, ellipsoid, profile or loft for its main body, never box.',
           'A model built from memory without a reference is not an acceptable answer.',
         ].join('\n'),
       };
@@ -1438,6 +1439,27 @@ function extractJson(raw) {
     }
   }
   return null;
+}
+
+const SKILL_LOAD_TOOLS = new Set(['invoke_skill', 'skill_view']);
+const RESEARCH_TOOLS = new Set(['web_search', 'fetch_url']);
+
+// The agent loop only pays off a skill or a search when the model then acts on
+// it. Without a closing instruction a small model keeps re-loading skills and
+// re-searching, which is the main source of slow 3D turns.
+function skillOrResearchNudge(name, result, state = {}) {
+  const text = typeof result === 'string' ? result : String(result == null ? '' : result);
+  if (SKILL_LOAD_TOOLS.has(name)) {
+    return `${text}\n\nSKILL LOADED. Do not call invoke_skill or skill_view again this turn; apply this skill and move on to the build or verify tool.`;
+  }
+  if (RESEARCH_TOOLS.has(name)) {
+    state.researchCalls = (state.researchCalls || 0) + 1;
+    if (state.researchCalls >= 4 && !state.researchNudged) {
+      state.researchNudged = true;
+      return `${text}\n\nRESEARCH BUDGET REACHED: use what you already have. Call object_reference action=save now with the measured size and parts, then build with model_tool.`;
+    }
+  }
+  return text;
 }
 
 function normalizeDecision(raw) {
@@ -1904,7 +1926,8 @@ async function executeWithTimeout(name, args, ctx) {
     throw new Error(`DUPLICATE CALL: ${name} already failed ${failures[signature] - 1} time(s) with these exact arguments. The result will not change. Use different arguments or a different tool, or finish with what you have.`);
   }
   try {
-    const result = await Promise.race([tools.execute(name, args, ctx), timeout]);
+    const raw = await Promise.race([tools.execute(name, args, ctx), timeout]);
+    const result = skillOrResearchNudge(name, raw, ctx.state);
     if (failures && MUTATING_TOOLS.has(name)) ctx.state.failedCalls = {};
     if (absolute && !existed && ctx.state && !/^ERROR:/i.test(String(result || '')) && fs.existsSync(absolute)) {
       ctx.state.createdFiles = [...new Set([...(ctx.state.createdFiles || []), absolute])];

@@ -19,6 +19,10 @@ const HEAVY_DESIGN = /\b(redesign|desain\s+ulang|anti[.\s-]?slop|distinctive|edi
 
 function heavyModelFor(input, ctx = {}) {
   if (ctx.model || typeof ctx.callModel === 'function') return null;
+  // An explicitly pinned model (EXELYN_MODEL / MODEL_AGENT) outranks the
+  // heavy-design override, otherwise the pin never reaches the agent loop.
+  if (String(process.env.EXELYN_MODEL || '').trim()) return null;
+  if (/^(off|0|false|no)$/i.test(String(process.env.EXELYN_HEAVY_MODEL || '').trim())) return null;
   if (!HEAVY_DESIGN.test(String(input || ''))) return null;
   if (String(process.env.AI_PROVIDER || '').toLowerCase() !== 'nvidia') return null;
   return process.env.EXELYN_HEAVY_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
