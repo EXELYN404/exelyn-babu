@@ -162,8 +162,10 @@ async function run(text) {
     const data = await api('/api/screen/command', { method: 'POST', body: JSON.stringify({ text: value }) });
     const result = data.result || {};
     if (result.ok === false) addStep(result.error || result.reason || 'Gagal', 'err');
-    else if (result.source === 'grammar') addStep(result.describe ? `Lokal: ${result.describe}` : 'Perintah lokal selesai', 'ok');
-    else addStep(`Planner selesai · ${result.actions || 0} langkah`, 'ok');
+    else if (result.source === 'grammar') {
+      const simulated = result.result?.simulated ? ' (simulasi)' : '';
+      addStep(result.describe ? `Lokal: ${result.describe}${simulated}` : 'Perintah lokal selesai', 'ok');
+    } else addStep(`Planner selesai · ${result.actions || 0} langkah`, 'ok');
     if (data.status?.session?.mode) applyMode(data.status.session.mode);
   } catch (err) {
     addStep(err.message, 'err');
