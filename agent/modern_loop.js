@@ -347,15 +347,47 @@ function runShellCommand(command, options = {}) {
 
 async function autoImpactVerification(state, ctx, step) {
   if (process.env.EXELYN_IMPACT_AUTO === '0' || ctx.impactTests === false) return { ok: true, skipped: true };
-  const changed = [...new Set([...(state.savedFiles || []), ...(state.createdFiles || [])])]
-    .filter((file) => /\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php)$/i.test(String(file)));
+  const cwd = ctx.workspace || projects.primary(resolveProject(ctx)) || process.cwd();
+  const root = path.resolve(cwd);
+  const changed = Array.from(new Set([...(state.savedFiles || []), ...(state.createdFiles || [])]
+    .map((file) => {
+      const value = String(file || '');
+      if (!value) return '';
+      const absolute = path.isAbsolute(value) ? value : path.resolve(root, value);
+      const relative = path.relative(root, absolute).replace(/\\/g, '/');
+      return relative && !relative.startsWith('..') ? relative : '';
+    })
+    .filter((file) => /\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php)$/i.test(file))));
   if (!changed.length) return { ok: true, skipped: true };
+  const ledger = require('./evidence').derive(state.observations || []);
+  const lastMutation = ledger.lastMutation;
+  const lastVerification = ledger.lastVerification;
+  const realVerification = Boolean(lastMutation)
+    && lastVerification?.ok
+    && Number(lastVerification.seq) > Number(lastMutation.seq)
+    && (
+      ['run_command', 'run_script', 'test_run', 'web_verify', 'web_audit', 'lsp'].includes(lastVerification.tool)
+      || (lastVerification.tool === 'verify' && String(lastVerification.command || '').trim() && lastVerification.command !== 'auto-check')
+    );
+  if (realVerification) {
+    const evidence = `${lastVerification.command || ''} ${lastVerification.path || ''} ${lastVerification.summary || ''}`
+      .replace(/\\/g, '/');
+    const mentions = (file) => {
+      const target = String(file || '').replace(/\\/g, '/');
+      const base = path.basename(target);
+      return evidence.split(/\s+/).some((token) => {
+        const clean = token.replace(/^[('"`]+|[)'"`,;]+$/g, '');
+        return clean === target || clean === base || clean.endsWith(`/${target}`) || clean.endsWith(`/${base}`);
+      });
+    };
+    if (changed.some(mentions)) {
+      return { ok: true, skipped: true, cached: true, message: 'A newer verification already covers the changed file.' };
+    }
+  }
   let impact;
   try { impact = require('./impact_tests'); } catch { return { ok: true, skipped: true }; }
-  const cwd = ctx.workspace || projects.primary(resolveProject(ctx)) || process.cwd();
   const info = impact.plan({ workspace: cwd, changedFiles: changed });
   if (!info.ok || !info.tests.length || !info.command || info.fallback) return { ok: true, skipped: true };
-  const lastMutation = state.evidenceLedger?.lastMutation;
   const cacheKey = `${lastMutation?.seq || 0}:${(state.observations || []).length}:${info.command}`;
   if (state.impactVerification?.key === cacheKey) return state.impactVerification.value;
   const started = Date.now();

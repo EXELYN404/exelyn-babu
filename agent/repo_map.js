@@ -327,14 +327,36 @@ function findReferences(name, ctx = {}, limit = 40) {
   return result;
 }
 
+function stripModuleExtension(value) {
+  return String(value || '').replace(/\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|rb|php)$/i, '');
+}
+
+function importCandidates(importingPath, entry) {
+  const raw = String(entry || '').trim().replace(/\\/g, '/');
+  if (!raw) return [];
+  if (raw.startsWith('.')) {
+    const base = stripModuleExtension(path.posix.normalize(path.posix.join(path.posix.dirname(importingPath), raw)));
+    return [base, `${base}/index`, `${base}/__init__`];
+  }
+  const dotted = stripModuleExtension(raw.replace(/\./g, '/'));
+  return [stripModuleExtension(raw), dotted, `${dotted}/index`, `${dotted}/__init__`];
+}
+
+function importsTarget(importingPath, entry, targetStem) {
+  return importCandidates(importingPath, entry).some((candidate) => candidate && candidate === targetStem);
+}
+
 function impact(file, ctx = {}, limit = 40) {
   const index = ensure(ctx);
-  const target = String(file || '').replace(/^\.?\//, '');
+  const root = projectRoot(ctx);
+  let target = String(file || '').replace(/\\/g, '/');
+  if (path.isAbsolute(target)) target = path.relative(root, target).replace(/\\/g, '/');
+  target = target.replace(/^\.?\//, '');
   const stem = target.replace(/\.[^.]+$/, '');
   const dependents = [];
   for (const item of Object.values(index.files)) {
     if (item.path === target) continue;
-    if (item.imports.some((entry) => entry.includes(stem) || stem.includes(entry.replace(/^\.\//, '')))) {
+    if (item.imports.some((entry) => importsTarget(item.path, entry, stem))) {
       dependents.push(item.path);
     }
   }
