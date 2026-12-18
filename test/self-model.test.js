@@ -75,6 +75,22 @@ test('capability questions expose live tools, toolsets, and skills', async () =>
   assert.match(possessive, /tools across/i);
 });
 
+test('task prompts do not inject the self-model or expose its tool', async () => {
+  const input = 'lanjut pengembangan axo agent, caritahu dulu di browser apa saja fitur/kemampuan agent pada umumnya seperti hermes agent, open hands, lalu terapkan fitur dan kemampuan tersebut secara final ke axo agent';
+  let firstPrompt = '';
+  await loop.run(input, {
+    autoContext: false,
+    autoSkills: false,
+    callModel: async ({ prompt, systemPrompt }) => {
+      if (!firstPrompt) firstPrompt = `${systemPrompt || ''}\n${prompt || ''}`;
+      return JSON.stringify({ action: 'final', answer: 'ok' });
+    },
+  });
+  assert.doesNotMatch(firstPrompt, /## SELF MODEL/);
+  assert.doesNotMatch(firstPrompt, /self_model \[agent\]/);
+  assert.match(firstPrompt, /lanjut pengembangan axo agent/);
+});
+
 test('the self_model tool is registered and returns live snapshots', () => {
   const spec = tools.get('self_model');
   assert.ok(spec);
@@ -105,4 +121,25 @@ test('identity questions do not hijack real work requests', () => {
   assert.equal(selfModel.isSelfQuery('namamu siapa?'), true);
   assert.equal(selfModel.isSelfQuery('who are you?'), true);
   assert.equal(selfModel.isSelfQuery('what can you do?'), true);
+  const researchTask = 'lanjut pengembangan axo agent, caritahu dulu di browser apa saja fitur/kemampuan agent pada umumnya seperti hermes agent, open hands, lalu terapkan fitur dan kemampuan tersebut secara final ke axo agent';
+  assert.equal(selfModel.isSelfQuery(researchTask), false);
+  assert.equal(selfModel.answer(researchTask), null);
+  assert.equal(selfModel.isSelfQuery('caritahu dulu di browser apa saja fitur/kemampuan agent pada umumnya'), false);
+  assert.equal(selfModel.isSelfQuery('terapkan fitur dan kemampuan tersebut secara final ke axo agent'), false);
+  assert.equal(selfModel.isSelfQuery('apa saja fitur agent pada umumnya'), false);
+});
+
+test('task requests that mention agent capabilities still reach the model', async () => {
+  const input = 'lanjut pengembangan axo agent, caritahu dulu di browser apa saja fitur/kemampuan agent pada umumnya seperti hermes agent, open hands, lalu terapkan fitur dan kemampuan tersebut secara final ke axo agent';
+  let called = 0;
+  const result = await loop.run(input, {
+    autoContext: false,
+    autoSkills: false,
+    callModel: async () => {
+      called += 1;
+      return JSON.stringify({ action: 'final', answer: 'task handled' });
+    },
+  });
+  assert.ok(called > 0, 'the model must be called for a task request');
+  assert.notEqual(result.selfModel, true, 'a task request must not use the self-model shortcut');
 });

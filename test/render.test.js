@@ -251,6 +251,17 @@ test('narrow layout does not show the sidebar', () => {
   assert.doesNotMatch(plain, /SHORTCUT/);
 });
 
+test('transcript overscroll is clamped to the available history', () => {
+  const content = Array.from({ length: 120 }, (_, index) => `line ${index + 1}`).join('\n');
+  const frame = renderFrame(baseState({
+    scroll: 9999,
+    messages: [{ role: 'assistant', name: 'Exelyn Babu', content, ts: Date.now() }],
+  }), { cols: 80, rows: 24 });
+  assertFrame(frame, 80, 24);
+  assert.ok(frame.maxScroll > 0);
+  assert.equal(frame.scroll, frame.maxScroll);
+});
+
 test('message blocks use the OpenCode surface palette and left accent', () => {
   const state = baseState({
     messages: [
