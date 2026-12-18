@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO="EXELYN404/exelyn-babu"
-VERSION="${EXELYN_VERSION:-v2.23.0}"
+VERSION="${EXELYN_VERSION:-v2.23.1}"
 DEST="${EXELYN_HOME:-$HOME/.local/share/exelyn-babu}"
 
 IS_TERMUX=0
@@ -103,7 +103,7 @@ say ""
 say "Continue setup:"
 say "  1. exelyn-babu --plain"
 say "  2. ketik: setup"
-say "  3. setelah selesai: exelyn-babu"
+say "  3. setelah selesai: exelyn-babu (TUI) atau exelyn-babu --web (browser)"
 say ""
 if [ "$IS_TERMUX" -eq 1 ]; then
   say "Termux optional phone tools: pkg install termux-api"

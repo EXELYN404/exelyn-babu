@@ -534,6 +534,7 @@ Usage:
   node main.js capabilities [stats|search <q>|profile <name>]
   node main.js toolsearch <q>  Search the capability catalog for a tool
   node main.js --mode coding   Return to pure Agentic Coding
+  node main.js --web        Open the EXELYN web workbench
   node main.js --plain      Simple CLI mode (legacy)
   node main.js --setup      Open setup in the TUI (default)
   node main.js --project <id>  Use a specific multi-folder project
@@ -781,6 +782,16 @@ async function bootstrap() {
       app.openSetup();
       return;
     }
+  }
+
+  const wantsWeb = args.includes('--web') || (process.env.EXELYN_UI_MODE === 'web' && !args.includes('--tui') && !args.includes('--plain') && !args.includes('--legacy'));
+  if (wantsWeb) {
+    await require('./web/server').startWeb();
+    return;
+  }
+  if (process.env.EXELYN_UI_MODE === 'cli' && !args.includes('--tui') && !args.includes('--plain')) {
+    await plainMain();
+    return;
   }
 
   const plain =

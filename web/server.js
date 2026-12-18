@@ -981,17 +981,24 @@ async function startAutonomy() {
   }
 }
 
-if (require.main === module) {
-  server.listen(PORT, HOST, () => {
-    console.log(`EXELYN web http://${HOST}:${PORT} token=${TOKEN}`);
-    startAutonomy().then((state) => {
-      if (state?.alreadyRunning) console.warn('[autonomy] proses lain masih memegang lock; daemon tidak dijalankan ulang.');
-      else if (state) console.log(`[autonomy] aktif di ${state.device} (${state.platform})`);
-    });
-    startScreen().then((state) => {
-      if (state && state.started) console.log(`[screen] aktif di ${state.url}`);
+function startWeb() {
+  return new Promise((resolve) => {
+    server.listen(PORT, HOST, () => {
+      console.log(`EXELYN web http://${HOST}:${PORT} token=${TOKEN}`);
+      startAutonomy().then((state) => {
+        if (state?.alreadyRunning) console.warn('[autonomy] proses lain masih memegang lock; daemon tidak dijalankan ulang.');
+        else if (state) console.log(`[autonomy] aktif di ${state.device} (${state.platform})`);
+      });
+      startScreen().then((state) => {
+        if (state && state.started) console.log(`[screen] aktif di ${state.url}`);
+      });
+      resolve(server);
     });
   });
 }
 
-module.exports = { server, resolveSessionId, startAutonomy, startScreen };
+if (require.main === module) {
+  startWeb();
+}
+
+module.exports = { server, startWeb, resolveSessionId, startAutonomy, startScreen };
