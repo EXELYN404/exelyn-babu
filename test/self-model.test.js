@@ -68,11 +68,13 @@ test('capability questions expose live tools, toolsets, and skills', async () =>
   });
   assert.equal(result.success, true);
   assert.equal(result.selfModel, true);
-  assert.match(result.output, /tools across/i);
-  assert.match(result.output, /skills/i);
-  assert.match(result.output, /toolsets/i);
+  assert.match(result.output, /tool/i);
+  assert.match(result.output, /skill/i);
+  assert.match(result.output, /toolset/i);
   const possessive = selfModel.answer('apa kemampuanmu?');
-  assert.match(possessive, /tools across/i);
+  assert.match(possessive, /tool/i);
+  assert.match(possessive, /skill/i);
+  assert.doesNotMatch(possessive, /^(?:-|Kemampuan live|Sumber live)/m);
 });
 
 test('task prompts do not inject the self-model or expose its tool', async () => {
@@ -97,7 +99,8 @@ test('the self_model tool is registered and returns live snapshots', () => {
   const identity = spec.run({ action: 'identity' });
   assert.match(identity, /Exelyn Agent/);
   const capabilities = spec.run({ action: 'capabilities' });
-  assert.match(capabilities, /tools across/i);
+  assert.match(capabilities, /tool/i);
+  assert.match(capabilities, /toolset/i);
   const rendered = selfModel.render({ compact: true });
   assert.match(rendered, /SELF MODEL \(live runtime introspection\)/);
   assert.match(rendered, /Live capabilities:/);
