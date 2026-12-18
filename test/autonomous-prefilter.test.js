@@ -34,6 +34,18 @@ test('prefilter: perubahan log skor rendah tidak memanggil model', () => {
   assert.equal(result.pass, false);
 });
 
+test('prefilter: nama folder rilis tidak memicu aturan deploy', () => {
+  const result = prefilter.evaluate({ type: 'file', path: '/w/release/app.js', action: 'change' });
+  assert.equal(result.hits.includes('deploy'), false);
+  assert.equal(result.pass, false);
+});
+
+test('prefilter: direktori internal EXELYN diabaikan', () => {
+  for (const file of ['/w/memory/sessions/a.json', '/w/logs/app.log', '/w/snapshots/a.js', '/w/.exelyn/providers.json', '/w/web/.token']) {
+    assert.equal(prefilter.evaluate({ type: 'file', path: file, title: 'deploy' }).pass, false, file);
+  }
+});
+
 test('prefilter: deadline menaikkan urgensi', () => {
   const result = prefilter.evaluate({ type: 'notification', title: 'Tagihan jatuh tempo besok' });
   assert.equal(result.urgency, 'HIGH');

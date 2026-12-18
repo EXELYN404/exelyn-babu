@@ -49,6 +49,20 @@ test('daemon: event yang disaring tidak membuat tugas', async () => {
   assert.equal(stored.some((item) => /998877/.test(`${item.title} ${item.body}`)), false);
 });
 
+test('daemon: perubahan file non-log tidak membuat tugas', async () => {
+  const before = autonomy.store.listTasks({ limit: 100 }).length;
+  const result = await autonomy.ingest({ type: 'file', path: path.join(dir, 'README.md'), title: 'deploy catatan' });
+  assert.equal(result.skipped, 'event tidak memiliki aksi otonom');
+  assert.equal(autonomy.store.listTasks({ limit: 100 }).length, before);
+});
+
+test('daemon: file internal EXELYN tidak memicu obrolan', async () => {
+  const before = autonomy.store.listMessages({ limit: 100 }).length;
+  const result = await autonomy.ingest({ type: 'file', path: path.join(dir, 'memory', 'sessions', 'a.json'), title: 'deploy catatan' });
+  assert.equal(result.skipped !== undefined, true);
+  assert.equal(autonomy.store.listMessages({ limit: 100 }).length, before);
+});
+
 test('daemon: prioritas notifikasi dipetakan ke urgensi pesan', async () => {
   const result = await autonomy.ingest({ type: 'notification', app: 'Chat', title: 'Undangan rapat', body: 'Rapat dimulai 10 menit lagi', priority: 'HIGH' });
   assert.equal(result.ok, true);

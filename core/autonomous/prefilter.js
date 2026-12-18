@@ -18,8 +18,8 @@ const RULES = [
   { id: 'deadline', weight: 4, zone: 'YELLOW', urgency: 'HIGH', test: (e) => /\b(deadline|jatuh tempo|tagihan|invoice|kontrak|meeting|rapat|interview)\b/i.test(text(e)) },
   { id: 'boss', weight: 3, zone: 'YELLOW', urgency: 'MEDIUM', test: (e) => /\b(bos|manager|klien|client|atasan|hrd)\b/i.test(text(e)) },
   { id: 'todo', weight: 2, zone: 'GREEN', urgency: 'LOW', test: (e) => /\b(todo|tugas|reminder|pengingat|jadwal)\b/i.test(text(e)) },
-  { id: 'code-change', weight: 2, zone: 'GREEN', urgency: 'LOW', test: (e) => e.type === 'file' && /\.(js|ts|tsx|jsx|py|go|rs|java|rb|php|css|html|json|md|sh)$/i.test(e.path || '') },
-  { id: 'log-change', weight: 2, zone: 'GREEN', urgency: 'LOW', test: (e) => e.type === 'file' && /\.(log|txt)$/i.test(e.path || '') },
+  { id: 'code-change', weight: 2, zone: 'GREEN', urgency: 'LOW', test: (e) => e.type === 'file' && /\.(js|ts|tsx|jsx|py|go|rs|java|rb|php|css|html|json|md|sh)$/i.test(pathText(e)) },
+  { id: 'log-change', weight: 2, zone: 'GREEN', urgency: 'LOW', test: (e) => e.type === 'file' && /\.(log|txt)$/i.test(pathText(e)) },
   { id: 'schedule', weight: 3, zone: 'GREEN', urgency: 'LOW', test: (e) => e.type === 'schedule' },
   { id: 'clipboard', weight: 1, zone: 'GREEN', urgency: 'LOW', test: (e) => e.type === 'clipboard' && String(e.text || '').length > 40 },
   { id: 'chat', weight: 4, zone: 'GREEN', urgency: 'MEDIUM', test: (e) => e.type === 'chat' && String(e.text || '').trim().length > 0 },
@@ -27,13 +27,17 @@ const RULES = [
 ];
 
 function text(event) {
-  return `${event.title || ''} ${event.body || ''} ${event.path || ''} ${event.label || ''} ${event.app || ''}`;
+  return `${event.title || ''} ${event.body || ''} ${event.label || ''} ${event.app || ''}`;
+}
+
+function pathText(event) {
+  return `${event.path || ''}`;
 }
 
 function isIgnoredPath(file) {
   const normalized = String(file || '').replace(/\\/g, '/');
-  return /(^|\/)(node_modules|\.git|\.cache|dist|build|coverage|\.openhands|memory\/autonomous)(\/|$)/.test(normalized)
-    || /\.(tmp|swp|lock)$/i.test(normalized);
+  return /(^|\/)(node_modules|\.git|\.cache|dist|build|coverage|\.openhands|memory|logs|snapshots|\.exelyn|\.agents\/ambient_state)(\/|$)/.test(normalized)
+    || /\.(tmp|swp|lock|token)$/i.test(normalized);
 }
 
 function evaluate(event, options = {}) {
