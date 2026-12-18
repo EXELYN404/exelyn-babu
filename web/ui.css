@@ -240,6 +240,7 @@ a { color: #c7d2fe; }
   transition: color 120ms ease, background 120ms ease;
 }
 .mode-switch button:hover { color: var(--dim); }
+.mode-switch button.unavailable { opacity: 0.55; }
 .mode-switch button.active { color: var(--text); background: rgba(255, 255, 255, 0.09); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
 
 .live-btn {

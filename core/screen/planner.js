@@ -19,6 +19,8 @@ const PLANNER_SYSTEM = [
   '{"action":"wait","ms":400}',
   'done',
   'Coordinates are pixels in the attached screen frame. Never target password fields, never type credentials, never confirm payments or deletion.',
+  'Use actual values from the goal. Never emit placeholders such as "target URL", "text", "keys like ctrl+l", or "<url>".',
+  'If no screen frame is attached, prefer open, type, and press actions that do not need coordinates.',
   'If the goal needs confirmation, still plan the steps; the runtime will gate them.',
 ].join('\n');
 
@@ -60,6 +62,17 @@ function parseLine(line) {
   return { skip: true };
 }
 
+const PLACEHOLDER = /^(?:target url|url|text|keys?|key|keys like .*|window title|app|hello|example|example\.com|\.\.\.|<.*>)$/i;
+
+function usable(action) {
+  if (!action) return false;
+  if (action.kind === 'open' && (!action.target || PLACEHOLDER.test(String(action.target).trim()))) return false;
+  if (action.kind === 'type' && (!action.text || PLACEHOLDER.test(String(action.text).trim()))) return false;
+  if (action.kind === 'focus' && (!action.target || PLACEHOLDER.test(String(action.target).trim()))) return false;
+  if (action.kind === 'press' && (!Array.isArray(action.keys) || !action.keys.length || action.keys.some((key) => /^(?:keys?|like)$/i.test(key)))) return false;
+  return true;
+}
+
 function frameContext(context = {}) {
   const parts = [];
   if (context.app) parts.push(`app: ${context.app}`);
@@ -92,7 +105,7 @@ function createPlanner(options = {}) {
     const handleLine = (line) => {
       const parsed = parseLine(line);
       if (parsed.done) { done = true; return; }
-      if (!parsed.action) return;
+      if (!parsed.action || !usable(parsed.action)) return;
       emitted += 1;
       if (typeof onAction === 'function') onAction(parsed.action, emitted);
     };
@@ -123,6 +136,11 @@ function createPlanner(options = {}) {
       consume(result?.content || '');
     }
     if (buffer.trim()) handleLine(buffer);
+    if (!emitted && !done) {
+      const error = new Error('Model tidak menghasilkan aksi yang bisa dijalankan.');
+      error.code = 'EMPTY_PLAN';
+      throw error;
+    }
     return { ok: true, actions: emitted, done };
   }
 
@@ -157,4 +175,4 @@ function createPlanner(options = {}) {
   return { planStream, decide, parseLine, PLANNER_SYSTEM, FAST_SYSTEM };
 }
 
-module.exports = { createPlanner, parseLine, extractJson, PLANNER_SYSTEM, FAST_SYSTEM };
+module.exports = { createPlanner, parseLine, extractJson, usable, PLANNER_SYSTEM, FAST_SYSTEM };

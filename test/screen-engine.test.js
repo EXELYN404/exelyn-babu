@@ -14,7 +14,7 @@ const safety = require('../core/screen/safety');
 const modes = require('../core/screen/modes');
 const { FrameGate } = require('../core/screen/frame_gate');
 const { ScreenSession } = require('../core/screen/session');
-const { parseLine } = require('../core/screen/planner');
+const { parseLine, usable } = require('../core/screen/planner');
 const { createMcpHandler } = require('../core/screen/mcp');
 const { createScreenServer } = require('../core/screen/server');
 
@@ -36,6 +36,17 @@ test('grammar: instant commands parse without a model', () => {
   assert.equal(grammar.parse('zoom in').action.keys.join('+'), 'ctrl++');
   assert.equal(grammar.parse('mode drive').action.mode, 'drive');
   assert.equal(grammar.parse('open https://example.com').action.target, 'https://example.com');
+  const search = grammar.parse('cariin lagu cinderella');
+  assert.equal(search.matched, true);
+  assert.equal(search.action.kind, 'open');
+  assert.match(search.action.target, /^https:\/\/www\.google\.com\/search\?q=lagu%20cinderella$/);
+  const natural = grammar.parse('Tolong siapkan pencarian lagu cinderella di browser');
+  assert.equal(natural.matched, true);
+  assert.equal(natural.action.target, 'https://www.google.com/search?q=lagu%20cinderella');
+  const play = grammar.parse('buka youtube buat play lagu cinderella');
+  assert.equal(play.matched, true);
+  assert.equal(play.action.target, 'https://www.youtube.com/results?search_query=cinderella');
+  assert.equal(grammar.parse('buka youtube').action.target, 'https://www.youtube.com');
   assert.equal(grammar.parse('apa kabar').matched, false);
 });
 
@@ -109,6 +120,27 @@ test('session: dry-run records actions without touching the adapter', async () =
   assert.equal(session.history.length, 1);
   assert.equal(session.history[0].simulated, true);
   assert.ok(events.some((event) => event.type === 'screen:action'));
+});
+
+test('planner: placeholder values are not executed', () => {
+  assert.equal(usable({ kind: 'open', target: 'target URL' }), false);
+  assert.equal(usable({ kind: 'type', text: 'text' }), false);
+  assert.equal(usable({ kind: 'press', keys: ['keys', 'like', 'ctrl', 'l'] }), false);
+  assert.equal(usable({ kind: 'open', target: 'https://www.youtube.com' }), true);
+});
+
+test('session: missing planner provider returns an actionable message', async () => {
+  const error = new Error('provider this not yet mendukung native tool calls.');
+  error.code = 'NATIVE_UNSUPPORTED';
+  const session = new ScreenSession({
+    mode: 'dry-run',
+    adapter: fakeAdapter(),
+    planner: { planStream: async () => { throw error; } },
+  });
+  const result = await session.instruction('apa kabar hari ini');
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'NATIVE_UNSUPPORTED');
+  assert.match(result.error, /API key/);
 });
 
 test('session: guide returns an overlay and never injects input', async () => {
