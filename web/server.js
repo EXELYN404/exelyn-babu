@@ -120,6 +120,20 @@ function serveFile(res, file, type) {
   });
 }
 
+let indexHtml = '';
+function renderIndex() {
+  if (indexHtml) return indexHtml;
+  let html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  for (const [href, file] of [['/vendor/prism.css', 'vendor/prism.css'], ['/ui.css', 'ui.css']]) {
+    try {
+      const css = fs.readFileSync(path.join(__dirname, file), 'utf8').replace(/<\/style/gi, '<\\/style');
+      html = html.replace(`<link rel="stylesheet" href="${href}" />`, `<style data-inline="${file}">\n${css}\n</style>`);
+    } catch {}
+  }
+  indexHtml = html;
+  return indexHtml;
+}
+
 function listSessions() {
   try {
     return sessions.listSessions().map((item) => ({
@@ -940,7 +954,8 @@ const server = http.createServer(async (req, res) => {
 
     if (route === '/' || route === '/index.html') {
       res.setHeader('Set-Cookie', `exelyn_web=${TOKEN}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800`);
-      serveFile(res, path.join(__dirname, 'index.html'), 'text/html; charset=utf-8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(renderIndex());
       return;
     }
     if (route.startsWith('/assets/')) { serveFile(res, safeJoin(path.join(__dirname, 'assets'), route.slice(8))); return; }
@@ -948,8 +963,6 @@ const server = http.createServer(async (req, res) => {
     if (route.startsWith('/tts/')) { serveFile(res, safeJoin(TTS_DIR, route.slice(5)), 'audio/mpeg'); return; }
 
     const statics = {
-      '/': ['index.html', 'text/html; charset=utf-8'],
-      '/index.html': ['index.html', 'text/html; charset=utf-8'],
       '/ui.css': ['ui.css', 'text/css; charset=utf-8'],
       '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
       '/workbench.js': ['workbench.js', 'text/javascript; charset=utf-8'],
@@ -1035,18 +1048,23 @@ async function startWeb() {
   process.once('exit', clearPid);
   process.once('SIGINT', () => stopServer());
   process.once('SIGTERM', () => stopServer());
+  server.on('error', (err) => console.error('[web] server error:', err.message));
   console.log(`EXELYN web http://127.0.0.1:${PORT}/ (${host})`);
-  startAutonomy().then((state) => {
-    if (state?.alreadyRunning) console.warn('[autonomy] proses lain masih memegang lock; daemon tidak dijalankan ulang.');
-    else if (state) console.log(`[autonomy] aktif di ${state.device} (${state.platform})`);
-  });
-  startScreen().then((state) => {
-    if (state && state.started) console.log(`[screen] aktif di ${state.url}`);
+  setImmediate(() => {
+    startAutonomy().then((state) => {
+      if (state?.alreadyRunning) console.warn('[autonomy] proses lain masih memegang lock; daemon tidak dijalankan ulang.');
+      else if (state) console.log(`[autonomy] aktif di ${state.device} (${state.platform})`);
+    }).catch((err) => console.error('[autonomy] gagal start:', err.message));
+    startScreen().then((state) => {
+      if (state && state.started) console.log(`[screen] aktif di ${state.url}`);
+    }).catch((err) => console.error('[screen] gagal start:', err.message));
   });
   return server;
 }
 
 if (require.main === module) {
+  process.on('unhandledRejection', (err) => console.error('[web] unhandled rejection:', err?.message || err));
+  process.on('uncaughtException', (err) => console.error('[web] uncaught exception:', err?.message || err));
   startWeb().catch((err) => {
     console.error(`EXELYN web failed: ${err.message}`);
     process.exitCode = 1;

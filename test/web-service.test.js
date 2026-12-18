@@ -34,6 +34,9 @@ test('background web service starts, reports status, reuses the process, and sto
   const response = await fetch(`http://127.0.0.1:${port}/api/config`);
   assert.equal(response.status, 200);
   const config = await response.json();
+  const page = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+  assert.match(page, /data-inline="ui\.css"/);
+  assert.doesNotMatch(page, /href="\/ui\.css"/);
   assert.equal(typeof config.version, 'string');
 
   const status = await service.status({ port });
