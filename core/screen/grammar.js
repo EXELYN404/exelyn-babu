@@ -2,7 +2,18 @@
 
 // Instant local command grammar. These commands never call a model, so the
 // common "scroll / tab / zoom / open" loop stays in the millisecond range.
+const MEDIA = '(?:video|musik|lagu|pemutaran|playback)';
+
 const RULES = [
+  { name: 'pause-media', re: new RegExp(`^(?:jeda|pause|tahan)\\s*(?:${MEDIA})?$`, 'i'), build: () => ({ kind: 'press', keys: ['space'] }) },
+  { name: 'resume-media', re: new RegExp(`^(?:lanjut(?:kan)?|resume|play)\\s*(?:${MEDIA})?$|^(?:putar(?:kan)?|mainkan)\\s+${MEDIA}$`, 'i'), build: () => ({ kind: 'press', keys: ['space'] }) },
+  { name: 'stop-media', re: new RegExp(`^(?:stop|hentikan|berhenti)\\s+${MEDIA}$`, 'i'), build: () => ({ kind: 'press', keys: ['space'] }) },
+  { name: 'mute', re: /^(?:mute|bisu(?:kan)?|senyap(?:kan)?)\s*(?:video|suara|audio|lagu)?$|^(?:unmute|nyalakan suara)$/i, build: () => ({ kind: 'press', keys: ['m'] }) },
+  { name: 'fullscreen', re: /^(?:fullscreen|layar penuh|penuhi layar|masuk layar penuh)\s*(?:video)?$/i, build: () => ({ kind: 'press', keys: ['f'] }) },
+  { name: 'volume-up', re: /^(?:volume|suara)\s+(?:naik|besar|up|tinggi)$|^(?:naikkan|besarkan)\s+(?:volume|suara)$/i, build: () => ({ kind: 'press', keys: ['Up'] }) },
+  { name: 'volume-down', re: /^(?:volume|suara)\s+(?:turun|kecil|down|rendah)$|^(?:turunkan|kecilkan)\s+(?:volume|suara)$/i, build: () => ({ kind: 'press', keys: ['Down'] }) },
+  { name: 'seek-forward', re: /^(?:maju(?:kan)?|seek|skip|loncat)\s*(?:video|lagu|musik)?\s*(?:ke depan|forward)?$/i, build: () => ({ kind: 'press', keys: ['Right'] }) },
+  { name: 'seek-back', re: /^(?:mundur(?:kan)?|rewind)\s*(?:video|lagu|musik)?$/i, build: () => ({ kind: 'press', keys: ['Left'] }) },
   { name: 'stop', re: /^(?:stop|berhenti|halt|emergency stop|darurat)\b/i, build: () => ({ kind: 'stop' }) },
   { name: 'scroll', re: /^(?:scroll|gulir)\s+(up|down|atas|bawah)(?:\s+(\d{1,3}))?$/i, build: (m) => ({ kind: 'scroll', direction: /up|atas/i.test(m[1]) ? 'up' : 'down', amount: Math.min(50, Math.max(1, Number(m[2]) || 3)) }) },
   { name: 'scroll-top', re: /^(?:scroll|gulir)\s+(?:to\s+)?(?:top|atas)$/i, build: () => ({ kind: 'scroll', direction: 'up', amount: 50 }) },
@@ -58,4 +69,27 @@ function suggest(text) {
   return RULES.map((rule) => rule.name).filter((name) => name.startsWith(prefix)).slice(0, 5);
 }
 
-module.exports = { parse, suggest, rules: RULES.map((rule) => rule.name) };
+const EXAMPLES = [
+  { keys: ['jeda', 'pause', 'tahan', 'video', 'musik', 'lagu', 'pemutaran'], example: 'jeda video' },
+  { keys: ['lanjut', 'lanjutkan', 'resume', 'putar', 'mainkan', 'play'], example: 'lanjut video' },
+  { keys: ['mute', 'bisu', 'suara', 'audio', 'volume'], example: 'mute video' },
+  { keys: ['fullscreen', 'layar', 'penuh'], example: 'fullscreen' },
+  { keys: ['gulir', 'scroll', 'atas', 'bawah'], example: 'gulir bawah' },
+  { keys: ['buka', 'open', 'youtube', 'situs', 'website'], example: 'buka youtube.com' },
+  { keys: ['cari', 'search', 'telusuri'], example: 'cari berita hari ini' },
+  { keys: ['klik', 'click'], example: 'klik 640 360' },
+  { keys: ['ketik', 'type', 'tulis'], example: 'ketik halo' },
+  { keys: ['tab', 'jendela'], example: 'tab berikutnya' },
+];
+
+function nearest(input, limit = 3) {
+  const words = new Set(String(input || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+  return EXAMPLES
+    .map((item) => ({ item, score: item.keys.filter((key) => words.has(key)).length }))
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((entry) => entry.item.example);
+}
+
+module.exports = { parse, suggest, nearest, rules: RULES.map((rule) => rule.name) };

@@ -18,13 +18,26 @@ function now() {
   return Date.now();
 }
 
-function friendlyError(err) {
+const ACTION_WORDS = /\b(?:buka|open|browse|kunjungi|cari|search|telusuri|klik|click|ketik|type|tulis|gulir|scroll|tekan|press|jeda|pause|lanjut|resume|putar|mainkan|play|stop|hentikan|berhenti|mute|bisu|volume|suara|fullscreen|layar penuh|tab|zoom|fokus|focus|maju|mundur|pilih|select|isi|fill|kirim|send|login|masuk|unduh|download|tutup|close|geser|drag|pindah|move|tunggu|wait|jalankan|run|rekam|record|screenshot|tangkap|hapus|delete|remove)\b/i;
+const URLISH = /(?:https?:\/\/|www\.|[a-z0-9-]+\.(?:com|id|org|net|io|dev|co|app)\b)/i;
+
+function looksLikeAction(text) {
+  return URLISH.test(text) || ACTION_WORDS.test(text);
+}
+
+function localHints(text) {
+  const hints = grammar.nearest(text);
+  return hints.length ? hints.join(' · ') : 'buka youtube.com · cari berita hari ini · gulir bawah';
+}
+
+function friendlyError(err, text = '') {
   const message = String(err?.message || err || '').trim();
+  const quoted = text ? `"${text}"` : 'perintah ini';
   if (err?.code === 'NATIVE_UNSUPPORTED' || /native tool calls|no active model provider|provider .*unknown/i.test(message)) {
-    return 'Model planner belum aktif. Tambahkan API key di Pengaturan, atau pakai perintah lokal seperti "buka youtube.com" atau "cari lagu cinderella".';
+    return `${quoted} belum cocok dengan aksi lokal, dan model planner tidak aktif. Yang bisa saya jalankan langsung: ${localHints(text)}.`;
   }
   if (err?.code === 'EMPTY_PLAN') {
-    return 'Model tidak menghasilkan aksi yang bisa dijalankan. Coba perintah lokal seperti "buka youtube.com" atau "cari lagu cinderella".';
+    return `Model tidak menghasilkan aksi untuk ${quoted}. Yang bisa saya jalankan langsung: ${localHints(text)}.`;
   }
   if (/HTTP 40[13]|unauthorized|invalid api key/i.test(message)) {
     return 'Model planner menolak permintaan. Periksa API key dan model di Pengaturan.';
@@ -126,10 +139,19 @@ class ScreenSession extends EventEmitter {
     if (parsed.matched) {
       this.emitEvent('screen:command', { source: 'grammar', rule: parsed.rule, text, latency: 'instant' });
       const result = await this.execute(parsed.action, { source: 'grammar' });
-      return { ok: result.ok !== false, source: 'grammar', action: parsed.action, result };
+      return { ok: result.ok !== false, source: 'grammar', action: parsed.action, describe: actions.describe(parsed.action), result };
     }
-    if (!this.planner) return { ok: false, error: 'Planner tidak tersedia.' };
+    if (!looksLikeAction(text)) return this.localOnly(text, 'tidak berisi aksi layar yang bisa saya jalankan');
+    if (!this.planner) return this.localOnly(text);
+    if (typeof this.planner.available === 'function' && !this.planner.available()) return this.localOnly(text);
     return this.plan(text, meta);
+  }
+
+  localOnly(text, reason = '') {
+    const prefix = reason ? `"${text}" ${reason}.` : `"${text}" belum cocok dengan aksi lokal.`;
+    const message = `${prefix} Yang bisa saya jalankan langsung: ${localHints(text)}.`;
+    this.emitEvent('screen:error', { message, code: 'LOCAL_ONLY' });
+    return { ok: false, error: message, code: 'LOCAL_ONLY' };
   }
 
   async plan(text, meta = {}) {
@@ -170,7 +192,7 @@ class ScreenSession extends EventEmitter {
       return { ok, source: 'planner', actions: executed, rejected, blocked, failed };
     } catch (err) {
       this.status = 'idle';
-      const message = friendlyError(err);
+      const message = friendlyError(err, text);
       this.emitEvent('screen:error', { message, code: err?.code || null });
       return { ok: false, error: message, code: err?.code || null };
     } finally {

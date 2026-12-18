@@ -188,7 +188,7 @@ function createPlanner(options = {}) {
     };
   }
 
-  return { planStream, decide, parseLine, PLANNER_SYSTEM, FAST_SYSTEM };
+  return { planStream, decide, parseLine, available: () => router.hasAnyProvider(), PLANNER_SYSTEM, FAST_SYSTEM };
 }
 
 module.exports = { createPlanner, parseLine, extractJson, usable, PLANNER_SYSTEM, FAST_SYSTEM };
