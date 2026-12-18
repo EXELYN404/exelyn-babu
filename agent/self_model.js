@@ -472,90 +472,98 @@ function isSelfQuery(input) {
   return false;
 }
 
+const FEATURE_LABELS_ID = {
+  'agent-loop': 'loop agent otonom dengan recovery',
+  'tool-registry': 'registry tool dan routing',
+  'runtime-introspection': 'introspeksi runtime dan self-model',
+  'task-framing': 'task frame dan working memory',
+  evidence: 'evidence dan verifikasi',
+  autonomy: 'job, cron, dan delegasi',
+  memory: 'memory jangka panjang dan sesi',
+  'web-browser': 'riset web dan otomasi browser',
+  channels: 'gateway Telegram dan WhatsApp',
+  providers: 'routing dan fallback provider',
+  mcp: 'tool MCP lewat stdio dan HTTP',
+  lsp: 'diagnostik language server',
+  replay: 'replay dan checkpoint',
+  acp: 'integrasi ACP',
+  security: 'policy, sandbox, dan approval',
+};
+
+function joinNatural(items, max, id) {
+  const all = (Array.isArray(items) ? items : []).filter(Boolean);
+  if (!all.length) return id ? 'belum terdeteksi' : 'not detected';
+  const shown = all.slice(0, max);
+  const rest = all.length - shown.length;
+  let text = shown.length === 1
+    ? shown[0]
+    : `${shown.slice(0, -1).join(', ')}${id ? ', serta ' : ', and '}${shown[shown.length - 1]}`;
+  if (rest > 0) text += id ? `, ditambah ${rest} lainnya` : `, plus ${rest} more`;
+  return text;
+}
+
 function answer(input, options = {}) {
   if (!isSelfQuery(input)) return null;
   const q = String(input || '').toLowerCase();
-  const needsSkills = /\b(?:fitur|features?|kemampuan|kapabilitas|capabilit|bisa apa|bisa bantu apa|what can you do|what do you do|can you do|tool(?:s|mu|nya)?|skill(?:s|mu|nya)?|profile|deploy|install|browser|telegram|kamera|camera)\b/i.test(q);
+  const needsSkills = /\b(?:fitur(?:mu|nya)?|features?|kemampuan(?:mu|nya)?|kapabilitas(?:mu|nya)?|capabilit(?:y|ies)?|bisa apa|bisa bantu apa|what can you do|what do you do|can you do|tool(?:s|mu|nya)?|skill(?:s|mu|nya)?|profile|deploy|install|browser|telegram|kamera|camera)\b/i.test(q);
   let snap;
   try { snap = snapshot({ ...options, includeSkills: needsSkills && options.includeSkills !== false }); } catch { return null; }
-  const lang = languageOf(input);
-  const id = lang === 'id';
+  const id = languageOf(input) === 'id';
   const identity = snap.identity;
-  const versionLine = id
-    ? `${identity.name} (${identity.agent}) versi ${identity.version.display} — package ${identity.version.package}, dibuat oleh ${identity.creator}.`
-    : `${identity.name} (${identity.agent}) version ${identity.version.display} — package ${identity.version.package}, built by ${identity.creator}.`;
-  const runtimeLine = id
-    ? `Berjalan di Node ${snap.runtime.node} (${snap.runtime.platform}/${snap.runtime.arch}), provider ${snap.runtime.provider}, model ${snap.runtime.model}.`
-    : `Running on Node ${snap.runtime.node} (${snap.runtime.platform}/${snap.runtime.arch}), provider ${snap.runtime.provider}, model ${snap.runtime.model}.`;
-  const sourceLine = id
-    ? `Sumber live: ${list(snap.sources.filter((item) => item.exists).map((item) => item.path), 8)}.`
-    : `Live sources: ${list(snap.sources.filter((item) => item.exists).map((item) => item.path), 8)}.`;
+  const runtime = snap.runtime;
+  const versionText = `${identity.version.display} (package ${identity.version.package})`;
+  const runtimeText = `Node ${runtime.node} (${runtime.platform}/${runtime.arch}), provider ${runtime.provider}, model ${runtime.model}`;
 
   if (/\b(?:versi(?:mu|nya)?|version)\b/i.test(q) && !/\b(?:arsitektur(?:mu|nya)?|architecture|fitur(?:mu|nya)?|kemampuan(?:mu|nya)?|capabilit(?:y|ies)?|tool(?:s|mu|nya)?|model(?:mu|nya)?|provider(?:mu|nya)?)\b/i.test(q)) {
-    return [versionLine, runtimeLine, sourceLine].join('\n');
+    return id
+      ? `Versi saya sekarang ${versionText}, dibuat oleh ${identity.creator}. Saya berjalan di ${runtimeText}.`
+      : `My version is ${versionText}, built by ${identity.creator}. I'm running on ${runtimeText}.`;
   }
   if (/\b(?:arsitektur(?:mu|nya)?|architecture|struktur(?:mu|nya)?|module|lapisan|layer)\b/i.test(q)) {
-    const layers = snap.architecture.layers.map((item) => `${item.name} (${item.files})`).join(', ');
-    return [
-      id ? `Arsitektur ${identity.agent} dibaca dari struktur repo live:` : `${identity.agent} architecture from the live repository:`,
-      `- ${layers}`,
-      id ? `- Entrypoints: ${list(snap.architecture.entrypoints, 8) || 'tidak terdeteksi'}.` : `- Entrypoints: ${list(snap.architecture.entrypoints, 8) || 'not detected'}.`,
-      id ? `- Modul utama: ${list(snap.architecture.modules, 12)}.` : `- Main modules: ${list(snap.architecture.modules, 12)}.`,
-      sourceLine,
-    ].join('\n');
+    const layers = snap.architecture.layers.map((item) => `${item.name} (${item.files} ${id ? 'berkas' : 'files'})`);
+    return id
+      ? `Arsitektur ${identity.agent} saya baca dari repo yang berjalan. Lapisannya ${joinNatural(layers, 8, id)}. Entry point utamanya ${joinNatural(snap.architecture.entrypoints, 6, id)}; modul intinya ada di ${joinNatural(snap.architecture.modules, 10, id)}.`
+      : `${identity.agent}'s architecture comes from the running repository. Its layers are ${joinNatural(layers, 8, id)}. The main entrypoints are ${joinNatural(snap.architecture.entrypoints, 6, id)}; the core modules live in ${joinNatural(snap.architecture.modules, 10, id)}.`;
   }
   if (/\b(?:tool(?:s|mu|nya)?|skill(?:s|mu|nya)?|fitur(?:mu|nya)?|features?|kemampuan(?:mu|nya)?|kapabilitas(?:mu|nya)?|capabilit(?:y|ies)?|bisa apa|bisa bantu apa|what can you do|what do you do|can you do|deploy|install|browser|telegram|kamera|camera)\b/i.test(q)) {
     const toolsets = snap.toolsets.items.filter((item) => item.enabled).map((item) => item.id);
-    const features = snap.features.map((item) => item.label);
-    return [
-      id ? `Kemampuan live ${identity.agent}:` : `${identity.agent} live capabilities:`,
-      `- ${snap.tools.count} tools across ${toolsets.length} enabled toolsets: ${list(toolsets, 18)}.`,
-      `- ${snap.skills.count} skills; profiles: ${list(snap.profiles.items, 12)}; active: ${snap.profiles.active}.`,
-      `- ${id ? 'Area fitur' : 'Feature areas'}: ${list(features, 16)}.`,
-      id ? '- Tool yang tersedia bergantung pada profile, toolset yang aktif, dan approval untuk write/exec.' : '- Available tools depend on the active profile, enabled toolsets, and approval for write/exec.',
-      sourceLine,
-    ].join('\n');
+    const features = snap.features.map((item) => (id ? FEATURE_LABELS_ID[item.id] || item.label : item.label));
+    return id
+      ? `Saat ini saya punya ${snap.tools.count} tool di ${toolsets.length} toolset aktif, mulai dari ${joinNatural(toolsets, 8, id)}. Ada ${snap.skills.count} skill terdaftar dan ${snap.profiles.items.length} profile; yang aktif sekarang ${snap.profiles.active}. Area yang paling menonjol: ${joinNatural(features, 4, id)}. Tool yang benar-benar bisa dipakai tetap tergantung profile, toolset aktif, dan approval untuk write atau exec.`
+      : `Right now I have ${snap.tools.count} tools across ${toolsets.length} enabled toolsets, starting with ${joinNatural(toolsets, 8, id)}. There are ${snap.skills.count} registered skills and ${snap.profiles.items.length} profiles; ${snap.profiles.active} is active now. The main feature areas: ${joinNatural(features, 4, id)}. Which tools I can actually use still depends on the active profile, enabled toolsets, and approval for write or exec.`;
   }
   if (/\b(?:model(?:mu|nya)?|provider(?:mu|nya)?)\b/i.test(q)) {
-    return [
-      id ? `Provider aktif: ${snap.runtime.provider}. Model: ${snap.runtime.model}. Checker: ${snap.runtime.checker}.` : `Active provider: ${snap.runtime.provider}. Model: ${snap.runtime.model}. Checker: ${snap.runtime.checker}.`,
-      id ? 'Key tidak pernah dimasukkan ke jawaban ini. Konfigurasi live dibaca dari router provider.' : 'Keys are never included in this answer. Live configuration is read from the provider router.',
-      runtimeLine,
-    ].join('\n');
+    return id
+      ? `Provider yang aktif sekarang ${runtime.provider}, dengan model ${runtime.model} dan checker ${runtime.checker}. Saya tidak pernah menampilkan key; konfigurasi ini dibaca dari router provider yang berjalan.`
+      : `The active provider is ${runtime.provider}, using model ${runtime.model} with checker ${runtime.checker}. I never print keys; this configuration comes from the running provider router.`;
   }
   if (/\b(?:memory|ingatan(?:mu|nya)?)\b/i.test(q)) {
-    return [
-      id ? `Memory: ${snap.runtime.memory.type}${snap.runtime.memory.path ? ` (${snap.runtime.memory.path})` : ''}.` : `Memory: ${snap.runtime.memory.type}${snap.runtime.memory.path ? ` (${snap.runtime.memory.path})` : ''}.`,
-      id ? 'Tool memory tersedia lewat memory_save, memory_read, memory_search, session_search, recall, dan semantic_search.' : 'Memory tools include memory_save, memory_read, memory_search, session_search, recall, and semantic_search.',
-    ].join('\n');
+    return id
+      ? `Memory saya bertipe ${runtime.memory.type}${runtime.memory.path ? ` dan tersimpan di ${runtime.memory.path}` : ''}. Untuk menyimpan dan mencari, ada memory_save, memory_read, memory_search, session_search, recall, dan semantic_search.`
+      : `My memory is ${runtime.memory.type}${runtime.memory.path ? ` and lives at ${runtime.memory.path}` : ''}. To save and search, I have memory_save, memory_read, memory_search, session_search, recall, and semantic_search.`;
   }
   if (/\b(?:runtime|status|platform|node|uptime|workspace|commit|git)\b/i.test(q)) {
-    return [
-      runtimeLine,
-      id ? `Workspace: ${snap.runtime.workspace}. Root aplikasi: ${snap.root}.` : `Workspace: ${snap.runtime.workspace}. App root: ${snap.root}.`,
-      snap.git ? `Git: ${snap.git.branch} @ ${snap.git.commit}.` : '',
-      sourceLine,
-    ].filter(Boolean).join('\n');
+    const git = snap.git ? (id ? ` Git sedang di ${snap.git.branch} pada commit ${snap.git.commit}.` : ` Git is on ${snap.git.branch} at commit ${snap.git.commit}.`) : '';
+    return id
+      ? `Saya jalan di ${runtimeText}. Workspace-nya ${runtime.workspace}, root aplikasinya ${snap.root}.${git}`
+      : `I'm running on ${runtimeText}. The workspace is ${runtime.workspace} and the app root is ${snap.root}.${git}`;
   }
   if (/\b(?:dokumentasi(?:mu|nya)?|documentation|readme|docs|fitur utama)\b/i.test(q)) {
-    return [
-      id ? `Dokumentasi live: ${snap.docs.title || 'README'}.` : `Live documentation: ${snap.docs.title || 'README'}.`,
-      `- ${id ? 'Heading' : 'Headings'}: ${list(snap.docs.headings, 10)}.`,
-      `- ${id ? 'Fitur utama' : 'Main features'}: ${list(snap.docs.features, 10)}.`,
-      snap.docs.architectureFile ? `- ${id ? 'Dokumen arsitektur' : 'Architecture doc'}: ${snap.docs.architectureFile}.` : '',
-      sourceLine,
-    ].join('\n');
+    const architecture = snap.docs.architectureFile
+      ? (id ? ` Ada juga dokumen arsitektur di ${snap.docs.architectureFile}.` : ` There is also an architecture doc at ${snap.docs.architectureFile}.`)
+      : '';
+    return id
+      ? `Dokumentasi live-nya ${snap.docs.title || 'README'}. Bagian utamanya adalah ${joinNatural(snap.docs.headings, 8, id)}, dan fitur yang disebut di sana adalah ${joinNatural(snap.docs.features, 8, id)}.${architecture}`
+      : `The live documentation is ${snap.docs.title || 'README'}. Its main sections are ${joinNatural(snap.docs.headings, 8, id)}, and the features it lists are ${joinNatural(snap.docs.features, 8, id)}.${architecture}`;
   }
-  if (identity && (/\b(?:siapa|nama(?:mu|nya)?|identitas(?:mu|nya)?|tentang|diri(?:mu|nya)?|kamu ai|lu ai|who|what are you|about yourself|yourself|identity)\b/i.test(q) || /\bexelyn\b/i.test(q))) {
-    return [
-      id ? `Saya ${identity.name} (${identity.agent}), dibuat oleh ${identity.creator}.` : `I am ${identity.name} (${identity.agent}), built by ${identity.creator}.`,
-      versionLine,
-      runtimeLine,
-      id ? 'Saya membaca identitas dan kemampuan saya dari package.json, .version, EXELYN.md, registry tool, toolsets, dan struktur source yang sedang berjalan.' : 'I read my identity and capabilities from package.json, .version, EXELYN.md, the live tool registry, toolsets, and the running source tree.',
-      sourceLine,
-    ].join('\n');
+  if (/\b(?:siapa|nama(?:mu|nya)?|identitas(?:mu|nya)?|tentang|diri(?:mu|nya)?|kamu ai|lu ai|who|what are you|about yourself|yourself|identity)\b/i.test(q) || /\bexelyn\b/i.test(q)) {
+    return id
+      ? `Saya ${identity.name} (${identity.agent}), agent buatan ${identity.creator}. Versi saya ${versionText}, berjalan di ${runtimeText}. Saya baca ini langsung dari package.json, .version, dan source yang sedang berjalan.`
+      : `I'm ${identity.name} (${identity.agent}), an agent built by ${identity.creator}. I'm on version ${versionText}, running on ${runtimeText}. I read this from package.json, .version, and the running source tree.`;
   }
-  return render({ ...options, compact: false, includeSkills: true });
+  return id
+    ? `Saya ${identity.name} buatan ${identity.creator}, sekarang versi ${versionText} dan berjalan di ${runtimeText}. Saya memegang ${snap.tools.count} tool dan ${snap.skills.count} skill; tanya bagian yang lebih spesifik kalau perlu detail.`
+    : `I'm ${identity.name}, built by ${identity.creator}, now on version ${versionText} and running on ${runtimeText}. I have ${snap.tools.count} tools and ${snap.skills.count} skills; ask about a specific part if you want detail.`;
 }
 
 function tool(args = {}) {
