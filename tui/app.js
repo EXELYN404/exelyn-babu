@@ -529,9 +529,10 @@ class App {
     if (this.term.suspended) return;
     const started = Date.now();
     this.syncState();
-    const { lines, cursor } = renderFrame(this.state, this.term.size());
-    this.term.render(lines, cursor);
-    this.term.log('render', `rows=${lines.length} dirty=0 text=${this.editor.text.length}`);
+    const frame = renderFrame(this.state, this.term.size());
+    this.state.scroll = frame.scroll;
+    this.term.render(frame.lines, frame.cursor);
+    this.term.log('render', `rows=${frame.lines.length} dirty=0 text=${this.editor.text.length}`);
     this.dirty = false;
     this.lastRenderAt = Date.now();
     this.lastRenderCostMs = this.lastRenderAt - started;

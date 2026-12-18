@@ -1134,7 +1134,7 @@ function renderFrame(state, size) {
   }
 
   const safeLines = lines.map((line) => fit(line || '', width));
-  return { lines: safeLines, cursor };
+  return { lines: safeLines, cursor, scroll, maxScroll };
 }
 
 module.exports = {

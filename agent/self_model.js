@@ -424,7 +424,7 @@ function render(options = {}) {
     `Live capabilities: ${snap.tools.count} tools across ${Object.keys(snap.tools.byToolset).length} toolsets; ${snap.skills.count} skills; profiles ${list(snap.profiles.items, 12)}; active profile ${snap.profiles.active}.`,
     `Feature areas: ${list(featureLabels, compact ? 10 : 20) || 'not detected'}.`,
     `Grounding sources: ${list(snap.sources.filter((item) => item.exists).map((item) => item.path), compact ? 8 : 16)}.`,
-    'Rule: answer identity, capability, architecture, version, and runtime questions from this live snapshot. Never use a stale template, memory, or the internet as the primary source; refresh after source changes.',
+    'Rule: use this snapshot only when the user asks about the agent itself (identity, capability, architecture, version, or runtime). For task, research, browser, coding, or implementation requests, follow the user request and use the available tools; do not substitute this snapshot for the task.',
   ];
   if (!compact) {
     lines.push(`Entrypoints: ${list(snap.architecture.entrypoints, 10) || 'not detected'}.`);
@@ -447,23 +447,28 @@ function isSelfQuery(input) {
   const text = String(input || '').trim();
   if (!text) return false;
   const q = text.toLowerCase();
-  const self = /\b(?:kamu|lu|kau|anda|exelyn|agent|sistem ini|this agent|you|yourself|your)\b/i.test(q);
+  const strongSelf = /\b(?:kamu|lu|kau|anda|dirimu|exelyn(?: agent| babu)?|agent ini|sistem ini|this agent|you|yourself|your)\b/i.test(q)
+    || /(?:ku|mu|nya)\b/i.test(q);
+  const namedSelf = /\b(?:kamu|lu|kau|anda|dirimu|exelyn|agent ini|sistem ini|this agent|you|your|yourself)\b/i.test(q);
+  const genericAgent = /\b(?:agent|agents)\b/i.test(q) && !namedSelf;
+  const thirdParty = /\b(?:hermes|openhands|open hands|autogpt|langchain|crewai|agent pada umumnya|agent lain|other agents?|general agents?|bandingkan|compare)\b/i.test(q);
+  if (thirdParty || genericAgent) return false;
+  const taskObject = /\b(?:project|proyek|file|aplikasi|app|script|kode|repo|package|paket|database|server|website)\b/i.test(q);
+  const canAsk = /^(?:(?:kamu|lu|kau|anda|exelyn)\b.*)?(?:bisa|bisakah|dapat|boleh)\b/i.test(q);
+  const capabilityAction = /\b(?:deploy|install|browser|telegram|kamera|camera|memory|model|provider|tool|skill)\b/i.test(q);
+  const action = /\b(?:buat|buatkan|bikin|tulis|tuliskan|perbaiki|fix|ubah|ganti|tambah|tambahkan|hapus|jalankan|run|build|test|uji|install|pasang|deploy|commit|push|refactor|migrate|debug|audit|analisa|analisis|cari|caritahu|cari tahu|research|riset|telusuri|browse|browsing|terapkan|implementasikan|implement|integrasikan|kembangkan|lanjutkan|lanjut|kerjakan|selesaikan|eksekusi|download|upload|kirim|ambil|simpan)\b/i.test(q);
+  if (action && !(canAsk && capabilityAction && /\?\s*$/.test(q) && !taskObject)) return false;
+  if (/^(?:bisa apa|kamu bisa apa|bisa bantu apa|apa yang bisa)\b/.test(q)) return true;
   const identity = /\b(?:siapa|nama(?:mu|nya)?|identitas(?:mu|nya)?|tentang|diri(?:mu|nya)?|kamu ai|lu ai|exelyn(?: agent| babu)?|who|what are you|about yourself|yourself|identity)\b/i.test(q);
   const capability = /\b(?:fitur(?:mu|nya)?|features?|kemampuan(?:mu|nya)?|kapabilitas(?:mu|nya)?|capabilit(?:y|ies)?|bisa apa|bisa bantu apa|apa yang bisa|what can you do|what do you do|can you do|tool(?:s|mu|nya)?|skill(?:s|mu|nya)?|profile(?:mu|nya)?|arsitektur(?:mu|nya)?|architecture|struktur(?:mu|nya)?|module|runtime|versi(?:mu|nya)?|version|model(?:mu|nya)?|provider(?:mu|nya)?|memory|ingatan(?:mu|nya)?|status(?:mu|nya)?|dokumentasi(?:mu|nya)?|documentation|readme|docs|deploy|install|browser|telegram|kamera|camera)\b/i.test(q);
   const exact = /^(?:fitur|kemampuan|kapabilitas|capabilities|tool|tools|skills|arsitektur|architecture|versi|version|status|runtime|memory|ingatan|provider|model|dokumentasi|documentation|readme|docs)(?:mu|nya)?\s*\??$/i.test(q);
   const topicStart = /^(?:(?:apa|what|jelaskan|explain|tell me about)\s+)?(?:fitur|features?|kemampuan|kapabilitas|capabilities|tool|tools|skills|arsitektur|architecture|struktur|versi|version|status|runtime|model|provider|memory|ingatan|dokumentasi|documentation|readme|docs)(?:mu|nya)?\b/i.test(q);
-  const action = /\b(?:buat|buatkan|bikin|tulis|tuliskan|perbaiki|fix|ubah|ganti|tambah|hapus|jalankan|run|build|test|uji|install|pasang|deploy|commit|push|refactor|migrate|debug|audit|analisa|analisis|cari|research|riset)\b/i.test(q);
-  const capabilityAction = /\b(?:deploy|install|browser|telegram|kamera|camera|memory|model|provider|tool|skill)\b/i.test(q);
-  const canAsk = /^(?:(?:kamu|lu|kau|anda|exelyn)\b.*)?(?:bisa|bisakah|dapat|boleh)\b/i.test(q);
-  const taskObject = /\b(?:project|proyek|file|aplikasi|app|script|kode|repo|package|paket|database|server|website)\b/i.test(q);
-  if (action && !(canAsk && capabilityAction && /\?\s*$/.test(q) && !taskObject)) return false;
   if (taskObject && /^(?:jelaskan|explain|tell me about|apa|what)\b/i.test(q)) return false;
-  if (taskObject && topicStart && !self) return false;
   if (exact || topicStart) return true;
-  if (identity && (self || /^(?:siapa|who|nama|namamu|identitas|dirimu|what is your name)\b/i.test(q)) && !(taskObject && !self)) return true;
-  if (capability && self) return true;
+  if (identity && (strongSelf || /^(?:siapa|who|nama|namamu|identitas|dirimu|what is your name)\b/i.test(q))) return true;
+  if (capability && strongSelf) return true;
   if (/^(?:how do you|how does this agent|how are you built|tell me about yourself)\b/i.test(q)) return true;
-  if (/^(?:bisa|bisakah|dapat|boleh)\b/i.test(q) && (capability || capabilityAction)) return true;
+  if (/^(?:bisa|bisakah|dapat|boleh)\b/i.test(q) && (capability || strongSelf)) return true;
   return false;
 }
 

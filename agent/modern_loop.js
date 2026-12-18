@@ -126,7 +126,12 @@ function mergeDiscovered(state, ctx) {
   if (!state.discoveredTools || !state.discoveredTools.size) return false;
   const current = new Set(Array.isArray(ctx.tools) ? ctx.tools : []);
   const before = current.size;
-  for (const name of state.discoveredTools) current.add(name);
+  let selfQuery = false;
+  try { selfQuery = require('./self_model').isSelfQuery(state.input); } catch {}
+  for (const name of state.discoveredTools) {
+    if (!selfQuery && name === 'self_model') continue;
+    current.add(name);
+  }
   ctx.tools = [...current];
   return current.size !== before;
 }
@@ -151,15 +156,18 @@ function injectPathTriggeredSkills(state, ctx, messages) {
 }
 
 function routeTools(state, ctx) {
+  let selfQuery = false;
+  try { selfQuery = require('./self_model').isSelfQuery(state.input); } catch {}
   if (Array.isArray(ctx.tools) && ctx.tools.length) {
     const tools = [...new Set([...ctx.tools, 'tool_search', 'finish', 'command_status', 'command_output', 'command_stop', 'command_list', ...(ctx.creationMode ? ['write_file', 'edit_file', 'run_command', 'todo_write'] : [])])];
     const routing = { profile: 'explicit', tools, skills: [], entries: [], skillEntries: [], tokens: 0, budget: null };
-    ctx.tools = tools;
+    ctx.tools = selfQuery ? tools : tools.filter((name) => name !== 'self_model');
     ctx.capabilityRouting = routing;
     return routing;
   }
   const routing = toolRouter.route(state.input, { ...ctx, state });
   ctx.tools = [...new Set([...routing.tools, 'finish', 'command_status', 'command_output', 'command_stop', 'command_list'])];
+  if (!selfQuery) ctx.tools = ctx.tools.filter((name) => name !== 'self_model');
   if (ctx.creationMode) {
     ctx.tools = [...new Set([...ctx.tools, 'write_file', 'edit_file', 'run_command', 'todo_write'])];
   }
@@ -215,11 +223,9 @@ function loadContextFiles(root = ROOT) {
 
 function selfModelPrompt(ctx = {}, compact = true, input = '') {
   const text = String(input || ctx.input || '');
-  if (compact) {
-    const self = /\b(?:kamu|lu|kau|anda|exelyn|agent|sistem ini|you|yourself|your)\b/i.test(text);
-    const topic = /\b(?:fitur|kemampuan|kapabilitas|capabilit|tool|tools|skill|skills|arsitektur|architecture|struktur|versi|version|model|provider|runtime|status|bisa|deploy|install|browser|telegram|kamera|camera|memory|dokumentasi|readme)\b/i.test(text);
-    if (!self || !topic) return '';
-  }
+  let selfQuery = false;
+  try { selfQuery = require('./self_model').isSelfQuery(text); } catch {}
+  if (!selfQuery) return '';
   try {
     return require('./self_model').render({
       workspace: ctx.workspace,

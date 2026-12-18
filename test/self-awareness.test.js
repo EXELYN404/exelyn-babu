@@ -12,6 +12,8 @@ test('detects identity questions without hijacking normal tasks', () => {
   assert.equal(isSelfQuery('crew'), false);
   assert.equal(isSelfQuery('agent'), false);
   assert.equal(isSelfQuery('siapa exelyn agent'), true);
+  assert.equal(isSelfQuery('caritahu di browser fitur agent pada umumnya lalu terapkan ke axo agent'), false);
+  assert.equal(isSelfQuery('terapkan fitur dan kemampuan agent ke axo agent'), false);
 });
 
 test('answers identity with Exelyn Agent persona', () => {
