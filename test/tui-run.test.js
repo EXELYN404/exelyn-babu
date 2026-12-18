@@ -19,7 +19,7 @@ function makeApp(options = {}) {
   app.refreshStatus = () => {};
   app.saveSession = () => {};
   app.render = () => {};
-  app.capture = { start() {}, stop() { return []; } };
+  app.capture = { start() {}, stop() { return []; }, mark() { return 0; }, since() { return []; } };
   app.addMessage = (message) => {
     const entry = { id: `${Date.now()}-${Math.random()}`, ts: Date.now(), ...message };
     app.session.messages.push(entry);

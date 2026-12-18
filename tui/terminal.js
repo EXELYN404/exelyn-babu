@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { truncateAnsi } = require('./text');
 
 // Thin ANSI terminal layer. It owns the alternate screen, raw mode and the
 // single write path used by the renderer. Everything else in the TUI writes
@@ -177,6 +178,18 @@ class Terminal {
     this._cursorKey = '';
   }
 
+  invalidate() {
+    this.resetPaint();
+  }
+
+  safeLine(line, cols) {
+    const text = String(line == null ? '' : line)
+      .replace(/\r/g, '')
+      .replace(/\n/g, ' ')
+      .replace(/\t/g, '  ');
+    return truncateAnsi(text, cols);
+  }
+
   render(lines, cursor) {
     if (!this.active || this.suspended) {
       this.write(lines.join('\n') + '\n');
@@ -191,7 +204,7 @@ class Terminal {
     const out = [];
     let changed = false;
     for (let row = 0; row < rows; row++) {
-      const line = lines[row] || '';
+      const line = this.safeLine(lines[row] || '', cols);
       if (this._lastLines[row] === line) continue;
       out.push(`\u001b[${row + 1};1H\u001b[2K${line}\u001b[0m`);
       this._lastLines[row] = line;

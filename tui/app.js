@@ -176,6 +176,7 @@ class App {
     this.lastCtrlC = 0;
     this.lastRenderAt = 0;
     this.lastRenderCostMs = 0;
+    this.lastFullPaintAt = Date.now();
     this.renderIntervalMs = 80;
     this.timer = null;
     this.mode = 'chat';
@@ -275,6 +276,7 @@ class App {
     this.refreshStatus();
     this.term.onData((data) => this.handleData(data));
     this.term.enter();
+    this.capture.start();
     this.term.setTitle('EXELYN BABU');
     this.term.onResize(() => {
       this.dirty = true;
@@ -349,18 +351,12 @@ class App {
     });
     process.on('uncaughtException', (err) => {
       this.logError(err);
-      try {
-        this.capture.stop();
-      } catch {}
       this.busy = false;
       this.state.busy = false;
       this.handleError(err);
     });
     process.on('unhandledRejection', (err) => {
       this.logError(err);
-      try {
-        this.capture.stop();
-      } catch {}
       this.busy = false;
       this.state.busy = false;
       this.handleError(err);
@@ -495,6 +491,11 @@ class App {
 
   tick() {
     if (this.term.suspended) return;
+    if (typeof this.term.invalidate === 'function' && Date.now() - this.lastFullPaintAt > 4000) {
+      this.term.invalidate();
+      this.lastFullPaintAt = Date.now();
+      this.dirty = true;
+    }
     if (this.toast && this.toast.until <= Date.now()) {
       this.toast = null;
       this.dirty = true;
@@ -805,6 +806,7 @@ class App {
     let assistant = null;
     let timer = null;
     let timedOut = false;
+    let logMark = 0;
 
     this.busy = true;
     this.state.busy = true;
@@ -824,6 +826,7 @@ class App {
     this.state.busyLabel = `menghubungi ${features.currentProvider()}`;
 
     try {
+      await new Promise((resolve) => setImmediate(resolve));
       this.autoCompactIfNeeded();
       assistant = this.addMessage({
         role: 'assistant',
@@ -834,8 +837,9 @@ class App {
       this.assistantMessage = assistant;
       this.promptLeakBlocked = false;
       this.promptLeakDetector = createStreamingLeakDetector();
-      this.capture.start();
+      logMark = this.capture.mark();
       this.render();
+      await new Promise((resolve) => setImmediate(resolve));
       this.traceId = require('../agent/trace').newSessionId('tui');
 
       let customAgent = null;
@@ -997,7 +1001,7 @@ class App {
         try { this.finishThinking(); } catch {}
         try { this.finishActivity(); } catch {}
         let logs = [];
-        try { logs = this.capture.stop(); } catch {}
+        try { logs = this.capture.since(logMark); } catch {}
         try { this.mergeActivity(logs); } catch {}
         if (assistant) assistant.streaming = false;
         if (this.pendingApproval) {
@@ -2765,7 +2769,7 @@ class App {
     this.state.busyLabel = 'crew bekerja';
     this.addMessage({ role: 'system', content: `Crew session dimulai · ${task}` });
     try { require('../agent/trace').append(this.traceId, { type: 'crew_start', task }); } catch {}
-    this.capture.start();
+    const logMark = this.capture.mark();
     this.render();
 
     try {
@@ -2792,7 +2796,7 @@ class App {
     } catch (err) {
       this.addMessage({ role: 'error', content: `Crew error: ${redactSecrets(err.message)}` });
     } finally {
-      const logs = this.capture.stop();
+      const logs = this.capture.since(logMark);
       this.mergeActivity(logs);
       this.busy = false;
       this.state.busy = false;
@@ -2810,7 +2814,7 @@ class App {
     this.busy = true;
     this.state.busy = true;
     this.state.busyLabel = label;
-    this.capture.start();
+    const logMark = this.capture.mark();
     this.render();
     try {
       return await fn();
@@ -2818,7 +2822,7 @@ class App {
       this.handleError(err);
       return null;
     } finally {
-      const logs = this.capture.stop();
+      const logs = this.capture.since(logMark);
       this.mergeActivity(logs);
       this.busy = false;
       this.state.busy = false;

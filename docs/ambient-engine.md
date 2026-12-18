@@ -21,7 +21,7 @@ Exelyn should not spend the first turn rediscovering the repository. The ambient
 ## Turn flow
 
 1. `orchestrator.run()` resolves the workspace. No setup or user command is required; ambient is enabled by default.
-2. `ambient.ensure()` starts or reuses the daemon and waits until the snapshot is ready (up to 5 seconds). If the daemon cannot start, it falls back to an in-process indexer.
+2. `ambient.ensure()` starts or reuses the daemon and waits until the snapshot is ready (up to 1.2 seconds by default; set `EXELYN_AMBIENT_WAIT_MS` to change it). If the daemon cannot start, it falls back to an in-process indexer.
 3. `ambient.context(input)` reads the snapshot and queries the graph by user intent.
 4. The block is placed in both JSON and native system prompts.
 5. The prompt rule tells the model to answer from `[AMBIENT_PROJECT_STATE]` when the answer is certainly present, without calling `list_files`, `find_by_name`, or `grep`.

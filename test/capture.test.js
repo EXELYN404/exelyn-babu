@@ -14,3 +14,14 @@ test('capture starts a fresh buffer for every run', () => {
   console.log('baris kedua');
   assert.deepEqual(capture.stop(), ['baris kedua']);
 });
+
+test('capture keeps a lifetime buffer and returns only lines after a mark', () => {
+  const capture = new Capture();
+  capture.start();
+  console.log('sebelum');
+  const mark = capture.mark();
+  console.log('sesudah');
+  assert.deepEqual(capture.since(mark), ['sesudah']);
+  assert.deepEqual(capture.lines, ['sebelum', 'sesudah']);
+  capture.stop();
+});

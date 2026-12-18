@@ -120,6 +120,8 @@ function registerTriggers() {
   triggersRegistered = true;
   triggers.on('turn.failed', (event) => {
     if (!event?.input || event.autonomyMission || event.testCommand) return;
+    const failure = `${event.error || ''}\n${event.output || ''}`;
+    if (/(?:HTTP\s*401|Unauthorized|invalid (?:api )?key|api key|no provider|model error)/i.test(failure)) return;
     missions.create({
       kind: 'mission',
       goal: String(event.input),
