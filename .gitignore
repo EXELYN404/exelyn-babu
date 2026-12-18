@@ -147,3 +147,6 @@ memory/soak/
 
 # generated 3D reference specs
 /references/
+
+# Local web auth token
+server/.token
