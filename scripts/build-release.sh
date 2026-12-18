@@ -30,6 +30,8 @@ tar -cf - -C "$ROOT" \
   --exclude='output' \
   --exclude='.cache' \
   --exclude='.env' \
+  --exclude='web/.token' \
+  --exclude='*.token' \
   --exclude='mcp.json' \
   --exclude='bin' \
   --exclude='test' \

@@ -43,10 +43,11 @@ function rememberNotification(event) {
 
 function eventKind(event) {
   if (event.type === 'schedule') return 'morning_brief';
-  if (event.type === 'file' && /\.log$/i.test(event.path || '')) return 'analyze_logs';
+  if (event.type === 'file') return /\.log$/i.test(event.path || '') ? 'analyze_logs' : null;
   if (event.type === 'notification') return 'summarize';
   if (event.type === 'clipboard') return 'research';
-  return 'summarize';
+  if (event.type === 'chat') return 'summarize';
+  return null;
 }
 
 async function ingest(input) {
@@ -58,6 +59,7 @@ async function ingest(input) {
   if (event.type === 'notification') rememberNotification(event);
 
   const kind = eventKind(event);
+  if (!kind) return { ok: true, skipped: 'event tidak memiliki aksi otonom' };
   const zone = policy.classify({ kind }).zone === 'GREEN' ? verdict.zone : policy.classify({ kind }).zone;
   const title = event.title || event.label || (event.path ? `Perubahan ${path.basename(event.path)}` : 'Tugas otonom');
   const task = tasks.create({
