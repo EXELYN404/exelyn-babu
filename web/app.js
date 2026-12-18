@@ -221,16 +221,16 @@ function setView(view) {
   else renderSessions();
 }
 
-async function loadTasks() {
+async function loadTasks({ render = state.view === 'tasks' } = {}) {
   try {
     const res = await api('/api/exel/tasks');
     const data = await res.json();
     state.tasks = data.tasks || [];
   } catch {
-    state.tasks = [];
+    // keep the last known tasks so a transient error cannot hide pending approvals
   }
-  renderTasks();
   updateTaskBadge();
+  if (render && state.view === 'tasks') renderTasks();
 }
 
 function updateTaskBadge() {
@@ -1905,6 +1905,7 @@ initMobile();
 loadConfig();
 loadRuntimeSettings();
 loadSessions().then(() => openSession(''));
+loadTasks({ render: false });
 loadDir('.');
 loadTools();
 connectEvents();
@@ -1947,7 +1948,7 @@ function connectEvents() {
   source.addEventListener('exel', () => {
     clearTimeout(taskTimer);
     taskTimer = setTimeout(() => {
-      if (state.view === 'tasks') loadTasks();
+      loadTasks();
       if (state.taskId) openTask(state.taskId);
     }, 200);
   });
