@@ -57,11 +57,37 @@ function previous(id) {
   if (lastHash.has(id)) return lastHash.get(id);
   let prev = '';
   try {
-    const lines = fs.readFileSync(sessionFile(id), 'utf8').trim().split('\n').filter(Boolean);
+    const file = sessionFile(id);
+    const size = fs.statSync(file).size;
+    const span = Math.min(size, 256 * 1024);
+    const fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(span);
+    try { fs.readSync(fd, buf, 0, span, size - span); } finally { fs.closeSync(fd); }
+    const lines = buf.toString('utf8').trim().split('\n').filter(Boolean);
     if (lines.length) prev = JSON.parse(lines[lines.length - 1]).hash || '';
   } catch {}
   lastHash.set(id, prev);
   return prev;
+}
+
+// The session log can hold tens of thousands of entries. Walk it line by line
+// and keep only the running chain state instead of materialising every object.
+function scanEntries(id, visit) {
+  let text = '';
+  try { text = fs.readFileSync(sessionFile(id), 'utf8'); } catch { return { count: 0, first: '', root: '' }; }
+  let count = 0;
+  let first = '';
+  let root = '';
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    let entry;
+    try { entry = JSON.parse(line); } catch { continue; }
+    count += 1;
+    if (!first) first = entry.hash || '';
+    root = entry.hash || root;
+    if (visit && visit(entry) === false) break;
+  }
+  return { count, first, root };
 }
 
 function flush() {
@@ -98,24 +124,22 @@ function record(entry = {}, ctx = {}) {
   return line;
 }
 
-function finalize(ctx = {}, result = {}) {
+function finalize(ctx = {}, result = {}, prepared = null) {
   if (!enabled()) return null;
   flush();
   const sessionId = String(ctx.sessionId || 'default');
-  const file = sessionFile(sessionId);
-  let entries = [];
-  try {
-    entries = fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
-  } catch {}
-  if (!entries.length) return null;
+  const scan = Array.isArray(prepared)
+    ? { count: prepared.length, first: prepared[0]?.hash || '', root: prepared[prepared.length - 1]?.hash || '' }
+    : scanEntries(sessionId);
+  if (!scan.count) return null;
   const manifest = {
     version: 1,
     sessionId,
     createdAt: new Date().toISOString(),
     ok: result?.success !== false,
-    entries: entries.length,
-    root: entries[entries.length - 1].hash,
-    first: entries[0].hash,
+    entries: scan.count,
+    root: scan.root,
+    first: scan.first,
     publicKey: keyPair().publicKey.export({ type: 'spki', format: 'pem' }).toString(),
   };
   const payload = stable(manifest);
@@ -162,20 +186,51 @@ function verifyEntries(entries = [], manifest = null) {
   };
 }
 
-function verify(id) {
+function verify(id, manifestOverride = null) {
   const sessionId = String(id || 'default');
-  const manifest = (() => {
-    try { return JSON.parse(fs.readFileSync(manifestFile(sessionId), 'utf8')); } catch { return null; }
-  })();
-  const entries = (() => {
-    try {
-      return fs.readFileSync(sessionFile(sessionId), 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
-    } catch {
-      return [];
+  let signed = manifestOverride;
+  if (!signed) {
+    try { signed = JSON.parse(fs.readFileSync(manifestFile(sessionId), 'utf8')); } catch { signed = null; }
+  }
+  let prev = '';
+  let error = '';
+  const scan = scanEntries(sessionId, (entry) => {
+    if (entry.prev !== prev) { error = `Hash chain broken at sequence ${entry.seq}.`; return false; }
+    const payload = {
+      ts: entry.ts,
+      sessionId: entry.sessionId,
+      turnId: entry.turnId,
+      type: entry.type,
+      tool: entry.tool,
+      ok: entry.ok,
+      step: entry.step,
+      dataHash: entry.dataHash,
+    };
+    if (hash(`${prev}${stable(payload)}`) !== entry.hash) { error = `invalid hash at sequence ${entry.seq}.`; return false; }
+    if (entry.data != null && hash(stable({ type: entry.type, tool: entry.tool, ok: entry.ok, step: entry.step, data: entry.data })) !== entry.dataHash) {
+      error = `invalid data hash at sequence ${entry.seq}.`;
+      return false;
     }
-  })();
-  if (!entries.length) return { ok: false, error: 'No attested run found.' };
-  return verifyEntries(entries, manifest);
+    prev = entry.hash;
+    return true;
+  });
+  if (!scan.count) return { ok: false, error: 'No attested run found.' };
+  if (error) return { ok: false, error };
+  if (!signed) return { ok: false, error: 'Manifest is missing; the chain is valid but not signed.' };
+  const unsigned = { ...signed };
+  delete unsigned.signature;
+  let signatureOk = false;
+  try {
+    signatureOk = crypto.verify(null, Buffer.from(stable(unsigned)), crypto.createPublicKey(signed.publicKey), Buffer.from(signed.signature, 'base64'));
+  } catch {}
+  return {
+    ok: signatureOk && signed.root === prev,
+    sessionId: signed.sessionId,
+    entries: scan.count,
+    root: prev,
+    signatureOk,
+    manifestOk: signed.root === prev,
+  };
 }
 
 function sign(value) {

@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { StringDecoder } = require('string_decoder');
 const { redactSecrets } = require('../utils/redact');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -101,31 +102,55 @@ function attach(ctx = {}) {
   return next;
 }
 
-function read(filter = {}) {
-  flush();
+// The audit log grows to tens of MB, so readers stream it line by line and
+// retain only the requested window instead of the whole parsed file.
+function forEachLine(file, visit) {
+  let fd;
+  try { fd = fs.openSync(file, 'r'); } catch { return; }
+  const decoder = new StringDecoder('utf8');
+  const buf = Buffer.alloc(1 << 20);
+  let rest = '';
   try {
-    const id = filter.id || filter.sessionId || filter.turnId || '';
-    return fs.readFileSync(FILE, 'utf8').split('\n').filter(Boolean).map((line) => {
-      try { return JSON.parse(line); } catch { return null; }
-    }).filter(Boolean).filter((entry) => {
-      if (!id) return true;
-      return entry.sessionId === id || entry.turnId === id || entry.id === id;
-    }).slice(-(Number(filter.limit) || 10000));
-  } catch {
-    return [];
+    let bytes;
+    while ((bytes = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
+      const lines = (rest + decoder.write(buf.subarray(0, bytes))).split('\n');
+      rest = lines.pop();
+      for (const line of lines) if (line) visit(line);
+    }
+    rest += decoder.end();
+    if (rest) visit(rest);
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
+function read(filter = {}) {
+  flush();
+  const id = filter.id || filter.sessionId || filter.turnId || '';
+  const limit = Number(filter.limit) || 10000;
+  const out = [];
+  forEachLine(FILE, (line) => {
+    let entry;
+    try { entry = JSON.parse(line); } catch { return; }
+    if (id && entry.sessionId !== id && entry.turnId !== id && entry.id !== id) return;
+    out.push(entry);
+    if (out.length > limit * 2) out.splice(0, out.length - limit);
+  });
+  return out.slice(-limit);
+}
+
 function list(limit = 30) {
-  const entries = read({ limit: 100000 });
+  flush();
   const groups = new Map();
-  for (const entry of entries) {
+  forEachLine(FILE, (line) => {
+    let entry;
+    try { entry = JSON.parse(line); } catch { return; }
     const key = entry.sessionId || entry.turnId || 'unknown';
     const current = groups.get(key) || { id: key, count: 0, updatedAt: entry.ts };
     current.count += 1;
     current.updatedAt = entry.ts;
     groups.set(key, current);
-  }
+  });
   return [...groups.values()].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, limit);
 }
 

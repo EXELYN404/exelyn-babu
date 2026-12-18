@@ -185,8 +185,8 @@ function finishTurn(input, result = {}, ctx = {}) {
     observations: Array.isArray(result?.observations) ? result.observations.length : 0,
   };
   attest.record({ type: 'runtime_final', ok: success, data: finalData }, { sessionId: ctx.proofSession, turnId: ctx.runtimeId });
-  const manifest = attest.finalize({ sessionId: ctx.proofSession, turnId: ctx.runtimeId }, { success });
   const entries = attest.entries(ctx.proofSession);
+  const manifest = attest.finalize({ sessionId: ctx.proofSession, turnId: ctx.runtimeId }, { success }, entries);
   const verification = attest.verifyEntries(entries, manifest);
   const proof = {
     version: 1,

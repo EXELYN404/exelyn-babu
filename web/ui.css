@@ -50,15 +50,16 @@ a { color: #c7d2fe; }
 .hidden { display: none !important; }
 
 /* ---------- ambient light ---------- */
-.ambient { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
-.orb { position: absolute; border-radius: 50%; filter: blur(120px); opacity: 0.16; }
-.orb.a { width: 44vw; height: 44vw; left: -14vw; top: -18vw; background: #26324d; animation: drift 38s ease-in-out infinite alternate; }
-.orb.b { width: 36vw; height: 36vw; right: -10vw; top: 4vh; background: #2d2438; animation: drift 46s ease-in-out infinite alternate-reverse; }
-.orb.c { width: 34vw; height: 34vw; left: 34vw; bottom: -22vw; background: #1d2a26; animation: drift 54s ease-in-out infinite alternate; }
-@keyframes drift {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(5vw, 3vh, 0) scale(1.1); }
+.ambient {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+  background:
+    radial-gradient(44vw 44vw at 6% 4%, rgba(38, 50, 77, 0.5), transparent 70%),
+    radial-gradient(36vw 36vw at 92% 18%, rgba(45, 36, 56, 0.45), transparent 70%),
+    radial-gradient(34vw 34vw at 58% 108%, rgba(29, 42, 38, 0.45), transparent 70%);
 }
+/* Static gradients replace the old blurred, animated orbs: filter: blur(120px)
+   over 34-44vw elements forced a full-screen repaint on every animation frame. */
+.orb { display: none; }
 
 /* ---------- shell ---------- */
 .app {
@@ -258,9 +259,18 @@ a { color: #c7d2fe; }
   display: grid;
   place-items: center;
   cursor: pointer;
-  filter: drop-shadow(0 18px 36px rgba(0, 0, 0, 0.45));
 }
-.mascot-wrap canvas, .mascot-wrap img { width: 100%; height: 100%; display: block; }
+/* A static glow instead of filter: drop-shadow(), which re-blurred the
+   animated canvas on every frame. */
+.mascot-wrap::before {
+  content: '';
+  position: absolute;
+  inset: 10%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(56, 232, 225, 0.16), transparent 70%);
+  pointer-events: none;
+}
+.mascot-wrap canvas, .mascot-wrap img { position: relative; width: 100%; height: 100%; display: block; }
 .mascot-wrap:focus-visible { outline: 2px solid var(--focus); outline-offset: 6px; border-radius: 24px; }
 .mascot-bubble {
   position: absolute;
@@ -324,9 +334,7 @@ a { color: #c7d2fe; }
   padding: 11px 14px;
   border-radius: 5px 16px 16px 16px;
   border: 1px solid var(--line);
-  background: rgba(17, 17, 21, 0.72);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(17, 17, 21, 0.9);
   font-size: 13.5px;
   line-height: 1.62;
   overflow-wrap: anywhere;
