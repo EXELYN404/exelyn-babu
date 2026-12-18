@@ -117,7 +117,7 @@ exelyn-babu --web     # Web Workbench
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.5/install-v2.23.5.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.6/install-v2.23.6.sh | bash
 ```
 
 From source:
@@ -143,7 +143,7 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/ins
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.5/install-v2.23.5.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.6/install-v2.23.6.sh | bash
 ```
 
 For a source checkout:
