@@ -143,3 +143,9 @@ memory/mesh/
 .exelyn/web-settings.json
 .exelyn/
 memory/autonomous/
+
+# soak test logs
+memory/soak/
+
+# local web auth token (generated at runtime)
+/web/.token

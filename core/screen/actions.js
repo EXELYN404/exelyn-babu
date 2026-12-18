@@ -24,7 +24,7 @@ function safeOpen(target) {
 function normalize(raw) {
   const source = raw && typeof raw === 'object' ? raw : {};
   const action = {};
-  for (const key of ['kind', 'type', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'fromX', 'fromY', 'toX', 'toY', 'direction', 'amount', 'keys', 'key', 'text', 'target', 'value', 'ms', 'mode', 'command']) {
+  for (const key of ['kind', 'type', 'intent', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'fromX', 'fromY', 'toX', 'toY', 'direction', 'amount', 'keys', 'key', 'text', 'target', 'value', 'ms', 'mode', 'command']) {
     if (source[key] !== undefined) action[key] = source[key];
   }
   const kind = String(action.kind || action.type || '').trim().toLowerCase().replace(/[\s-]+/g, '_');

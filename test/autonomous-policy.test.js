@@ -14,7 +14,7 @@ test('policy: zona hijau untuk tugas rutin', () => {
 });
 
 test('policy: zona kuning untuk perubahan yang bisa di-undo', () => {
-  for (const kind of ['tidy_files', 'draft_reply', 'edit_file', 'reschedule']) {
+  for (const kind of ['tidy_files', 'cleanup', 'tidy', 'draft_reply', 'edit_file', 'reschedule']) {
     const result = policy.classify({ kind });
     assert.equal(result.zone, 'YELLOW');
     assert.equal(result.rollback, true);

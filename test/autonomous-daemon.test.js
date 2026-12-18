@@ -45,4 +45,16 @@ test('daemon: event yang disaring tidak membuat tugas', async () => {
   const result = await autonomy.ingest({ type: 'notification', title: 'Kode OTP 998877' });
   assert.equal(result.skipped !== undefined, true);
   assert.equal(autonomy.store.listTasks({ limit: 100 }).length, before);
+  const stored = autonomy.store.getState('events:notifications', []);
+  assert.equal(stored.some((item) => /998877/.test(`${item.title} ${item.body}`)), false);
+});
+
+test('daemon: prioritas notifikasi dipetakan ke urgensi pesan', async () => {
+  const result = await autonomy.ingest({ type: 'notification', app: 'Chat', title: 'Undangan rapat', body: 'Rapat dimulai 10 menit lagi', priority: 'HIGH' });
+  assert.equal(result.ok, true);
+  const task = autonomy.store.listTasks({ limit: 10 }).find((item) => item.title === 'Undangan rapat');
+  assert.ok(task);
+  const message = autonomy.store.listMessages({ limit: 10 }).find((item) => item.taskId === task.id);
+  assert.ok(message);
+  assert.equal(message.urgency, 'HIGH');
 });

@@ -232,7 +232,8 @@ test('PR review posts a review when requested', async () => {
 test('CI watch fixes a failed run and detects the green run', async () => {
   const github = require('../agent/github_api');
   const ci = require('../agent/ci_autofix');
-  const original = { latestRun: github.latestRun, runJobs: github.runJobs, jobLog: github.jobLog };
+  const original = { repo: github.repo, latestRun: github.latestRun, runJobs: github.runJobs, jobLog: github.jobLog };
+  github.repo = () => ({ full: 'owner/repo', owner: 'owner', name: 'repo' });
   let calls = 0;
   github.latestRun = async () => {
     calls += 1;
@@ -260,6 +261,7 @@ test('CI watch fixes a failed run and detects the green run', async () => {
     assert.equal(result.status, 'green');
     assert.equal(result.run.id, 2);
   } finally {
+    github.repo = original.repo;
     github.latestRun = original.latestRun;
     github.runJobs = original.runJobs;
     github.jobLog = original.jobLog;

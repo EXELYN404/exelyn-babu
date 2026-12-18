@@ -183,6 +183,8 @@ const EXECUTORS = {
   summarize: summarizeNotifications,
   analyze_logs: analyzeLogs,
   tidy_files: tidyFiles,
+  cleanup: tidyFiles,
+  tidy: tidyFiles,
   draft_reply: draftReply,
   edit_file: editFile,
   write_file: editFile,

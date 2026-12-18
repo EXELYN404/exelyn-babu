@@ -14,7 +14,7 @@ const safety = require('../core/screen/safety');
 const modes = require('../core/screen/modes');
 const { FrameGate } = require('../core/screen/frame_gate');
 const { ScreenSession } = require('../core/screen/session');
-const { parseLine, usable } = require('../core/screen/planner');
+const { createPlanner, parseLine, usable } = require('../core/screen/planner');
 const { createMcpHandler } = require('../core/screen/mcp');
 const { createScreenServer } = require('../core/screen/server');
 
@@ -72,6 +72,15 @@ test('safety: password fields are blocked and risky actions require confirmation
   assert.equal(pay.category, 'financial');
   const safe = safety.classify({ kind: 'scroll', direction: 'down', amount: 2 }, {});
   assert.equal(safe.decision, 'allow');
+  const intent = safety.classify({ kind: 'click', x: 10, y: 20, intent: 'delete' }, {});
+  assert.equal(intent.decision, 'confirm');
+  assert.equal(intent.category, 'delete');
+  const goal = safety.classify({ kind: 'press', keys: ['enter'] }, { goal: 'kirim pesan ke Budi' });
+  assert.equal(goal.decision, 'confirm');
+  assert.equal(goal.category, 'message');
+  const deleting = safety.classify({ kind: 'click', x: 10, y: 20 }, { goal: 'hapus semua file lama' });
+  assert.equal(deleting.decision, 'confirm');
+  assert.equal(deleting.category, 'delete');
   const gate = safety.gate({ kind: 'type', text: 'kirim pesan' }, {});
   assert.equal(gate.decision, 'confirm');
   assert.ok(gate.confirmationId);
@@ -122,6 +131,23 @@ test('session: dry-run records actions without touching the adapter', async () =
   assert.ok(events.some((event) => event.type === 'screen:action'));
 });
 
+test('planner: retries once when the first pass only reasons', async () => {
+  const calls = [];
+  const router = {
+    chatStream: async (messages, options, onDelta) => {
+      calls.push(messages);
+      onDelta(calls.length === 1 ? 'thinking about the goal only\n' : '{"action":"scroll","direction":"down","amount":2}\n');
+      return { content: '' };
+    },
+  };
+  const planner = createPlanner({ router });
+  const actions = [];
+  const result = await planner.planStream({ instruction: 'scroll down', context: { mode: 'dry-run' }, onAction: (action) => actions.push(action) });
+  assert.equal(calls.length, 2);
+  assert.equal(result.actions, 1);
+  assert.equal(actions[0].kind, 'scroll');
+});
+
 test('planner: placeholder values are not executed', () => {
   assert.equal(usable({ kind: 'open', target: 'target URL' }), false);
   assert.equal(usable({ kind: 'type', text: 'text' }), false);
@@ -141,6 +167,22 @@ test('session: missing planner provider returns an actionable message', async ()
   assert.equal(result.ok, false);
   assert.equal(result.code, 'NATIVE_UNSUPPORTED');
   assert.match(result.error, /API key/);
+});
+
+test('session: dry-run still gates risky actions', async () => {
+  const adapter = fakeAdapter();
+  const session = new ScreenSession({ mode: 'dry-run', adapter });
+  const confirms = [];
+  session.on('event', (event) => { if (event.type === 'screen:confirm') confirms.push(event); });
+  const pending = session.instruction('ketik kirim pesan ini');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(confirms.length, 1);
+  assert.equal(session.status, 'waiting_confirm');
+  session.confirm(confirms[0].id, true);
+  const result = await pending;
+  assert.equal(result.ok, true);
+  assert.equal(result.result.simulated, true);
+  assert.equal(adapter.calls.length, 0);
 });
 
 test('session: guide returns an overlay and never injects input', async () => {
@@ -167,6 +209,42 @@ test('session: drive executes through the adapter after confirmation', async () 
   assert.equal(result.ok, true);
   assert.equal(adapter.calls.length, 1);
   assert.equal(adapter.calls[0].kind, 'type');
+});
+
+test('session: unanswered confirmation expires instead of hanging', async () => {
+  const { state: screenConfig } = require('../core/screen/config');
+  const previous = screenConfig.confirmTtlMs;
+  screenConfig.confirmTtlMs = 30;
+  try {
+    const session = new ScreenSession({ mode: 'dry-run', adapter: fakeAdapter() });
+    const pending = session.instruction('ketik kirim pesan ini');
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const result = await pending;
+    assert.equal(result.result.rejected, true);
+    assert.equal(session.status, 'idle');
+    assert.equal(session.paused, null);
+  } finally {
+    screenConfig.confirmTtlMs = previous;
+  }
+});
+
+test('session: rejected risky plan reports failure', async () => {
+  const planner = {
+    planStream: async ({ onAction }) => {
+      onAction({ kind: 'click', x: 10, y: 20 });
+      return { ok: true, actions: 1, done: true };
+    },
+  };
+  const session = new ScreenSession({ mode: 'dry-run', planner, adapter: fakeAdapter() });
+  const confirms = [];
+  session.on('event', (event) => { if (event.type === 'screen:confirm') confirms.push(event); });
+  const pending = session.instruction('hapus semua file');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(confirms.length, 1);
+  session.confirm(confirms[0].id, false);
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(result.rejected, 1);
 });
 
 test('session: Esc twice within one second stops everything', () => {

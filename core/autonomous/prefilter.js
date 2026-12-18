@@ -23,6 +23,7 @@ const RULES = [
   { id: 'schedule', weight: 3, zone: 'GREEN', urgency: 'LOW', test: (e) => e.type === 'schedule' },
   { id: 'clipboard', weight: 1, zone: 'GREEN', urgency: 'LOW', test: (e) => e.type === 'clipboard' && String(e.text || '').length > 40 },
   { id: 'chat', weight: 4, zone: 'GREEN', urgency: 'MEDIUM', test: (e) => e.type === 'chat' && String(e.text || '').trim().length > 0 },
+  { id: 'message', weight: 3, zone: 'GREEN', urgency: 'MEDIUM', test: (e) => e.type === 'notification' && /whatsapp|telegram|signal|slack|teams|messenger|line|sms/i.test(e.app || '') && String(e.body || e.text || '').trim().length > 0 },
 ];
 
 function text(event) {

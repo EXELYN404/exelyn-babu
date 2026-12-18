@@ -706,6 +706,10 @@ a { color: #c7d2fe; }
   .app:not(.inspector-hidden):has(#insp-code.active) { --insp-w: 560px; }
   .app:not(.inspector-hidden):has(#insp-model.active) { --insp-w: 430px; }
 }
+@media (max-width: 1500px) {
+  .app:not(.inspector-hidden):has(#insp-code.active) .model-picker { display: none; }
+}
+
 @media (max-width: 1180px) {
   :root { --insp-w: 330px; --rail-w: 240px; }
   .mode-switch button { padding: 4px 7px; }
@@ -784,7 +788,7 @@ a { color: #c7d2fe; }
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 12;
+    z-index: 35;
     padding: 5px 6px calc(5px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line-soft);
     background: rgba(7, 7, 9, 0.92);

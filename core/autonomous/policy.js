@@ -30,6 +30,8 @@ const KIND_ZONE = {
   research: 'GREEN',
   sync_state: 'GREEN',
   tidy_files: 'YELLOW',
+  cleanup: 'YELLOW',
+  tidy: 'YELLOW',
   draft_reply: 'YELLOW',
   edit_file: 'YELLOW',
   reschedule: 'YELLOW',

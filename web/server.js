@@ -24,6 +24,7 @@ const PYTHON = process.env.PYTHON || 'python3';
 const VOICE = process.env.EXELYN_TTS_VOICE || 'en-US-AvaMultilingualNeural';
 const mesh = process.env.mesh_BIN || path.join(ROOT, 'tools', 'mesh', process.platform === 'win32' ? 'mesh.exe' : 'mesh');
 
+const PUBLIC_API = new Set(['/api/config', '/api/telemetry']);
 const SECRET_PATTERNS = [/^\.env/i, /\.(pem|key|p12|pfx|crt)$/i, /^id_(rsa|ed25519|ecdsa)/i, /^\.token$/];
 const SKIP_DIRS = new Set(['node_modules', '.git', '.cache', 'dist', 'coverage', '.openhands']);
 const MAX_FILE = 512 * 1024;
@@ -34,6 +35,7 @@ fs.mkdirSync(MODELS, { recursive: true });
 const AUTH_OFF = process.env.EXELYN_WEB_AUTH === 'off';
 const TOKEN = process.env.EXELYN_WEB_TOKEN || (fs.existsSync(TOKEN_FILE) ? fs.readFileSync(TOKEN_FILE, 'utf8').trim() : crypto.randomBytes(12).toString('hex'));
 fs.writeFileSync(TOKEN_FILE, `${TOKEN}\n`, { mode: 0o600 });
+try { fs.chmodSync(TOKEN_FILE, 0o600); } catch {}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -244,6 +246,30 @@ function providerReady() {
   );
 }
 
+const PROVIDER_ENV = {
+  nvidia: 'NVIDIA_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  groq: 'GROQ_API_KEY',
+  openrouter: 'OPENROUTER_API_KEY',
+  gemini: 'GEMINI_API_KEY',
+  mistral: 'MISTRAL_API_KEY',
+  deepseek: 'DEEPSEEK_API_KEY',
+  xai: 'XAI_API_KEY',
+};
+
+function applySettingsToEnv(settings = readSettings(), previous = null) {
+  if (settings.provider) process.env.AI_PROVIDER = String(settings.provider);
+  if (settings.model) {
+    process.env.EXELYN_MODEL = String(settings.model);
+    process.env.NIM_MODEL = String(settings.model);
+  }
+  const envName = PROVIDER_ENV[settings.provider];
+  const oldName = previous?.apiKey ? PROVIDER_ENV[previous.provider] : null;
+  if (oldName && oldName !== envName && process.env[oldName] === previous.apiKey) delete process.env[oldName];
+  if (settings.apiKey && envName) process.env[envName] = String(settings.apiKey);
+  if (!settings.apiKey && oldName && process.env[oldName] === previous.apiKey) delete process.env[oldName];
+}
+
 function agentEnv() {
   const env = { ...process.env, EXELYN_WEB: '1' };
   const settings = readSettings();
@@ -265,7 +291,14 @@ function agentEnv() {
 
 const NIM_BASE = process.env.NIM_BASE_URL || 'https://integrate.api.nvidia.com/v1';
 
-async function testProviderKey(provider, apiKey) {
+const TEST_MODELS = {
+  nvidia: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  groq: 'llama-3.3-70b-versatile',
+  openrouter: 'openai/gpt-4o-mini',
+  openai: 'gpt-4o-mini',
+};
+
+async function testProviderKey(provider, apiKey, model) {
   const bases = {
     nvidia: NIM_BASE,
     groq: 'https://api.groq.com/openai/v1',
@@ -273,13 +306,23 @@ async function testProviderKey(provider, apiKey) {
     openai: 'https://api.openai.com/v1',
   };
   const base = bases[provider] || NIM_BASE;
-  const res = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${apiKey}` } });
+  const res = await fetch(`${base}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({
+      model: model || TEST_MODELS[provider] || TEST_MODELS.nvidia,
+      messages: [{ role: 'user', content: 'ping' }],
+      max_tokens: 1,
+      temperature: 0,
+    }),
+    signal: AbortSignal.timeout(20000),
+  });
   if (!res.ok) {
     const detail = (await res.text()).slice(0, 200);
     throw new Error(`HTTP ${res.status} ${detail}`);
   }
-  const data = await res.json().catch(() => ({}));
-  return Array.isArray(data.data) ? data.data.length : 0;
+  await res.arrayBuffer();
+  return 1;
 }
 
 function toolRegistry() {
@@ -574,7 +617,12 @@ const server = http.createServer(async (req, res) => {
   const method = req.method;
 
   try {
+    if (route.startsWith('/api/') && !PUBLIC_API.has(route) && !authorized(req, url)) {
+      json(res, 401, { error: 'token diperlukan' });
+      return;
+    }
     if (route === '/api/settings' && method === 'GET') {
+      if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
       const settings = readSettings();
       json(res, 200, {
         provider: settings.provider || process.env.AI_PROVIDER || 'nvidia',
@@ -585,23 +633,33 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (route === '/api/settings' && method === 'POST') {
+      if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
       const body = JSON.parse((await readBody(req)) || '{}');
       const provider = String(body.provider || 'nvidia').trim();
       const model = String(body.model || '').trim();
       const apiKey = String(body.apiKey || '').trim();
+      const clearKey = body.clearKey === true;
       const current = readSettings();
-      const key = apiKey || current.apiKey || '';
+      const key = clearKey ? '' : apiKey || current.apiKey || '';
       let checked = 0;
       if (key) {
         try {
-          checked = await testProviderKey(provider, key);
+          checked = await testProviderKey(provider, key, model);
         } catch (err) {
-          json(res, 400, { ok: false, error: `Key tidak valid: ${err.message}` });
+          const status = (String(err.message).match(/HTTP (\d{3})/) || [])[1];
+          const error = status === '401' || status === '403'
+            ? 'API key ditolak. Periksa kembali key Anda.'
+            : status
+              ? 'Provider menolak permintaan. Coba lagi.'
+              : 'Tidak dapat memverifikasi API key. Periksa koneksi lalu coba lagi.';
+          json(res, 400, { ok: false, error });
           return;
         }
       }
-      writeSettings({ provider, model, ...(key ? { apiKey: key } : {}) });
-      json(res, 200, { ok: true, provider, model, models: checked });
+      const next = { provider, model, ...(key ? { apiKey: key } : {}) };
+      writeSettings(next);
+      applySettingsToEnv(next, current);
+      json(res, 200, { ok: true, provider, model, verified: checked > 0, cleared: clearKey });
       return;
     }
     if (route === '/api/config') { json(res, 200, { ...telemetry(), providers: providerKeys(), shell: path.basename(process.env.SHELL || 'bash'), tokenRequired: true }); return; }
@@ -764,6 +822,11 @@ const server = http.createServer(async (req, res) => {
       await autonomy.init();
       const body = JSON.parse((await readBody(req)) || '{}');
       const kind = String(body.kind || 'summarize');
+      const available = autonomy.executors.executors;
+      if (!available[kind]) {
+        json(res, 400, { error: `jenis tugas tidak dikenal: ${kind}`, kinds: Object.keys(available) });
+        return;
+      }
       const zone = autonomy.policy.classify({ kind }).zone;
       const task = autonomy.tasks.create({ title: String(body.title || kind), zone, payload: { kind, ...(body.payload || {}) }, sessionId: body.sessionId || null });
       const result = await autonomy.runTask(task);
@@ -906,6 +969,7 @@ async function startAutonomy() {
   if (autonomyBooted || process.env.EXELYN_AUTONOMY === '0') return null;
   autonomyBooted = true;
   try {
+    applySettingsToEnv();
     await autonomy.init();
     return await autonomy.start({
       broadcast,
@@ -921,7 +985,8 @@ if (require.main === module) {
   server.listen(PORT, HOST, () => {
     console.log(`EXELYN web http://${HOST}:${PORT} token=${TOKEN}`);
     startAutonomy().then((state) => {
-      if (state) console.log(`[autonomy] aktif di ${state.device} (${state.platform})`);
+      if (state?.alreadyRunning) console.warn('[autonomy] proses lain masih memegang lock; daemon tidak dijalankan ulang.');
+      else if (state) console.log(`[autonomy] aktif di ${state.device} (${state.platform})`);
     });
     startScreen().then((state) => {
       if (state && state.started) console.log(`[screen] aktif di ${state.url}`);

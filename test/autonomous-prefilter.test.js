@@ -18,6 +18,12 @@ test('prefilter: OTP dan promo disaring tanpa memanggil model', () => {
   assert.equal(prefilter.evaluate({ type: 'notification', app: 'Spotify', title: 'Now playing' }).pass, false);
 });
 
+test('prefilter: pesan dari aplikasi chat tetap lolos', () => {
+  const result = prefilter.evaluate({ type: 'notification', app: 'WhatsApp', title: 'Pesan baru', body: 'Tolong cek laporan hari ini' });
+  assert.equal(result.pass, true);
+  assert.equal(result.urgency, 'MEDIUM');
+});
+
 test('prefilter: path vendor diabaikan', () => {
   assert.equal(prefilter.evaluate({ type: 'file', path: '/w/node_modules/x/index.js' }).pass, false);
   assert.equal(prefilter.evaluate({ type: 'file', path: '/w/.git/HEAD' }).pass, false);
