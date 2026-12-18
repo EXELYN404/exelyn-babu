@@ -3,8 +3,6 @@ import Glyph from '../core/glyphs.jsx';
 import FileMark from '../core/file-marks.jsx';
 import Markdown from '../core/markdown.jsx';
 import * as api from '../core/api.js';
-import { createAssistant, buildGreeting, modelGreeting } from '../core/assistant.js';
-import { VoiceDock } from '../core/voice-ui.jsx';
 import { createHandTracker } from '../core/hand-tracker.js';
 
 const START_FILE = 'examples/generator_mesh.py';
@@ -192,15 +190,15 @@ function Transcript({ messages, busy, onQuick, onClear, tab, onTab, code }) {
   );
 }
 
-function Composer({ value, setValue, onSubmit, busy, locked, onStop, onStopVoice, inputRef, attachment, onClearAttachment }) {
+function Composer({ value, setValue, onSubmit, busy, onStop, inputRef, attachment, onClearAttachment }) {
   return (
     <div class="ex-composer">
-      <button type="button" class="ex-plus" onClick={() => setValue((current) => current || '@')} title="Attach workspace file" disabled={locked}><Glyph name="plus" size={16} /></button>
+      <button type="button" class="ex-plus" onClick={() => setValue((current) => current || '@')} title="Attach workspace file"><Glyph name="plus" size={16} /></button>
       <div class="ex-composer-main">
         {attachment ? <button type="button" class="ex-attach" onClick={onClearAttachment}><FileMark path={attachment} size={12} />{last(attachment)}<Glyph name="close" size={9} /></button> : null}
-        <input ref={inputRef} value={value} disabled={locked} onInput={(event) => setValue(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); onSubmit(); } }} placeholder={locked ? 'Exelyn sedang berbicara…' : 'Describe geometry, a shader, or code changes…'} aria-label="Message the agent" />
+        <input ref={inputRef} value={value} onInput={(event) => setValue(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); onSubmit(); } }} placeholder="Describe geometry, a shader, or code changes…" aria-label="Message the agent" />
       </div>
-      <button type="button" class={`ex-send ${busy || locked ? 'is-stop' : ''}`} onClick={locked ? onStopVoice : busy ? onStop : onSubmit} title={locked ? 'Stop voice' : busy ? 'Stop agent' : 'Send'}><Glyph name={busy || locked ? 'stop' : 'send'} size={17} /></button>
+      <button type="button" class={`ex-send ${busy ? 'is-stop' : ''}`} onClick={busy ? onStop : onSubmit} title={busy ? 'Stop agent' : 'Send'}><Glyph name={busy ? 'stop' : 'send'} size={17} /></button>
     </div>
   );
 }
@@ -326,19 +324,12 @@ export default function Studio() {
   const [graph, setGraph] = useState({});
   const [providers, setProviders] = useState([]);
   const [toast, setToast] = useState(null);
-  const [voiceState, setVoiceState] = useState({ enabled: false, speaking: false, listening: false, message: '', analyser: null });
   const promptInput = useRef(null);
   const abort = useRef(null);
   const assistant = useRef('');
   const assistantText = useRef('');
   const thinking = useRef('');
   const toastTimer = useRef(null);
-  const voiceService = useRef(null);
-  const voiceSpeakNext = useRef(false);
-  const voiceClap = useRef(() => {});
-  const voiceTranscript = useRef(() => {});
-  const sendRef = useRef(null);
-  const busyRef = useRef(false);
 
   const active = tabs.find((tab) => tab.path === activePath);
   const content = active?.content || '';
@@ -346,7 +337,6 @@ export default function Studio() {
   const modelLabel = settings?.model || settings?.active?.model || 'auto';
   const visibleParts = parts.length ? parts : FALLBACK_PARTS;
   const meshReady = Boolean(tabs.some((tab) => api.extOf(tab.path) === 'py'));
-  busyRef.current = busy;
 
   const notify = (text, kind = 'ok') => {
     setToast({ text, kind });
@@ -410,16 +400,6 @@ export default function Studio() {
       if (result[3].status === 'fulfilled') setSessions(result[3].value.sessions || []);
     })();
     return () => { alive = false; };
-  }, []);
-
-  useEffect(() => {
-    const service = createAssistant({
-      onState: (next) => setVoiceState(next),
-      onDoubleClap: () => voiceClap.current(),
-      onTranscript: (text) => voiceTranscript.current(text),
-    });
-    voiceService.current = service;
-    return () => { service.dispose(); voiceService.current = null; };
   }, []);
 
   useEffect(() => () => { clearTimeout(toastTimer.current); abort.current?.abort(); }, []);
@@ -496,41 +476,7 @@ export default function Studio() {
     assistantText.current = '';
   };
 
-  const startListening = () => {
-    try { voiceService.current?.listen({ onError: (error) => notify(error.message, 'error') }); }
-    catch (cause) { notify(cause.message, 'error'); }
-  };
-
-  const speakGreeting = async (listenAfter = true, useModel = true) => {
-    const context = { model: activeModel, activeFile: activePath, busy, online: Boolean(status?.online) };
-    const local = buildGreeting(context);
-    setVoiceState((current) => ({ ...current, message: local }));
-    const generated = useModel ? await modelGreeting(context).catch(() => '') : '';
-    const greeting = generated || local;
-    if (generated) setVoiceState((current) => ({ ...current, message: greeting }));
-    try {
-      await voiceService.current?.speak(greeting);
-      if (listenAfter && voiceService.current?.enabled) startListening();
-    } catch (cause) { notify(cause.message, 'error'); }
-  };
-
-  const enableVoice = async () => {
-    try { await voiceService.current?.enable(); }
-    catch (cause) { notify(cause.message, 'error'); }
-  };
-  const testVoice = () => speakGreeting(false, false);
-  const stopVoice = () => voiceService.current?.stop();
-  const disableVoice = () => voiceService.current?.disable();
-
-  voiceClap.current = () => { speakGreeting(true); };
-  voiceTranscript.current = (text) => {
-    if (busyRef.current) { notify('Agent masih bekerja. Tunggu sebentar.', 'warn'); return; }
-    voiceSpeakNext.current = true;
-    sendRef.current?.(text, { voice: true });
-  };
-
-  const send = async (value, options = {}) => {
-    if (!options.voice) voiceSpeakNext.current = false;
+  const send = async (value) => {
     const text = String(value ?? prompt).trim();
     if (!text || busy) return;
     setPrompt('');
@@ -567,10 +513,6 @@ export default function Studio() {
           const finalText = data?.text || data?.output || assistantText.current || '';
           finishAssistant(finalText);
           if (data?.ok === false) addMessage({ role: 'error', content: data.error || 'Agent could not complete the task.' });
-          if (voiceSpeakNext.current) {
-            voiceSpeakNext.current = false;
-            if (finalText) voiceService.current?.speak(finalText, { onEnd: () => startListening() }).catch(() => {});
-          }
         }
       }, controller.signal);
       await Promise.allSettled([refreshTree('.'), refreshModels(), refreshSessions()]);
@@ -582,9 +524,7 @@ export default function Studio() {
     }
   };
 
-  sendRef.current = send;
-
-  const stop = () => { abort.current?.abort(); setBusy(false); finishAssistant(); voiceSpeakNext.current = false; notify('Agent stopped.', 'warn'); };
+  const stop = () => { abort.current?.abort(); setBusy(false); finishAssistant(); notify('Agent stopped.', 'warn'); };
 
   const generate = async (code) => {
     const script = String(code || (api.extOf(activePath) === 'py' ? content : '')).trim();
@@ -658,9 +598,7 @@ export default function Studio() {
   const objectPanel = <ObjectPanel tree={tree} onToggle={toggleDir} openFolder={openFolder} onOpen={openFile} activePath={activePath} parts={visibleParts} activePart={activePart} onPart={setActivePart} models={models} activeModel={activeModel} onModel={setActiveModel} onRefresh={refreshWorkspace} onNew={() => openFileSheet({ mode: 'create' })} onRename={() => activePath && openFileSheet({ mode: 'rename', path: activePath })} onDelete={() => activePath && openFileSheet({ mode: 'delete', path: activePath })} />;
   const panelCode = <LazyCode tabs={tabs.map((tab) => tab.path)} active={activePath} content={content} dirty={Boolean(active?.dirty)} onChange={changeContent} onSelect={setActivePath} onClose={closeTab} onSave={saveActive} />;
   const transcript = <Transcript messages={messages} busy={busy} onQuick={quick} onClear={() => setMessages([])} tab={panelTab} onTab={setPanelTab} code={panelCode} />;
-  const voiceLocked = voiceState.speaking || voiceState.message === 'Menyiapkan suara…';
-  const composer = <Composer value={prompt} setValue={setPrompt} onSubmit={() => send()} busy={busy} locked={voiceLocked} onStop={stop} onStopVoice={stopVoice} inputRef={promptInput} attachment={attachment} onClearAttachment={() => setAttachment('')} />;
-  const voiceDock = <VoiceDock state={voiceState} onEnable={enableVoice} onTalk={startListening} onStop={stopVoice} onTest={testVoice} onDisable={disableVoice} />;
+  const composer = <Composer value={prompt} setValue={setPrompt} onSubmit={() => send()} busy={busy} onStop={stop} inputRef={promptInput} attachment={attachment} onClearAttachment={() => setAttachment('')} />;
   const actions = <Actions mode={mode} meshReady={meshReady} onMesh={() => generate()} onRefactor={() => send('Refactor the active file for clarity while preserving behavior.')} onExport={exportNow} />;
 
   return (
@@ -671,7 +609,7 @@ export default function Studio() {
           <div class="ex-stage">{mode === 'code' ? <div class="ex-code-stage">{codeDesk}</div> : viewport}</div>
           <Rail tool={mode === 'code' ? 'code' : tool} onTool={toolAction} />
           {objectPanel}
-          <div class="ex-dock">{voiceDock}{composer}{actions}</div>
+          <div class="ex-dock">{composer}{actions}</div>
           {transcript}
         </main>
       ) : (
@@ -687,7 +625,7 @@ export default function Studio() {
               {mobileTab === 'files' ? objectPanel : null}
               {mobileTab === 'terminal' ? <div class="ex-terminal"><span>workspace://exelyn</span>{messages.map((message) => <p key={message.id}><b>{message.role}</b> {String(message.content || '').slice(0, 200)}</p>)}</div> : null}
             </div>
-            <div class="ex-mobile-compose">{voiceDock}{composer}{actions}</div>
+            <div class="ex-mobile-compose">{composer}{actions}</div>
           </section>
         </main>
       )}

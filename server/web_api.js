@@ -597,12 +597,69 @@ function sse(res) {
   return (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
+function localChatReply(text) {
+  const value = String(text || '').toLowerCase().replace(/[.!?]+$/g, '').trim();
+  if (/^(halo|hai|hello|hi|hey|pagi|siang|sore|malam|tes|test|ping)\b/.test(value)) return 'Halo, saya Exelyn. Ada yang bisa saya bantu?';
+  if (/^(apa kabar|how are you)\b/.test(value)) return 'Saya siap membantu. Ada yang ingin dikerjakan?';
+  if (/^(siapa kamu|who are you)\b/.test(value)) return 'Saya Exelyn, agent workspace untuk kode dan model 3D.';
+  if (/^(terima kasih|makasih|thanks|thank you)\b/.test(value)) return 'Sama-sama. Kalau ada yang lain, tinggal bilang.';
+  return '';
+}
+
+function fastRoute(text) {
+  try {
+    const route = require('./agent/hyper_autonomy/adaptive_router').route(text);
+    return route.mode === 'fast' && route.risk === 'low' && !route.codeAction && String(text).length < 500;
+  } catch {
+    return false;
+  }
+}
+
+async function fastModelReply(text) {
+  if (!providerReady()) return '';
+  try {
+    const router = require('../provider/router');
+    const result = await Promise.race([
+      router.chat([
+        { role: 'system', content: 'Jawab singkat, jelas, dan ramah dalam bahasa Indonesia. Maksimal 3 kalimat. Jangan memakai markdown.' },
+        { role: 'user', content: String(text).slice(0, 500) },
+      ], { role: 'chatter', maxTokens: 180, temperature: 0.4, timeoutMs: 900, deadlineMs: 1000, retries: 1 }),
+      new Promise((resolve) => setTimeout(() => resolve(null), 900)),
+    ]);
+    return String(result?.content || result?.text || '').replace(/\s+/g, ' ').trim().slice(0, 700);
+  } catch {
+    return '';
+  }
+}
+
 async function streamMessage(req, res, text, sessionId, options = {}) {
   const send = sse(res);
   const target = resolveSessionId(sessionId);
   const started = appendMessage(target, 'user', text);
   send('session', { id: target, title: started ? started.title : '' });
   broadcast('session', { id: target });
+  send('activity', { type: 'thinking', text: 'Menerima permintaan…' });
+  const localReply = localChatReply(text);
+  if (localReply) {
+    appendMessage(target, 'assistant', localReply);
+    send('token', { text: localReply });
+    send('final', { ok: true, text: localReply });
+    res.end();
+    broadcast('session', { id: target });
+    return;
+  }
+  if (fastRoute(text)) {
+    const fastReply = await fastModelReply(text);
+    if (fastReply) {
+      appendMessage(target, 'assistant', fastReply);
+      send('token', { text: fastReply });
+      send('final', { ok: true, text: fastReply });
+      res.end();
+      broadcast('session', { id: target });
+      return;
+    }
+  }
+  send('activity', { type: 'thinking', text: 'Agent mulai bekerja…' });
   let answer = '';
   let stderrTail = '';
   let finished = false;
@@ -732,40 +789,6 @@ function streamExec(req, res, command, cwd) {
   req.on('close', () => { try { child.kill('SIGTERM'); } catch {} });
 }
 
-
-function greeting(req, res) {
-  readBody(req).then((body) => {
-    const input = JSON.parse(body || '{}');
-    const context = {
-      waktu: String(input.time || '').slice(0, 20),
-      hari: String(input.day || '').slice(0, 60),
-      file: String(input.activeFile || '').slice(0, 160),
-      model: String(input.model || '').slice(0, 120),
-      sibuk: Boolean(input.busy),
-      online: Boolean(input.online),
-    };
-    const system = [
-      'Anda Exelyn, asisten workspace 3D yang ramah dan tenang.',
-      'Buat sapaan lisan dalam bahasa Indonesia yang natural, hangat, dan tidak seperti template.',
-      'Gunakan 1 sampai 2 kalimat, maksimal 32 kata.',
-      'Sebut waktu atau hari, dan satu detail konteks yang relevan.',
-      'Akhiri dengan satu pertanyaan singkat agar pengguna bisa langsung menjawab.',
-      'Jangan memakai markdown, bullet, emoji, atau kalimat pembuka yang berulang.',
-      'Jangan mengarang fakta di luar konteks.',
-    ].join(' ');
-    const user = `Konteks: ${JSON.stringify(context)}`;
-    const model = (async () => {
-      const router = require('../provider/router');
-      const result = await router.chat([
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ], { role: 'chatter', maxTokens: 90, temperature: 0.9, timeoutMs: 900, deadlineMs: 1000, retries: 1 });
-      return String(result?.content || result?.text || '').replace(/[`*_#>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 260);
-    })().catch(() => '');
-    const timeout = new Promise((resolve) => setTimeout(() => resolve(''), 950));
-    Promise.race([model, timeout]).then((text) => json(res, 200, { text: text || '', source: text ? 'model' : 'local' }));
-  }).catch((err) => json(res, 400, { error: err.message }));
-}
 
 function tts(req, res) {
   readBody(req).then((body) => {
@@ -1069,7 +1092,6 @@ const server = http.createServer(async (req, res) => {
       json(res, result.ok ? 200 : 502, result);
       return;
     }
-    if (route === '/api/greeting' && method === 'POST') { greeting(req, res); return; }
     if (route === '/api/tts' && method === 'POST') { tts(req, res); return; }
 
     if (route === '/' || route === '/index.html') {
