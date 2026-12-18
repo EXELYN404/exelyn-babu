@@ -498,3 +498,4 @@ button:disabled { cursor: not-allowed; opacity: 0.38; }
 .ex-hand-state { background: transparent; }
 .ex-hand-guide select { background: rgba(0,0,0,.16); border-color: rgba(255,255,255,.14); }
 .ex-voice-actions button { background: transparent; border-color: rgba(255,255,255,.14); }
+.ex-voice-actions button.is-wide { display: flex; width: auto; gap: 4px; padding: 0 8px; font: 8px var(--mono); letter-spacing: .04em; }
