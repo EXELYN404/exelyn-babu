@@ -9,6 +9,8 @@ const { execFile, spawn } = require('child_process');
 const sessions = require('../tui/sessions');
 const meshStages = require('../agent/mesh_stages');
 const exGraph = require('../agent/ex_graph');
+const exel = require('../agent/exel');
+const exelNotify = require('../agent/exel/notify');
 const { stripReasoning, friendlyError } = require('./sanitize');
 
 const ROOT = path.join(__dirname, '..');
@@ -728,6 +730,54 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (route === '/api/exel/tasks' && method === 'GET') {
+      json(res, 200, { tasks: exel.list(), status: exel.status() });
+      return;
+    }
+    if (route === '/api/exel/task' && method === 'GET') {
+      const data = exel.get(url.searchParams.get('id') || '');
+      json(res, data ? 200 : 404, data || { error: 'tugas tidak ditemukan' });
+      return;
+    }
+    if ((route === '/api/exel/action' || route === '/api/exel/reply') && (method === 'GET' || method === 'POST')) {
+      const body = method === 'POST' ? JSON.parse((await readBody(req)) || '{}') : {};
+      const action = String(body.action || url.searchParams.get('action') || '');
+      const taskId = String(body.taskId || url.searchParams.get('taskId') || '');
+      const text = String(body.text || url.searchParams.get('text') || '').trim();
+      const messageId = String(body.messageId || url.searchParams.get('messageId') || '');
+      if (route === '/api/exel/action') {
+        if (action !== 'approve' && action !== 'reject') { json(res, 400, { error: 'action tidak dikenal' }); return; }
+        const result = exel.decide(taskId, action);
+        json(res, result.ok ? 200 : 404, result);
+        return;
+      }
+      if (!text) { json(res, 400, { error: 'text diperlukan' }); return; }
+      const result = exel.reply(text, { messageId });
+      json(res, result.ok ? 200 : 400, result);
+      return;
+    }
+    if (route === '/api/exel/task' && method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      try {
+        const task = exel.submit({ prompt: body.prompt, title: body.title });
+        json(res, 200, { ok: true, task });
+      } catch (error) {
+        json(res, 400, { error: error.message });
+      }
+      return;
+    }
+    if (route === '/api/exel/approve' && method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const result = exel.decide(String(body.taskId || ''), body.decision === 'reject' ? 'reject' : 'approve');
+      json(res, result.ok ? 200 : 404, result);
+      return;
+    }
+    if (route === '/api/exel/stop' && method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const result = exel.stop(String(body.taskId || ''));
+      json(res, result.ok ? 200 : 404, result);
+      return;
+    }
     if (route === '/api/sessions' && method === 'POST') {
       const body = JSON.parse((await readBody(req)) || '{}');
       const created = sessions.createSession(String(body.title || 'Sesi baru').slice(0, 60) || 'Sesi baru');
@@ -861,6 +911,10 @@ function listen(port, host) {
 async function startWeb() {
   const host = await listen(PORT, HOST);
   writePid();
+  exelNotify.setBroadcaster(broadcast);
+  exel.on((event) => broadcast('exel', event));
+  exel.configure({ base: `http://127.0.0.1:${PORT}`, token: TOKEN, workspace: ROOT });
+  exel.start();
   process.once('exit', clearPid);
   process.once('SIGINT', () => stopServer());
   process.once('SIGTERM', () => stopServer());

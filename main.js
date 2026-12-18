@@ -187,6 +187,7 @@ async function handleCommand(input) {
   update    — check for and install updates
   learn <file> — add a document to RAG
   task      — view the task queue
+  exel      — local tasks: exel run|list|show|approve|reject|reply|stop
   daemon start|stop|status — control the daemon
   stats     — agent statistics
 
@@ -641,6 +642,10 @@ async function bootstrap() {
     process.exit(0);
   }
   if (agentArg === 'coding') process.env.ENABLE_TRADING_AGENT = 'false';
+  if (args[0] === 'exel') {
+    const code = await require('./agent/exel/cli').run(args.slice(1));
+    process.exit(code);
+  }
   if (args[0] === 'run') {
     const code = await require('./agent/run_headless').run(args.slice(1));
     process.exit(code);

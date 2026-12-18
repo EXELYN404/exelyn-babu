@@ -152,3 +152,6 @@ memory/soak/
 
 # generated 3D reference specs
 /references/
+
+# EXEL task state
+memory/exel/
