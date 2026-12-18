@@ -98,7 +98,7 @@ exelyn-babu --web     # Web Workbench
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.2/install-v2.23.2.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.3/install-v2.23.3.sh | bash
 ```
 
 Dari source:
@@ -124,7 +124,7 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/ins
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.2/install-v2.23.2.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.3/install-v2.23.3.sh | bash
 ```
 
 Untuk checkout source:
