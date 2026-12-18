@@ -6,15 +6,23 @@ const CALL_OUTS = [
   { key: 'poly', side: 'right', anchor: [0.3, -0.62, 0.7] },
 ];
 
-export default function Viewport3D({ stats, onStats, model }) {
+export default function Viewport3D({ stats, onStats, model, wireframe = false, highlight = '', onParts }) {
   const host = useRef(null);
   const statsRef = useRef(onStats);
   const modelRef = useRef(model);
+  const wireframeRef = useRef(wireframe);
+  const highlightRef = useRef(highlight);
+  const partsRef = useRef(onParts);
   const loadModelRef = useRef(() => {});
+  const applyWireframeRef = useRef(() => {});
+  const applyHighlightRef = useRef(() => {});
   const [failed, setFailed] = useState(false);
   const [modelError, setModelError] = useState('');
   statsRef.current = onStats;
   modelRef.current = model;
+  wireframeRef.current = wireframe;
+  highlightRef.current = highlight;
+  partsRef.current = onParts;
 
   useEffect(() => {
     let disposed = false;
@@ -143,6 +151,42 @@ export default function Viewport3D({ stats, onStats, model }) {
         add(new THREE.CylinderGeometry(0.04, 0.04, 0.16, 12), steel, [-2.17, Math.cos(angle) * 0.42, Math.sin(angle) * 0.42], xAxis);
       }
 
+      const partSpecs = [
+        { name: 'Base_Mount_Titanium', match: (x) => x < -1.3 },
+        { name: 'End_Effector_Gripper', match: (x) => x > 1.35 },
+        { name: 'Joint_B12_Actuator', match: (x) => Math.abs(x) > 0.6 },
+      ];
+      const partGroups = new Map();
+      for (const spec of partSpecs) {
+        const part = new THREE.Group();
+        part.name = spec.name;
+        group.add(part);
+        partGroups.set(spec.name, part);
+      }
+      const mainPart = new THREE.Group();
+      mainPart.name = 'Main_Arm_Segment_01';
+      group.add(mainPart);
+      partGroups.set(mainPart.name, mainPart);
+      const movable = [];
+      group.updateMatrixWorld(true);
+      group.traverse((object) => { if (object.isMesh) movable.push(object); });
+      for (const mesh of movable) {
+        const x = mesh.getWorldPosition(new THREE.Vector3()).x;
+        const spec = partSpecs.find((item) => item.match(x));
+        (spec ? partGroups.get(spec.name) : mainPart).attach(mesh);
+      }
+      for (const child of [...group.children]) {
+        if (child.isGroup && child.children.length === 0) group.remove(child);
+      }
+
+      const proceduralParts = [
+        'Base_Mount_Titanium',
+        'Main_Arm_Segment_01',
+        'Joint_B12_Actuator',
+        'End_Effector_Gripper',
+      ].map((name) => ({ name, type: 'mesh' }));
+      partsRef.current?.(proceduralParts);
+
       const floor = new THREE.Mesh(
         new THREE.PlaneGeometry(18, 18),
         new THREE.MeshStandardMaterial({ color: 0x07080b, metalness: 0.2, roughness: 0.94, transparent: true, opacity: 0.55 }),
@@ -194,6 +238,78 @@ export default function Viewport3D({ stats, onStats, model }) {
           render();
         });
       };
+
+      let highlightHelper = null;
+      const applyHighlight = (name) => {
+        group.traverse((object) => {
+          if (!object.isMesh) return;
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          for (const material of materials) {
+            if (material?.emissive) {
+              material.emissive.setHex(0x000000);
+              material.emissiveIntensity = 0;
+            }
+          }
+        });
+        loaded.traverse((object) => {
+          if (!object.isMesh) return;
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          for (const material of materials) {
+            if (material?.emissive) {
+              material.emissive.setHex(0x000000);
+              material.emissiveIntensity = 0;
+            }
+          }
+        });
+        if (highlightHelper) {
+          scene.remove(highlightHelper);
+          highlightHelper.geometry?.dispose?.();
+          highlightHelper.material?.dispose?.();
+          highlightHelper = null;
+        }
+        if (!name) { requestRender(); return; }
+        const target = partGroups.get(name) || loaded.getObjectByName(name);
+        if (!target) { requestRender(); return; }
+        target.traverse((object) => {
+          if (!object.isMesh) return;
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          for (const material of materials) {
+            if (material?.emissive) {
+              material.emissive.setHex(0x93c5fd);
+              material.emissiveIntensity = 0.38;
+            }
+          }
+        });
+        highlightHelper = new THREE.BoxHelper(target, 0x93c5fd);
+        highlightHelper.material.transparent = true;
+        highlightHelper.material.opacity = 0.65;
+        scene.add(highlightHelper);
+        requestRender();
+      };
+      applyHighlightRef.current = applyHighlight;
+
+      const applyWireframe = (on) => {
+        group.traverse((object) => {
+          if (!object.isMesh) return;
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          for (const material of materials) {
+            if (!material) continue;
+            material.wireframe = Boolean(on);
+            material.needsUpdate = true;
+          }
+        });
+        loaded.traverse((object) => {
+          if (!object.isMesh) return;
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          for (const material of materials) {
+            if (!material) continue;
+            material.wireframe = Boolean(on);
+            material.needsUpdate = true;
+          }
+        });
+        requestRender();
+      };
+      applyWireframeRef.current = applyWireframe;
 
       const resize = () => {
         const width = el.clientWidth || 1;
@@ -278,6 +394,9 @@ export default function Viewport3D({ stats, onStats, model }) {
         for (const node of callouts) node.style.display = hasModel ? 'none' : '';
         if (!hasModel) {
           statsRef.current?.(proceduralStats);
+          partsRef.current?.(proceduralParts);
+          applyWireframe(wireframeRef.current);
+          applyHighlight(highlightRef.current);
           requestRender();
           return;
         }
@@ -316,6 +435,14 @@ export default function Viewport3D({ stats, onStats, model }) {
             }
           });
           statsRef.current?.({ polys: count > 1000 ? `${(count / 1000).toFixed(1)}K` : Math.round(count), manifold: true });
+          const loadedParts = [];
+          root.traverse((object) => {
+            if (object === root) return;
+            if ((object.isMesh || object.isGroup) && object.name) loadedParts.push({ name: object.name, type: object.isMesh ? 'mesh' : 'group' });
+          });
+          partsRef.current?.(loadedParts.slice(0, 80));
+          applyWireframe(wireframeRef.current);
+          applyHighlight(highlightRef.current);
           requestRender();
         }, undefined, () => {
           if (disposed) return;
@@ -359,6 +486,14 @@ export default function Viewport3D({ stats, onStats, model }) {
   useEffect(() => {
     loadModelRef.current?.(model);
   }, [model?.name]);
+
+  useEffect(() => {
+    applyWireframeRef.current?.(wireframe);
+  }, [wireframe]);
+
+  useEffect(() => {
+    applyHighlightRef.current?.(highlight);
+  }, [highlight]);
 
   return (
     <div class="viewport-wrap" aria-label="3D studio viewport">

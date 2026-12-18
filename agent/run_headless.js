@@ -5,7 +5,7 @@ const budgetFactory = require('./budget');
 const trace = require('./trace');
 
 function parseArgs(argv) {
-  const args = { input: [], json: false, approval: 'auto', maxSteps: 32, budget: 0, budgetCost: 0, budgetMs: 0, budgetCommands: 0, budgetToolCalls: 0, cwd: '', trace: true, model: '', remote: '', trading: false };
+  const args = { input: [], json: false, approval: 'auto', maxSteps: 32, budget: 0, budgetCost: 0, budgetMs: 0, budgetCommands: 0, budgetToolCalls: 0, cwd: '', trace: true, model: '', remote: '', intent: '', trading: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--json') args.json = true;
@@ -32,6 +32,8 @@ function parseArgs(argv) {
     else if (arg === '--remote') args.remote = String(argv[++i] || '');
     else if (arg.startsWith('--remote=')) args.remote = arg.slice(9);
     else if (arg.startsWith('--model=')) args.model = arg.slice(8);
+    else if (arg === '--intent') args.intent = String(argv[++i] || '');
+    else if (arg.startsWith('--intent=')) args.intent = arg.slice(9);
     else args.input.push(arg);
   }
   return args;
@@ -133,6 +135,7 @@ async function run(argv = [], io = {}) {
       fullAccess: args.approval === 'full',
       maxSteps: args.maxSteps,
       model: args.model || undefined,
+      forceIntent: args.intent || undefined,
       workspace: process.cwd(),
       approve: args.approval === 'manual' ? askApproval : undefined,
       isCancelled: () => budget.stopped,

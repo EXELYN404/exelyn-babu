@@ -11,6 +11,7 @@ const sessions = require('../tui/sessions');
 const meshStages = require('../agent/mesh_stages');
 const exGraph = require('../agent/ex_graph');
 const { stripReasoning, friendlyError } = require('./sanitize');
+const tuiBridge = require('./tui_bridge');
 
 const ROOT = path.join(__dirname, '..');
 try { require('dotenv').config({ path: path.join(ROOT, '.env'), quiet: true }); } catch {}
@@ -244,8 +245,37 @@ function telemetry() {
 }
 
 function providerKeys() {
-  const keys = ['NVIDIA_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'MISTRAL_API_KEY', 'XAI_API_KEY'];
-  return keys.map((key) => ({ key, set: Boolean(process.env[key]) }));
+  try {
+    const registry = require('../provider/registry');
+    return registry.list().filter((provider) => !provider.retired).map((provider) => ({
+      key: provider.id,
+      name: provider.name,
+      env: provider.keyEnv,
+      set: Boolean(provider.keyEnv && process.env[provider.keyEnv]),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function providerCatalog() {
+  const registry = require('../provider/registry');
+  const hub = require('../provider/hub');
+  const status = new Map(hub.status().map((item) => [item.id, item]));
+  return registry.list().map((provider) => ({
+    id: provider.id,
+    name: provider.name,
+    auth: provider.auth,
+    keyEnv: provider.keyEnv,
+    defaultModel: provider.defaultModel,
+    freeTier: Boolean(provider.freeTier),
+    local: Boolean(provider.local),
+    retired: Boolean(provider.retired),
+    retiredMessage: provider.retiredMessage || null,
+    docs: provider.docs || '',
+    oauth: provider.auth.some((auth) => auth.startsWith('oauth')),
+    ...status.get(provider.id),
+  }));
 }
 
 const SETTINGS_DIR = path.join(ROOT, '.exelyn');
@@ -269,18 +299,17 @@ function writeSettings(next) {
 
 function providerReady() {
   const settings = readSettings();
-  const env = process.env;
-  return Boolean(
-    settings.apiKey ||
-    env.NVIDIA_API_KEY ||
-    env.OPENAI_API_KEY ||
-    env.GROQ_API_KEY ||
-    env.OPENROUTER_API_KEY ||
-    env.GEMINI_API_KEY ||
-    env.MISTRAL_API_KEY ||
-    env.CEREBRAS_API_KEY ||
-    env.EXELYN_CUSTOM_API_KEY
-  );
+  if (settings.apiKey) return true;
+  try {
+    const router = require('../provider/router');
+    if (router.hasAnyProvider()) return true;
+  } catch {}
+  try {
+    const registry = require('../provider/registry');
+    return registry.list().some((provider) => provider.keyEnv && process.env[provider.keyEnv]);
+  } catch {
+    return false;
+  }
 }
 
 const PROVIDER_ENV = {
@@ -290,6 +319,8 @@ const PROVIDER_ENV = {
   openrouter: 'OPENROUTER_API_KEY',
   gemini: 'GEMINI_API_KEY',
   mistral: 'MISTRAL_API_KEY',
+  cerebras: 'CEREBRAS_API_KEY',
+  huggingface: 'HF_TOKEN',
   deepseek: 'DEEPSEEK_API_KEY',
   xai: 'XAI_API_KEY',
 };
@@ -314,6 +345,9 @@ function agentEnv() {
   if (settings.model) {
     env.EXELYN_MODEL = String(settings.model);
     env.NIM_MODEL = String(settings.model);
+  } else {
+    delete env.EXELYN_MODEL;
+    delete env.NIM_MODEL;
   }
   if (settings.apiKey) {
     const key = String(settings.apiKey);
@@ -321,6 +355,13 @@ function agentEnv() {
     const envName = PROVIDER_ENV[provider];
     if (envName) env[envName] = key;
   }
+  try {
+    const vault = require('../provider/vault');
+    const provider = String(settings.provider || process.env.AI_PROVIDER || 'nvidia');
+    const key = vault.getKey(provider);
+    const envName = PROVIDER_ENV[provider];
+    if (key && envName) env[envName] = key;
+  } catch {}
   return env;
 }
 
@@ -512,7 +553,7 @@ function sse(res) {
   return (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-async function streamMessage(req, res, text, sessionId) {
+async function streamMessage(req, res, text, sessionId, options = {}) {
   const send = sse(res);
   const target = resolveSessionId(sessionId);
   const started = appendMessage(target, 'user', text);
@@ -528,7 +569,11 @@ async function streamMessage(req, res, text, sessionId) {
     broadcast('session', { id: target });
     return;
   }
-  const child = spawn(process.execPath, ['main.js', 'run', text, '--json', '--cwd', ROOT], {
+  const child = spawn(process.execPath, [
+    'main.js', 'run', text, '--json', '--cwd', ROOT,
+    ...(options.intent ? ['--intent', options.intent] : []),
+    ...(options.model ? ['--model', options.model] : []),
+  ], {
     cwd: ROOT,
     env: agentEnv(),
   });
@@ -584,7 +629,7 @@ async function streamMessage(req, res, text, sessionId) {
             tool: data.tool || data.tool_name || data.name || '',
             kind: data.kind || '',
             ok: typeof data.ok === 'boolean' ? data.ok : null,
-            text: typeof data.text === 'string' ? data.text.slice(0, 4000) : '',
+            text: typeof data.text === 'string' ? data.text.slice(0, 4000) : typeof data.chunk === 'string' ? data.chunk.slice(0, 4000) : '',
             detail: String(data.summary || data.detail || data.reason || data.mode || '').slice(0, 300),
           };
           if (data.args) {
@@ -707,6 +752,33 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/config') { json(res, 200, { ...telemetry(), providers: providerKeys(), shell: path.basename(process.env.SHELL || 'bash'), tokenRequired: true }); return; }
     if (route === '/api/telemetry') { json(res, 200, telemetry()); return; }
     if (route === '/api/tools') { json(res, 200, { tools: toolRegistry() }); return; }
+    if (route === '/api/commands') { json(res, 200, { commands: tuiBridge.list() }); return; }
+    if (route === '/api/providers') {
+      json(res, 200, {
+        providers: providerCatalog(),
+        active: { provider: process.env.AI_PROVIDER || 'nvidia', model: process.env.EXELYN_MODEL || 'auto' },
+      });
+      return;
+    }
+    if (route === '/api/providers/models') {
+      try {
+        const hub = require('../provider/hub');
+        const models = await hub.models(url.searchParams.get('id') || process.env.AI_PROVIDER || 'nvidia', { refresh: true });
+        json(res, 200, { models });
+      } catch (error) {
+        json(res, 502, { error: friendlyError(error.message) });
+      }
+      return;
+    }
+    if (route === '/api/status') {
+      try {
+        const features = require('../tui/features');
+        json(res, 200, { ...features.getStatus({ workspace: ROOT }), ...telemetry() });
+      } catch (error) {
+        json(res, 500, { error: friendlyError(error.message) });
+      }
+      return;
+    }
     if (route === '/api/ex-graph') {
       const engine = exGraph.get(ROOT);
       if (url.searchParams.get('sync') === '1') await engine.syncGraph();
@@ -788,11 +860,69 @@ const server = http.createServer(async (req, res) => {
       json(res, 200, { ok: result.ok !== false, ...engine.status() });
       return;
     }
+    if (route === '/api/command' && method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const name = String(body.name || body.command || '').replace(/^\//, '').trim();
+      const args = String(body.args || '').trim();
+      const resolved = tuiBridge.list().find((item) => item.name === name || item.aliases.includes(name));
+      if (!resolved) { json(res, 404, { error: `Perintah tidak dikenal: /${name}` }); return; }
+      if (resolved.danger && body.confirm !== true) {
+        json(res, 409, { error: `Konfirmasi diperlukan untuk /${resolved.name}.`, danger: true, command: resolved });
+        return;
+      }
+      applySettingsToEnv(readSettings());
+      const result = await tuiBridge.run(resolved.name, args);
+      json(res, result.ok ? 200 : 500, result);
+      return;
+    }
+    if (route === '/api/providers/connect' && method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      try {
+        const hub = require('../provider/hub');
+        const result = await hub.connect(String(body.id || ''), String(body.apiKey || ''));
+        writeSettings({ provider: result.provider, model: result.model, apiKey: String(body.apiKey || '') });
+        applySettingsToEnv(readSettings());
+        json(res, 200, { ok: true, provider: result.provider, model: result.model, models: result.models });
+      } catch (error) {
+        json(res, 400, { error: friendlyError(error.message) });
+      }
+      return;
+    }
+    if (route === '/api/providers/activate' && method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      try {
+        const hub = require('../provider/hub');
+        const result = hub.activate(String(body.id || ''), String(body.model || ''));
+        const current = readSettings();
+        writeSettings({ ...current, provider: result.provider, model: result.model });
+        applySettingsToEnv(readSettings());
+        json(res, 200, result);
+      } catch (error) {
+        json(res, 400, { error: friendlyError(error.message) });
+      }
+      return;
+    }
+    if (route === '/api/providers/disconnect' && method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      try {
+        const vault = require('../provider/vault');
+        const removed = vault.removeKey(String(body.id || ''));
+        const current = readSettings();
+        if (current.provider === String(body.id || '')) writeSettings({ provider: current.provider, model: current.model });
+        json(res, 200, { ok: true, removed });
+      } catch (error) {
+        json(res, 400, { error: friendlyError(error.message) });
+      }
+      return;
+    }
     if (route === '/api/message' && method === 'POST') {
       const body = JSON.parse((await readBody(req)) || '{}');
       const text = String(body.text || '').trim();
       if (!text) { json(res, 400, { error: 'text is required' }); return; }
-      streamMessage(req, res, text, String(body.sessionId || ''));
+      streamMessage(req, res, text, String(body.sessionId || ''), {
+        intent: String(body.intent || '').trim(),
+        model: String(body.model || '').trim(),
+      });
       return;
     }
     if (route === '/api/exec' && method === 'POST') {

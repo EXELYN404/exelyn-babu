@@ -1,13 +1,15 @@
 import { Icon } from '../icons.jsx';
+import AgentChat from './AgentChat.jsx';
 import CodeCard from './CodeCard.jsx';
 import CommandBar from './CommandBar.jsx';
 import { basename, formatBytes } from '../lib/api.js';
 
 const TABS = [
+  { key: 'chat', label: 'Agent Chat' },
   { key: 'code', label: 'Code' },
   { key: 'scene', label: 'Scene' },
   { key: 'files', label: 'Files' },
-  { key: 'diff', label: 'AI Diff' },
+  { key: 'terminal', label: 'Terminal' },
 ];
 
 function FileList({ tree, expanded, onToggle, onOpen, activePath, path = '.', depth = 0 }) {
@@ -58,10 +60,25 @@ export default function MobileSheet({
   setPrompt,
   onSubmit,
   busy,
+  onStop,
   inputRef,
   models,
   activeModel,
   onSelectModel,
+  messages,
+  onApply,
+  onRender,
+  onClear,
+  parts,
+  activePart,
+  onHighlight,
+  terminalOutput,
+  terminalCommand,
+  setTerminalCommand,
+  onRunTerminal,
+  commands,
+  attachments,
+  onRemoveAttachment,
 }) {
   return (
     <section class="mobile-sheet glass" aria-label="Workspace sheet">
@@ -82,32 +99,25 @@ export default function MobileSheet({
       </div>
 
       <div class="sheet-body">
+        {tab === 'chat' ? <AgentChat messages={messages} busy={busy} onApply={onApply} onRender={onRender} onClear={onClear} /> : null}
         {tab === 'code' ? (
           <CodeCard file={file} content={content} onChange={onChange} onSave={onSave} status={status} branch={branch} compact />
-        ) : null}
-        {tab === 'diff' ? (
-          <CodeCard file={file} content={content} onChange={onChange} onSave={onSave} status={status || 'AI diff ready • Review before apply'} branch={branch} diff compact readOnly />
         ) : null}
         {tab === 'scene' ? (
           <div class="sheet-scroll">
             <div class="sheet-section-label">Scene Hierarchy</div>
-            {['Actuator_Assembly_v3', 'Base_Mount_Titanium', 'Main_Arm_Segment_01', 'Joint_B12_Actuator', 'End_Effector_Gripper'].map((name, index) => (
-              <div key={name} class={`mobile-scene-row ${index === 3 ? 'is-active' : ''}`}>
-                <span class="scene-node mesh" />
-                <span>{name}</span>
-              </div>
-            ))}
+            {parts.length ? parts.map((part) => (
+              <button key={part.name} type="button" class={`mobile-scene-row ${activePart === part.name ? 'is-active' : ''}`} onClick={() => onHighlight?.(activePart === part.name ? '' : part.name)}>
+                <span class="scene-node mesh" /><span>{part.name}</span><span class="mono">{part.type || 'mesh'}</span>
+              </button>
+            )) : <div class="panel-empty">No scene nodes yet. Generate a mesh.</div>}
             <div class="sheet-section-label">Generated Models</div>
             <button type="button" class={`mobile-file-row ${!activeModel ? 'is-active' : ''}`} onClick={() => onSelectModel?.(null)}>
-              <Icon name="layers" size={12} />
-              <span>Procedural assembly</span>
-              <span class="mono">live</span>
+              <Icon name="layers" size={12} /><span>Procedural assembly</span><span class="mono">live</span>
             </button>
             {models.length ? models.slice(0, 6).map((model) => (
               <button key={model.name} type="button" class={`mobile-file-row ${activeModel === model.name ? 'is-active' : ''}`} onClick={() => onSelectModel?.(model)}>
-                <Icon name="cube" size={12} />
-                <span>{basename(model.name)}</span>
-                <span class="mono">{formatBytes(model.size)}</span>
+                <Icon name="cube" size={12} /><span>{basename(model.name)}</span><span class="mono">{formatBytes(model.size)}</span>
               </button>
             )) : <div class="panel-empty">No generated model yet.</div>}
           </div>
@@ -118,10 +128,35 @@ export default function MobileSheet({
             <FileList tree={tree} expanded={expanded} onToggle={onToggle} onOpen={onOpen} activePath={activePath} />
           </div>
         ) : null}
+        {tab === 'terminal' ? (
+          <div class="mobile-terminal">
+            <div class="terminal-output mono">
+              {terminalOutput.length ? terminalOutput.map((line, index) => <div key={index} class={line.stream === 'stderr' ? 'is-error' : ''}>{line.text}</div>) : <div class="agent-empty">Belum ada output.</div>}
+            </div>
+            <form class="terminal-input" onSubmit={(event) => { event.preventDefault(); onRunTerminal?.(terminalCommand); }}>
+              <span class="mono">$</span>
+              <input value={terminalCommand} onInput={(event) => setTerminalCommand(event.currentTarget.value)} placeholder="npm test" spellcheck={false} autocomplete="off" />
+              <button type="submit" class="primary-btn" disabled={busy || !terminalCommand.trim()}>{busy ? 'Running' : 'Run'}</button>
+            </form>
+          </div>
+        ) : null}
       </div>
 
       <div class="sheet-prompt">
-        <CommandBar prompt={prompt} setPrompt={setPrompt} onSubmit={onSubmit} onAction={onAction} busy={busy} inputRef={inputRef} compact />
+        <CommandBar
+          prompt={prompt}
+          setPrompt={setPrompt}
+          onSubmit={onSubmit}
+          onAction={onAction}
+          busy={busy}
+          onStop={onStop}
+          inputRef={inputRef}
+          commands={commands}
+          tree={tree}
+          attachments={attachments}
+          onRemoveAttachment={onRemoveAttachment}
+          compact
+        />
       </div>
     </section>
   );
