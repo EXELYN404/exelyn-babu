@@ -89,10 +89,6 @@ const COMMANDS = [
   // Operations
   { name: 'stats', aliases: [], group: 'Operations', usage: '/stats', description: 'request, build, research, and uptime statistics' },
   { name: 'quota', aliases: ['limits'], group: 'Operations', usage: '/quota', description: 'Daily provider quota and remaining requests' },
-  { name: 'tasks', aliases: ['task'], group: 'Operations', usage: '/tasks', description: 'View the task queue' },
-  { name: 'task-add', aliases: [], group: 'Operations', usage: '/task-add <description>', description: 'Add a task to the daemon queue' },
-  { name: 'task-clear', aliases: [], group: 'Operations', usage: '/task-clear', description: 'Remove completed tasks' },
-  { name: 'daemon', aliases: [], group: 'Operations', usage: '/daemon [start|stop|status]', description: 'Control the task-queue daemon' },
   { name: 'serve', aliases: ['remote'], group: 'Operations', usage: '/serve [start|stop|status] [--port N]', description: 'remote HTTP server and session daemon for mobile/desktop attach' },
   { name: 'crew-daemon', aliases: ['crew-daemon'], group: 'Operations', usage: '/crew-daemon [start|stop|status|log|add]', description: 'Control the background crew daemon' },
   { name: 'update', aliases: [], group: 'Operations', usage: '/update', description: 'Check for and apply updates from git' },

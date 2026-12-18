@@ -13,9 +13,15 @@ test('parses slash commands and arguments', () => {
   assert.equal(crew.command.name, 'crew');
   assert.equal(crew.args, 'build REST API');
 
-  const task = commands.parse('/task-add fix login bug');
-  assert.equal(task.command.name, 'task-add');
-  assert.equal(task.args, 'fix login bug');
+  const models = commands.parse('/models gpt-4o');
+  assert.equal(models.command.name, 'models');
+  assert.equal(models.args, 'gpt-4o');
+});
+
+test('task queue commands are not exposed', () => {
+  for (const name of ['tasks', 'task', 'task-add', 'task-clear', 'daemon']) {
+    assert.equal(commands.resolve(name), null);
+  }
 });
 
 test('resolves aliases', () => {

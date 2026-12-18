@@ -138,6 +138,7 @@ docs/exelyn-openhands-parity-plan.md
 
 # mesh generated models
 memory/mesh/
+memory/exports/
 
 .exelyn/
 memory/autonomous/
