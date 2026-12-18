@@ -108,7 +108,8 @@ class Terminal {
   }
 
   restore() {
-    const sequence = '\u001b[?2004l\u001b[?1000l\u001b[?1006l\u001b[?7h\u001b[?25h\u001b[?1049l';
+    const clear = this.active ? '\u001b[2J\u001b[H' : '';
+    const sequence = `${clear}\u001b[?2004l\u001b[?1000l\u001b[?1006l\u001b[?7h\u001b[?25h\u001b[?1049l`;
     try {
       this.stdin.setRawMode(false);
     } catch {}
@@ -144,6 +145,7 @@ class Terminal {
       this.stdin.setRawMode(false);
     } catch {}
     this.stdin.pause();
+    this.write('\u001b[2J\u001b[H');
     this.write('\u001b[?2004l');
     this.write('\u001b[?1000l');
     this.write('\u001b[?1006l');
