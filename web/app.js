@@ -4,14 +4,6 @@ import { iconSvg, paintIcons } from '/icons.js';
 import { isModelIntent } from '/model_intent.js';
 import { createModelLive } from '/model_live.js';
 import { fileIcon, folderIcon } from '/fileicons.js';
-import {
-  clearTerminal,
-  ensureTerminal,
-  refitTerminal,
-  restartTerminal,
-  runInTerminal,
-  terminalText,
-} from '/terminal.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -586,7 +578,6 @@ async function sendMessage(text) {
       if (event === 'log') {
         const piece = answerTextFrom(data.line || '');
         if (!piece) return;
-        termWrite(piece);
         answer += piece;
         setThink(bubble, answer, false);
         if (!sawTool) setAgent('working');
@@ -627,7 +618,7 @@ async function sendMessage(text) {
           if (data.tool === 'sculta_model') {
             if (!modelLive.isActive()) modelLive.beginDraft(text);
             else openArtifact('model');
-          } else if (window.exelynWorkbench && !window.exelynWorkbench.isMobile()) window.exelynWorkbench.setBottom(true);
+          }
           return;
         }
         if (type === 'tool_result') {
@@ -711,8 +702,7 @@ function setDrawer(open) {
 function syncMobile() {
   const workbench = window.exelynWorkbench;
   if (!workbench || !workbench.isMobile()) return;
-  if (state.artifact === 'terminal') workbench.setMode('terminal');
-  else if (state.artifact === 'settings') workbench.setMode('settings');
+  if (state.artifact === 'settings') workbench.setMode('settings');
   else if (state.artifact === 'code' || state.artifact === 'model') workbench.setMode('code');
 }
 
@@ -801,11 +791,6 @@ function openArtifact(tab) {
     workbench?.setSidePanel('explorer');
     if (!$('tree').children.length) loadDir('.');
     workbench?.setMode('code');
-    return;
-  }
-  if (state.artifact === 'terminal') {
-    workbench?.setBottom(true);
-    workbench?.setMode('terminal');
     return;
   }
   for (const pane of document.querySelectorAll('.art-pane')) pane.classList.toggle('active', pane.id === `art-${state.artifact}`);
@@ -922,42 +907,6 @@ function createEditor({ area, textarea, highlight, gutter, active, stats, positi
     placeCursor,
     focus() { textarea.focus(); },
   };
-}
-
-/* ---------- terminal ansi ---------- */
-const ANSI_COLORS = {
-  30: '#52525b', 31: '#f87171', 32: '#4ade80', 33: '#fbbf24', 34: '#60a5fa', 35: '#c084fc', 36: '#22d3ee', 37: '#e4e4e7',
-  90: '#71717a', 91: '#fca5a5', 92: '#86efac', 93: '#fde68a', 94: '#93c5fd', 95: '#d8b4fe', 96: '#67e8f9', 97: '#fafafa',
-};
-
-function ansiToHtml(input) {
-  const text = String(input || '').replace(/\r/g, '');
-  const re = /\x1b\[([0-9;]*)m/g;
-  let fg = '';
-  let bold = false;
-  let html = '';
-  let last = 0;
-  let match;
-  const wrap = (chunk) => {
-    if (!chunk) return '';
-    const style = `${fg ? `color:${fg};` : ''}${bold ? 'font-weight:600;' : ''}`;
-    return style ? `<span style="${style}">${escapeChars(chunk)}</span>` : escapeChars(chunk);
-  };
-  while ((match = re.exec(text))) {
-    html += wrap(text.slice(last, match.index));
-    for (const raw of match[1].split(';')) {
-      const code = Number(raw);
-      if (!raw || code === 0) { fg = ''; bold = false; }
-      else if (code === 1) bold = true;
-      else if (code === 2) fg = '#71717a';
-      else if (code === 22) bold = false;
-      else if (code === 39) fg = '';
-      else if (ANSI_COLORS[code]) fg = ANSI_COLORS[code];
-    }
-    last = match.index + match[0].length;
-  }
-  html += wrap(text.slice(last));
-  return html;
 }
 
 /* ---------- files helpers ---------- */
@@ -1198,7 +1147,6 @@ async function loadDir(rel) {
     state.cwd = '.';
     renderTree();
     $('file-dir').textContent = 'workspace';
-    $('term-cwd').textContent = 'workspace';
     const files = entries.filter((entry) => entry.type !== 'dir').length;
     window.dispatchEvent(new CustomEvent('exelyn:files', {
       detail: { count: entries.length, files, folders: entries.length - files, dir: 'workspace' },
@@ -1347,56 +1295,6 @@ async function saveFile() {
   }
 }
 
-/* ---------- terminal ---------- */
-const termLog = { entries: [], chars: 0, queued: false };
-
-function bottomOpen() {
-  const panel = $('bottom');
-  return Boolean(panel) && !panel.classList.contains('closed');
-}
-
-function termRender() {
-  termLog.queued = false;
-  if (!bottomOpen()) return;
-  const out = $('term-log');
-  if (!out) return;
-  out.innerHTML = termLog.entries.map((entry) => `<div class="line ${entry.cls}">${entry.html}</div>`).join('');
-  out.scrollTop = out.scrollHeight;
-}
-
-function termWrite(text, cls = '') {
-  if (!text) return;
-  termLog.entries.push({ cls, raw: String(text), html: ansiToHtml(text) });
-  termLog.chars += String(text).length;
-  while ((termLog.chars > 120000 || termLog.entries.length > 240) && termLog.entries.length > 1) {
-    termLog.chars -= termLog.entries.shift().raw.length;
-  }
-  if (!bottomOpen()) return;
-  if (!termLog.queued) {
-    termLog.queued = true;
-    requestAnimationFrame(termRender);
-  }
-}
-
-window.addEventListener('exelyn:bottom', (event) => {
-  if (!event.detail || !event.detail.open) return;
-  ensureTerminal();
-  requestAnimationFrame(() => refitTerminal());
-  termRender();
-});
-
-function showTerminal() {
-  const panel = $('bottom');
-  if (!panel || panel.classList.contains('closed')) openArtifact('terminal');
-  ensureTerminal();
-  requestAnimationFrame(() => refitTerminal());
-}
-
-function runCommand(command) {
-  showTerminal();
-  runInTerminal(command);
-}
-
 /* ---------- settings ---------- */
 function renderTools(filter = '') {
   const query = filter.trim().toLowerCase();
@@ -1435,7 +1333,6 @@ async function loadConfig() {
     $('composer-model').textContent = data.model;
     $('model-chip').textContent = data.model;
     window.dispatchEvent(new CustomEvent('exelyn:model', { detail: { model: data.model } }));
-    if (data.workspace) $('term-cwd').textContent = data.workspace;
     const active = (data.providers || []).filter((p) => p.set);
     $('provider-count').textContent = `${active.length} aktif`;
     const box = $('providers');
@@ -1659,34 +1556,6 @@ $('file-copy').addEventListener('click', async () => {
 $('file-filter').addEventListener('input', renderTree);
 $('file-refresh').addEventListener('click', () => loadDir(state.cwd || '.'));
 
-/* terminal toolbar */
-$('term-new').addEventListener('click', () => {
-  showTerminal();
-  requestAnimationFrame(() => {
-    restartTerminal();
-    toast('Terminal baru dijalankan');
-  });
-});
-$('term-clear').addEventListener('click', () => {
-  showTerminal();
-  restartTerminal();
-  termLog.entries = [];
-  termLog.chars = 0;
-  termRender();
-  toast('Sesi terminal dihentikan');
-});
-$('term-copy').addEventListener('click', async () => {
-  const panel = $('bottom');
-  const text = panel && panel.classList.contains('logs') ? termLog.entries.map((entry) => entry.raw).join('') : terminalText();
-  if (!text.trim()) { toast('Belum ada output', true); return; }
-  try {
-    await navigator.clipboard.writeText(text);
-    toast('Output terminal disalin');
-  } catch {
-    toast('Gagal menyalin', true);
-  }
-});
-
 /* settings: custom provider select + key visibility */
 for (const provider of PROVIDERS) {
   const option = document.createElement('button');
@@ -1876,6 +1745,4 @@ window.exelynApp = {
   ensureViewer,
   disposeViewer,
   syncLayout: () => { layoutToggles(); syncSplit(); },
-  runCommand,
-  terminal: { ensure: ensureTerminal, refit: refitTerminal, restart: restartTerminal, clear: clearTerminal },
 };

@@ -10,7 +10,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/vendor/prism.css" />
-  <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/ide.css" />
 </head>
@@ -86,9 +85,6 @@
           <button type="button" class="panel-btn m-only" id="m-explorer" title="Explorer" aria-label="Explorer">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H5a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V10z"/><path d="M13 3v7h7"/></svg>
           </button>
-          <button type="button" class="panel-btn" id="bottom-toggle" title="Toggle terminal" aria-label="Toggle terminal">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 14h18"/></svg>
-          </button>
           <button type="button" class="panel-btn" id="split-toggle" aria-pressed="true" title="Toggle agent panel" aria-label="Toggle agent panel">
             <span class="ico" data-icon="panelRight"></span>
           </button>
@@ -103,7 +99,7 @@
             <header class="welcome-head">
               <span class="welcome-eyebrow">WORKSPACE HUB</span>
               <h1>EXELYN Workspace</h1>
-              <p>Chat, file, terminal, dan 3D dalam satu tempat. Mulai dari explorer di kiri atau pilih aksi cepat di bawah.</p>
+              <p>Chat, file, dan 3D dalam satu tempat. Mulai dari explorer di kiri atau pilih aksi cepat di bawah.</p>
             </header>
             <div class="welcome-status" role="status">
               <span class="ws-dot" aria-hidden="true"></span>
@@ -126,18 +122,13 @@
                 <b>New Chat Session</b>
                 <em>Mulai percakapan baru</em>
               </button>
-              <button type="button" class="welcome-card" data-welcome="terminal">
-                <span class="welcome-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="m7 9 3 3-3 3M13 15h4"/></svg></span>
-                <b>Open Terminal</b>
-                <em>Jalankan perintah workspace</em>
-              </button>
               <button type="button" class="welcome-card" data-welcome="model">
                 <span class="welcome-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg></span>
                 <b>3D Studio</b>
                 <em>Buka viewport 3D</em>
               </button>
             </div>
-            <p class="welcome-hint">Tip: tekan Ctrl+` untuk terminal, atau klik file di explorer untuk membuka tab editor.</p>
+            <p class="welcome-hint">Tip: klik file di explorer untuk membuka tab editor.</p>
           </div>
         </section>
 
@@ -320,35 +311,6 @@ c = union(a,b)</textarea>
         <section class="art-pane" id="art-files" role="tabpanel" aria-hidden="true"></section>
       </div>
 
-      <section class="bottom-panel closed" id="bottom" aria-label="Terminal panel">
-        <div class="bottom-resize" id="bottom-resize" role="separator" aria-orientation="horizontal" aria-label="Resize terminal panel" title="Tarik untuk mengubah tinggi"></div>
-        <header class="bottom-head">
-          <div class="bottom-tabs" role="tablist" aria-label="Panel">
-            <button type="button" class="bottom-tab active" data-bottom="terminal" role="tab" aria-selected="true">Terminal</button>
-            <button type="button" class="bottom-tab" data-bottom="logs" role="tab" aria-selected="false">Logs</button>
-          </div>
-          <div class="bottom-actions">
-            <span class="term-cwd" id="term-cwd">workspace</span>
-            <button type="button" class="panel-btn" id="term-new" title="New terminal" aria-label="New terminal">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            </button>
-            <button type="button" class="panel-btn" id="term-clear" title="Kill session" aria-label="Kill session">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
-            </button>
-            <button type="button" class="panel-btn" id="term-copy" title="Copy output" aria-label="Copy output">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="1.5"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>
-            </button>
-            <button type="button" class="panel-btn" id="bottom-max" title="Maximize" aria-label="Maximize">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/></svg>
-            </button>
-            <button type="button" class="panel-btn" id="bottom-close" title="Close" aria-label="Close">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-            </button>
-          </div>
-        </header>
-        <div class="term-host" id="term-host" aria-label="Terminal"></div>
-        <div class="term-log" id="term-log" role="log" aria-live="polite"></div>
-      </section>
     </main>
 
     <div class="split-handle" id="split-handle" role="separator" aria-orientation="vertical" title="Resize agent panel"></div>
@@ -380,7 +342,7 @@ c = union(a,b)</textarea>
         <div class="hero" id="hero">
           <div class="mascot-wrap" id="mascot-wrap" role="button" tabindex="0" aria-label="Maskot EXELYN"><canvas id="mascot" width="320" height="320"></canvas><img class="mascot-fallback hidden" id="mascot-fallback" src="/assets/mascot.png" alt="Maskot EXELYN" width="132" height="132" decoding="async" draggable="false" /><span class="mascot-bubble" id="mascot-bubble">Ready!</span></div>
           <h1>What are we building today?</h1>
-          <p>EXELYN siap di workspace lokal — chat, file, terminal, dan 3D.</p>
+          <p>EXELYN siap di workspace lokal — chat, file, dan 3D.</p>
           <div class="starters" id="starters"></div>
         </div>
         <div class="messages" id="messages"></div>
@@ -415,10 +377,6 @@ c = union(a,b)</textarea>
 
     <footer class="statusbar" id="statusbar">
       <div class="sb-left">
-        <button type="button" class="sb-item" id="sb-terminal" title="Toggle terminal">
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 4 4-4 4M11 15h6"/></svg>
-          Terminal
-        </button>
         <span class="sb-item" id="sb-files">0 file</span>
       </div>
       <div class="sb-right">
@@ -453,10 +411,6 @@ c = union(a,b)</textarea>
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6"/></svg>
       <span>Code</span>
     </button>
-    <button type="button" class="m-nav-btn" data-m-tab="terminal" aria-label="Terminal">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>
-      <span>Terminal</span>
-    </button>
     <button type="button" class="m-nav-btn" data-m-tab="settings" aria-label="Settings">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
       <span>Settings</span>
@@ -477,9 +431,6 @@ c = union(a,b)</textarea>
 
   <div class="toast" id="toast" role="status"></div>
   <script src="/vendor/prism.js"></script>
-  <script src="/vendor/xterm/xterm.js"></script>
-  <script src="/vendor/xterm/addon-fit.js"></script>
-  <script src="/vendor/xterm/addon-web-links.js"></script>
   <script type="module" src="/workbench.js"></script>
   <script type="module" src="/app.js"></script>
 </body>
