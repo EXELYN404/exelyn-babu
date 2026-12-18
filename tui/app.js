@@ -184,6 +184,7 @@ class App {
     this.overlay = null;
     this.setup = null;
     this.skipAutoSetup = Boolean(options.skipAutoSetup);
+    this.afterSetupApproval = false;
     this.toast = null;
     this.steps = [];
     this.assistantMessage = null;
@@ -2873,11 +2874,34 @@ class App {
   }
 
   openApprovalMode(options = {}) {
+    this.afterSetupApproval = Boolean(options.afterSetup);
     this.openItems('Approval Mode', [
       { label: 'Automatic', description: 'Write/exec tools are approved automatically; the sandbox stays active.', action: 'set-approval-mode', value: 'auto', active: this.approvalMode === 'auto' },
       { label: 'Full Access', description: 'Full host access: no sandbox, full environment, paths outside the project.', action: 'set-approval-mode', value: 'full', active: this.approvalMode === 'full' },
       { label: 'Manual Approval', description: 'Every write or exec tool asks for approval.', action: 'set-approval-mode', value: 'manual', active: this.approvalMode === 'manual' },
     ], options.afterSetup ? 'last step · ↑↓ select · ⏎ apply · esc close' : '↑↓ select · ⏎ apply · esc close');
+  }
+
+  openInterfaceMode(options = {}) {
+    const current = String(process.env.EXELYN_UI_MODE || 'tui').toLowerCase();
+    this.openItems('Antarmuka', [
+      { label: 'TUI', description: 'Terminal interaktif dengan panel, riwayat, dan perintah.', action: 'set-ui-mode', value: 'tui', active: current === 'tui' },
+      { label: 'Web Workbench', description: 'Buka di browser pada http://localhost:12001.', action: 'set-ui-mode', value: 'web', active: current === 'web' },
+      { label: 'CLI', description: 'Mode teks sederhana untuk skrip dan Termux.', action: 'set-ui-mode', value: 'cli', active: current === 'cli' },
+    ], options.afterSetup ? 'last step · ↑↓ select · ⏎ apply · esc close' : '↑↓ select · ⏎ apply · esc close');
+  }
+
+  setUiMode(value) {
+    const mode = ['tui', 'web', 'cli'].includes(String(value)) ? String(value) : 'tui';
+    if (this.term?.isTTY) features.writeEnv({ EXELYN_UI_MODE: mode });
+    process.env.EXELYN_UI_MODE = mode;
+    if (mode === 'web') {
+      this.showToast('Web Workbench aktif · jalankan npm run web lalu buka http://localhost:12001', 'success', 7000);
+    } else if (mode === 'cli') {
+      this.showToast('CLI aktif · jalankan npm run plain', 'success', 5000);
+    } else {
+      this.showToast('TUI aktif · antarmuka default', 'success', 5000);
+    }
   }
 
   setApprovalMode(value) {
@@ -2904,6 +2928,10 @@ class App {
       mode === 'full' ? 'warn' : mode === 'auto' ? 'success' : 'info',
       5000
     );
+    if (this.afterSetupApproval) {
+      this.afterSetupApproval = false;
+      this.openInterfaceMode({ afterSetup: true });
+    }
   }
 
   runApprovalMode(args) {
@@ -3362,6 +3390,11 @@ class App {
       this.setApprovalMode(item.value);
       return;
     }
+    if (item.action === 'set-ui-mode') {
+      this.closeOverlay();
+      this.setUiMode(item.value);
+      return;
+    }
     if (item.action === 'prefill') {
       this.closeOverlay();
       this.editor.setText(item.value);
@@ -3656,6 +3689,8 @@ class App {
         return this.runAutonomy('termux');
       case 'setup':
         return this.runSetup();
+      case 'interface':
+        return this.runInterface(args);
       case 'version':
         this.showToast(`${this.state.status.agentName || 'Exelyn Babu'} ${this.state.status.version || ''}`, 'info');
         return;
@@ -4313,8 +4348,14 @@ class App {
       value: 'mode',
     });
     items.push({
+      label: 'interface',
+      description: `now: ${process.env.EXELYN_UI_MODE || 'tui'} · TUI, Web Workbench, or CLI`,
+      action: 'open-command',
+      value: 'interface',
+    });
+    items.push({
       label: 'setup wizard',
-      description: 'API key, model, and approval mode',
+      description: 'API key, model, approval mode, and interface',
       action: 'open-command',
       value: 'setup',
     });
@@ -6170,6 +6211,13 @@ class App {
   runSetup() {
     if (this.busy) return this.showToast('Finish the task before setup', 'warn');
     this.openSetup(null, { onboarding: true });
+  }
+
+  runInterface(args = '') {
+    const value = String(args || '').trim().toLowerCase();
+    if (!value) return this.openInterfaceMode();
+    if (!['tui', 'web', 'cli'].includes(value)) return this.showToast('Pakai: /interface tui|web|cli', 'warn');
+    this.setUiMode(value);
   }
 
   providerSetupItems() {

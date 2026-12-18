@@ -111,12 +111,13 @@ Linux, ChromeOS Linux, and Termux:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 exelyn-babu --plain   # setup
 exelyn-babu           # TUI
+exelyn-babu --web     # Web Workbench
 ```
 
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.0/install-v2.23.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.1/install-v2.23.1.sh | bash
 ```
 
 From source:
@@ -127,7 +128,8 @@ cd exelyn-babu
 npm install
 cp .env.example .env
 npm run setup
-npm start
+npm start             # TUI
+npm run web           # Web Workbench
 ```
 
 Requires Node.js 20+ and Git. Docker, Chromium, Ollama, and Termux:API are optional.
@@ -141,7 +143,7 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/ins
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.0/install-v2.23.0.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.1/install-v2.23.1.sh | bash
 ```
 
 For a source checkout:

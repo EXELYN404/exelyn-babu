@@ -207,7 +207,7 @@ const CREW_AGENTS = [
 
 // ─── Install dependencies ──────────────────────────────────────────
 async function installDeps() {
-  header(1, 7, 'install Dependencies');
+  header(1, 8, 'install Dependencies');
   nl();
 
   // Cek node version
@@ -249,7 +249,7 @@ async function installDeps() {
 
 // ─── Identitas ────────────────────────────────────────────────────
 async function setupIdentity(env) {
-  header(2, 7, 'Identitas');
+  header(2, 8, 'Identitas');
   nl();
 
   const agentName = await ask(`  ${c.cyan}name agent${c.reset} ${c.dim}(default: Exelyn Babu)${c.reset}: `);
@@ -321,7 +321,7 @@ async function chooseMainModel(primary, apiKey, env) {
 
 // ─── Provider setup ───────────────────────────────────────────────
 async function setupProvider(env) {
-  header(3, 7, 'AI provider');
+  header(3, 8, 'AI provider');
   nl();
 
   const providerIndex = await select(
@@ -428,7 +428,7 @@ async function setupProvider(env) {
 
 // ─── Model per crew agent ─────────────────────────────────────────
 async function setupCrewModels(env, primary) {
-  header(4, 7, 'model per Crew agent');
+  header(4, 8, 'model per Crew agent');
   nl();
   log(`provider: ${c.cyan}${primary.name}${c.reset}`);
   nl();
@@ -454,7 +454,7 @@ async function setupCrewModels(env, primary) {
 
 // ─── Gateway ──────────────────────────────────────────────────────
 async function setupGateway(env) {
-  header(5, 7, 'gateway (Opsional)');
+  header(5, 8, 'gateway (Opsional)');
   nl();
   log('The gateway lets Exelyn Babu be accessed through Telegram or WhatsApp.');
   nl();
@@ -521,7 +521,7 @@ async function setupGateway(env) {
 
 // ─── Mode persetujuan ─────────────────────────────────────────────
 async function setupApproval(env) {
-  header(6, 7, 'Mode Persetujuan');
+  header(6, 8, 'Mode Persetujuan');
   nl();
   log('Choose how often the agent asks for permission before writing files or running commands.');
   nl();
@@ -535,9 +535,27 @@ async function setupApproval(env) {
   ok(`Mode persetujuan: ${c.cyan}${env.EXELYN_APPROVAL_MODE}${c.reset}`);
 }
 
+// ─── Antarmuka ────────────────────────────────────────────────────
+async function setupInterface(env) {
+  header(7, 8, 'Antarmuka');
+  nl();
+  log('Pilih cara menjalankan EXELYN. Semua mode memakai konfigurasi yang sama.');
+  nl();
+  const modes = [
+    { label: `${c.cyan}TUI${c.reset}`, hint: 'terminal interaktif dengan panel dan perintah', value: 'tui' },
+    { label: `${c.cyan}Web Workbench${c.reset}`, hint: 'browser di http://localhost:12001', value: 'web' },
+    { label: `${c.cyan}CLI${c.reset}`, hint: 'mode teks sederhana untuk skrip dan Termux', value: 'cli' },
+  ];
+  const current = modes.findIndex((item) => item.value === (env.EXELYN_UI_MODE || 'tui'));
+  const choice = await select('Pilih antarmuka', modes, { defaultIndex: current >= 0 ? current : 0 });
+  env.EXELYN_UI_MODE = modes[choice]?.value || 'tui';
+  ok(`Antarmuka: ${c.cyan}${env.EXELYN_UI_MODE}${c.reset}`);
+  if (env.EXELYN_UI_MODE === 'web') dim('Jalankan: npm run web — lalu buka http://localhost:12001');
+}
+
 // ─── Summary ──────────────────────────────────────────────────────
 async function showSummary(env, primary) {
-  header(7, 7, 'completed!');
+  header(8, 8, 'completed!');
   nl();
   saveEnv(env);
   ok('.env saved');
@@ -552,6 +570,7 @@ async function showSummary(env, primary) {
   log(`  model PM : ${c.dim}${env.CREW_MODEL_PM || primary.defaultModel}${c.reset}`);
   log(`  Builder  : ${c.dim}${env.CREW_MODEL_BUILDER || primary.defaultModel}${c.reset}`);
   log(`  Approval : ${c.cyan}${env.EXELYN_APPROVAL_MODE || 'manual'}${c.reset}`);
+  log(`  UI       : ${c.cyan}${env.EXELYN_UI_MODE || 'tui'}${c.reset}`);
   if (env.TELEGRAM_GATEWAY === 'true') log(`  Telegram : ${c.green}active${c.reset}`);
   if (env.WA_GATEWAY === 'true')       log(`  WhatsApp : ${c.green}active${c.reset}`);
   nl();
@@ -559,7 +578,9 @@ async function showSummary(env, primary) {
   nl();
   log(`${c.bold}${c.green}Cara menjalankan:${c.reset}`);
   nl();
-  log(`  ${c.cyan}npm start${c.reset}        ${c.dim}— Chat biasa${c.reset}`);
+  log(`  ${c.cyan}npm start${c.reset}        ${c.dim}— TUI interaktif${c.reset}`);
+  log(`  ${c.cyan}npm run web${c.reset}      ${c.dim}— Web Workbench (http://localhost:12001)${c.reset}`);
+  log(`  ${c.cyan}npm run plain${c.reset}    ${c.dim}— CLI sederhana${c.reset}`);
   log(`  ${c.cyan}npm run crew${c.reset}     ${c.dim}— Mode multi-agent${c.reset}`);
   log(`  ${c.cyan}node setup.js${c.reset}    ${c.dim}— Run this wizard again${c.reset}`);
   nl();
@@ -586,6 +607,7 @@ async function main() {
     '4': { label: 'gateway (Telegram / WhatsApp)',     fn: () => setupGateway(env) },
     '5': { label: 'full Setup (all steps)',        fn: null },
     '6': { label: 'Mode persetujuan',                  fn: () => setupApproval(env) },
+    '7': { label: 'Antarmuka (TUI / Web / CLI)',        fn: () => setupInterface(env) },
   };
 
   const FLAG_MAP = {
@@ -595,6 +617,7 @@ async function main() {
     '--gateway'  : '4',
     '--full'     : '5',
     '--approval' : '6',
+    '--interface': '7',
   };
 
   let choice = FLAG_MAP[arg] || null;
@@ -622,6 +645,7 @@ async function main() {
     await setupCrewModels(env, primary);
     await setupGateway(env);
     await setupApproval(env);
+    await setupInterface(env);
     await showSummary(env, primary);
   } else {
     console.log(`\n  ${c.cyan}${c.bold}Setup: ${MENU[choice].label}${c.reset}\n`);

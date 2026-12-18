@@ -125,6 +125,7 @@ test('settings exposes provider, model, and approval choices', () => {
   assert.equal(app.captured.title, 'Settings');
   assert.ok(app.captured.items.some((item) => item.label === 'model'));
   assert.ok(app.captured.items.some((item) => item.label === 'approval'));
+  assert.ok(app.captured.items.some((item) => item.label === 'interface'));
   assert.equal(app.captured.items.find((item) => item.label === 'nvidia').action, 'setup-provider');
 });
 
@@ -265,4 +266,45 @@ test('model picker search filters by model name and selects the match', () => {
   assert.deepEqual(app.filteredModelItems().map((item) => item.label), ['paid/qwen']);
   app.handleOverlayData('\r');
   assert.deepEqual(chosen, { model: 'paid/qwen', role: 'default', options: { provider: 'openrouter' } });
+});
+
+test('interface picker offers TUI, Web Workbench, and CLI', () => {
+  const app = Object.create(App.prototype);
+  app.openItems = (title, items) => { app.captured = { title, items }; };
+  app.openInterfaceMode();
+  assert.equal(app.captured.title, 'Antarmuka');
+  assert.deepEqual(app.captured.items.map((item) => item.value), ['tui', 'web', 'cli']);
+});
+
+test('choosing Web Workbench saves the interface mode', () => {
+  const features = require('../tui/features');
+  const originalWrite = features.writeEnv;
+  const writes = [];
+  features.writeEnv = (updates) => { writes.push(updates); };
+  const app = Object.create(App.prototype);
+  app.term = { isTTY: true };
+  app.showToast = () => {};
+  try {
+    app.setUiMode('web');
+    assert.deepEqual(writes[0], { EXELYN_UI_MODE: 'web' });
+    assert.equal(process.env.EXELYN_UI_MODE, 'web');
+  } finally {
+    features.writeEnv = originalWrite;
+    delete process.env.EXELYN_UI_MODE;
+  }
+});
+
+test('after onboarding approval the interface picker opens', () => {
+  const app = Object.create(App.prototype);
+  app.approvalMode = 'manual';
+  app.state = { approvalMode: 'manual', autoApprove: false, fullAccess: false };
+  app.term = { isTTY: false };
+  app.showToast = () => {};
+  app.refreshStatus = () => {};
+  let interfaceOptions = null;
+  app.openInterfaceMode = (options) => { interfaceOptions = options; };
+  app.afterSetupApproval = true;
+  app.setApprovalMode('auto');
+  assert.deepEqual(interfaceOptions, { afterSetup: true });
+  assert.equal(app.afterSetupApproval, false);
 });
