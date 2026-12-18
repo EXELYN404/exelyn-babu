@@ -688,56 +688,6 @@ function renderMessages(messages, width, state, options = {}) {
   return lines;
 }
 
-function chipLine(items, width) {
-  const parts = [];
-  let used = 0;
-  for (const item of items) {
-    const piece = `${c.chip(item.name)} ${c.muted(item.label)}`;
-    const pieceWidth = visibleWidth(piece) + 3;
-    if (parts.length > 0 && used + pieceWidth > width - 2) break;
-    parts.push(piece);
-    used += pieceWidth;
-  }
-  return `  ${parts.join('   ')}`;
-}
-
-function renderWelcome(state, width) {
-  const status = state.status || {};
-  const lines = [''];
-  lines.push(`  ${c.brand('terminal intelligence')} ${c.faint('·')} ${c.muted('crew multi-agent')} ${c.faint('·')} ${c.muted('memory')} ${c.faint('·')} ${c.muted('dev')} ${c.faint('·')} ${c.muted(status.provider || 'provider')}`);
-  lines.push('');
-  const workspace = status.workspace || process.cwd();
-  const tools = status.toolCount || 0;
-  lines.push(`  ${c.faint('workspace')} ${c.muted(ellipsizeMiddle(workspace, Math.max(16, width - 14)))}`);
-  if (width >= 48 && status.project) {
-    lines.push(`  ${c.faint('project')} ${c.text(status.project.id)} ${c.faint('·')} ${c.text(String(status.project.folders?.length || 0))} ${c.muted('folder')}`);
-  }
-  lines.push(
-    `  ${c.faint('agent')} ${c.success('ready')} ${c.faint('·')} ${c.text(String(tools))} ${c.muted('tools')} ${c.faint('·')} ${c.text(String(status.context?.percent ?? 0) + '%')} ${c.muted('context')} ${c.faint('·')} ${status.approvalMode === 'full' ? c.error('full access') : status.autoApprove ? c.warn('auto') : c.muted('manual approval')}`
-  );
-  lines.push('');
-  lines.push(
-    chipLine(
-      [
-        { name: '/plan', label: 'plan first' },
-        { name: '/todos', label: 'todo agent' },
-        { name: '/help', label: 'all commands' },
-        { name: '/settings', label: 'provider & model' },
-      ],
-      width
-    )
-  );
-  lines.push('');
-  if (width >= 64) {
-    lines.push(
-      `  ${c.faint('Ctrl+K')} ${c.muted('palette')}   ${c.faint('Ctrl+T')} ${c.muted('chat / crew')}   ${c.faint('Ctrl+O')} ${c.muted('tool output')}   ${c.faint('/exit')} ${c.muted('keluar')}`
-    );
-  } else {
-    lines.push(`  ${c.faint('Ctrl+K')} ${c.muted('palette')}   ${c.faint('/help')} ${c.muted('perintah')}`);
-  }
-  return lines;
-}
-
 function layoutInput(text, cursorIndex, width) {
   const safeWidth = Math.max(1, width);
   const chars = Array.from(text || '');
@@ -1126,12 +1076,9 @@ function renderFrame(state, size) {
 
   const sidebarWidth = !compact && width >= 104 ? 28 : 0;
   const bodyWidth = sidebarWidth ? width - sidebarWidth - 1 : width;
-  let bodyLines;
-  if (state.messages.length === 0) {
-    bodyLines = renderWelcome(state, Math.max(20, bodyWidth - 4));
-  } else {
-    bodyLines = renderMessages(state.messages, bodyWidth, state, { height: bodyHeight, scroll: state.scroll });
-  }
+  const bodyLines = state.messages.length === 0
+    ? []
+    : renderMessages(state.messages, bodyWidth, state, { height: bodyHeight, scroll: state.scroll });
 
   const maxScroll = Math.max(0, bodyLines.length - bodyHeight);
   const scroll = clamp(state.scroll || 0, 0, maxScroll);
@@ -1193,7 +1140,6 @@ function renderFrame(state, size) {
 module.exports = {
   renderFrame,
   renderMarkdown,
-  renderWelcome,
   renderHeader,
   renderInput,
   approvalActions,

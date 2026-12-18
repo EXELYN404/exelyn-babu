@@ -52,13 +52,14 @@ function assertFrame(frame, cols, rows) {
   }
 }
 
-test('welcome frame is safe at mobile and desktop sizes', () => {
+test('empty frame is safe at mobile and desktop sizes without a welcome page', () => {
   for (const [cols, rows] of [[20, 10], [40, 20], [80, 24], [100, 32], [120, 40]]) {
     const frame = renderFrame(baseState(), { cols, rows });
     assertFrame(frame, cols, rows);
     const plain = stripAnsi(frame.lines.join('\n'));
     assert.match(plain, /EXELYN BABU/);
     assert.match(plain, /Write a messag/);
+    assert.doesNotMatch(plain, /terminal intelligence|workspace.*ready|plan first/i);
   }
 });
 
@@ -73,7 +74,7 @@ test('header reflects online and offline state', () => {
 });
 
 test('banner stays fixed above the conversation', () => {
-  const welcome = renderFrame(baseState(), { cols: 100, rows: 24 });
+  const empty = renderFrame(baseState(), { cols: 100, rows: 24 });
   const chat = renderFrame(
     baseState({
       messages: [
@@ -83,7 +84,7 @@ test('banner stays fixed above the conversation', () => {
     }),
     { cols: 100, rows: 24 }
   );
-  assert.deepEqual(chat.lines.slice(0, 3), welcome.lines.slice(0, 3));
+  assert.deepEqual(chat.lines.slice(0, 3), empty.lines.slice(0, 3));
   assert.match(stripAnsi(chat.lines.slice(0, 3).join('\n')), /░█▀▀░█░█/);
 });
 
