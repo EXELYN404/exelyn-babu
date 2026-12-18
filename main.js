@@ -824,6 +824,12 @@ async function bootstrap() {
     console.log(result.url);
     return;
   }
+  if (!process.env.NODE_TEST_CONTEXT && process.env.EXELYN_NO_WEB !== '1') {
+    require('./web/service').ensureStarted({ open: false }).then((result) => {
+      if (result && result.started) console.log(`[web] Web Workbench aktif di ${result.url}`);
+      else if (result && result.ok === false) console.error(`[web] ${result.error || 'Web Workbench tidak dapat dijalankan'}`);
+    }).catch((err) => console.error(`[web] ${err.message}`));
+  }
   if (uiMode === 'cli' && !args.includes('--tui') && !args.includes('--plain')) {
     await plainMain();
     return;

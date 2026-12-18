@@ -543,7 +543,7 @@ async function setupInterface(env) {
   nl();
   const modes = [
     { label: `${c.cyan}TUI${c.reset}`, hint: 'terminal interaktif dengan panel dan perintah', value: 'tui' },
-    { label: `${c.cyan}Web Workbench${c.reset}`, hint: `browser di http://localhost:${env.EXELYN_WEB_PORT || 12001}`, value: 'web' },
+    { label: `${c.cyan}Web Workbench${c.reset}`, hint: `browser di http://127.0.0.1:${env.EXELYN_WEB_PORT || 12001}`, value: 'web' },
     { label: `${c.cyan}CLI${c.reset}`, hint: 'mode teks sederhana untuk skrip dan Termux', value: 'cli' },
   ];
   const current = modes.findIndex((item) => item.value === (env.EXELYN_UI_MODE || 'tui'));
@@ -553,16 +553,18 @@ async function setupInterface(env) {
   if (env.EXELYN_UI_MODE === 'web') {
     dim('Web Workbench akan dijalankan otomatis di latar belakang.');
   } else {
-    try { require('./web/service').uninstallAutostart(); } catch {}
+    dim(`Web Workbench tetap berjalan di latar belakang pada http://127.0.0.1:${env.EXELYN_WEB_PORT || 12001}.`);
   }
 }
 
 async function launchWeb(env) {
-  if (String(env.EXELYN_UI_MODE || '').toLowerCase() !== 'web') return;
+  if (String(env.EXELYN_NO_WEB || '') === '1') return;
+  const mode = String(env.EXELYN_UI_MODE || 'tui').toLowerCase();
   nl();
   log(`${c.dim}Menjalankan Web Workbench di latar belakang...${c.reset}`);
   try {
-    const result = await require('./web/service').start({ open: true });
+    const service = require('./web/service');
+    const result = mode === 'web' ? await service.start({ open: true }) : await service.ensureStarted({ open: false });
     if (result.ok) {
       ok('Web Workbench aktif di latar belakang.');
       console.log(`  ${result.url}`);

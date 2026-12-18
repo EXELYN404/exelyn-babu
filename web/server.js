@@ -21,7 +21,7 @@ const MODELS = path.join(MEMORY, 'mesh');
 const TTS_DIR = path.join(__dirname, 'tts');
 const TOKEN_FILE = process.env.EXELYN_WEB_TOKEN_FILE || path.join(__dirname, '.token');
 const PORT = Number(process.env.EXELYN_WEB_PORT || process.env.PORT || 12001);
-const HOST = process.env.WEB_HOST || '0.0.0.0';
+const HOST = process.env.WEB_HOST || '::';
 const PYTHON = process.env.PYTHON || 'python3';
 const VOICE = process.env.EXELYN_TTS_VOICE || 'en-US-AvaMultilingualNeural';
 const mesh = process.env.mesh_BIN || path.join(ROOT, 'tools', 'mesh', process.platform === 'win32' ? 'mesh.exe' : 'mesh');
@@ -1004,27 +1004,46 @@ async function startAutonomy() {
   }
 }
 
-function startWeb() {
+function listen(port, host) {
+  const candidates = host === '::' ? ['::', '0.0.0.0'] : [host];
   return new Promise((resolve, reject) => {
-    const onError = (err) => reject(err);
-    server.once('error', onError);
-    server.listen(PORT, HOST, () => {
-      server.removeListener('error', onError);
-      writePid();
-      process.once('exit', clearPid);
-      process.once('SIGINT', () => stopServer());
-      process.once('SIGTERM', () => stopServer());
-      console.log(`EXELYN web http://localhost:${PORT}/`);
-      startAutonomy().then((state) => {
-        if (state?.alreadyRunning) console.warn('[autonomy] proses lain masih memegang lock; daemon tidak dijalankan ulang.');
-        else if (state) console.log(`[autonomy] aktif di ${state.device} (${state.platform})`);
+    let index = 0;
+    const attempt = () => {
+      const candidate = candidates[index++];
+      const onError = (err) => {
+        server.removeListener('error', onError);
+        const retryable = candidate === '::' && ['EAFNOSUPPORT', 'EADDRNOTAVAIL', 'EINVAL', 'EPROTO'].includes(err.code);
+        if (retryable && index < candidates.length) {
+          attempt();
+          return;
+        }
+        reject(err);
+      };
+      server.once('error', onError);
+      server.listen({ port, host: candidate, ipv6Only: false }, () => {
+        server.removeListener('error', onError);
+        resolve(candidate);
       });
-      startScreen().then((state) => {
-        if (state && state.started) console.log(`[screen] aktif di ${state.url}`);
-      });
-      resolve(server);
-    });
+    };
+    attempt();
   });
+}
+
+async function startWeb() {
+  const host = await listen(PORT, HOST);
+  writePid();
+  process.once('exit', clearPid);
+  process.once('SIGINT', () => stopServer());
+  process.once('SIGTERM', () => stopServer());
+  console.log(`EXELYN web http://127.0.0.1:${PORT}/ (${host})`);
+  startAutonomy().then((state) => {
+    if (state?.alreadyRunning) console.warn('[autonomy] proses lain masih memegang lock; daemon tidak dijalankan ulang.');
+    else if (state) console.log(`[autonomy] aktif di ${state.device} (${state.platform})`);
+  });
+  startScreen().then((state) => {
+    if (state && state.started) console.log(`[screen] aktif di ${state.url}`);
+  });
+  return server;
 }
 
 if (require.main === module) {
