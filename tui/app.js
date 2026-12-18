@@ -3625,21 +3625,6 @@ class App {
         return this.openBody('Statistics', this.statsBody());
       case 'quota':
         return this.openBody('Kuota provider', this.quotaBody());
-      case 'tasks':
-        return this.openBody('Task queue', this.tasksBody());
-      case 'task-add':
-        if (!args) return this.showToast('Pakai: /task-add <deskripsi>', 'warn');
-        features.addTask(args);
-        this.showToast('Task ditambahkan to queue', 'success');
-        return;
-      case 'task-clear':
-        {
-          const result = features.clearDoneTasks();
-          this.showToast(`${result.removed} task completed deleted · ${result.remaining} tersisa`, 'success');
-        }
-        return;
-      case 'daemon':
-        return this.runDaemon(args);
       case 'crew-daemon':
         return this.runCrewDaemon(args);
       case 'update':
@@ -4318,19 +4303,6 @@ class App {
       `${c.faint('heap')} ${c.text(`${memoryMb} MB`)}`,
       '',
       `${c.faint('log file')} ${c.text(require('../utils/logger').LOG_FILE)}`,
-    ];
-  }
-
-  tasksBody() {
-    const tasks = features.tasks();
-    if (tasks.length === 0) return [c.faint('Task queue is empty. Use /task-add <description>.')];
-    return [
-      c.brandBold('TASK QUEUE'),
-      '',
-      ...tasks.slice(-20).reverse().map((task) => {
-        const icon = { pending: c.warn('○'), running: c.brand('◐'), done: c.success(glyphs.ok), failed: c.error(glyphs.fail) }[task.status] || c.faint('?');
-        return `${icon} ${c.text(truncateAnsi(task.input, 54))} ${c.faint(`${task.progress || 0}%`)}`;
-      }),
     ];
   }
 

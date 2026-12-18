@@ -181,13 +181,11 @@ async function handleCommand(input) {
     console.log(`\n${c.bold}Commands:${c.reset}
   help      — show this message
   setup     — open the provider/API key wizard
-  status    — task & memory status
+  status    — memory status
   clear     — clear the screen
   exit/quit — quit
   update    — check for and install updates
   learn <file> — add a document to RAG
-  task      — view the task queue
-  daemon start|stop|status — control the daemon
   stats     — agent statistics
 
 ${c.dim}Tip: run without --plain in an interactive terminal to open the full TUI.${c.reset}
@@ -228,75 +226,6 @@ ${c.dim}Tip: run without --plain in an interactive terminal to open the full TUI
       .catch((e) => agentSay(`error: ${e.message}`));
     return true;
   }
-  if (cmd === 'task' || cmd === 'tasks') {
-    const queue = require('./utils/task_queue');
-    const tasks = queue.load();
-    if (tasks.length === 0) {
-      agentSay('No task in queue.');
-    } else {
-      const list = tasks
-        .map(
-          (t) =>
-            `[${t.status.toUpperCase()}] ${t.input.slice(0, 50)} — ${t.progress}%`
-        )
-        .join('\n');
-      agentSay('Task Queue:\n' + list);
-    }
-    return true;
-  }
-
-  if (cmd === 'daemon start') {
-    const { exec } = require('child_process');
-    exec(
-      `nohup node ${require('path').resolve(__dirname, 'daemon.js')} > daemon.log 2>&1 &`,
-      (err) => {
-        if (err) agentSay('failed start daemon: ' + err.message);
-        else
-          agentSay(
-            'Daemon started! Exelyn Babu is now running in the background.\nCheck progress by typing "task"'
-          );
-      }
-    );
-    return true;
-  }
-
-  if (cmd === 'daemon stop') {
-    const fs = require('fs');
-    const path = require('path');
-    const pidFile = path.resolve(__dirname, 'daemon.pid');
-    if (fs.existsSync(pidFile)) {
-      const pid = fs.readFileSync(pidFile, 'utf8').trim();
-      try {
-        process.kill(parseInt(pid), 'SIGTERM');
-        fs.unlinkSync(pidFile);
-        agentSay('Daemon stopped.');
-      } catch {
-        agentSay('Daemon is not running.');
-      }
-    } else {
-      agentSay('Daemon is not running.');
-    }
-    return true;
-  }
-
-  if (cmd === 'daemon status') {
-    const fs = require('fs');
-    const path = require('path');
-    const pidFile = path.resolve(__dirname, 'daemon.pid');
-    if (fs.existsSync(pidFile)) {
-      const pid = fs.readFileSync(pidFile, 'utf8').trim();
-      try {
-        process.kill(parseInt(pid), 0);
-        agentSay(`Daemon active (PID: ${pid})`);
-      } catch {
-        agentSay('Daemon is not running.');
-      }
-    } else {
-      agentSay('Daemon is not running.');
-    }
-    return true;
-  }
-
   if (cmd === 'stats') {
     const logger = require('./utils/logger');
     const s = logger.getStats();

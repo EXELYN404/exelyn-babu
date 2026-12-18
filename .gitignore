@@ -138,6 +138,7 @@ docs/exelyn-openhands-parity-plan.md
 
 # Sculta generated models
 memory/sculta/
+memory/exports/
 
 .exelyn/
 memory/autonomous/
