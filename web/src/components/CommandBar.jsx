@@ -1,12 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon } from '../icons.jsx';
 
-const ACTIONS = [
-  { key: 'mesh', label: 'Generate Mesh', icon: 'sparkle' },
-  { key: 'refactor', label: 'Refactor', icon: 'code' },
-  { key: 'export', label: 'Export GLTF', icon: 'export' },
-];
-
 function flattenFiles(tree) {
   const out = [];
   for (const entries of Object.values(tree || {})) {
@@ -22,6 +16,7 @@ export default function CommandBar({
   setPrompt,
   onSubmit,
   onAction,
+  actions = [],
   busy,
   onStop,
   inputRef,
@@ -31,6 +26,7 @@ export default function CommandBar({
   onRemoveAttachment,
   onAttach,
   compact = false,
+  placeholder = 'Ask Exelyn Agent anything, type / for commands, or @ to attach files...',
 }) {
   const [active, setActive] = useState(0);
   const [mentionQuery, setMentionQuery] = useState(null);
@@ -111,8 +107,8 @@ export default function CommandBar({
   return (
     <div ref={wrap} class={`command-wrap ${compact ? 'is-compact' : ''}`}>
       {commandMatches.length && commandQuery != null ? (
-        <div class="command-menu glass" role="listbox" aria-label="TUI commands">
-          <div class="command-menu-head mono">TUI COMMANDS · {commandMatches.length}</div>
+        <div class="command-menu" role="listbox" aria-label="TUI commands">
+          <div class="command-menu-head">Commands · {commandMatches.length}</div>
           {commandMatches.map((item, index) => (
             <button
               key={item.name}
@@ -123,16 +119,16 @@ export default function CommandBar({
               onMouseEnter={() => setActive(index)}
               onClick={() => chooseCommand(item)}
             >
-              <span class="command-row-usage mono">{item.usage}</span>
+              <span class="command-row-usage">{item.usage}</span>
               <span class="command-row-desc">{item.description}</span>
-              {item.danger ? <span class="command-danger mono">!</span> : null}
+              {item.danger ? <span class="command-danger">!</span> : null}
             </button>
           ))}
         </div>
       ) : null}
       {fileMatches.length && mentionQuery != null ? (
-        <div class="command-menu glass" role="listbox" aria-label="Workspace files">
-          <div class="command-menu-head mono">ATTACH WORKSPACE FILE</div>
+        <div class="command-menu" role="listbox" aria-label="Workspace files">
+          <div class="command-menu-head">Attach workspace file</div>
           {fileMatches.map((path, index) => (
             <button
               key={path}
@@ -143,25 +139,19 @@ export default function CommandBar({
               onMouseEnter={() => setActive(index)}
               onClick={() => chooseFile(path)}
             >
-              <span class="command-row-usage mono">@</span>
-              <span class="command-row-desc mono">{path}</span>
+              <span class="command-row-usage">@</span>
+              <span class="command-row-desc command-path">{path}</span>
             </button>
           ))}
         </div>
       ) : null}
 
-      <form
-        class="command-pill glass"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onSubmit?.();
-        }}
-      >
+      <form class="command-pill" onSubmit={(event) => { event.preventDefault(); onSubmit?.(); }}>
         <span class="command-icon"><Icon name="sparkle" size={15} /></span>
         {attachments.length ? (
           <div class="attach-pills">
             {attachments.map((path) => (
-              <button key={path} type="button" class="attach-pill mono" onClick={() => onRemoveAttachment?.(path)} title="Remove attachment">
+              <button key={path} type="button" class="attach-pill" onClick={() => onRemoveAttachment?.(path)} title="Remove attachment">
                 @{path.split('/').pop()}<Icon name="close" size={9} />
               </button>
             ))}
@@ -173,7 +163,7 @@ export default function CommandBar({
           value={prompt}
           onInput={(event) => setPrompt(event.currentTarget.value)}
           onKeyDown={keyDown}
-          placeholder={compact ? 'Describe 3D or code changes... (⌘K)' : 'Describe 3D geometry, shader, or code changes... (⌘K)'}
+          placeholder={compact ? 'Ask anything · / commands · @ files...' : placeholder}
           autocomplete="off"
           spellcheck={false}
           aria-label="Agent prompt and TUI command"
@@ -183,18 +173,20 @@ export default function CommandBar({
             <Icon name="stop" size={12} />
           </button>
         ) : null}
-        <button type="submit" class={`command-send ${busy ? 'is-busy' : ''}`} disabled={busy || !prompt.trim()} aria-label="Send prompt">
+        <button type="submit" class="command-send" disabled={busy || !prompt.trim()} aria-label="Send prompt">
           <Icon name="arrow" size={15} />
         </button>
       </form>
-      <div class="quick-chips">
-        {ACTIONS.map((action) => (
-          <button key={action.key} type="button" class="quick-chip glass" onClick={() => onAction?.(action.key)}>
-            <Icon name={action.icon} size={11} />
-            <span>{action.label}</span>
-          </button>
-        ))}
-      </div>
+      {actions.length ? (
+        <div class="quick-chips">
+          {actions.map((action) => (
+            <button key={action.key} type="button" class="quick-chip" onClick={() => onAction?.(action.key)}>
+              <Icon name={action.icon || 'sparkle'} size={12} />
+              <span>{compact ? action.short || action.label : action.label}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

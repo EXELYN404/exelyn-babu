@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { Icon } from '../icons.jsx';
 
 const CALL_OUTS = [
   { key: 'joint', side: 'left', anchor: [-0.9, 0.48, 0.48] },
@@ -6,7 +7,22 @@ const CALL_OUTS = [
   { key: 'poly', side: 'right', anchor: [0.3, -0.62, 0.7] },
 ];
 
-export default function Viewport3D({ stats, onStats, model, wireframe = false, highlight = '', onParts }) {
+const PRESETS = [
+  { key: 'iso', label: 'Iso' },
+  { key: 'front', label: 'Front' },
+  { key: 'top', label: 'Top' },
+  { key: 'reset', label: 'Reset' },
+];
+
+function disposeMaterial(material) {
+  if (!material) return;
+  for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) {
+    material[key]?.dispose?.();
+  }
+  material.dispose?.();
+}
+
+export default function Viewport3D({ stats, onStats, model, wireframe = false, highlight = '', onParts, onWireframe }) {
   const host = useRef(null);
   const statsRef = useRef(onStats);
   const modelRef = useRef(model);
@@ -16,6 +32,7 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
   const loadModelRef = useRef(() => {});
   const applyWireframeRef = useRef(() => {});
   const applyHighlightRef = useRef(() => {});
+  const presetRef = useRef(() => {});
   const [failed, setFailed] = useState(false);
   const [modelError, setModelError] = useState('');
   statsRef.current = onStats;
@@ -29,55 +46,39 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
     let cleanup = () => {};
     Promise.all([
       import('three'),
-      import('three/examples/jsm/environments/RoomEnvironment.js'),
       import('three/examples/jsm/loaders/GLTFLoader.js'),
-    ]).then(([THREE, { RoomEnvironment }, { GLTFLoader }]) => {
+    ]).then(([THREE, { GLTFLoader }]) => {
       if (disposed || !host.current) return;
       const el = host.current;
       let renderer;
       try {
-        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
+        renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'low-power' });
       } catch {
         setFailed(true);
         return;
       }
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
-      renderer.setClearColor(0x050507, 0);
+      renderer.setPixelRatio(1);
+      renderer.setClearColor(0x050507, 1);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.2;
+      renderer.toneMappingExposure = 1.1;
       renderer.domElement.className = 'viewport-webgl';
       el.appendChild(renderer.domElement);
 
       const scene = new THREE.Scene();
-      scene.fog = new THREE.FogExp2(0x050507, 0.048);
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const environment = pmrem.fromScene(new RoomEnvironment(), 0.04);
-      scene.environment = environment.texture;
-      scene.environmentIntensity = 0.62;
+      scene.fog = new THREE.FogExp2(0x050507, 0.04);
 
       const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 80);
       camera.position.set(0.45, 2.7, 10.2);
       camera.lookAt(0, 0, 0);
 
-      scene.add(new THREE.HemisphereLight(0xaeb6c4, 0x050507, 0.7));
-      scene.add(new THREE.AmbientLight(0xffffff, 0.24));
-
-      const key = new THREE.DirectionalLight(0xffffff, 2.45);
+      scene.add(new THREE.HemisphereLight(0xaeb6c4, 0x050507, 0.95));
+      const key = new THREE.DirectionalLight(0xffffff, 2.25);
       key.position.set(4.5, 6.5, 4.2);
       scene.add(key);
-
-      const fill = new THREE.DirectionalLight(0x93c5fd, 0.7);
-      fill.position.set(-4.5, 1.6, 2.4);
-      scene.add(fill);
-
-      const rim = new THREE.DirectionalLight(0xffffff, 1.05);
-      rim.position.set(-1.2, 2.8, -5.4);
+      const rim = new THREE.DirectionalLight(0x93c5fd, 0.9);
+      rim.position.set(-4.5, 2.2, -4.2);
       scene.add(rim);
-
-      const warm = new THREE.PointLight(0xd9c7a7, 5.2, 10, 2);
-      warm.position.set(2.4, -0.8, 2.6);
-      scene.add(warm);
 
       const titanium = new THREE.MeshStandardMaterial({ color: 0xa8adb6, metalness: 0.9, roughness: 0.34 });
       const dark = new THREE.MeshStandardMaterial({ color: 0x242832, metalness: 0.7, roughness: 0.44 });
@@ -179,12 +180,8 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
         if (child.isGroup && child.children.length === 0) group.remove(child);
       }
 
-      const proceduralParts = [
-        'Base_Mount_Titanium',
-        'Main_Arm_Segment_01',
-        'Joint_B12_Actuator',
-        'End_Effector_Gripper',
-      ].map((name) => ({ name, type: 'mesh' }));
+      const proceduralParts = ['Base_Mount_Titanium', 'Main_Arm_Segment_01', 'Joint_B12_Actuator', 'End_Effector_Gripper']
+        .map((name) => ({ name, type: 'mesh' }));
       partsRef.current?.(proceduralParts);
 
       const floor = new THREE.Mesh(
@@ -215,8 +212,7 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
           const config = CALL_OUTS.find((item) => item.key === node.dataset.callout);
           if (!config) continue;
           projected.set(...config.anchor).applyMatrix4(group.matrixWorld).project(camera);
-          const visible = projected.z < 1;
-          node.style.opacity = visible ? '1' : '0';
+          node.style.opacity = projected.z < 1 ? '1' : '0';
           const x = (projected.x * 0.5 + 0.5) * width;
           const y = (-projected.y * 0.5 + 0.5) * height;
           node.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
@@ -241,30 +237,22 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
 
       let highlightHelper = null;
       const applyHighlight = (name) => {
-        group.traverse((object) => {
-          if (!object.isMesh) return;
-          const materials = Array.isArray(object.material) ? object.material : [object.material];
-          for (const material of materials) {
-            if (material?.emissive) {
-              material.emissive.setHex(0x000000);
-              material.emissiveIntensity = 0;
+        for (const root of [group, loaded]) {
+          root.traverse((object) => {
+            if (!object.isMesh) return;
+            const materials = Array.isArray(object.material) ? object.material : [object.material];
+            for (const material of materials) {
+              if (material?.emissive) {
+                material.emissive.setHex(0x000000);
+                material.emissiveIntensity = 0;
+              }
             }
-          }
-        });
-        loaded.traverse((object) => {
-          if (!object.isMesh) return;
-          const materials = Array.isArray(object.material) ? object.material : [object.material];
-          for (const material of materials) {
-            if (material?.emissive) {
-              material.emissive.setHex(0x000000);
-              material.emissiveIntensity = 0;
-            }
-          }
-        });
+          });
+        }
         if (highlightHelper) {
           scene.remove(highlightHelper);
           highlightHelper.geometry?.dispose?.();
-          highlightHelper.material?.dispose?.();
+          disposeMaterial(highlightHelper.material);
           highlightHelper = null;
         }
         if (!name) { requestRender(); return; }
@@ -289,24 +277,17 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
       applyHighlightRef.current = applyHighlight;
 
       const applyWireframe = (on) => {
-        group.traverse((object) => {
-          if (!object.isMesh) return;
-          const materials = Array.isArray(object.material) ? object.material : [object.material];
-          for (const material of materials) {
-            if (!material) continue;
-            material.wireframe = Boolean(on);
-            material.needsUpdate = true;
-          }
-        });
-        loaded.traverse((object) => {
-          if (!object.isMesh) return;
-          const materials = Array.isArray(object.material) ? object.material : [object.material];
-          for (const material of materials) {
-            if (!material) continue;
-            material.wireframe = Boolean(on);
-            material.needsUpdate = true;
-          }
-        });
+        for (const root of [group, loaded]) {
+          root.traverse((object) => {
+            if (!object.isMesh) return;
+            const materials = Array.isArray(object.material) ? object.material : [object.material];
+            for (const material of materials) {
+              if (!material) continue;
+              material.wireframe = Boolean(on);
+              material.needsUpdate = true;
+            }
+          });
+        }
         requestRender();
       };
       applyWireframeRef.current = applyWireframe;
@@ -328,8 +309,8 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
       let dragging = false;
       let startX = 0;
       let startY = 0;
-      let baseX = group.rotation.x;
-      let baseY = group.rotation.y;
+      let baseX = 0;
+      let baseY = 0;
       let orbitTarget = group;
 
       const onDown = (event) => {
@@ -365,6 +346,24 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
       renderer.domElement.addEventListener('pointercancel', onUp);
       renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
 
+      const preset = (name) => {
+        const target = name === 'reset' ? 'iso' : name;
+        if (target === 'front') {
+          camera.up.set(0, 1, 0);
+          camera.position.set(0, 1.2, 10.8);
+        } else if (target === 'top') {
+          camera.up.set(0, 0, -1);
+          camera.position.set(0, 10.8, 0.01);
+        } else {
+          camera.up.set(0, 1, 0);
+          camera.position.set(0.45, 2.7, 10.2);
+        }
+        camera.lookAt(0, 0, 0);
+        orbitTarget.rotation.set(-0.08, -0.35, 0.24);
+        requestRender();
+      };
+      presetRef.current = preset;
+
       let triangles = 0;
       group.traverse((object) => {
         if (!object.isMesh) return;
@@ -377,8 +376,8 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
         loaded.traverse((object) => {
           if (!object.isMesh) return;
           object.geometry?.dispose?.();
-          if (Array.isArray(object.material)) object.material.forEach((material) => material.dispose?.());
-          else object.material?.dispose?.();
+          if (Array.isArray(object.material)) object.material.forEach(disposeMaterial);
+          else disposeMaterial(object.material);
         });
         loaded.clear();
         loaded.visible = false;
@@ -425,12 +424,9 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
             const materials = Array.isArray(object.material) ? object.material : [object.material];
             for (const material of materials) {
               if (!material) continue;
-              if (material.color && !material.map && material.color.r > 0.92 && material.color.g > 0.92 && material.color.b > 0.92) {
-                material.color.set(0x9aa1ac);
-              }
+              if (material.color && !material.map && material.color.r > 0.92 && material.color.g > 0.92 && material.color.b > 0.92) material.color.set(0x9aa1ac);
               if ('metalness' in material) material.metalness = 0.55;
               if ('roughness' in material) material.roughness = 0.4;
-              material.envMapIntensity = 0.65;
               material.needsUpdate = true;
             }
           });
@@ -446,7 +442,7 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
           requestRender();
         }, undefined, () => {
           if (disposed) return;
-          setModelError('Model gagal dimuat.');
+          setModelError('Model failed to load.');
           group.visible = true;
           for (const node of callouts) node.style.display = '';
           requestRender();
@@ -467,12 +463,11 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
         renderer.domElement.removeEventListener('wheel', onWheel);
         scene.traverse((object) => {
           object.geometry?.dispose?.();
-          if (Array.isArray(object.material)) object.material.forEach((material) => material.dispose?.());
-          else object.material?.dispose?.();
+          if (Array.isArray(object.material)) object.material.forEach(disposeMaterial);
+          else disposeMaterial(object.material);
         });
-        environment.dispose();
-        pmrem.dispose();
         renderer.dispose();
+        renderer.forceContextLoss();
         renderer.domElement.remove();
       };
     }).catch(() => setFailed(true));
@@ -498,9 +493,18 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
   return (
     <div class="viewport-wrap" aria-label="3D studio viewport">
       <div ref={host} class="viewport-host" />
-      <div class="viewport-vignette" aria-hidden="true" />
-      {model ? <div class="viewport-model-tag mono"><span class="status-dot is-live" />{model.name}</div> : null}
-      {modelError ? <div class="viewport-model-error mono">{modelError}</div> : null}
+      <div class="viewport-toolbar">
+        <div class="camera-presets" role="group" aria-label="Camera presets">
+          {PRESETS.map((item) => (
+            <button key={item.key} type="button" onClick={() => presetRef.current?.(item.key)}>{item.label}</button>
+          ))}
+        </div>
+        <button type="button" class={`wire-toggle ${wireframe ? 'is-active' : ''}`} onClick={() => onWireframe?.(!wireframe)}>
+          <Icon name="wireframe" size={12} />{wireframe ? 'Wireframe on' : 'Wireframe'}
+        </button>
+      </div>
+      {model ? <div class="viewport-model-tag"><span class="status-dot is-live" />{model.name}</div> : null}
+      {modelError ? <div class="viewport-model-error">{modelError}</div> : null}
       {failed ? (
         <div class="viewport-fallback" aria-hidden="true">
           <svg viewBox="0 0 420 300" fill="none" stroke="currentColor" stroke-width="1.1">
@@ -510,23 +514,17 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
             <circle cx="210" cy="178" r="28" opacity=".35" />
             <path d="M156 178h108M210 124v108" opacity=".25" />
           </svg>
-          <span class="mono">WEBGL UNAVAILABLE · WIREFRAME MODE</span>
+          <span>WebGL unavailable</span>
         </div>
       ) : null}
       <div class="callout side-left" data-callout="joint">
-        <span class="callout-dot" />
-        <span class="callout-line" />
-        <span class="callout-pill">Joint B-12 • 42.5°</span>
+        <span class="callout-dot" /><span class="callout-line" /><span class="callout-pill">Joint B-12</span>
       </div>
       <div class="callout side-right" data-callout="clearance">
-        <span class="callout-dot" />
-        <span class="callout-line" />
-        <span class="callout-pill">Clearance: 0.15mm</span>
+        <span class="callout-dot" /><span class="callout-line" /><span class="callout-pill">Clearance 0.15 mm</span>
       </div>
       <div class="callout side-right" data-callout="poly">
-        <span class="callout-dot" />
-        <span class="callout-line" />
-        <span class="callout-pill">{stats?.polys || '18.6K'} polys • {stats?.manifold === false ? 'Open mesh' : 'Manifold'}</span>
+        <span class="callout-dot" /><span class="callout-line" /><span class="callout-pill">{stats?.polys || '—'} polys · {stats?.manifold === false ? 'Open mesh' : 'Manifold'}</span>
       </div>
       <div class="axis-gizmo" aria-hidden="true">
         <svg viewBox="0 0 54 54" fill="none" stroke="currentColor" stroke-width="1">
@@ -534,11 +532,9 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
           <path d="m27 16-2.6 3.4M27 16l2.6 3.4" opacity=".75" />
           <circle cx="27" cy="45" r="1.2" fill="currentColor" stroke="none" />
         </svg>
-        <span class="axis-y mono">Y</span>
-        <span class="axis-x mono">X</span>
-        <span class="axis-z mono">Z</span>
+        <span class="axis-y">Y</span><span class="axis-x">X</span><span class="axis-z">Z</span>
       </div>
-      <div class="viewport-hint mono">DRAG TO ORBIT · SCROLL TO ZOOM</div>
+      <div class="viewport-hint">Drag to orbit · scroll to zoom</div>
     </div>
   );
 }

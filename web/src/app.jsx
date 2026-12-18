@@ -1,46 +1,21 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from './icons.jsx';
 import Header from './components/Header.jsx';
-import ToolDock from './components/ToolDock.jsx';
-import Explorer from './components/Explorer.jsx';
-import CodeCard from './components/CodeCard.jsx';
+import AgentChat from './components/AgentChat.jsx';
 import CommandBar from './components/CommandBar.jsx';
-import MobileSheet from './components/MobileSheet.jsx';
-import Viewport3D from './components/Viewport3D.jsx';
-import WorkspaceCard from './components/WorkspaceCard.jsx';
-import { SessionPanel, SettingsPanel, StatusPanel, TerminalPanel } from './components/Panels.jsx';
+import CodeCard from './components/CodeCard.jsx';
+import { AgentSidebar, CodeSidebar, SceneSidebar, RightPanel, ProjectTree } from './components/Sidebar.jsx';
+import { SettingsPanel, StatusPanel, SessionPanel } from './components/Panels.jsx';
 import {
   sse, config as loadConfig, settings as loadSettings, models as loadModels,
   sessions as loadSessions, session as loadSession, createSession, deleteSession,
-  files as loadFiles, file as loadFile, saveFile, tools as loadTools, graphStatus,
+  files as loadFiles, file as loadFile, saveFile, deleteFile as deleteFileApi, tools as loadTools, graphStatus,
   runModel, basename, ext, commands as loadCommands, runCommand,
   providers as loadProviders, systemStatus,
 } from './lib/api.js';
 
-const FALLBACK_SCRIPT = `units("mm")
-
-# EXELYN / Joint B-12 procedural actuator
-# Clearance is kept at 0.15 mm for the bearing seat.
-radius = 22.0
-clearance = 0.15
-teeth = 24
-
-_hub = cyl(radius, 18, segs=64)
-_ring = gear(teeth, m=1.8, h=10, bore=12)
-_body = add(_hub, _ring)
-_bore = cyl(10 + clearance, 40, segs=64)
-_seat = radial(cyl(3, 12, at=(radius - 4, 0, 0)), 6)
-
-joint_b12 = cut(cut(_body, _bore), _seat) | fillet(vertical, 1.2)
-`;
-
-const DEFAULT_FILE = { path: 'examples/generator_mesh.py', content: FALLBACK_SCRIPT };
-const DEFAULT_PARTS = [
-  { name: 'Base_Mount_Titanium', type: 'mesh' },
-  { name: 'Main_Arm_Segment_01', type: 'mesh' },
-  { name: 'Joint_B12_Actuator', type: 'mesh' },
-  { name: 'End_Effector_Gripper', type: 'mesh' },
-];
+const DEFAULT_PATH = 'examples/generator_mesh.py';
+const MAX_TOOL_LINES = 200;
 
 function text(value) {
   if (typeof value === 'string') return value;
@@ -53,15 +28,21 @@ function argsText(args) {
   return Object.entries(args).map(([key, value]) => `${key}: ${text(value)}`).join('\n');
 }
 
+function capLines(value, limit = MAX_TOOL_LINES) {
+  const lines = String(value || '').split('\n');
+  if (lines.length <= limit) return lines.join('\n');
+  return `${lines.slice(-limit).join('\n')}\n… ${lines.length - limit} earlier lines hidden`;
+}
+
 function mapSessionMessage(message, index) {
   const role = ['user', 'assistant', 'thinking', 'tool', 'plan', 'error', 'system'].includes(message.role) ? message.role : 'assistant';
   return {
     id: message.id || `s-${index}-${message.ts || Date.now()}`,
     role,
-    name: message.name,
+    name: message.name === 'Exelyn Babu' ? 'Exelyn AI' : message.name,
     content: text(message.content),
     toolArgs: message.toolArgs || {},
-    result: text(message.result),
+    result: capLines(message.result),
     toolStatus: message.toolStatus || (role === 'tool' ? 'done' : undefined),
     durationMs: message.durationMs || 0,
     ok: message.ok,
@@ -75,7 +56,19 @@ function stripAnsi(value) {
   return String(value || '').replace(ANSI_PATTERN, '');
 }
 
+function useMobile() {
+  const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 767px)');
+    const update = () => setMobile(query.matches);
+    query.addEventListener?.('change', update);
+    return () => query.removeEventListener?.('change', update);
+  }, []);
+  return mobile;
+}
+
 export default function App() {
+  const mobile = useMobile();
   const [config, setConfig] = useState(null);
   const [settingsData, setSettingsData] = useState(null);
   const [providersList, setProvidersList] = useState([]);
@@ -88,56 +81,66 @@ export default function App() {
 
   const [tree, setTree] = useState({});
   const [expanded, setExpanded] = useState(() => new Set(['.']));
-  const [activeFile, setActiveFile] = useState(DEFAULT_FILE);
-  const [content, setContent] = useState(FALLBACK_SCRIPT);
-  const [dirty, setDirty] = useState(false);
+  const [tabs, setTabs] = useState([{ path: DEFAULT_PATH, content: '', dirty: false }]);
+  const [activePath, setActivePath] = useState(DEFAULT_PATH);
+  const [review, setReview] = useState(null);
+  const [codeSidebarTab, setCodeSidebarTab] = useState('files');
 
-  const [mode, setMode] = useState('3d');
-  const [rightTab, setRightTab] = useState('chat');
+  const [mode, setMode] = useState('agent');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
   const [mobileTab, setMobileTab] = useState('chat');
-  const [explorerTab, setExplorerTab] = useState('scene');
-  const [diff, setDiff] = useState(false);
+  const [scriptOpen, setScriptOpen] = useState(false);
   const [wireframe, setWireframe] = useState(false);
-  const [sceneParts, setSceneParts] = useState(DEFAULT_PARTS);
+  const [sceneParts, setSceneParts] = useState([]);
   const [activePart, setActivePart] = useState('');
-  const [stats, setStats] = useState({ polys: '18.6K', manifold: true });
+  const [stats, setStats] = useState({ polys: '', manifold: true });
   const [activeModel, setActiveModel] = useState('');
-  const [dockCollapsed, setDockCollapsed] = useState(false);
 
   const [prompt, setPrompt] = useState('');
   const [attachments, setAttachments] = useState([]);
   const [busy, setBusy] = useState(false);
-  const [statusText, setStatusText] = useState('Workspace indexed • Ready');
+  const [statusText, setStatusText] = useState('Workspace ready');
   const [messages, setMessages] = useState([]);
   const [sessionId, setSessionId] = useState('');
+  const [sessionQuery, setSessionQuery] = useState('');
   const [sessionsOpen, setSessionsOpen] = useState(false);
-
-  const [terminalOpen, setTerminalOpen] = useState(false);
-  const [terminalOutput, setTerminalOutput] = useState([]);
-  const [terminalCommand, setTerminalCommand] = useState('npm test');
-  const [terminalBusy, setTerminalBusy] = useState(false);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState(null);
+  const [fileDialog, setFileDialog] = useState(null);
+  const [newFilePath, setNewFilePath] = useState('');
   const [toast, setToast] = useState(null);
+  const [ViewportComponent, setViewportComponent] = useState(null);
 
   const promptInput = useRef(null);
   const abortRef = useRef(null);
   const sessionIdRef = useRef('');
-  const dirtyRef = useRef(false);
-  const activePathRef = useRef(DEFAULT_FILE.path);
+  const busyRef = useRef(false);
+  const modeRef = useRef('agent');
+  const activePathRef = useRef(DEFAULT_PATH);
+  const tabsRef = useRef(tabs);
   const toastTimer = useRef(null);
   const thinkingIdRef = useRef('');
   const thinkingStartedRef = useRef(0);
-  const busyRef = useRef(false);
-  const modeRef = useRef('3d');
+  const thinkingBufferRef = useRef('');
+  const thinkingTimerRef = useRef(null);
+  const assistantIdRef = useRef('');
+  const assistantBufferRef = useRef('');
+  const assistantTimerRef = useRef(null);
 
-  dirtyRef.current = dirty;
-  activePathRef.current = activeFile.path;
+  const activeTab = tabs.find((tab) => tab.path === activePath) || tabs[0] || { path: '', content: '', dirty: false };
+  const content = activeTab.content || '';
+  const activeModelData = models.find((item) => item.name === activeModel) || null;
+  const modelLabel = settingsData?.model || 'auto';
+  const quickFiles = [...new Set(Object.values(tree).flat().filter((entry) => entry.type === 'file').map((entry) => entry.path))];
+
   sessionIdRef.current = sessionId;
   busyRef.current = busy;
   modeRef.current = mode;
+  activePathRef.current = activePath;
+  tabsRef.current = tabs;
 
   const notify = (message, kind = 'ok') => {
     setToast({ text: message, kind });
@@ -147,28 +150,71 @@ export default function App() {
 
   const addMessage = (message) => {
     const item = { id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, ts: Date.now(), ...message };
-    setMessages((current) => [...current, item].slice(-300));
+    setMessages((current) => [...current, item].slice(-200));
     return item;
   };
 
   const finishThinking = () => {
+    clearTimeout(thinkingTimerRef.current);
+    thinkingTimerRef.current = null;
     if (!thinkingIdRef.current) return;
     const id = thinkingIdRef.current;
+    const value = thinkingBufferRef.current;
     const duration = Math.max(0, Date.now() - thinkingStartedRef.current);
-    setMessages((current) => current.map((message) => message.id === id ? { ...message, streaming: false, durationMs: duration } : message));
+    setMessages((current) => current.map((message) => message.id === id ? { ...message, content: value || message.content, streaming: false, durationMs: duration } : message));
     thinkingIdRef.current = '';
     thinkingStartedRef.current = 0;
+    thinkingBufferRef.current = '';
   };
 
-  const updateThinking = (value) => {
+  const queueThinking = (value) => {
     if (!value) return;
     if (!thinkingIdRef.current) {
       const item = addMessage({ role: 'thinking', content: value, streaming: true });
       thinkingIdRef.current = item.id;
       thinkingStartedRef.current = Date.now();
+      thinkingBufferRef.current = value;
       return;
     }
-    setMessages((current) => current.map((message) => message.id === thinkingIdRef.current ? { ...message, content: value } : message));
+    thinkingBufferRef.current = value;
+    if (thinkingTimerRef.current) return;
+    thinkingTimerRef.current = setTimeout(() => {
+      thinkingTimerRef.current = null;
+      setMessages((current) => current.map((message) => message.id === thinkingIdRef.current ? { ...message, content: thinkingBufferRef.current } : message));
+    }, 80);
+  };
+
+  const ensureAssistant = () => {
+    if (assistantIdRef.current) return assistantIdRef.current;
+    const item = addMessage({ role: 'assistant', content: '', streaming: true });
+    assistantIdRef.current = item.id;
+    return item.id;
+  };
+
+  const flushAssistant = (finalText) => {
+    clearTimeout(assistantTimerRef.current);
+    assistantTimerRef.current = null;
+    const id = assistantIdRef.current;
+    const value = finalText != null ? String(finalText) : assistantBufferRef.current;
+    if (id) {
+      if (!value) setMessages((current) => current.filter((message) => message.id !== id));
+      else setMessages((current) => current.map((message) => message.id === id ? { ...message, content: value, streaming: false } : message));
+    } else if (value) {
+      addMessage({ role: 'assistant', content: value });
+    }
+    assistantIdRef.current = '';
+    assistantBufferRef.current = '';
+  };
+
+  const queueAssistant = (piece) => {
+    if (!piece) return;
+    ensureAssistant();
+    assistantBufferRef.current += piece;
+    if (assistantTimerRef.current) return;
+    assistantTimerRef.current = setTimeout(() => {
+      assistantTimerRef.current = null;
+      setMessages((current) => current.map((message) => message.id === assistantIdRef.current ? { ...message, content: assistantBufferRef.current } : message));
+    }, 80);
   };
 
   const refreshTree = async (path = '.') => {
@@ -210,7 +256,7 @@ export default function App() {
     if (nextTools.status === 'fulfilled') setToolsData(nextTools.value?.tools || nextTools.value || []);
     if (nextGraph.status === 'fulfilled') setGraph(nextGraph.value);
     if (nextStatus.status === 'fulfilled') setStatusData(nextStatus.value);
-    if (nextCommands.status === 'fulfilled') setCommandsList(nextCommands.value.commands || []);
+    if (nextCommands.status === 'fulfilled') setCommandsList((nextCommands.value.commands || []).filter((command) => !['shell', 'run', 'terminal'].includes(command.name)));
     await Promise.allSettled([refreshSessions(), refreshProviders()]);
   };
 
@@ -219,28 +265,33 @@ export default function App() {
     (async () => {
       await refreshStatus();
       if (!alive) return;
-      const [nextModels, root, latest] = await Promise.allSettled([loadModels(), loadFiles('.'), loadSession('')]);
+      const [nextModels, root, opened] = await Promise.allSettled([loadModels(), loadFiles('.'), loadFile(DEFAULT_PATH)]);
       if (!alive) return;
       if (nextModels.status === 'fulfilled') setModels(nextModels.value?.models || []);
       if (root.status === 'fulfilled') setTree((current) => ({ ...current, '.': root.value.entries || [] }));
-      if (latest.status === 'fulfilled') {
-        setSessionId(latest.value.id || '');
-        setMessages((latest.value.messages || []).map(mapSessionMessage));
-      }
-      try {
-        const opened = await loadFile(DEFAULT_FILE.path);
-        if (!alive) return;
-        setActiveFile({ path: opened.path, content: opened.content });
-        setContent(opened.content);
-        setDirty(false);
-        setStatusText('Workspace indexed • Ready');
-      } catch {
-        if (!alive) return;
-        setStatusText('Backend offline • preview mode');
+      if (opened.status === 'fulfilled') {
+        setTabs([{ path: opened.value.path, content: opened.value.content, dirty: false }]);
+        setActivePath(opened.value.path);
+        setStatusText('Workspace ready');
+      } else {
+        setStatusText('Workspace ready · open a file');
       }
     })();
     return () => { alive = false; };
   }, []);
+
+  useEffect(() => {
+    if (mode !== '3d' || ViewportComponent) return undefined;
+    let alive = true;
+    import('./components/Viewport3D.jsx')
+      .then((module) => { if (alive) setViewportComponent(() => module.default); })
+      .catch(() => { if (alive) notify('3D engine failed to load.', 'error'); });
+    return () => { alive = false; };
+  }, [mode, ViewportComponent]);
+
+  useEffect(() => {
+    if (mode !== '3d') setScriptOpen(false);
+  }, [mode]);
 
   useEffect(() => {
     const onKey = (event) => {
@@ -258,14 +309,9 @@ export default function App() {
         event.preventDefault();
         setMessages([]);
       }
-      if (mod && event.key.toLowerCase() === 't') {
+      if (mod && ['1', '2', '3'].includes(event.key)) {
         event.preventDefault();
-        const next = modeRef.current === '3d' ? 'code' : modeRef.current === 'code' ? 'split' : '3d';
-        changeMode(next);
-      }
-      if (mod && event.key.toLowerCase() === 'o') {
-        event.preventDefault();
-        setRightTab((value) => value === 'chat' ? 'code' : 'chat');
+        changeMode(event.key === '1' ? 'agent' : event.key === '2' ? 'code' : '3d');
       }
       if (event.key === 'Escape') {
         if (busyRef.current) stopAgent();
@@ -278,6 +324,12 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+
+  useEffect(() => () => {
+    clearTimeout(toastTimer.current);
+    clearTimeout(thinkingTimerRef.current);
+    clearTimeout(assistantTimerRef.current);
+  }, []);
 
   const toggleTree = async (path) => {
     if (expanded.has(path)) {
@@ -295,27 +347,91 @@ export default function App() {
   };
 
   const openFile = async (path) => {
+    if (!path) return;
+    const existing = tabsRef.current.find((tab) => tab.path === path);
+    if (existing) {
+      setActivePath(path);
+      setMode('code');
+      setCodeSidebarTab('files');
+      return;
+    }
     try {
-      setStatusText(`Loading ${path}...`);
+      setStatusText(`Loading ${basename(path)}...`);
       const opened = await loadFile(path);
-      setActiveFile({ path: opened.path, content: opened.content });
-      setContent(opened.content);
-      setDirty(false);
-      setDiff(false);
-      setRightTab('code');
-      setMobileTab('code');
-      setStatusText(`${basename(opened.path)} loaded • Ready`);
+      setTabs((current) => [...current, { path: opened.path, content: opened.content, dirty: false }]);
+      setActivePath(opened.path);
+      setMode('code');
+      setCodeSidebarTab('files');
+      setStatusText(`${basename(opened.path)} ready`);
     } catch (error) {
       notify(error.message, 'error');
-      setStatusText('File tidak dapat dibuka');
+      setStatusText('File could not be opened');
+    }
+  };
+
+  const closeTab = (path) => {
+    const current = tabsRef.current;
+    const index = current.findIndex((tab) => tab.path === path);
+    if (index < 0) return;
+    const next = current.filter((tab) => tab.path !== path);
+    if (!next.length) {
+      setTabs([{ path: '', content: '', dirty: false }]);
+      setActivePath('');
+      return;
+    }
+    setTabs(next);
+    if (path === activePathRef.current) setActivePath(next[Math.max(0, index - 1)].path);
+  };
+
+  const requestCreateFile = () => {
+    setNewFilePath('src/new-file.js');
+    setFileDialog({ mode: 'create' });
+  };
+
+  const requestDeleteFile = (path) => {
+    if (path) setFileDialog({ mode: 'delete', path });
+  };
+
+  const submitFileDialog = async () => {
+    if (!fileDialog) return;
+    if (fileDialog.mode === 'create') {
+      const target = String(newFilePath || '').trim();
+      if (!target) return;
+      try {
+        await saveFile(target, '');
+        const parent = target.split('/').slice(0, -1).join('/') || '.';
+        await refreshTree(parent);
+        if (parent !== '.') await refreshTree('.');
+        setFileDialog(null);
+        await openFile(target);
+        notify('File created.');
+      } catch (error) {
+        notify(error.message, 'error');
+      }
+      return;
+    }
+    try {
+      await deleteFileApi(fileDialog.path);
+      closeTab(fileDialog.path);
+      const parent = fileDialog.path.split('/').slice(0, -1).join('/') || '.';
+      await refreshTree(parent);
+      if (parent !== '.') await refreshTree('.');
+      setFileDialog(null);
+      notify('File deleted.');
+    } catch (error) {
+      notify(error.message, 'error');
     }
   };
 
   const saveActive = async () => {
+    if (!activePathRef.current) {
+      notify('Open a file before saving.', 'warn');
+      return;
+    }
     try {
-      await saveFile(activeFile.path, content);
-      setDirty(false);
-      setStatusText('Saved • Workspace synced');
+      await saveFile(activePathRef.current, tabsRef.current.find((tab) => tab.path === activePathRef.current)?.content || '');
+      setTabs((current) => current.map((tab) => tab.path === activePathRef.current ? { ...tab, dirty: false } : tab));
+      setStatusText('Saved · workspace synced');
       notify('File saved.');
     } catch (error) {
       notify(error.message, 'error');
@@ -323,43 +439,26 @@ export default function App() {
     }
   };
 
-  const changeContent = (value) => {
-    setContent(value);
-    setDirty(true);
-    setStatusText('Unsaved changes • Ctrl+S to save');
+  const saveAndCopy = async () => {
+    await saveActive();
+    try {
+      await navigator.clipboard?.writeText(content);
+      notify('File saved and copied.');
+    } catch {
+      notify('File saved.');
+    }
   };
 
-  const runTerminal = async (command) => {
-    const value = String(command || '').trim();
-    if (!value || terminalBusy) return;
-    setTerminalOpen(true);
-    setTerminalOutput([]);
-    setTerminalBusy(true);
-    setStatusText(`Running: ${value}`);
-    const controller = new AbortController();
-    try {
-      await sse('/api/exec', { command: value, cwd: '.' }, (event, data) => {
-        if (event === 'chunk') setTerminalOutput((current) => [...current, { stream: data.stream, text: stripAnsi(data.text) }].slice(-240));
-        if (event === 'exit') {
-          setTerminalOutput((current) => [...current, { stream: data.code === 0 ? 'stdout' : 'stderr', text: `\n[exit ${data.code}]\n` }]);
-          setStatusText(data.code === 0 ? 'Command finished' : `Command exited ${data.code}`);
-        }
-      }, controller.signal);
-      refreshTree('.').catch(() => {});
-    } catch (error) {
-      if (error.name !== 'AbortError') {
-        setTerminalOutput((current) => [...current, { stream: 'stderr', text: error.message }]);
-        setStatusText('Command failed');
-      }
-    } finally {
-      setTerminalBusy(false);
-    }
+  const changeContent = (value) => {
+    setTabs((current) => current.map((tab) => tab.path === activePathRef.current ? { ...tab, content: value, dirty: true } : tab));
+    setStatusText('Unsaved changes');
   };
 
   const stopAgent = () => {
     abortRef.current?.abort();
     abortRef.current = null;
     finishThinking();
+    flushAssistant();
     setBusy(false);
     setStatusText('Agent stopped');
   };
@@ -372,10 +471,12 @@ export default function App() {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    assistantIdRef.current = '';
+    assistantBufferRef.current = '';
+    thinkingIdRef.current = '';
+    thinkingBufferRef.current = '';
     setBusy(true);
-    setRightTab('chat');
-    setMobileTab('chat');
-    setStatusText('Agent running...');
+    setStatusText('Agent running');
     addMessage({ role: 'user', content: textValue });
     try {
       await sse('/api/message', {
@@ -388,15 +489,20 @@ export default function App() {
           sessionIdRef.current = data.id;
           setSessionId(data.id);
         }
+        if (event === 'token' && data?.text) {
+          queueAssistant(data.text);
+          return;
+        }
         if (event === 'activity') {
           const type = data.type || '';
           if (type === 'thinking') {
-            updateThinking(data.text || data.detail || 'Thinking...');
+            queueThinking(data.text || data.detail || '');
             return;
           }
           if (type === 'tool_start') {
             finishThinking();
-            const args = (() => { try { return data.args ? JSON.parse(data.args) : {}; } catch { return {}; } })();
+            let args;
+            try { args = typeof data.args === 'string' ? JSON.parse(data.args) : (data.args || {}); } catch { args = {}; }
             addMessage({
               role: 'tool',
               name: data.tool || data.name || 'tool',
@@ -406,18 +512,18 @@ export default function App() {
               toolStatus: 'running',
               result: '',
             });
-            setStatusText(`Running ${data.tool || 'tool'}...`);
+            setStatusText(`Running ${data.tool || 'tool'}`);
             return;
           }
           if (type === 'tool_output') {
-            setMessages((current) => current.map((message) => message.toolId === data.id ? { ...message, result: `${message.result || ''}${data.text || ''}`.slice(-24000) } : message));
+            setMessages((current) => current.map((message) => message.toolId === data.id ? { ...message, result: capLines(`${message.result || ''}${data.text || ''}`) } : message));
             return;
           }
           if (type === 'tool_result') {
             setMessages((current) => current.map((message) => message.toolId === data.id ? {
               ...message,
               toolStatus: data.ok ? 'done' : 'failed',
-              result: data.result || message.result || '',
+              result: capLines(data.result || message.result || ''),
               durationMs: data.durationMs || 0,
               ok: data.ok,
             } : message));
@@ -426,18 +532,15 @@ export default function App() {
           if (type === 'plan') {
             finishThinking();
             const phases = Array.isArray(data.plan?.phases) ? data.plan.phases : [];
-            const content = phases.length
+            const planText = phases.length
               ? phases.map((phase, index) => `${index + 1}. ${phase.label || phase.id || 'Step'}${phase.detail ? ` — ${phase.detail}` : ''}`).join('\n')
               : (data.text || data.detail || 'Plan');
-            addMessage({ role: 'plan', content });
+            addMessage({ role: 'plan', content: planText });
             return;
           }
           if (type === 'error') {
+            finishThinking();
             addMessage({ role: 'error', content: data.text || data.detail || 'Agent error' });
-            return;
-          }
-          if (data.tool && data.ok === false) {
-            addMessage({ role: 'error', content: `${data.tool}: ${data.result || data.detail || 'failed'}` });
           }
         }
         if (event === 'stderr' && data?.line) {
@@ -447,26 +550,20 @@ export default function App() {
         if (event === 'final') {
           finishThinking();
           if (data?.ok === false) {
-            addMessage({ role: 'error', content: data.error || 'Agent gagal menyelesaikan tugas.' });
+            flushAssistant('');
+            addMessage({ role: 'error', content: data.error || 'Agent could not complete the task.' });
             setStatusText('Agent failed');
           } else {
-            const answer = data?.text || data?.output || '';
-            if (answer) addMessage({ role: 'assistant', content: answer });
-            setStatusText('Agent completed • Workspace synced');
+            flushAssistant(data?.text || data?.output || assistantBufferRef.current);
+            setStatusText('Agent completed');
           }
         }
       }, controller.signal);
       await Promise.allSettled([refreshModels(), refreshTree('.'), refreshSessions()]);
-      if (!dirtyRef.current) {
-        try {
-          const opened = await loadFile(activePathRef.current);
-          setActiveFile({ path: opened.path, content: opened.content });
-          setContent(opened.content);
-          setDirty(false);
-        } catch { /* file may have been moved by the agent */ }
-      }
     } catch (error) {
       if (error.name !== 'AbortError') {
+        finishThinking();
+        flushAssistant('');
         addMessage({ role: 'error', content: error.message });
         setStatusText('Agent error');
       }
@@ -488,12 +585,12 @@ export default function App() {
       return;
     }
     if (result.kind === 'body') {
-      addMessage({ role: 'assistant', name: result.title || 'TUI', content: result.text ? `\`\`\`text\n${result.text}\n\`\`\`` : 'Perintah selesai.' });
+      addMessage({ role: 'assistant', name: result.title || 'TUI', content: result.text ? `\`\`\`text\n${result.text}\n\`\`\`` : 'Command completed.' });
       return;
     }
     if (result.kind === 'items') {
       const lines = (result.items || []).map((item) => `- **${item.label}**${item.description ? ` — ${item.description}` : ''}`).join('\n');
-      addMessage({ role: 'assistant', name: result.title || 'TUI', content: lines || 'Tidak ada item.' });
+      addMessage({ role: 'assistant', name: result.title || 'TUI', content: lines || 'No items.' });
       return;
     }
     if (result.kind === 'messages') {
@@ -508,7 +605,7 @@ export default function App() {
   };
 
   const executeBridge = async (name, args, confirmed = false) => {
-    setStatusText(`Running /${name}...`);
+    setStatusText(`Running /${name}`);
     try {
       const result = await runCommand(name, args, confirmed);
       handleBridgeResult(result);
@@ -524,28 +621,73 @@ export default function App() {
     }
   };
 
+  const newSession = async () => {
+    try {
+      const data = await createSession();
+      setSessionId(data.id);
+      setMessages([]);
+      setSessionsOpen(false);
+      await refreshSessions();
+      notify('New session created.');
+    } catch (error) {
+      notify(error.message, 'error');
+    }
+  };
+
+  const openSession = async (id) => {
+    try {
+      const data = await loadSession(id);
+      setSessionId(data.id);
+      setMessages((data.messages || []).map(mapSessionMessage));
+      setSessionsOpen(false);
+      setMobileTab('chat');
+      notify('Session loaded.');
+    } catch (error) {
+      notify(error.message, 'error');
+    }
+  };
+
+  const removeSession = async (id) => {
+    if (!window.confirm('Delete this session?')) return;
+    try {
+      await deleteSession(id);
+      if (id === sessionId) {
+        setSessionId('');
+        setMessages([]);
+      }
+      await refreshSessions();
+      notify('Session deleted.');
+    } catch (error) {
+      notify(error.message, 'error');
+    }
+  };
+
+  const changeMode = (next) => {
+    setMode(next);
+    if (next === 'code') setMobileTab('chat');
+    if (next === '3d') setMobileTab('chat');
+  };
+
   const nativeCommand = async (name, args) => {
     if (name === 'clear' || name === 'cls') { setMessages([]); return true; }
     if (name === 'new') { await newSession(); return true; }
-    if (name === 'sessions' || name === 'session') { setSessionsOpen(true); setExplorerTab('sessions'); return true; }
+    if (name === 'sessions' || name === 'session') { setSessionsOpen(true); return true; }
     if (name === 'settings' || name === 'config' || name === 'model' || name === 'models' || name === 'provider' || name === 'auth') { setSettingsOpen(true); return true; }
     if (name === 'status' || name === 'doctor' || name === 'stats' || name === 'quota') { setStatusOpen(true); refreshStatus(); return true; }
     if (name === 'export') { exportModel(); return true; }
-    if (name === 'shell' || name === 'run') { await runTerminal(args); return true; }
     if (name === 'read' || name === 'open' || name === 'baca') { if (args) await openFile(args); return true; }
-    if (name === 'ls' || name === 'list') { setExplorerTab('scene'); await refreshTree(args || '.'); return true; }
-    if (name === 'diff' || name === 'changes') { setRightTab('code'); setDiff(true); return true; }
+    if (name === 'ls' || name === 'list') { setMode('code'); setCodeSidebarTab('files'); await refreshTree(args || '.'); return true; }
+    if (name === 'diff' || name === 'changes') { if (review) { setMode('code'); setMobileTab('chat'); } else notify('No pending AI diff.', 'warn'); return true; }
     if (name === 'mode') {
-      const next = args === 'code' || args === 'coding' ? 'code' : args === 'split' ? 'split' : args === '3d' ? '3d' : '';
+      const next = args === 'code' || args === 'coding' ? 'code' : args === 'agent' ? 'agent' : args === '3d' ? '3d' : '';
       if (next) { changeMode(next); return true; }
       return false;
     }
-    if (name === 'thinking') { notify('Thinking stream is always visible in Agent Chat.', 'warn'); return true; }
+    if (name === 'thinking') { notify('Thinking steps are available inside each response.', 'warn'); return true; }
     if (name === 'stop') { stopAgent(); return true; }
     if (name === 'help' || name === 'h' || name === '?') {
       setPrompt('/');
       requestAnimationFrame(() => promptInput.current?.focus());
-      addMessage({ role: 'assistant', name: 'TUI', content: 'Command palette opened. Type a command, or use `↑` `↓` and `Enter`.' });
       return true;
     }
     return false;
@@ -573,10 +715,14 @@ export default function App() {
 
   const generateMesh = async (code) => {
     if (busy) return;
-    const script = code || (ext(activeFile.path) === 'py' ? content : FALLBACK_SCRIPT);
-    const name = basename(activeFile.path).replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_') || 'joint';
+    const script = String(code || (ext(activePathRef.current) === 'py' ? content : '')).trim();
+    if (!script) {
+      notify('Open a Python generator script first.', 'warn');
+      return;
+    }
+    const name = basename(activePathRef.current).replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_') || 'mesh';
     setBusy(true);
-    setStatusText('Building mesh • sculta');
+    setStatusText('Building mesh');
     try {
       const result = await runModel(script, name);
       if (!result.ok) throw new Error(result.error || 'Mesh generation failed.');
@@ -584,9 +730,9 @@ export default function App() {
       const created = list.find((item) => item.name === result.name) || list[0];
       if (created) setActiveModel(created.name);
       setMode('3d');
-      setMobileTab('scene');
-      setStatusText('Mesh ready • Manifold');
-      addMessage({ role: 'assistant', content: `Mesh **${result.name || name}** berhasil dibangun dan dimuat ke viewport 3D.` });
+      setMobileTab('chat');
+      setStatusText('Mesh ready');
+      addMessage({ role: 'assistant', content: `Mesh **${result.name || name}** was generated and loaded into the 3D viewport.` });
       notify('Mesh generated.');
     } catch (error) {
       addMessage({ role: 'error', content: error.message });
@@ -600,7 +746,7 @@ export default function App() {
   const exportModel = () => {
     const selected = activeModel || models[0]?.name;
     if (!selected) {
-      notify('Belum ada model. Jalankan Generate Mesh dulu.', 'error');
+      notify('No generated model to export yet.', 'warn');
       return;
     }
     const link = document.createElement('a');
@@ -609,183 +755,100 @@ export default function App() {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    notify('Export GLTF dimulai.');
-    setStatusText('Export GLTF • download started');
+    notify('Export started.');
+    setStatusText('Export started');
   };
 
   const applyCode = (code) => {
-    setContent(code);
-    setDirty(true);
-    setRightTab('code');
-    setMobileTab('code');
-    notify('Kode diterapkan ke editor.');
+    if (!activePathRef.current) {
+      notify('Open a file before applying changes.', 'warn');
+      return;
+    }
+    const before = content;
+    const after = String(code || '');
+    setTabs((current) => current.map((tab) => tab.path === activePathRef.current ? { ...tab, content: after, dirty: true } : tab));
+    setReview({ path: activePathRef.current, before, after });
+    setMode('code');
+    setStatusText('AI changes ready for review');
+    notify('AI changes ready for review.');
+  };
+
+  const acceptReview = () => {
+    setReview(null);
+    setStatusText('AI changes accepted');
+    notify('AI changes accepted.');
+  };
+
+  const rejectReview = () => {
+    if (review) {
+      setTabs((current) => current.map((tab) => tab.path === review.path ? { ...tab, content: review.before, dirty: false } : tab));
+      setActivePath(review.path);
+      setReview(null);
+      setStatusText('AI changes rejected');
+      notify('AI changes rejected.');
+    }
   };
 
   const handleAction = (key) => {
     if (key === 'mesh') return generateMesh();
-    if (key === 'refactor') return sendAgent(`Refactor ${activeFile.path}. Pertahankan perilaku, kecilkan kompleksitas, dan jelaskan perubahan yang dibuat.`);
     if (key === 'export') return exportModel();
+    if (key === 'attach') { setPrompt('@'); requestAnimationFrame(() => promptInput.current?.focus()); return; }
+    if (key === 'tests') return sendAgent('Run the project test suite and report any failures with root causes.');
+    if (key === 'explain') return activePath ? sendAgent(`Explain ${activePath}. Focus on architecture, data flow, and risks.`) : notify('Open a file first.', 'warn');
+    if (key === 'refactor') return activePath ? sendAgent(`Refactor ${activePath}. Preserve behavior and explain every change.`) : notify('Open a file first.', 'warn');
+    if (key === 'fix') return activePath ? sendAgent(`Find and fix issues in ${activePath}. Run the relevant tests afterward.`) : notify('Open a file first.', 'warn');
+    if (key === 'adjust') return sendAgent('Adjust the dimensions in the active generator script while preserving manifold geometry.');
     return undefined;
   };
 
-  const newSession = async () => {
-    try {
-      const data = await createSession();
-      setSessionId(data.id);
-      setMessages([]);
-      setSessionsOpen(false);
-      await refreshSessions();
-      notify('Sesi baru dibuat.');
-    } catch (error) {
-      notify(error.message, 'error');
-    }
+  const quickStart = (item) => {
+    if (item.action === '3d') { changeMode('3d'); return; }
+    if (item.action === 'attach') { setPrompt('@'); requestAnimationFrame(() => promptInput.current?.focus()); return; }
+    if (item.prompt) sendAgent(item.prompt);
   };
 
-  const openSession = async (id) => {
-    try {
-      const data = await loadSession(id);
-      setSessionId(data.id);
-      setMessages((data.messages || []).map(mapSessionMessage));
-      setSessionsOpen(false);
-      setRightTab('chat');
-      setMobileTab('chat');
-      notify('Sesi dimuat.');
-    } catch (error) {
-      notify(error.message, 'error');
-    }
+  const contextLabel = mode === '3d' ? 'Export GLB' : mode === 'code' ? 'Save / Copy' : 'New Session';
+  const contextIcon = mode === '3d' ? 'export' : mode === 'code' ? 'save' : 'plus';
+  const contextAction = mode === '3d' ? exportModel : mode === 'code' ? saveAndCopy : newSession;
+
+  const agentActions = [
+    { key: 'tests', label: 'Run tests', icon: 'play' },
+    { key: 'attach', label: 'Attach file', icon: 'file' },
+  ];
+  const codeActions = [
+    { key: 'explain', label: 'Explain file', short: 'Explain', icon: 'file' },
+    { key: 'refactor', label: 'Refactor', icon: 'code' },
+    { key: 'fix', label: 'Fix issues', short: 'Fix', icon: 'alert' },
+  ];
+  const studioActions = [
+    { key: 'mesh', label: 'Generate Mesh', short: 'Mesh', icon: 'sparkle' },
+    { key: 'adjust', label: 'Adjust Dimensions', short: 'Adjust', icon: 'sliders' },
+    { key: 'export', label: 'Export GLB', short: 'Export', icon: 'export' },
+  ];
+  const agentStarts = [
+    { label: 'Inspect workspace', icon: 'search', prompt: 'Inspect this workspace. Summarize the architecture, active risks, and the next useful action.' },
+    { label: 'Run tests', icon: 'play', prompt: 'Run the project test suite and report any failures with root causes.' },
+    { label: 'Attach a file', icon: 'file', action: 'attach' },
+    { label: 'Open 3D Studio', icon: 'cube', action: '3d' },
+  ];
+
+  const chatProps = {
+    messages,
+    busy,
+    onApply: applyCode,
+    onRender: generateMesh,
+    onClear: () => setMessages([]),
+    onOpenFile: openFile,
   };
 
-  const removeSession = async (id) => {
-    if (!window.confirm('Hapus sesi ini?')) return;
-    try {
-      await deleteSession(id);
-      if (id === sessionId) {
-        setSessionId('');
-        setMessages([]);
-      }
-      await refreshSessions();
-      notify('Sesi dihapus.');
-    } catch (error) {
-      notify(error.message, 'error');
-    }
-  };
-
-  const changeMode = (next) => {
-    setMode(next);
-    if (next === 'code') { setRightTab('chat'); setMobileTab('code'); }
-    if (next === '3d') { setRightTab('chat'); setMobileTab('scene'); }
-    if (next === 'split') { setRightTab('chat'); setMobileTab('chat'); }
-  };
-
-  const activeModelData = models.find((item) => item.name === activeModel) || null;
-  const modelLabel = settingsData?.model || 'auto';
-  const branch = dirty ? 'main // unsaved' : 'main // ai-generation';
-
-  return (
-    <div class={`app mode-${mode}`}>
-      <div class="grid-floor" aria-hidden="true" />
-      <Viewport3D
-        stats={stats}
-        onStats={setStats}
-        model={activeModelData}
-        wireframe={wireframe}
-        highlight={activePart}
-        onParts={setSceneParts}
-      />
-
-      <Header
-        mode={mode}
-        setMode={changeMode}
-        model={modelLabel}
-        onSettings={() => { setSettingsOpen(true); setStatusOpen(false); }}
-        onModel={() => { setSettingsOpen(true); setStatusOpen(false); }}
-        onStatus={() => { setStatusOpen(true); setSettingsOpen(false); refreshStatus(); }}
-        onSessions={() => { setSessionsOpen(true); setStatusOpen(false); refreshSessions(); }}
-        onExport={exportModel}
-        busy={busy}
-        statusOk={Boolean(config)}
-      />
-
-      <ToolDock
-        mode={mode}
-        setMode={changeMode}
-        onGenerate={() => generateMesh()}
-        onSelect={() => { setActivePart(''); setMode('3d'); setMobileTab('scene'); }}
-        onTransform={() => { setMode('3d'); notify('Drag to orbit · scroll to zoom · select a part in Scene.'); }}
-        onToggleWireframe={() => setWireframe((value) => !value)}
-        wireframe={wireframe}
-        onOpenExplorer={() => { setExplorerTab('scene'); setSessionsOpen(false); }}
-        onSettings={() => setSettingsOpen(true)}
-        collapsed={dockCollapsed}
-        onToggleCollapse={() => setDockCollapsed((value) => !value)}
-      />
-
-      <Explorer
-        tree={tree}
-        expanded={expanded}
-        onToggle={toggleTree}
-        onOpen={openFile}
-        activePath={activeFile.path}
-        models={models}
-        activeModel={activeModel}
-        onSelectModel={(model) => { setActiveModel(model?.name || ''); setMode('3d'); notify(model ? `Model aktif: ${basename(model.name)}` : 'Procedural assembly aktif.'); }}
-        parts={sceneParts}
-        activePart={activePart}
-        onHighlight={setActivePart}
-        sessions={sessionsList}
-        sessionId={sessionId}
-        onNewSession={newSession}
-        onOpenSession={openSession}
-        onDeleteSession={removeSession}
-        tab={explorerTab}
-        setTab={setExplorerTab}
-      />
-
-      {mode === 'code' || mode === 'split' ? (
-        <section class="code-stage glass" aria-label="Code agent stage">
-          <header class="code-stage-head">
-            <span class="mono">CODE AGENT / {activeFile.path}</span>
-            <div class="code-stage-actions">
-              <button type="button" class="ghost-btn is-small" onClick={() => setTerminalOpen((value) => !value)}><Icon name="terminal" size={11} />Terminal</button>
-              <button type="button" class="ghost-btn is-small" onClick={saveActive}><Icon name="check" size={11} />Save</button>
-            </div>
-          </header>
-          <CodeCard
-            file={activeFile}
-            content={content}
-            onChange={changeContent}
-            onSave={saveActive}
-            diff={diff}
-            onToggleDiff={() => setDiff((value) => !value)}
-            status={statusText}
-            branch={branch}
-          />
-        </section>
-      ) : null}
-
-      <WorkspaceCard
-        tab={rightTab}
-        setTab={setRightTab}
-        branch={branch}
-        messages={messages}
-        busy={busy}
-        onApply={applyCode}
-        onRender={generateMesh}
-        onClear={() => setMessages([])}
-        file={activeFile}
-        content={content}
-        onChange={changeContent}
-        onSave={saveActive}
-        status={statusText}
-        diff={diff}
-        onToggleDiff={() => setDiff((value) => !value)}
-      />
-
+  const dock = (
+    <div class="dock">
       <CommandBar
         prompt={prompt}
         setPrompt={setPrompt}
         onSubmit={sendPrompt}
         onAction={handleAction}
+        actions={mode === 'agent' ? agentActions : mode === 'code' ? codeActions : studioActions}
         busy={busy}
         onStop={stopAgent}
         inputRef={promptInput}
@@ -794,65 +857,217 @@ export default function App() {
         attachments={attachments}
         onRemoveAttachment={(path) => setAttachments((current) => current.filter((item) => item !== path))}
         onAttach={(path) => setAttachments((current) => current.includes(path) ? current : [...current, path])}
+        compact={mobile}
       />
+    </div>
+  );
 
-      <MobileSheet
-        tab={mobileTab}
-        setTab={setMobileTab}
-        file={activeFile}
-        content={content}
-        onChange={changeContent}
-        onSave={saveActive}
-        status={statusText}
-        branch={branch}
-        tree={tree}
-        expanded={expanded}
-        onToggle={toggleTree}
-        onOpen={openFile}
-        activePath={activeFile.path}
-        onAction={handleAction}
-        prompt={prompt}
-        setPrompt={setPrompt}
-        onSubmit={sendPrompt}
+  const scriptTab = tabs.find((tab) => tab.path === DEFAULT_PATH);
+  const scriptContent = scriptTab?.content || (ext(activePath) === 'py' ? content : '');
+
+  const renderViewport = () => {
+    if (!ViewportComponent) return <div class="stage-loading">Loading 3D engine…</div>;
+    return (
+      <ViewportComponent
+        stats={stats}
+        onStats={setStats}
+        model={activeModelData}
+        wireframe={wireframe}
+        highlight={activePart}
+        onParts={setSceneParts}
+        onWireframe={setWireframe}
+      />
+    );
+  };
+
+  const renderDesktop = () => {
+    if (mode === 'agent') {
+      return (
+        <main class={`mode-layout agent-layout ${sidebarOpen ? '' : 'sidebar-closed'}`}>
+          {sidebarOpen ? (
+            <AgentSidebar
+              sessions={sessionsList}
+              sessionId={sessionId}
+              sessionQuery={sessionQuery}
+              setSessionQuery={setSessionQuery}
+              onNewSession={newSession}
+              onOpenSession={openSession}
+              onDeleteSession={removeSession}
+              files={quickFiles}
+              attachments={attachments}
+              onAttach={(path) => setAttachments((current) => current.includes(path) ? current : [...current, path])}
+            />
+          ) : null}
+          <section class="agent-stage">
+            <div class="agent-stage-inner">
+              <AgentChat {...chatProps} quickStarts={agentStarts} onQuickStart={quickStart} emptyTitle="What should Exelyn work on?" emptyText="Read files, run tests, search the web, edit code, or generate a 3D mesh. Type / for TUI commands or @ to attach a file." />
+            </div>
+            {dock}
+          </section>
+        </main>
+      );
+    }
+
+    if (mode === 'code') {
+      return (
+        <main class={`mode-layout code-layout ${sidebarOpen ? '' : 'sidebar-closed'} ${rightOpen ? '' : 'right-closed'}`}>
+          {sidebarOpen ? (
+            <CodeSidebar
+              tab={codeSidebarTab}
+              setTab={setCodeSidebarTab}
+              tree={tree}
+              expanded={expanded}
+              onToggle={toggleTree}
+              onOpen={openFile}
+              onCreateFile={requestCreateFile}
+              onDeleteFile={requestDeleteFile}
+              activePath={activePath}
+              sessions={sessionsList}
+              sessionId={sessionId}
+              onNewSession={newSession}
+              onOpenSession={openSession}
+              onDeleteSession={removeSession}
+            />
+          ) : null}
+          <section class="code-stage">
+            <div class="stage-head">
+              <div><span class="stage-kicker">Code Agent</span><strong>{activePath ? basename(activePath) : 'No file open'}</strong></div>
+              <button type="button" class="stage-action" onClick={saveActive}><Icon name="save" size={12} />Save</button>
+            </div>
+            <div class="editor-wrap">
+              <CodeCard
+                tabs={tabs}
+                activePath={activePath}
+                onSelectTab={setActivePath}
+                onCloseTab={closeTab}
+                content={content}
+                onChange={changeContent}
+                onSave={saveActive}
+                review={review}
+                onAcceptReview={acceptReview}
+                onRejectReview={rejectReview}
+                status={statusText}
+              />
+            </div>
+            {dock}
+          </section>
+          {rightOpen ? (
+            <RightPanel title="Agent Chat" onCollapse={() => setRightOpen(false)}>
+              <AgentChat {...chatProps} compact emptyTitle="Code agent ready" emptyText="Open a file and ask for an explanation, refactor, or fix." />
+            </RightPanel>
+          ) : <button type="button" class="panel-rail" onClick={() => setRightOpen(true)} title="Open agent chat"><Icon name="panelRight" size={14} /></button>}
+        </main>
+      );
+    }
+
+    return (
+      <main class={`mode-layout studio-layout ${sidebarOpen ? '' : 'sidebar-closed'} ${rightOpen ? '' : 'right-closed'}`}>
+        {sidebarOpen ? (
+          <SceneSidebar
+            parts={sceneParts}
+            activePart={activePart}
+            onHighlight={setActivePart}
+            models={models}
+            activeModel={activeModel}
+            onSelectModel={(model) => setActiveModel(model?.name || '')}
+            onRefresh={refreshModels}
+          />
+        ) : null}
+        <section class="studio-stage">
+          <div class="stage-head studio-head">
+            <div><span class="stage-kicker">3D Studio</span><strong>{activeModel ? basename(activeModel) : 'Procedural assembly'}</strong></div>
+            <button type="button" class={`stage-action ${scriptOpen ? 'is-active' : ''}`} onClick={() => setScriptOpen((value) => !value)}><Icon name="script" size={12} />View Script</button>
+          </div>
+          <div class="studio-viewport">
+            {renderViewport()}
+            {scriptOpen ? (
+              <aside class="script-drawer" aria-label="Generator script">
+                <header><span>{DEFAULT_PATH}</span><button type="button" class="header-icon" onClick={() => setScriptOpen(false)}><Icon name="close" size={13} /></button></header>
+                {scriptContent ? <pre>{scriptContent}</pre> : <div class="sidebar-empty">Open {DEFAULT_PATH} in Code mode to inspect the script.</div>}
+              </aside>
+            ) : null}
+          </div>
+          {dock}
+        </section>
+        {rightOpen ? (
+          <RightPanel title="3D Agent" onCollapse={() => setRightOpen(false)}>
+            <AgentChat {...chatProps} compact emptyTitle="3D agent ready" emptyText="Describe a shape, dimension change, or generator script update." />
+          </RightPanel>
+        ) : <button type="button" class="panel-rail" onClick={() => setRightOpen(true)} title="Open agent chat"><Icon name="panelRight" size={14} /></button>}
+      </main>
+    );
+  };
+
+  const renderMobile = () => {
+    if (mode === 'agent') {
+      return (
+        <main class="mobile-agent">
+          <div class="mobile-chat"><AgentChat {...chatProps} quickStarts={agentStarts} onQuickStart={quickStart} emptyTitle="What should Exelyn work on?" emptyText="Type a task, use / for commands, or @ to attach a file." /></div>
+          {dock}
+        </main>
+      );
+    }
+
+    const isCode = mode === 'code';
+    return (
+      <main class="mobile-split">
+        <section class="mobile-stage">
+          {isCode ? (
+            <CodeCard
+              tabs={tabs}
+              activePath={activePath}
+              onSelectTab={setActivePath}
+              onCloseTab={closeTab}
+              content={content}
+              onChange={changeContent}
+              onSave={saveActive}
+              review={review}
+              onAcceptReview={acceptReview}
+              onRejectReview={rejectReview}
+              status={statusText}
+            />
+          ) : renderViewport()}
+        </section>
+        <section class="mobile-sheet">
+          <div class="sheet-tabs">
+            <button type="button" class={mobileTab === 'chat' ? 'is-active' : ''} onClick={() => setMobileTab('chat')}>Agent Chat</button>
+            <button type="button" class={mobileTab !== 'chat' ? 'is-active' : ''} onClick={() => setMobileTab(isCode ? 'files' : 'scene')}>{isCode ? 'Files' : 'Scene'}</button>
+          </div>
+          <div class="sheet-body">
+            {mobileTab === 'chat' ? <AgentChat {...chatProps} compact emptyTitle={isCode ? 'Code agent ready' : '3D agent ready'} emptyText={isCode ? 'Ask for an explanation, refactor, or fix.' : 'Describe a shape, dimension change, or generator script update.'} /> : null}
+            {mobileTab === 'files' && isCode ? <ProjectTree path="." tree={tree} expanded={expanded} onToggle={toggleTree} onOpen={openFile} onDelete={requestDeleteFile} activePath={activePath} /> : null}
+            {mobileTab === 'scene' && !isCode ? <SceneSidebar parts={sceneParts} activePart={activePart} onHighlight={setActivePart} models={models} activeModel={activeModel} onSelectModel={(model) => setActiveModel(model?.name || '')} onRefresh={refreshModels} /> : null}
+          </div>
+          {dock}
+        </section>
+      </main>
+    );
+  };
+
+  return (
+    <div class={`app mode-${mode} ${mobile ? 'is-mobile' : 'is-desktop'}`}>
+      <Header
+        mode={mode}
+        setMode={changeMode}
+        model={modelLabel}
+        onModel={() => setSettingsOpen(true)}
+        onSettings={() => setSettingsOpen(true)}
+        onStatus={() => { setStatusOpen(true); refreshStatus(); }}
+        onToggleSidebar={() => setSidebarOpen((value) => !value)}
+        onContext={contextAction}
+        contextLabel={contextLabel}
+        contextIcon={contextIcon}
         busy={busy}
-        onStop={stopAgent}
-        inputRef={promptInput}
-        models={models}
-        activeModel={activeModel}
-        onSelectModel={(model) => { setActiveModel(model?.name || ''); setMobileTab('scene'); }}
-        messages={messages}
-        onApply={applyCode}
-        onRender={generateMesh}
-        onClear={() => setMessages([])}
-        parts={sceneParts}
-        activePart={activePart}
-        onHighlight={setActivePart}
-        terminalOutput={terminalOutput}
-        terminalCommand={terminalCommand}
-        setTerminalCommand={setTerminalCommand}
-        onRunTerminal={runTerminal}
-        terminalBusy={terminalBusy}
-        commands={commandsList}
-        attachments={attachments}
-        onRemoveAttachment={(path) => setAttachments((current) => current.filter((item) => item !== path))}
+        statusOk={Boolean(config)}
       />
-
-      <TerminalPanel
-        open={terminalOpen}
-        onClose={() => setTerminalOpen(false)}
-        output={terminalOutput}
-        command={terminalCommand}
-        setCommand={setTerminalCommand}
-        onRun={runTerminal}
-        busy={terminalBusy}
-      />
+      {mobile ? renderMobile() : renderDesktop()}
 
       <SettingsPanel
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         initial={settingsData}
         providers={providersList}
-        onSaved={() => { refreshStatus(); notify('Pengaturan disimpan.'); }}
+        onSaved={() => { refreshStatus(); notify('Settings saved.'); }}
       />
       <StatusPanel
         open={statusOpen}
@@ -877,19 +1092,40 @@ export default function App() {
 
       {confirmAction ? (
         <div class="modal-backdrop">
-          <div class="confirm-card glass" role="dialog" aria-label="Confirm command">
-            <div class="panel-kicker">CONFIRM TUI COMMAND</div>
-            <h3 class="mono">/{confirmAction.name} {confirmAction.args}</h3>
-            <p>Perintah ini dapat mengubah workspace, sesi, atau konfigurasi. Lanjutkan?</p>
+          <div class="confirm-card" role="dialog" aria-label="Confirm command">
+            <div class="panel-kicker">Confirm command</div>
+            <h3>/{confirmAction.name} {confirmAction.args}</h3>
+            <p>This command can change the workspace, sessions, or configuration. Continue?</p>
             <div class="panel-actions">
-              <button type="button" class="ghost-btn" onClick={() => setConfirmAction(null)}>Batal</button>
+              <button type="button" class="ghost-btn" onClick={() => setConfirmAction(null)}>Cancel</button>
               <button type="button" class="primary-btn" onClick={() => { const action = confirmAction; setConfirmAction(null); executeBridge(action.name, action.args, true); }}>Run</button>
             </div>
           </div>
         </div>
       ) : null}
 
-      {toast ? <div class={`toast glass is-${toast.kind}`}>{toast.text}</div> : null}
+      {fileDialog ? (
+        <div class="modal-backdrop">
+          <div class="confirm-card" role="dialog" aria-label={fileDialog.mode === 'create' ? 'New file' : 'Delete file'}>
+            <div class="panel-kicker">{fileDialog.mode === 'create' ? 'New file' : 'Delete file'}</div>
+            {fileDialog.mode === 'create' ? (
+              <>
+                <h3>Create a workspace file</h3>
+                <input class="file-dialog-input" value={newFilePath} onInput={(event) => setNewFilePath(event.currentTarget.value)} placeholder="src/new-file.js" autofocus />
+              </>
+            ) : (
+              <h3>{fileDialog.path}</h3>
+            )}
+            <p>{fileDialog.mode === 'create' ? 'The file is created empty and opened in the editor.' : 'This removes the file from the workspace. This cannot be undone.'}</p>
+            <div class="panel-actions">
+              <button type="button" class="ghost-btn" onClick={() => setFileDialog(null)}>Cancel</button>
+              <button type="button" class="primary-btn" onClick={submitFileDialog} disabled={fileDialog.mode === 'create' && !newFilePath.trim()}>{fileDialog.mode === 'create' ? 'Create file' : 'Delete file'}</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {toast ? <div class={`toast is-${toast.kind}`}>{toast.text}</div> : null}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { Icon } from '../icons.jsx';
 import { saveSettings, connectProvider, activateProvider, disconnectProvider, providerModels } from '../lib/api.js';
 
@@ -39,11 +39,11 @@ export function SettingsPanel({ open, onClose, initial, providers = [], onSaved 
     setMessage('');
     try {
       const result = await fn();
-      setMessage(success || 'Pengaturan disimpan.');
+      setMessage(success || 'Settings saved.');
       onSaved?.(result);
       return result;
     } catch (error) {
-      setMessage(error.message || 'Gagal menyimpan pengaturan.');
+      setMessage(error.message || 'Could not save settings.');
       return null;
     } finally {
       setBusy(false);
@@ -53,8 +53,8 @@ export function SettingsPanel({ open, onClose, initial, providers = [], onSaved 
   const connect = async (event) => {
     event.preventDefault();
     const key = apiKey.trim();
-    if (!key) { setMessage('Masukkan API key provider.'); return; }
-    const result = await run(() => connectProvider(provider, key), 'Provider terhubung dan model aktif dipilih.');
+    if (!key) { setMessage('Enter a provider API key.'); return; }
+    const result = await run(() => connectProvider(provider, key), 'Provider connected and active model selected.');
     if (result) {
       setModels(result.models || []);
       setModel(result.model || '');
@@ -66,18 +66,18 @@ export function SettingsPanel({ open, onClose, initial, providers = [], onSaved 
     const result = await saveSettings({ provider, model: '' });
     setModel('');
     return result;
-  }, 'Mode Auto aktif. Router memilih model sesuai peran.');
+  }, 'Auto mode active. The router picks a model per role.');
 
   const chooseModel = (next) => {
     setModel(next);
-    run(() => activateProvider(provider, next), `Model aktif: ${next}`);
+    run(() => activateProvider(provider, next), `Active model: ${next}`);
   };
 
   const disconnect = () => run(async () => {
     const result = await disconnectProvider(provider);
     setApiKey('');
     return result;
-  }, 'Provider diputuskan.');
+  }, 'Provider disconnected.');
 
   return (
     <div class="panel-pop glass" role="dialog" aria-label="Settings">
@@ -105,12 +105,12 @@ export function SettingsPanel({ open, onClose, initial, providers = [], onSaved 
 
       <form class="panel-form" onSubmit={connect}>
         <label>
-          <span>API key {selected?.hasKey ? <em class="key-state">sudah tersimpan</em> : <em class="key-state is-empty">belum ada</em>}</span>
-          <input type="password" value={apiKey} onInput={(event) => setApiKey(event.currentTarget.value)} placeholder={selected?.hasKey ? 'Kosongkan untuk mempertahankan key' : `API key ${selected?.name || provider}`} autocomplete="off" />
+          <span>API key {selected?.hasKey ? <em class="key-state">already stored</em> : <em class="key-state is-empty">not set</em>}</span>
+          <input type="password" value={apiKey} onInput={(event) => setApiKey(event.currentTarget.value)} placeholder={selected?.hasKey ? 'Leave blank to keep the stored key' : `API key ${selected?.name || provider}`} autocomplete="off" />
         </label>
         <div class="panel-actions">
           <button type="button" class="ghost-btn" onClick={disconnect} disabled={busy || !selected?.hasKey}>Disconnect</button>
-          <button type="submit" class="primary-btn" disabled={busy}>{busy ? 'Menghubungkan...' : 'Connect'}</button>
+          <button type="submit" class="primary-btn" disabled={busy}>{busy ? 'Connecting...' : 'Connect'}</button>
         </div>
       </form>
 
@@ -120,17 +120,17 @@ export function SettingsPanel({ open, onClose, initial, providers = [], onSaved 
       </div>
       <div class="settings-models">
         <button type="button" class={`settings-model-row ${!model ? 'is-active' : ''}`} onClick={chooseAuto}>
-          <span class="mono">auto</span><span>Router memilih model per peran</span>
+          <span class="mono">auto</span><span>Router picks a model per role</span>
         </button>
         {models.length ? models.slice(0, 80).map((item) => (
           <button key={item.id} type="button" class={`settings-model-row ${model === item.id ? 'is-active' : ''}`} onClick={() => chooseModel(item.id)}>
             <span class="mono">{item.id}</span>
             <span>{item.free ? 'free' : item.tools === false ? 'no-tools' : 'ready'}</span>
           </button>
-        )) : <div class="panel-empty">Muat model dengan Connect, atau isi model manual di bawah.</div>}
+        )) : <div class="panel-empty">Connect a provider or enter a model ID below.</div>}
       </div>
       <div class="settings-manual">
-        <input value={model} onInput={(event) => setModel(event.currentTarget.value)} placeholder="model id manual" autocomplete="off" />
+        <input value={model} onInput={(event) => setModel(event.currentTarget.value)} placeholder="model ID" autocomplete="off" />
         <button type="button" class="primary-btn" onClick={() => model.trim() && chooseModel(model.trim())} disabled={busy || !model.trim()}>Activate</button>
       </div>
       {message ? <p class="panel-message">{message}</p> : null}
@@ -212,7 +212,7 @@ export function SessionPanel({ open, onClose, sessions = [], sessionId, onNew, o
         {sessions.length ? sessions.map((item) => (
           <div key={item.id} class={`session-row ${sessionId === item.id ? 'is-active' : ''}`}>
             <button type="button" class="session-main" onClick={() => onOpen(item.id)}>
-              <span class="session-title">{item.title || 'Sesi'}</span>
+              <span class="session-title">{!item.title || item.title === 'Sesi baru' ? 'New session' : item.title}</span>
               <span class="session-meta mono">{item.count || 0} msg</span>
             </button>
             <button type="button" class="session-delete" onClick={() => onDelete(item.id)} title="Delete session" aria-label="Delete session"><Icon name="close" size={10} /></button>
@@ -220,29 +220,5 @@ export function SessionPanel({ open, onClose, sessions = [], sessionId, onNew, o
         )) : <div class="panel-empty">No saved session yet.</div>}
       </div>
     </div>
-  );
-}
-
-export function TerminalPanel({ open, onClose, output, command, setCommand, onRun, busy }) {
-  const scroll = useRef(null);
-  useEffect(() => {
-    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [output]);
-  if (!open) return null;
-  return (
-    <section class="terminal-panel glass" aria-label="Terminal">
-      <header class="agent-head">
-        <div class="agent-title"><Icon name="terminal" size={13} /><span>TERMINAL / SHELL</span><span class="mono agent-state">bash</span></div>
-        <button type="button" class="icon-btn" onClick={onClose} aria-label="Close terminal"><Icon name="close" size={13} /></button>
-      </header>
-      <div ref={scroll} class="terminal-output mono">
-        {output.length ? output.map((line, index) => <div key={index} class={line.stream === 'stderr' ? 'is-error' : ''}>{line.text}</div>) : <div class="agent-empty">Belum ada output.</div>}
-      </div>
-      <form class="terminal-input" onSubmit={(event) => { event.preventDefault(); onRun?.(command); }}>
-        <span class="mono">$</span>
-        <input value={command} onInput={(event) => setCommand(event.currentTarget.value)} placeholder="npm test" spellcheck={false} autocomplete="off" />
-        <button type="submit" class="primary-btn" disabled={busy || !command.trim()}>{busy ? 'Running' : 'Run'}</button>
-      </form>
-    </section>
   );
 }

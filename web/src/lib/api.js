@@ -73,6 +73,7 @@ export const session = (id) => api(`/api/session?id=${encodeURIComponent(id || '
 export const files = (path = '.') => api(`/api/files?path=${encodeURIComponent(path)}`);
 export const file = (path) => api(`/api/file?path=${encodeURIComponent(path)}`);
 export const saveFile = (path, content) => api('/api/file', { method: 'POST', body: JSON.stringify({ path, content }) });
+export const deleteFile = (path) => api(`/api/file?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
 export const tools = () => api('/api/tools');
 export const commands = () => api('/api/commands');
 export const runCommand = (name, args = '', confirm = false) => api('/api/command', { method: 'POST', body: JSON.stringify({ name, args, confirm }) });
@@ -82,7 +83,7 @@ export const connectProvider = (id, apiKey) => api('/api/providers/connect', { m
 export const activateProvider = (id, model) => api('/api/providers/activate', { method: 'POST', body: JSON.stringify({ id, model }) });
 export const disconnectProvider = (id) => api('/api/providers/disconnect', { method: 'POST', body: JSON.stringify({ id }) });
 export const systemStatus = () => api('/api/status');
-export const createSession = (title = 'Sesi baru') => api('/api/sessions', { method: 'POST', body: JSON.stringify({ title }) });
+export const createSession = (title = 'New session') => api('/api/sessions', { method: 'POST', body: JSON.stringify({ title }) });
 export const deleteSession = (id) => api(`/api/sessions?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const graphStatus = () => api('/api/ex-graph/status');
 export const runModel = (script, name) => api('/api/model', { method: 'POST', body: JSON.stringify({ script, name }) });

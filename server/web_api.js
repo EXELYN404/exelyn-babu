@@ -175,20 +175,20 @@ function listSessions() {
 function readSession(id) {
   try {
     const session = id ? sessions.loadSession(id) : sessions.latestSession();
-    if (!session) return { id: 'default', title: 'Sesi baru', messages: [] };
+    if (!session) return { id: 'default', title: 'New session', messages: [] };
     return { id: session.id, title: session.title || 'Sesi', messages: (session.messages || []).slice(-120) };
-  } catch { return { id: 'default', title: 'Sesi baru', messages: [] }; }
+  } catch { return { id: 'default', title: 'New session', messages: [] }; }
 }
 
 function appendMessage(id, role, content) {
   try {
-    const session = sessions.loadSession(id) || sessions.createSession('Sesi baru');
+    const session = sessions.loadSession(id) || sessions.createSession('New session');
     session.messages = Array.isArray(session.messages) ? session.messages : [];
     session.messages.push({
       id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
       ts: Date.now(),
       role,
-      name: role === 'user' ? 'You' : 'Exelyn Babu',
+      name: role === 'user' ? 'You' : 'Exelyn AI',
       content: String(content || ''),
       streaming: false,
     });
@@ -203,10 +203,10 @@ function appendMessage(id, role, content) {
 function resolveSessionId(id) {
   if (id) {
     const existing = sessions.loadSession(id);
-    return existing ? existing.id : sessions.createSession('Sesi baru').id;
+    return existing ? existing.id : sessions.createSession('New session').id;
   }
   const latest = sessions.latestSession();
-  return latest ? latest.id : sessions.createSession('Sesi baru').id;
+  return latest ? latest.id : sessions.createSession('New session').id;
 }
 
 function telemetry() {
@@ -611,7 +611,12 @@ async function streamMessage(req, res, text, sessionId, options = {}) {
         const data = JSON.parse(trimmed);
         const isAnswerText = !data.type || ['token', 'message', 'assistant', 'assistant_message', 'text', 'answer'].includes(data.type);
         const piece = isAnswerText ? (data.message || data.output || data.content || data.text) : '';
-        if (typeof piece === 'string' && piece.trim()) answer += piece.trim();
+        if (typeof piece === 'string' && piece.trim()) {
+          answer += piece.trim();
+          if (data.type === 'token' || data.type === 'message' || data.type === 'assistant' || data.type === 'assistant_message') {
+            send('token', { text: piece });
+          }
+        }
         if (data.type === 'final') {
           const spoken = [data.output, data.text].find((value) => typeof value === 'string' && value.trim());
           if (spoken) answer = spoken.trim();
@@ -835,7 +840,7 @@ const server = http.createServer(async (req, res) => {
 
     if (route === '/api/sessions' && method === 'POST') {
       const body = JSON.parse((await readBody(req)) || '{}');
-      const created = sessions.createSession(String(body.title || 'Sesi baru').slice(0, 60) || 'Sesi baru');
+      const created = sessions.createSession(String(body.title || 'New session').slice(0, 60) || 'New session');
       sessions.saveSession(created);
       json(res, 200, { id: created.id, title: created.title });
       return;
@@ -938,6 +943,15 @@ const server = http.createServer(async (req, res) => {
       if (!file || isSecret(file)) { json(res, 400, { error: 'path tidak diizinkan' }); return; }
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, String(body.content ?? ''));
+      json(res, 200, { ok: true, path: path.relative(ROOT, file) });
+      return;
+    }
+    if (route === '/api/file' && method === 'DELETE') {
+      const file = safeJoin(ROOT, url.searchParams.get('path'));
+      if (!file || isSecret(file)) { json(res, 400, { error: 'path tidak diizinkan' }); return; }
+      if (!fs.existsSync(file)) { json(res, 404, { error: 'not found' }); return; }
+      if (!fs.statSync(file).isFile()) { json(res, 400, { error: 'only files can be deleted here' }); return; }
+      fs.unlinkSync(file);
       json(res, 200, { ok: true, path: path.relative(ROOT, file) });
       return;
     }
