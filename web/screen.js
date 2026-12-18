@@ -20,6 +20,7 @@ const state = {
   chunks: [],
   guideTimer: 0,
   adapterWarned: false,
+  adapter: null,
 };
 
 function token() {
@@ -57,6 +58,10 @@ function applyMode(mode) {
 }
 
 async function setMode(mode, silent = false) {
+  if (!silent && state.adapter && state.adapter.available === false && (mode === 'background' || mode === 'drive')) {
+    toast('Mode ini butuh akses layar lokal. Di server ini gunakan Guide atau Dry-Run.', true);
+    return false;
+  }
   const previous = state.mode;
   applyMode(mode);
   try {
@@ -512,9 +517,21 @@ async function refresh() {
       state.frame = data.session.frame;
       meta(`Frame #${data.session.frame.seq || 0} · ${formatBytes(data.session.frame.bytes)}`);
     }
-    if (data.session?.adapter && data.session.adapter.available === false && !state.adapterWarned) {
-      state.adapterWarned = true;
-      log(`Adapter ${data.session.adapter.id}: kontrol input tidak tersedia`, 'guide');
+    if (data.adapter) {
+      state.adapter = data.adapter;
+      const unavailable = data.adapter.available === false;
+      for (const button of document.querySelectorAll('#screen-modes button')) {
+        if (button.dataset.mode === 'background' || button.dataset.mode === 'drive') {
+          button.classList.toggle('unavailable', unavailable);
+          button.title = unavailable
+            ? `${modeLabel(button.dataset.mode)} butuh akses layar lokal; gunakan Guide atau Dry-Run di server ini.`
+            : `${modeLabel(button.dataset.mode)}: ${button.dataset.mode === 'background' ? 'bekerja di dalam aplikasi target' : 'kendalikan mouse dan keyboard'}.`;
+        }
+      }
+      if (unavailable && !state.adapterWarned) {
+        state.adapterWarned = true;
+        log(`Adapter ${data.adapter.id}: kontrol input tidak tersedia`, 'guide');
+      }
     }
   } catch {}
 }

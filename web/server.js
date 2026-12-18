@@ -673,7 +673,7 @@ const server = http.createServer(async (req, res) => {
         if (!text) { json(res, 400, { error: 'text is required' }); return; }
         if (body.mode) screenEngine.setMode(body.mode);
         const result = await screenEngine.run(text);
-        json(res, result.ok === false ? 400 : 200, { result, status: await screenEngine.status() });
+        json(res, 200, { result, error: result.ok === false ? result.error : undefined, status: await screenEngine.status() });
         return;
       }
       if (route === '/api/screen/confirm') {

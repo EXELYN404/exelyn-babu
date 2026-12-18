@@ -18,6 +18,20 @@ function now() {
   return Date.now();
 }
 
+function friendlyError(err) {
+  const message = String(err?.message || err || '').trim();
+  if (err?.code === 'NATIVE_UNSUPPORTED' || /native tool calls|no active model provider|provider .*unknown/i.test(message)) {
+    return 'Model planner belum aktif. Tambahkan API key di Pengaturan, atau pakai perintah lokal seperti "buka youtube.com" atau "cari lagu cinderella".';
+  }
+  if (err?.code === 'EMPTY_PLAN') {
+    return 'Model tidak menghasilkan aksi yang bisa dijalankan. Coba perintah lokal seperti "buka youtube.com" atau "cari lagu cinderella".';
+  }
+  if (/HTTP 40[13]|unauthorized|invalid api key/i.test(message)) {
+    return 'Model planner menolak permintaan. Periksa API key dan model di Pengaturan.';
+  }
+  return message || 'Perencanaan gagal.';
+}
+
 class ScreenSession extends EventEmitter {
   constructor(options = {}) {
     super();
@@ -142,8 +156,9 @@ class ScreenSession extends EventEmitter {
       return { ok: true, source: 'planner', actions: executed };
     } catch (err) {
       this.status = 'idle';
-      this.emitEvent('screen:error', { message: err.message });
-      return { ok: false, error: err.message };
+      const message = friendlyError(err);
+      this.emitEvent('screen:error', { message, code: err?.code || null });
+      return { ok: false, error: message, code: err?.code || null };
     } finally {
       this.abort = null;
     }
