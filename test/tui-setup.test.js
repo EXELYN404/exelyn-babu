@@ -268,15 +268,15 @@ test('model picker search filters by model name and selects the match', () => {
   assert.deepEqual(chosen, { model: 'paid/qwen', role: 'default', options: { provider: 'openrouter' } });
 });
 
-test('interface picker offers TUI, Web Workbench, and CLI', () => {
+test('interface picker offers TUI and CLI', () => {
   const app = Object.create(App.prototype);
   app.openItems = (title, items) => { app.captured = { title, items }; };
   app.openInterfaceMode();
   assert.equal(app.captured.title, 'Antarmuka');
-  assert.deepEqual(app.captured.items.map((item) => item.value), ['tui', 'web', 'cli']);
+  assert.deepEqual(app.captured.items.map((item) => item.value), ['tui', 'cli']);
 });
 
-test('choosing Web Workbench saves the interface mode', () => {
+test('choosing CLI saves the interface mode', () => {
   const features = require('../tui/features');
   const originalWrite = features.writeEnv;
   const writes = [];
@@ -285,9 +285,9 @@ test('choosing Web Workbench saves the interface mode', () => {
   app.term = { isTTY: true };
   app.showToast = () => {};
   try {
-    app.setUiMode('web');
-    assert.deepEqual(writes[0], { EXELYN_UI_MODE: 'web' });
-    assert.equal(process.env.EXELYN_UI_MODE, 'web');
+    app.setUiMode('cli');
+    assert.deepEqual(writes[0], { EXELYN_UI_MODE: 'cli' });
+    assert.equal(process.env.EXELYN_UI_MODE, 'cli');
   } finally {
     features.writeEnv = originalWrite;
     delete process.env.EXELYN_UI_MODE;

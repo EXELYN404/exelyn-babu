@@ -103,7 +103,7 @@ say ""
 say "Continue setup:"
 say "  1. exelyn-babu --plain"
 say "  2. ketik: setup"
-say "  3. setelah selesai: exelyn-babu (TUI) atau exelyn-babu --web (browser)"
+say "  3. setelah selesai: exelyn-babu (TUI)"
 say ""
 if [ "$IS_TERMUX" -eq 1 ]; then
   say "Termux optional phone tools: pkg install termux-api"

@@ -57,41 +57,7 @@ module.exports = [
   },
 
   {
-    files: ["web/*.js"],
-    languageOptions: {
-      ecmaVersion: 2022,
-      sourceType: "module",
-      globals: {
-        window: "readonly",
-        document: "readonly",
-        navigator: "readonly",
-        fetch: "readonly",
-        EventSource: "readonly",
-        requestAnimationFrame: "readonly",
-        setTimeout: "readonly",
-        clearTimeout: "readonly",
-        setInterval: "readonly",
-        clearInterval: "readonly",
-        TextDecoder: "readonly",
-        URL: "readonly",
-        console: "readonly",
-        Audio: "readonly",
-        localStorage: "readonly",
-        AbortController: "readonly",
-        CustomEvent: "readonly",
-        CSS: "readonly",
-        location: "readonly",
-        Blob: "readonly",
-        Image: "readonly",
-        customElements: "readonly",
-      },
-    },
-    rules: { "no-unused-vars": "warn" },
-  },
-
-  {
     ignores: [
-      "web/vendor/**",
       "node_modules/**",
       "dist/**",
       "output/**",

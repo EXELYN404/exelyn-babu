@@ -92,7 +92,6 @@ Linux, ChromeOS Linux, dan Termux:
 curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/install.sh | bash
 exelyn-babu --plain   # setup
 exelyn-babu           # TUI
-exelyn-babu --web     # Web Workbench
 ```
 
 Pin versi tertentu jika perlu:
@@ -110,7 +109,6 @@ npm install
 cp .env.example .env
 npm run setup
 npm start             # TUI
-npm run web           # Web Workbench (background)
 ```
 
 Butuh Node.js 20+ dan Git. Docker, Chromium, Ollama, dan Termux:API opsional.
