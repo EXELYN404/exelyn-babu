@@ -5,6 +5,8 @@ import * as THREE from '/vendor/three.module.js';
 const SIZE = 320;
 const CYAN = '#38E8E1';
 const BLUE = '#38BDF8';
+const SCALE_VEC = new THREE.Vector3(1, 1, 1);
+const LIGHT_GPU = window.matchMedia('(max-width: 720px), (prefers-reduced-motion: reduce)').matches;
 
 const S = {
   gaze: { x: 0, y: 0 },
@@ -21,6 +23,7 @@ const S = {
   hovering: false,
   happyUntil: 0,
   last: 0,
+  lastFace: 0,
 };
 
 let renderer = null;
@@ -270,12 +273,12 @@ function buildHead() {
 
 function init(canvas) {
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !LIGHT_GPU });
   } catch (err) {
     failed = true;
     return;
   }
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setPixelRatio(LIGHT_GPU ? 1 : Math.min(1.5, window.devicePixelRatio || 1));
   renderer.setSize(SIZE, SIZE, false);
   renderer.setClearAlpha(0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -462,7 +465,8 @@ export function drawAxo(canvas, state = 'idle', time = 0) {
   head.rotation.z = roll;
   head.position.y = Math.sin(t * 2.2) * 0.06 + hop * -0.004;
   const scale = S.hovering ? 1.05 : 1;
-  head.scale.lerp(new THREE.Vector3(scale, scale, scale), 0.12);
+  SCALE_VEC.set(scale, scale, scale);
+  head.scale.lerp(SCALE_VEC, 0.12);
 
   const speed = busy ? 4.4 : 3.0;
   for (const g of gills) {
@@ -470,6 +474,11 @@ export function drawAxo(canvas, state = 'idle', time = 0) {
     g.group.rotation.x = Math.sin(t * speed * 0.8 + g.index * 0.5) * 0.12;
   }
 
-  visorFace(state, t, blink, manual ? S.gaze.x : yaw / 0.42, manual ? S.gaze.y : pitch);
+  // The visor is a 512x512 canvas texture; repainting and re-uploading it every
+  // frame dominated GPU time, so keep the face at ~15 fps while the body moves.
+  if (time - S.lastFace >= 66) {
+    S.lastFace = time;
+    visorFace(state, t, blink, manual ? S.gaze.x : yaw / 0.42, manual ? S.gaze.y : pitch);
+  }
   renderer.render(scene, camera);
 }

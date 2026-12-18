@@ -181,30 +181,43 @@ function buildBlock(entries, root, query, limits = {}) {
   ].join('\n\n');
 }
 
-function discover(input, ctx = {}) {
-  if (!enabled(ctx)) return { changed: false, text: '', files: [], chars: 0 };
+const CODE_HINT = /\b(?:file|fungsi|function|class|module|api|route|endpoint|login|auth|token|database|db|test|error|bug|dependency|package|script|command|terminal|repo|workspace|kode|code)\b/i;
+const CREATE_INTENT = /\b(?:buat|buatkan|bikin|bikinkan|create|write|tulis|tuliskan)\b/i;
+const GREETING = /^(?:halo|hai|hi|hello|hey|pagi|siang|sore|malam|apa kabar|terima kasih|thanks|makasih|ok|siap)\b/i;
+
+function empty() {
+  return { changed: false, text: '', files: [], chars: 0 };
+}
+
+// Cheap gate shared by discover() and discoverAsync(): greetings and vague
+// prompts must not spawn the 30 MB worker thread or build a repo map.
+function precheck(input, ctx = {}) {
+  if (!enabled(ctx)) return { skip: empty() };
   const text = String(input || '').trim();
-  if (!text || text.length < 8) return { changed: false, text: '', files: [], chars: 0 };
-  const root = path.resolve(ctx.workspace || process.cwd());
+  if (!text || text.length < 8) return { skip: empty() };
   const query = tokens(text);
   const explicit = explicitFiles(text);
-  if (!query.length && !explicit.length) return { changed: false, text: '', files: [], chars: 0 };
-  const compact = Boolean(ctx.autoContextCompact);
+  if (!query.length && !explicit.length) return { skip: empty() };
+  const root = path.resolve(ctx.workspace || process.cwd());
   let webTask = false;
   try { webTask = require('./web_quality').isWebTask(text); } catch {}
+  const codeHint = webTask || CODE_HINT.test(text);
+  if (explicit.length && !explicit.some((file) => fs.existsSync(path.resolve(root, file))) && CREATE_INTENT.test(text)) return { skip: empty() };
+  if (!explicit.length && query.length < 2 && !codeHint) return { skip: empty() };
+  if (!explicit.length && !codeHint && text.length < 40 && GREETING.test(text)) return { skip: empty() };
+  return { text, query, explicit, root, webTask };
+}
+
+function discover(input, ctx = {}) {
+  const pre = precheck(input, ctx);
+  if (pre.skip) return pre.skip;
+  const { text, query, explicit, root, webTask } = pre;
+  const compact = Boolean(ctx.autoContextCompact);
   const limits = {
     files: compact ? (webTask ? 3 : 2) : (webTask ? Math.max(MAX_FILES, 6) : MAX_FILES),
     maxChars: compact ? 3000 : MAX_CHARS,
     maxFileChars: compact ? 1400 : MAX_FILE_CHARS,
   };
-  if (explicit.length && !explicit.some((file) => fs.existsSync(path.resolve(root, file))) && /\b(?:buat|buatkan|bikin|bikinkan|create|write|tulis|tuliskan)\b/i.test(text)) {
-    return { changed: false, text: '', files: [], chars: 0 };
-  }
-  const codeHint = webTask || /\b(?:file|fungsi|function|class|module|api|route|endpoint|login|auth|token|database|db|test|error|bug|dependency|package|script|command|terminal|repo|workspace|kode|code)\b/i.test(text);
-  if (!explicit.length && query.length < 2 && !codeHint) return { changed: false, text: '', files: [], chars: 0 };
-  if (!explicit.length && !codeHint && text.length < 40 && /^(?:halo|hai|hi|hello|hey|pagi|siang|sore|malam|apa kabar|terima kasih|thanks|makasih|ok|siap)\b/i.test(text)) {
-    return { changed: false, text: '', files: [], chars: 0 };
-  }
 
   let index;
   try {
@@ -363,6 +376,8 @@ function stopWorker() {
 }
 
 function discoverAsync(input, ctx = {}) {
+  const pre = precheck(input, ctx);
+  if (pre.skip) return Promise.resolve(pre.skip);
   if (process.env.EXELYN_AUTO_CONTEXT_WORKER === '0') return Promise.resolve(discover(input, ctx));
   const id = ++workerSeq;
   const timeoutMs = Math.max(1000, Number(process.env.EXELYN_AUTO_CONTEXT_TIMEOUT_MS) || 8000);

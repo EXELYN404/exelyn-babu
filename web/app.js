@@ -1,4 +1,3 @@
-import { axoFailed, drawAxo, pulseAxo, setAxoGaze, setAxoHover, setAxoTyping } from '/axo.js';
 import { codeBlock, renderMarkdown } from '/markdown.js';
 import { iconSvg, paintIcons } from '/icons.js';
 import { isModelIntent } from '/model_intent.js';
@@ -1636,26 +1635,61 @@ const toggleSidebar = () => {
 $('side-toggle').addEventListener('click', toggleSidebar);
 
 /* ---------- mascot ---------- */
+// Three.js is ~1.3 MB. Load it only when the animated mascot can actually run,
+// and keep the static fallback on small screens or with reduced motion.
+const mascotApi = {
+  drawAxo() {},
+  axoFailed: () => false,
+  pulseAxo() {},
+  setAxoGaze() {},
+  setAxoHover() {},
+  setAxoTyping() {},
+};
+const mascotWrap = $('mascot-wrap');
+const mascotLite = window.matchMedia('(max-width: 720px), (prefers-reduced-motion: reduce)').matches;
 let mascotRaf = 0;
 let mascotFallback = false;
+let mascotReady = false;
+let mascotVisible = true;
+let mascotLast = 0;
+
+function showMascotFallback() {
+  mascotFallback = true;
+  $('mascot')?.classList.add('hidden');
+  $('mascot-fallback')?.classList.remove('hidden');
+}
+
+function loadMascot() {
+  if (mascotReady || mascotLite) return Promise.resolve(false);
+  return import('/axo.js')
+    .then((module) => {
+      Object.assign(mascotApi, module);
+      mascotReady = true;
+      return true;
+    })
+    .catch(() => {
+      showMascotFallback();
+      return false;
+    });
+}
 
 function mascotLoop(t) {
   const canvas = $('mascot');
-  if (!canvas) {
+  if (!canvas || !mascotVisible) {
     mascotRaf = 0;
     return;
   }
-  drawAxo(canvas, state.agent, t);
-  if (!mascotFallback && axoFailed()) {
-    mascotFallback = true;
-    canvas.classList.add('hidden');
-    $('mascot-fallback')?.classList.remove('hidden');
+  if (t - mascotLast >= 33) {
+    mascotLast = t;
+    mascotApi.drawAxo(canvas, state.agent, t);
+    if (!mascotFallback && mascotApi.axoFailed()) showMascotFallback();
   }
   mascotRaf = document.hidden ? 0 : requestAnimationFrame(mascotLoop);
 }
 
 function startMascot() {
-  if (!mascotRaf && !document.hidden) mascotRaf = requestAnimationFrame(mascotLoop);
+  if (mascotRaf || document.hidden || !mascotVisible || !mascotReady) return;
+  mascotRaf = requestAnimationFrame(mascotLoop);
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -1666,33 +1700,50 @@ document.addEventListener('visibilitychange', () => {
     startMascot();
   }
 });
-startMascot();
+
+if (mascotLite) {
+  showMascotFallback();
+} else {
+  loadMascot().then((ok) => { if (ok) startMascot(); });
+}
+
+if (typeof IntersectionObserver === 'function') {
+  const mascotObserver = new IntersectionObserver((entries) => {
+    mascotVisible = Boolean(entries[0]?.isIntersecting);
+    if (mascotVisible) startMascot();
+    else {
+      window.cancelAnimationFrame(mascotRaf);
+      mascotRaf = 0;
+    }
+  }, { rootMargin: '120px' });
+  mascotObserver.observe(mascotWrap);
+}
 
 let typingTimer = 0;
 const markTyping = () => {
-  setAxoTyping(true);
+  mascotApi.setAxoTyping(true);
   clearTimeout(typingTimer);
-  typingTimer = setTimeout(() => setAxoTyping(false), 1200);
+  typingTimer = setTimeout(() => mascotApi.setAxoTyping(false), 1200);
 };
 $('input').addEventListener('input', markTyping);
-$('input').addEventListener('focus', () => setAxoTyping(true));
-$('input').addEventListener('blur', () => setAxoTyping(false));
+$('input').addEventListener('focus', () => mascotApi.setAxoTyping(true));
+$('input').addEventListener('blur', () => mascotApi.setAxoTyping(false));
 
-const mascotWrap = $('mascot-wrap');
-mascotWrap.addEventListener('mouseenter', () => setAxoHover(true));
-mascotWrap.addEventListener('mouseleave', () => setAxoHover(false));
+mascotWrap.addEventListener('mouseenter', () => mascotApi.setAxoHover(true));
+mascotWrap.addEventListener('mouseleave', () => mascotApi.setAxoHover(false));
 
 window.addEventListener('mousemove', (event) => {
+  if (!mascotReady) return;
   const canvas = $('mascot');
   if (!canvas) return;
   const rect = canvas.getBoundingClientRect();
   if (!rect.width) return;
   const reach = Math.max(240, window.innerWidth / 2);
-  setAxoGaze((event.clientX - (rect.left + rect.width / 2)) / reach, (event.clientY - (rect.top + rect.height / 2)) / reach);
+  mascotApi.setAxoGaze((event.clientX - (rect.left + rect.width / 2)) / reach, (event.clientY - (rect.top + rect.height / 2)) / reach);
 });
 
 const greet = () => {
-  pulseAxo();
+  mascotApi.pulseAxo();
   mascotSay(MASCOT_LINES[Math.floor(Math.random() * MASCOT_LINES.length)]);
 };
 mascotWrap.addEventListener('click', greet);

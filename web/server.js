@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { execFile, spawn } = require('child_process');
 const sessions = require('../tui/sessions');
 const meshStages = require('../agent/mesh_stages');
@@ -30,6 +31,7 @@ const PUBLIC_API = new Set(['/api/config', '/api/telemetry']);
 const SECRET_PATTERNS = [/^\.env/i, /\.(pem|key|p12|pfx|crt)$/i, /^id_(rsa|ed25519|ecdsa)/i, /^\.token$/];
 const SKIP_DIRS = new Set(['node_modules', '.git', '.cache', 'dist', 'coverage', '.openhands']);
 const MAX_FILE = 512 * 1024;
+const gzipCache = new Map();
 const STATE_DIR = process.env.EXELYN_STATE_DIR || path.join(ROOT, '.exelyn');
 const PID_FILE = path.join(STATE_DIR, 'web.pid');
 
@@ -112,11 +114,37 @@ function isSecret(file) {
   return SECRET_PATTERNS.some((re) => re.test(path.basename(file)));
 }
 
-function serveFile(res, file, type) {
-  fs.readFile(file, (err, data) => {
-    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('not found'); return; }
-    res.writeHead(200, { 'Content-Type': type || MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-    res.end(data);
+function serveFile(req, res, file, type) {
+  fs.stat(file, (err, stat) => {
+    if (err || !stat.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('not found'); return; }
+    const mime = type || MIME[path.extname(file)] || 'application/octet-stream';
+    const etag = `W/"${stat.size}-${Math.round(stat.mtimeMs)}"`;
+    const headers = { 'Content-Type': mime, ETag: etag, 'Cache-Control': 'no-cache' };
+    if (file.includes(`${path.sep}vendor${path.sep}`)) headers['Cache-Control'] = 'public, max-age=604800';
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); res.end(); return; }
+    const compressible = /^(text\/|application\/(javascript|json|xml)|image\/svg)/.test(mime);
+    if (compressible && stat.size > 1024 && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) {
+      const key = `${file}:${stat.size}:${Math.round(stat.mtimeMs)}`;
+      const cached = gzipCache.get(key);
+      if (cached) {
+        res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding', 'Content-Length': cached.length });
+        res.end(cached);
+        return;
+      }
+      fs.readFile(file, (readErr, data) => {
+        if (readErr) { res.writeHead(404); res.end('not found'); return; }
+        zlib.gzip(data, (zipErr, zipped) => {
+          if (zipErr) { res.writeHead(200, headers); res.end(data); return; }
+          if (gzipCache.size > 60) gzipCache.clear();
+          gzipCache.set(key, zipped);
+          res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding', 'Content-Length': zipped.length });
+          res.end(zipped);
+        });
+      });
+      return;
+    }
+    res.writeHead(200, { ...headers, 'Content-Length': stat.size });
+    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
   });
 }
 
@@ -852,9 +880,9 @@ const server = http.createServer(async (req, res) => {
       res.end(renderIndex());
       return;
     }
-    if (route.startsWith('/assets/')) { serveFile(res, safeJoin(path.join(__dirname, 'assets'), route.slice(8))); return; }
-    if (route.startsWith('/models/')) { serveFile(res, safeJoin(MODELS, route.slice(8))); return; }
-    if (route.startsWith('/tts/')) { serveFile(res, safeJoin(TTS_DIR, route.slice(5)), 'audio/mpeg'); return; }
+    if (route.startsWith('/assets/')) { serveFile(req, res, safeJoin(path.join(__dirname, 'assets'), route.slice(8))); return; }
+    if (route.startsWith('/models/')) { serveFile(req, res, safeJoin(MODELS, route.slice(8))); return; }
+    if (route.startsWith('/tts/')) { serveFile(req, res, safeJoin(TTS_DIR, route.slice(5)), 'audio/mpeg'); return; }
 
     const statics = {
       '/ui.css': ['ui.css', 'text/css; charset=utf-8'],
@@ -874,7 +902,7 @@ const server = http.createServer(async (req, res) => {
       '/exelyn-logo.png': ['exelyn-logo.png', 'image/png'],
       '/favicon.png': ['favicon.png', 'image/png'],
     };
-    if (statics[route]) { serveFile(res, path.join(__dirname, statics[route][0]), statics[route][1]); return; }
+    if (statics[route]) { serveFile(req, res, path.join(__dirname, statics[route][0]), statics[route][1]); return; }
 
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('not found');

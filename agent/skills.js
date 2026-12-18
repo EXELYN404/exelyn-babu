@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { redactSecrets } = require('../utils/redact');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -10,6 +11,9 @@ const HUB_FILE = path.join(DIR, 'hub.json');
 const BUNDLE_DIR = path.join(DIR, 'bundles');
 const LEGACY_FILE = path.join(ROOT, 'memory', 'skills.json');
 const CATALOG_DIR = path.join(DIR, 'catalog');
+const STATE_DIR = process.env.EXELYN_STATE_DIR ? path.resolve(process.env.EXELYN_STATE_DIR) : path.join(ROOT, '.exelyn');
+const INDEX_FILE = path.join(STATE_DIR, 'skills-index.json');
+const INDEX_VERSION = 2;
 const ALLOWED_SUBDIRS = new Set(['references', 'templates', 'scripts', 'assets']);
 const EXTRA_DIRS = new Set();
 const MAX_SKILL_CONTENT = 100000;
@@ -59,17 +63,6 @@ function unregisterRoot(dir) {
   const removed = EXTRA_DIRS.delete(path.resolve(String(dir)));
   if (removed) invalidateListCache();
   return removed;
-}
-
-function listFingerprint() {
-  const parts = [statMtime(DIR), statMtime(HUB_FILE), statMtime(LEGACY_FILE)];
-  for (const dir of EXTRA_DIRS) parts.push(`${dir}:${statMtime(dir)}`);
-  try {
-    for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
-      if (entry.isDirectory()) parts.push(`${entry.name}:${statMtime(path.join(DIR, entry.name))}`);
-    }
-  } catch {}
-  return parts.join('|');
 }
 
 function now() {
@@ -235,7 +228,100 @@ function skillResources(dir) {
   return out;
 }
 
-function readSkillFile(file) {
+// Skill bodies are large (the installed packs total ~13M characters) and only
+// a handful are ever needed per turn. Keep the scan metadata in memory and read
+// a body from disk the first time a prompt or test actually asks for it.
+function attachLazyContent(skill, file, fallback = '') {
+  let bodyCache;
+  let contentCache;
+  Object.defineProperty(skill, 'body', {
+    enumerable: true,
+    configurable: true,
+    get() {
+      if (bodyCache !== undefined) return bodyCache;
+      if (!file) return fallback;
+      try { bodyCache = parseFrontmatter(fs.readFileSync(file, 'utf8')).body; }
+      catch { bodyCache = fallback; }
+      return bodyCache;
+    },
+    set(value) { bodyCache = String(value == null ? '' : value); },
+  });
+  Object.defineProperty(skill, 'content', {
+    enumerable: true,
+    configurable: true,
+    get() {
+      if (contentCache !== undefined) return contentCache;
+      if (!file) return fallback;
+      try { contentCache = fs.readFileSync(file, 'utf8'); }
+      catch { contentCache = fallback; }
+      return contentCache;
+    },
+    set(value) { contentCache = String(value == null ? '' : value); },
+  });
+}
+
+const INDEX_FIELDS = [
+  'name', 'slug', 'category', 'pack', 'source', 'license', 'description', 'tags', 'triggers',
+  'paths', 'platforms', 'requiresTools', 'requiresToolsets', 'fallbackForTools',
+  'fallbackForToolsets', 'allowedTools', 'disableModelInvocation', 'resources', 'version',
+  'author', 'created', 'updated', 'trigger', 'uses', 'successes', 'failures', 'quality',
+  'lastUsed', 'createdBy', 'auto', 'metadata', 'file', 'legacy', 'searchText',
+];
+
+function compactSkill(skill) {
+  const out = {};
+  for (const key of INDEX_FIELDS) {
+    if (skill[key] !== undefined) out[key] = skill[key];
+  }
+  if (skill.legacy) out.body = skill.body;
+  return out;
+}
+
+function hydrateSkill(entry) {
+  const skill = { ...entry };
+  if (skill.legacy || !skill.file) {
+    skill.body = entry.body || '';
+    skill.content = entry.body || '';
+    return skill;
+  }
+  attachLazyContent(skill, skill.file, String(skill.description || ''));
+  return skill;
+}
+
+function readIndex(fingerprint) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(INDEX_FILE, 'utf8'));
+    if (!raw || raw.version !== INDEX_VERSION || raw.fingerprint !== fingerprint || !Array.isArray(raw.skills)) return null;
+    return raw.skills.map(hydrateSkill);
+  } catch {
+    return null;
+  }
+}
+
+function writeIndex(fingerprint, items) {
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true });
+    const payload = { version: INDEX_VERSION, fingerprint, skills: items.map(compactSkill) };
+    const tmp = `${INDEX_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(payload));
+    fs.renameSync(tmp, INDEX_FILE);
+  } catch {}
+}
+
+function scanFingerprint(files) {
+  const hash = crypto.createHash('sha1');
+  hash.update(`v${INDEX_VERSION}|${statMtime(HUB_FILE)}|${statMtime(LEGACY_FILE)}`);
+  for (const dir of EXTRA_DIRS) hash.update(`|${dir}:${statMtime(dir)}`);
+  for (const file of files) {
+    try {
+      const stat = fs.statSync(file);
+      hash.update(`|${file}:${stat.size}:${stat.mtimeMs}`);
+    } catch {}
+  }
+  return hash.digest('hex');
+}
+
+function readSkillFile(file, options = {}) {
   try {
     const content = fs.readFileSync(file, 'utf8');
     const { meta, body } = parseFrontmatter(content);
@@ -297,7 +383,7 @@ function readSkillFile(file) {
       ?? nested['disable-model-invocation'] ?? nested.disable_model_invocation
     );
     const category = pathCategory || String(meta.category || nested.category || metadata.category || '');
-    return {
+    const skill = {
       name,
       slug: slugify(meta.slug || name),
       category,
@@ -329,12 +415,16 @@ function readSkillFile(file) {
       createdBy: String(meta.created_by || ''),
       auto: String(meta.auto || '').toLowerCase() === 'true',
       metadata,
-      body,
-      content,
       file,
       legacy: false,
       searchText: `${name} ${meta.description || ''} ${category} ${tags.join(' ')} ${triggers.join(' ')} ${pack}`.toLowerCase(),
     };
+    if (options.lazy) attachLazyContent(skill, file, String(skill.description || ''));
+    else {
+      skill.body = body;
+      skill.content = content;
+    }
+    return skill;
   } catch {
     return null;
   }
@@ -401,14 +491,22 @@ function legacySkills() {
 
 function list() {
   if (listCache && Date.now() - listFingerprintAt < LIST_FINGERPRINT_TTL) return listCache.slice();
-  const fingerprint = listFingerprint();
+  const files = installedFiles();
+  const fingerprint = scanFingerprint(files);
   if (listCache && listCacheFingerprint === fingerprint) {
+    listFingerprintAt = Date.now();
+    return listCache.slice();
+  }
+  const indexed = readIndex(fingerprint);
+  if (indexed) {
+    listCache = indexed.sort((a, b) => a.name.localeCompare(b.name));
+    listCacheFingerprint = fingerprint;
     listFingerprintAt = Date.now();
     return listCache.slice();
   }
   const items = [];
   const seen = new Set();
-  for (const item of installedFiles().map(readSkillFile).filter(Boolean)) {
+  for (const item of files.map((file) => readSkillFile(file, { lazy: true })).filter(Boolean)) {
     if (seen.has(item.slug)) continue;
     seen.add(item.slug);
     items.push(item);
@@ -422,6 +520,7 @@ function list() {
   listCache = items.sort((a, b) => a.name.localeCompare(b.name));
   listCacheFingerprint = fingerprint;
   listFingerprintAt = Date.now();
+  writeIndex(fingerprint, listCache);
   return listCache.slice();
 }
 
@@ -528,7 +627,7 @@ function search(query, limit = 20) {
   const needle = String(query || '').toLowerCase().trim();
   if (!needle) return list().slice(0, limit);
   return list().filter((skill) =>
-    `${skill.name} ${skill.description} ${skill.tags.join(' ')} ${skill.body}`.toLowerCase().includes(needle)
+    `${skill.name} ${skill.description} ${skill.tags.join(' ')} ${skill.searchText || ''}`.toLowerCase().includes(needle)
   ).slice(0, limit);
 }
 
@@ -609,7 +708,7 @@ function skillSearchText(skill) {
     (skill.tags || []).join(' '),
     (skill.triggers || []).join(' '),
     String(skill.category || ''),
-    String(skill.body || '').slice(0, 1200),
+    String(skill.pack || ''),
   ].join(' ');
 }
 
