@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import App from './studio/App.jsx';
-import './studio/studio.css';
+import Studio from './shell/Studio.jsx';
+import './shell/styles.css';
 
-render(<App />, document.getElementById('app'));
+render(<Studio />, document.getElementById('app'));
