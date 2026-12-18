@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-18T16:17:43Z",
+  "generated_at": "2026-12-18T16:33:03Z",
   "repository": "EXELYN404/exelyn-babu",
   "features": [
     {
@@ -451,6 +451,21 @@
         "git:2c15ba962c2c"
       ],
       "created_at": "2026-12-18T10:43:44Z",
+      "published_at": null
+    },
+    {
+      "id": "feat-remove-autonomous-daemon-and-screen-control",
+      "title": "remove autonomous daemon and screen control",
+      "category": "Architecture & orchestration",
+      "summary": "Shipped in the repository history on 2026-12-18.",
+      "target_demo_command_or_url": "node scripts/x_auto_showcase/demo_feature.js feat-remove-autonomous-daemon-and-screen-control",
+      "priority": 50,
+      "status": "pending",
+      "source": "git",
+      "evidence": [
+        "git:58c7e0da7157"
+      ],
+      "created_at": "2026-12-18T16:33:03Z",
       "published_at": null
     },
     {
