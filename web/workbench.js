@@ -9,7 +9,6 @@ let activeFile = '';
 
 const PANEL_IDS = {
   files: 'insp-files',
-  live: 'insp-live',
   code: 'insp-code',
   model: 'insp-model',
   settings: 'insp-settings',
@@ -66,7 +65,7 @@ function isMobile() {
 }
 
 function syncMobileNav(name) {
-  const map = { files: 'files', live: 'live', settings: 'settings', code: 'files', model: 'files', chat: 'chat' };
+  const map = { files: 'files', settings: 'settings', code: 'files', model: 'files', chat: 'chat' };
   const active = map[name] || 'chat';
   for (const button of document.querySelectorAll('.m-nav-btn')) {
     const on = button.dataset.mTab === active;
@@ -130,7 +129,6 @@ function bindMobile() {
       const tab = button.dataset.mTab;
       if (tab === 'chat') { showChat(); return; }
       if (tab === 'files') { setPanel('files'); shell.classList.add('inspector-open'); return; }
-      if (tab === 'live') { setPanel('live'); shell.classList.add('inspector-open'); return; }
       if (tab === 'settings') { setPanel('settings'); shell.classList.add('inspector-open'); }
     });
   }
@@ -201,7 +199,6 @@ window.exelynWorkbench = {
     else if (mode === 'code') setPanel(activeFile ? 'code' : 'files');
     else if (mode === 'settings') setPanel('settings');
     else if (mode === 'model') setPanel('model');
-    else if (mode === 'live') setPanel('live');
   },
   setSidePanel: (name) => setPanel(name),
   ensureArtifactTab,

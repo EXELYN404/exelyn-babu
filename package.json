@@ -78,9 +78,7 @@
     "web:foreground": "node web/server.js",
     "web:stop": "node web/cli.js stop",
     "web:status": "node web/cli.js status",
-    "web:uninstall": "node web/cli.js uninstall",
-    "autonomy": "node core/autonomous/cli.js",
-    "screen": "node core/screen/cli.js"
+    "web:uninstall": "node web/cli.js uninstall"
   },
   "engines": {
     "node": ">=20"
@@ -124,7 +122,6 @@
       "README.md",
       "AGENTS.md",
       "docs/**/*",
-      "core/autonomous/**/*",
       "node_modules/sql.js/dist/sql-wasm.wasm",
       "web/*.js",
       "web/*.html",

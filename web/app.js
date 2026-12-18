@@ -203,38 +203,9 @@ function actionButton(label, icon, onClick) {
   return button;
 }
 
-function quickActionBar(actions, taskId) {
-  const bar = document.createElement('div');
-  bar.className = 'quick-actions';
-  for (const action of actions) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = `qa-btn ${action.action}`;
-    button.textContent = action.label;
-    button.addEventListener('click', async () => {
-      button.disabled = true;
-      try {
-        const res = await api('/api/autonomous/action', {
-          method: 'POST',
-          body: JSON.stringify({ action: action.action, taskId: action.taskId || taskId }),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        bar.querySelectorAll('button').forEach((item) => item.classList.add('done'));
-        toast(action.action === 'undo' ? 'Dibatalkan' : action.action === 'approve' ? 'Disetujui' : 'Ditolak');
-      } catch (err) {
-        button.disabled = false;
-        toast(`Aksi gagal: ${err.message}`, true);
-      }
-    });
-    bar.append(button);
-  }
-  return bar;
-}
-
 function addMessage(role, text, ts, typing = false, meta = {}) {
   const node = document.createElement('div');
   node.className = `msg ${role === 'user' ? 'msg-user' : 'msg-agent'}${typing ? ' typing' : ''}`;
-  if (meta.proactive || meta.sender === 'AGENT_PROACTIVE') node.classList.add('proactive');
   if (meta.urgency === 'HIGH') node.classList.add('urgency-high');
   if (meta.zone) node.dataset.zone = meta.zone;
   const body = document.createElement('div');
@@ -265,19 +236,6 @@ function addMessage(role, text, ts, typing = false, meta = {}) {
       actionButton('Bacakan', SPEAK_ICON, () => speakText(body.textContent)),
     );
     main.append(body);
-    const quick = Array.isArray(meta.quickActions) && meta.quickActions.length ? quickActionBar(meta.quickActions, meta.taskId) : null;
-    if (quick) main.append(quick);
-    else if (meta.proactive) {
-      const bar = document.createElement('div');
-      bar.className = 'quick-actions';
-      const reply = document.createElement('button');
-      reply.type = 'button';
-      reply.className = 'qa-btn';
-      reply.textContent = 'Balas';
-      reply.addEventListener('click', () => $('input')?.focus());
-      bar.append(reply);
-      main.append(bar);
-    }
     main.append(actions);
     node.append(avatar, main);
   }
@@ -388,7 +346,6 @@ async function openSession(id) {
           zone: msg.zone,
           taskId: msg.taskId,
           sender: msg.sender,
-          proactive: msg.proactive || msg.sender === 'AGENT_PROACTIVE',
         });
       }
     }
@@ -552,9 +509,6 @@ function finishTurn(bubble, ok) {
 }
 
 async function sendMessage(text) {
-  if (window.exelynScreen?.isLive?.() && !/^@chat\b/i.test(text)) {
-    return window.exelynScreen.run(text.replace(/^@chat\s*/i, ''));
-  }
   const context = window.exelynWorkbench?.getContext?.();
   if (context) text = `${text}\n\nKonteks file aktif: ${context}`;
   modelLive.resetTurn();
@@ -722,7 +676,6 @@ function syncMobile() {
   if (state.artifact === 'settings') workbench.setMode('settings');
   else if (state.artifact === 'code') workbench.setMode('code');
   else if (state.artifact === 'model') workbench.setMode('model');
-  else if (state.artifact === 'live') workbench.setMode('live');
   else workbench.setMode('chat');
 }
 
@@ -731,7 +684,7 @@ function initMobile() {
   const phrase = () => {
     $('input').placeholder = compact.matches
       ? 'Tanya apa saja…'
-      : 'Beri tugas atau kendalikan layar…';
+      : 'Beri tugas…';
   };
   phrase();
   compact.addEventListener('change', phrase);
@@ -782,8 +735,6 @@ function openArtifact(tab) {
     loadConfig();
   } else if (target === 'code') {
     workbench?.setPanel('code');
-  } else if (target === 'live') {
-    workbench?.setPanel('live');
   } else {
     workbench?.showChat();
   }
@@ -1611,25 +1562,6 @@ $('file-editor').addEventListener('keydown', (event) => {
 });
 $('tool-search').addEventListener('input', () => renderTools($('tool-search').value));
 $('session-search').addEventListener('input', renderSessions);
-async function loadDevices() {
-  try {
-    const res = await api('/api/autonomous/devices');
-    const data = await res.json();
-    const list = Array.isArray(data.devices) ? data.devices : [];
-    const label = $('device-label');
-    const box = $('device-status');
-    if (!label || !box) return;
-    if (!list.length) {
-      label.textContent = 'Perangkat lokal';
-      box.title = 'Hanya perangkat ini';
-      return;
-    }
-    const online = list.filter((device) => Date.now() - Number(device.lastSeen || 0) < 120000);
-    label.textContent = online.length ? `${online.length} perangkat terhubung` : `${list.length} perangkat terdaftar`;
-    box.title = list.map((device) => device.name || device.platform || device.id).join(', ');
-  } catch {}
-}
-
 async function loadRuntimeSettings() {
   try {
     const res = await api('/api/settings');
@@ -1716,38 +1648,11 @@ renderStarters();
 initMobile();
 loadConfig();
 loadRuntimeSettings();
-loadDevices();
-setInterval(loadDevices, 60000);
 loadSessions().then(() => openSession(''));
 loadDir('.');
 loadTools();
 connectEvents();
 $('notif-enable')?.addEventListener('click', enableNotifications);
-
-const seenChat = new Set();
-function handleIncomingChat(message) {
-  if (!message || !message.id || seenChat.has(message.id)) return;
-  seenChat.add(message.id);
-  if (seenChat.size > 400) seenChat.clear();
-  if (message.sessionId && message.sessionId !== state.sessionId) {
-    loadSessions();
-    return;
-  }
-  const role = message.sender === 'USER' ? 'user' : 'agent';
-  addMessage(role, String(message.content || ''), message.createdAt || Date.now(), false, {
-    kind: message.kind,
-    quickActions: message.quickActions,
-    urgency: message.urgency,
-    zone: message.zone,
-    taskId: message.taskId,
-    sender: message.sender,
-    proactive: message.sender === 'AGENT_PROACTIVE',
-  });
-  if (message.sender !== 'USER') {
-    setAgent('done');
-    loadSessions();
-  }
-}
 
 function showNativeNotification(payload) {
   if (!('Notification' in window) || window.Notification.permission !== 'granted') return false;
@@ -1766,55 +1671,16 @@ function showNativeNotification(payload) {
   }
 }
 
-window.addEventListener('exelyn:screen-confirm', (event) => {
-  const detail = event.detail || {};
-  const node = addMessage('agent', `EXELYN menahan langkah berisiko: **${detail.describe || detail.category}**.\n${detail.reason || ''}`, Date.now(), false, { urgency: 'HIGH' });
-  const bar = document.createElement('div');
-  bar.className = 'quick-actions';
-  for (const item of [
-    { label: 'Setuju', action: true, cls: 'approve' },
-    { label: 'Tolak', action: false, cls: 'reject' },
-  ]) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = `qa-btn ${item.cls}`;
-    button.textContent = item.label;
-    button.addEventListener('click', async () => {
-      button.disabled = true;
-      try {
-        const result = await api('/api/screen/confirm', { method: 'POST', body: JSON.stringify({ id: detail.id, approve: item.action }) });
-        if (result.ok === false) {
-          button.disabled = false;
-          toast(result.error || 'Konfirmasi kedaluwarsa', true);
-          return;
-        }
-        bar.querySelectorAll('button').forEach((el) => el.classList.add('done'));
-        toast(item.action ? 'Langkah disetujui' : 'Langkah ditolak');
-      } catch (err) {
-        button.disabled = false;
-        toast(err.message, true);
-      }
-    });
-    bar.append(button);
-  }
-  node.querySelector('.msg-main')?.append(bar);
-  scrollDown();
-});
-
 function connectEvents() {
   if (typeof EventSource === 'undefined') return;
   const source = new EventSource(`/api/events?token=${encodeURIComponent(token())}`);
   window.exelynEvents = source;
-  source.addEventListener('chat', (event) => {
-    try { handleIncomingChat(JSON.parse(event.data)); } catch {}
-  });
   source.addEventListener('notify', (event) => {
     try {
       const payload = JSON.parse(event.data);
       if (!showNativeNotification(payload) && payload.urgency === 'HIGH') toast(`${payload.title}: ${payload.body}`, false);
     } catch {}
   });
-  source.addEventListener('autonomy:status', () => { loadDevices(); });
   source.addEventListener('session', () => loadSessions());
 }
 

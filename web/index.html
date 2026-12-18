@@ -57,10 +57,6 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
           <span>Pengaturan</span>
         </button>
-        <div class="device-status" id="device-status" title="Perangkat terhubung">
-          <i class="dot" aria-hidden="true"></i>
-          <span id="device-label">Perangkat lokal</span>
-        </div>
       </div>
     </aside>
 
@@ -87,17 +83,6 @@
             <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 6.5 8 10.5 12 6.5"/></svg>
           </label>
 
-          <div class="mode-switch" id="screen-modes" role="group" aria-label="Mode Screen Agent">
-            <button type="button" data-mode="background" title="Background: bekerja di dalam aplikasi target">Background</button>
-            <button type="button" data-mode="drive" title="Drive: kendalikan mouse dan keyboard">Drive</button>
-            <button type="button" data-mode="guide" title="Guide: tunjuk elemen tanpa klik">Guide</button>
-            <button type="button" data-mode="dry-run" class="active" title="Dry-Run: simulasi aman">Dry-Run</button>
-          </div>
-
-          <button type="button" class="live-btn" id="live-toggle" aria-pressed="false" title="Bagikan layar ke EXELYN">
-            <i aria-hidden="true"></i><span>Live</span>
-          </button>
-
           <button type="button" class="icon-btn" id="notif-enable" aria-label="Aktifkan notifikasi" title="Notifikasi">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
           </button>
@@ -118,7 +103,7 @@
                 <span class="mascot-bubble" id="mascot-bubble">Siap!</span>
               </div>
               <h1>Apa yang kita kerjakan hari ini?</h1>
-              <p>EXELYN siap membaca layar, mengerjakan tugas, dan melapor kembali.</p>
+              <p>EXELYN siap mengerjakan tugas dan melapor kembali.</p>
               <div class="starters" id="starters"></div>
             </div>
             <div class="messages" id="messages"></div>
@@ -136,13 +121,9 @@
 
           <div class="composer-wrap">
             <form class="composer" id="composer">
-              <textarea id="input" rows="1" placeholder="Beri tugas atau kendalikan layar…" aria-label="Pesan untuk EXELYN"></textarea>
+              <textarea id="input" rows="1" placeholder="Beri tugas…" aria-label="Pesan untuk EXELYN"></textarea>
               <div class="composer-bar">
                 <div class="composer-left">
-                  <button type="button" class="chip-toggle" id="screen-live-chip" aria-pressed="false" title="Mode layar langsung">
-                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-                    <span>Screen</span>
-                  </button>
                   <button type="button" class="chip-toggle" id="voice-chip" aria-pressed="false" title="Kontrol suara">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
                     <span>Voice</span>
@@ -167,7 +148,6 @@
       <div class="insp-head">
         <div class="insp-tabs" role="tablist" aria-label="Panel kanan">
           <button type="button" class="insp-tab active" data-panel="files" role="tab" aria-selected="true">Berkas</button>
-          <button type="button" class="insp-tab" data-panel="live" role="tab" aria-selected="false">Live</button>
           <button type="button" class="insp-tab" data-panel="code" role="tab" aria-selected="false">Pratinjau</button>
           <button type="button" class="insp-tab" data-panel="model" role="tab" aria-selected="false">3D</button>
           <button type="button" class="insp-tab" data-panel="settings" role="tab" aria-selected="false">Pengaturan</button>
@@ -186,26 +166,6 @@
             </button>
           </div>
           <div class="tree" id="tree"></div>
-        </section>
-
-        <section class="insp-panel" id="insp-live" role="tabpanel">
-          <div class="live-head">
-            <span class="live-state" id="live-state"><i aria-hidden="true"></i><span>Nonaktif</span></span>
-            <span class="live-mode" id="live-mode">dry-run</span>
-            <button type="button" class="btn danger sm" id="live-stop">Emergency Stop</button>
-          </div>
-          <div class="live-frame">
-            <video id="live-video" playsinline muted hidden></video>
-            <canvas id="live-preview" width="960" height="540"></canvas>
-            <canvas id="guide-overlay" width="960" height="540" aria-hidden="true"></canvas>
-            <div class="live-empty" id="live-empty">
-              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-              <b>Layar belum dibagikan</b>
-              <span>Tekan Live untuk memberi EXELYN akses visual ke layar ini.</span>
-            </div>
-          </div>
-          <div class="live-meta" id="live-meta">Frame terakhir: —</div>
-          <div class="live-log" id="live-log" aria-live="polite"></div>
         </section>
 
         <section class="insp-panel" id="insp-code" role="tabpanel">
@@ -405,10 +365,6 @@ c = union(a,b)</textarea>
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H5a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V10z"/><path d="M13 3v7h7"/></svg>
       <span>Berkas</span>
     </button>
-    <button type="button" class="m-nav-btn" data-m-tab="live" aria-label="Live">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-      <span>Live</span>
-    </button>
     <button type="button" class="m-nav-btn" data-m-tab="settings" aria-label="Pengaturan">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
       <span>Pengaturan</span>
@@ -430,7 +386,6 @@ c = union(a,b)</textarea>
   <div class="toast" id="toast" role="status"></div>
   <script src="/vendor/prism.js"></script>
   <script type="module" src="/workbench.js"></script>
-  <script type="module" src="/screen.js"></script>
   <script type="module" src="/app.js"></script>
 </body>
 </html>
