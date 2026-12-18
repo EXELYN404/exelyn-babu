@@ -346,6 +346,17 @@ class App {
     this._signalsInstalled = true;
     process.on('SIGTERM', () => this.quit());
     process.on('SIGHUP', () => this.quit());
+    process.on('SIGTSTP', () => {
+      if (!this.term.active || this.term.suspended) return;
+      this.term.suspend();
+      process.kill(process.pid, 'SIGSTOP');
+    });
+    process.on('SIGCONT', () => {
+      if (!this.term.active) return;
+      this.term.resume();
+      this.term.clear();
+      this.render();
+    });
     process.on('SIGINT', () => {
       if (!this.term.active) return;
       this.handleCtrlC();
@@ -503,6 +514,11 @@ class App {
     }
     if (this.busy) {
       this.spinner += 1;
+      const idle = Date.now() - (this.turnLastActivity || this.turnStartedAt || Date.now());
+      if (idle > 8000 && !this.slowProviderNotified) {
+        this.slowProviderNotified = true;
+        this.state.busyLabel = `masih menunggu ${features.currentProvider()}…`;
+      }
       this.dirty = true;
     }
     const wait = this.busy ? this.renderIntervalMs : 0;
@@ -812,6 +828,7 @@ class App {
     this.busy = true;
     this.state.busy = true;
     this.cancelRequested = false;
+    this.slowProviderNotified = false;
     this.planSteps = [];
     this.pendingPlan = null;
     this.turnStartedAt = Date.now();
@@ -908,11 +925,14 @@ class App {
         onEvent: (event) => {
           if (this.turnId === turnId) {
             this.turnLastActivity = Date.now();
+            this.slowProviderNotified = false;
             this.handleAgentEvent(event);
           }
         },
         onToken: (token) => {
           this.turnLastActivity = Date.now();
+          this.slowProviderNotified = false;
+          if (this.busy) this.state.busyLabel = 'menulis jawaban…';
           turnBudget.add(token);
           if (this.turnId !== turnId || this.promptLeakBlocked || !assistant.streaming) return;
           const next = assistant.content + token;
