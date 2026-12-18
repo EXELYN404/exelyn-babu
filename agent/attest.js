@@ -73,7 +73,7 @@ function previous(id) {
 // The session log can hold tens of thousands of entries. Walk it line by line
 // and keep only the running chain state instead of materialising every object.
 function scanEntries(id, visit) {
-  let text = '';
+  let text;
   try { text = fs.readFileSync(sessionFile(id), 'utf8'); } catch { return { count: 0, first: '', root: '' }; }
   let count = 0;
   let first = '';

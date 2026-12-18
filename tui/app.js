@@ -2912,27 +2912,15 @@ class App {
     const current = String(process.env.EXELYN_UI_MODE || 'tui').toLowerCase();
     this.openItems('Antarmuka', [
       { label: 'TUI', description: 'Terminal interaktif dengan panel, riwayat, dan perintah.', action: 'set-ui-mode', value: 'tui', active: current === 'tui' },
-      { label: 'Web Workbench', description: `Server berjalan otomatis di latar belakang pada http://127.0.0.1:${process.env.EXELYN_WEB_PORT || 12001}.`, action: 'set-ui-mode', value: 'web', active: current === 'web' },
       { label: 'CLI', description: 'Mode teks sederhana untuk skrip dan Termux.', action: 'set-ui-mode', value: 'cli', active: current === 'cli' },
     ], options.afterSetup ? 'last step · ↑↓ select · ⏎ apply · esc close' : '↑↓ select · ⏎ apply · esc close');
   }
 
   setUiMode(value) {
-    const mode = ['tui', 'web', 'cli'].includes(String(value)) ? String(value) : 'tui';
+    const mode = ['tui', 'cli'].includes(String(value)) ? String(value) : 'tui';
     if (this.term?.isTTY) features.writeEnv({ EXELYN_UI_MODE: mode });
     process.env.EXELYN_UI_MODE = mode;
-    if (mode === 'web') {
-      this.showToast('Menjalankan Web Workbench di latar belakang…', 'success', 5000);
-      require('../web/service').start({ open: true }).then((result) => {
-        if (result.ok) this.showToast(`Web Workbench aktif · ${result.url}`, 'success', 8000);
-        else this.showToast(result.error || 'Web Workbench gagal dijalankan', 'error', 8000);
-      }).catch((err) => this.showToast(`Web Workbench gagal dijalankan: ${err.message}`, 'error', 8000));
-    } else {
-      require('../web/service').ensureStarted({ open: false }).then((result) => {
-        if (result && result.started) this.showToast(`Web Workbench aktif · ${result.url}`, 'success', 5000);
-      }).catch(() => {});
-      this.showToast(mode === 'cli' ? 'CLI aktif · jalankan npm run plain' : 'TUI aktif · antarmuka default', 'success', 5000);
-    }
+    this.showToast(mode === 'cli' ? 'CLI aktif · jalankan npm run plain' : 'TUI aktif · antarmuka default', 'success', 5000);
   }
 
   setApprovalMode(value) {
@@ -4380,7 +4368,7 @@ class App {
     });
     items.push({
       label: 'interface',
-      description: `now: ${process.env.EXELYN_UI_MODE || 'tui'} · TUI, Web Workbench, or CLI`,
+      description: `now: ${process.env.EXELYN_UI_MODE || 'tui'} · TUI or CLI`,
       action: 'open-command',
       value: 'interface',
     });
@@ -6247,7 +6235,7 @@ class App {
   runInterface(args = '') {
     const value = String(args || '').trim().toLowerCase();
     if (!value) return this.openInterfaceMode();
-    if (!['tui', 'web', 'cli'].includes(value)) return this.showToast('Pakai: /interface tui|web|cli', 'warn');
+    if (!['tui', 'cli'].includes(value)) return this.showToast('Pakai: /interface tui|cli', 'warn');
     this.setUiMode(value);
   }
 

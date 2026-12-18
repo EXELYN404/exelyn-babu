@@ -139,19 +139,11 @@ docs/exelyn-openhands-parity-plan.md
 # mesh generated models
 memory/mesh/
 
-# local web runtime settings (holds provider API key)
-.exelyn/web-settings.json
 .exelyn/
 memory/autonomous/
 
 # soak test logs
 memory/soak/
 
-# local web auth token (generated at runtime)
-/web/.token
-
 # generated 3D reference specs
 /references/
-
-# EXEL task state
-memory/exel/

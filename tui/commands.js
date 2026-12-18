@@ -11,7 +11,7 @@ const COMMANDS = [
   { name: 'sessions', aliases: ['session'], group: 'General', usage: '/sessions', description: 'List and switch saved sessions' },
   { name: 'recall', aliases: ['session-search'], group: 'Knowledge', usage: '/recall [query|digest <id>|resume <id>]', description: 'Search old sessions or resume with a context digest' },
   { name: 'settings', aliases: ['config'], group: 'General', usage: '/settings', description: 'provider, model, and configuration' },
-  { name: 'interface', aliases: ['ui'], group: 'General', usage: '/interface [tui|web|cli]', description: 'Choose TUI, Web Workbench, or CLI' },
+  { name: 'interface', aliases: ['ui'], group: 'General', usage: '/interface [tui|cli]', description: 'Choose TUI or CLI' },
   { name: 'keys', aliases: ['shortcuts'], group: 'General', usage: '/keys', description: 'List keyboard shortcuts' },
   { name: 'about', aliases: [], group: 'General', usage: '/about', description: 'About Exelyn Babu and its stack' },
   { name: 'doctor', aliases: ['diagnose'], group: 'General', usage: '/doctor', description: 'Check the environment, dependencies, and API keys' },

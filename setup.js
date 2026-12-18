@@ -543,39 +543,12 @@ async function setupInterface(env) {
   nl();
   const modes = [
     { label: `${c.cyan}TUI${c.reset}`, hint: 'terminal interaktif dengan panel dan perintah', value: 'tui' },
-    { label: `${c.cyan}Web Workbench${c.reset}`, hint: `browser di http://127.0.0.1:${env.EXELYN_WEB_PORT || 12001}`, value: 'web' },
     { label: `${c.cyan}CLI${c.reset}`, hint: 'mode teks sederhana untuk skrip dan Termux', value: 'cli' },
   ];
   const current = modes.findIndex((item) => item.value === (env.EXELYN_UI_MODE || 'tui'));
   const choice = await select('Pilih antarmuka', modes, { defaultIndex: current >= 0 ? current : 0 });
   env.EXELYN_UI_MODE = modes[choice]?.value || 'tui';
   ok(`Antarmuka: ${c.cyan}${env.EXELYN_UI_MODE}${c.reset}`);
-  if (env.EXELYN_UI_MODE === 'web') {
-    dim('Web Workbench akan dijalankan otomatis di latar belakang.');
-  } else {
-    dim(`Web Workbench tetap berjalan di latar belakang pada http://127.0.0.1:${env.EXELYN_WEB_PORT || 12001}.`);
-  }
-}
-
-async function launchWeb(env) {
-  if (String(env.EXELYN_NO_WEB || '') === '1') return;
-  const mode = String(env.EXELYN_UI_MODE || 'tui').toLowerCase();
-  nl();
-  log(`${c.dim}Menjalankan Web Workbench di latar belakang...${c.reset}`);
-  try {
-    const service = require('./web/service');
-    const result = mode === 'web' ? await service.start({ open: true }) : await service.ensureStarted({ open: false });
-    if (result.ok) {
-      ok('Web Workbench aktif di latar belakang.');
-      console.log(`  ${result.url}`);
-      dim('Server tetap berjalan setelah terminal ditutup. Hentikan dengan: npm run web:stop');
-    } else {
-      warn(result.error || 'Web Workbench gagal dijalankan.');
-      if (result.log) dim(result.log);
-    }
-  } catch (err) {
-    warn(`Web Workbench gagal dijalankan: ${err.message}`);
-  }
 }
 
 // ─── Summary ──────────────────────────────────────────────────────
@@ -604,15 +577,12 @@ async function showSummary(env, primary) {
   log(`${c.bold}${c.green}Cara menjalankan:${c.reset}`);
   nl();
   log(`  ${c.cyan}npm start${c.reset}        ${c.dim}— jalankan antarmuka aktif${c.reset}`);
-  log(`  ${c.cyan}npm run web${c.reset}      ${c.dim}— pastikan Web Workbench berjalan${c.reset}`);
-  log(`  ${c.cyan}npm run web:stop${c.reset} ${c.dim}— hentikan Web Workbench${c.reset}`);
   log(`  ${c.cyan}npm run plain${c.reset}    ${c.dim}— CLI sederhana${c.reset}`);
   log(`  ${c.cyan}npm run crew${c.reset}     ${c.dim}— Mode multi-agent${c.reset}`);
   log(`  ${c.cyan}node setup.js${c.reset}    ${c.dim}— Run this wizard again${c.reset}`);
   nl();
   divider();
   nl();
-  await launchWeb(env);
 }
 
 // ─── Main ─────────────────────────────────────────────────────────
@@ -634,7 +604,7 @@ async function main() {
     '4': { label: 'gateway (Telegram / WhatsApp)',     fn: () => setupGateway(env) },
     '5': { label: 'full Setup (all steps)',        fn: null },
     '6': { label: 'Mode persetujuan',                  fn: () => setupApproval(env) },
-    '7': { label: 'Antarmuka (TUI / Web / CLI)',        fn: () => setupInterface(env) },
+    '7': { label: 'Antarmuka (TUI / CLI)',              fn: () => setupInterface(env) },
   };
 
   const FLAG_MAP = {
@@ -682,7 +652,6 @@ async function main() {
     nl();
     log(`${c.green}Done! Restart Exelyn Babu to apply the changes.${c.reset}`);
     nl();
-    await launchWeb(env);
   }
 
   rl.close();
