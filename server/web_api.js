@@ -732,6 +732,41 @@ function streamExec(req, res, command, cwd) {
   req.on('close', () => { try { child.kill('SIGTERM'); } catch {} });
 }
 
+
+function greeting(req, res) {
+  readBody(req).then((body) => {
+    const input = JSON.parse(body || '{}');
+    const context = {
+      waktu: String(input.time || '').slice(0, 20),
+      hari: String(input.day || '').slice(0, 60),
+      file: String(input.activeFile || '').slice(0, 160),
+      model: String(input.model || '').slice(0, 120),
+      sibuk: Boolean(input.busy),
+      online: Boolean(input.online),
+    };
+    const system = [
+      'Anda Exelyn, asisten workspace 3D yang ramah dan tenang.',
+      'Buat sapaan lisan dalam bahasa Indonesia yang natural, hangat, dan tidak seperti template.',
+      'Gunakan 1 sampai 2 kalimat, maksimal 32 kata.',
+      'Sebut waktu atau hari, dan satu detail konteks yang relevan.',
+      'Akhiri dengan satu pertanyaan singkat agar pengguna bisa langsung menjawab.',
+      'Jangan memakai markdown, bullet, emoji, atau kalimat pembuka yang berulang.',
+      'Jangan mengarang fakta di luar konteks.',
+    ].join(' ');
+    const user = `Konteks: ${JSON.stringify(context)}`;
+    const model = (async () => {
+      const router = require('../provider/router');
+      const result = await router.chat([
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ], { role: 'chatter', maxTokens: 90, temperature: 0.9, timeoutMs: 900, deadlineMs: 1000, retries: 1 });
+      return String(result?.content || result?.text || '').replace(/[`*_#>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 260);
+    })().catch(() => '');
+    const timeout = new Promise((resolve) => setTimeout(() => resolve(''), 950));
+    Promise.race([model, timeout]).then((text) => json(res, 200, { text: text || '', source: text ? 'model' : 'local' }));
+  }).catch((err) => json(res, 400, { error: err.message }));
+}
+
 function tts(req, res) {
   readBody(req).then((body) => {
     const text = String((JSON.parse(body || '{}').text) || '').slice(0, 1200).trim();
@@ -1034,6 +1069,7 @@ const server = http.createServer(async (req, res) => {
       json(res, result.ok ? 200 : 502, result);
       return;
     }
+    if (route === '/api/greeting' && method === 'POST') { greeting(req, res); return; }
     if (route === '/api/tts' && method === 'POST') { tts(req, res); return; }
 
     if (route === '/' || route === '/index.html') {

@@ -17,14 +17,81 @@ export function buildGreeting({ model = '', activeFile = '', busy = false, onlin
   const now = new Date();
   const time = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
   const day = now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
-  const lines = [`${timeGreeting(now)}. Saya Exelyn. Sekarang ${day}, pukul ${time}.`];
-  if (busy) lines.push('Saya sedang memproses tugas, tetapi tetap bisa mendengarkan.');
-  if (activeFile) lines.push(`File aktif ${activeFile.split('/').pop()}.`);
-  if (model) lines.push(`Model ${model.replace(/\.glb$/i, '')} siap.`);
-  else lines.push('Belum ada model yang dimuat.');
-  if (!online) lines.push('Provider AI belum terhubung.');
-  lines.push('Silakan bicara atau ketik.');
-  return lines.join(' ');
+  const pick = (items) => items[Math.floor(Math.random() * items.length)];
+  const greeting = pick([
+    timeGreeting(now),
+    timeGreeting(now),
+    `Halo, ${timeGreeting(now).toLowerCase()}`,
+    `${timeGreeting(now)}, semoga harimu lancar`,
+  ]);
+  const clock = pick([
+    `Sekarang ${day}, pukul ${time}.`,
+    `Hari ini ${day}, jam ${time}.`,
+    `Sudah pukul ${time} di hari ${day}.`,
+    `${day}, pukul ${time}.`,
+  ]);
+  const details = [];
+  if (busy) details.push(pick([
+    'Saya sedang memproses tugas, tetapi tetap bisa mendengarkan.',
+    'Ada tugas yang sedang berjalan; saya tetap siap mendengar.',
+    'Saya masih bekerja di latar belakang, jadi silakan bicara.',
+  ]));
+  if (activeFile) details.push(pick([
+    `File aktif ${activeFile.split('/').pop()}.`,
+    `Kita sedang membuka ${activeFile.split('/').pop()}.`,
+    `Fokus kita sekarang di ${activeFile.split('/').pop()}.`,
+  ]));
+  if (model) details.push(pick([
+    `Model ${model.replace(/\.glb$/i, '')} siap.`,
+    `${model.replace(/\.glb$/i, '')} sudah dimuat.`,
+    `Preview ${model.replace(/\.glb$/i, '')} siap dipakai.`,
+  ]));
+  else details.push(pick([
+    'Belum ada model yang dimuat.',
+    'Viewport masih kosong, belum ada model.',
+    'Saya belum melihat model di viewport.',
+  ]));
+  if (!online) details.push(pick([
+    'Provider AI belum terhubung.',
+    'Koneksi ke provider AI belum aktif.',
+    'Model AI belum tersambung, tetapi workspace tetap bisa dipakai.',
+  ]));
+  const question = pick([
+    'Mau mulai dari mana?',
+    'Apa yang ingin kita kerjakan?',
+    'Ada yang bisa saya bantu?',
+    'Mau lanjut ke bagian mana?',
+    'Silakan bicara atau ketik.',
+  ]);
+  return `${greeting}. ${pick(['Saya Exelyn.', 'Exelyn di sini.', 'Saya siap membantu.'])} ${clock} ${details.join(' ')} ${question}`.replace(/\s+/g, ' ').trim();
+}
+
+export async function modelGreeting({ model = '', activeFile = '', busy = false, online = false } = {}, timeoutMs = 1000) {
+  const now = new Date();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch('/api/greeting', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(webToken() ? { 'x-web-token': webToken() } : {}) },
+      body: JSON.stringify({
+        time: now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+        day: now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' }),
+        model,
+        activeFile,
+        busy,
+        online,
+      }),
+      signal: controller.signal,
+    });
+    if (!response.ok) return '';
+    const data = await response.json();
+    return String(data.text || '').trim();
+  } catch {
+    return '';
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function speechText(value = '') {

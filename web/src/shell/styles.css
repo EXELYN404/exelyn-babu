@@ -438,8 +438,8 @@ button:disabled { cursor: not-allowed; opacity: 0.38; }
 .ex-voice.is-on .ex-voice-status > i { background: #fff; box-shadow: 0 0 8px rgba(255,255,255,.8); }
 .ex-voice.is-speaking .ex-voice-status > i, .ex-voice.is-listening .ex-voice-status > i { animation: ex-pulse 1s ease-in-out infinite; }
 .ex-voice-status div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.ex-voice-status span { overflow: hidden; color: #eef1f5; font: 8.5px var(--mono); letter-spacing: .04em; text-overflow: ellipsis; white-space: nowrap; }
-.ex-voice-status small { overflow: hidden; color: #77818c; font-size: 7.5px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.ex-voice-status span { overflow: hidden; color: #e8fbff; text-shadow: 0 0 7px rgba(120,225,255,.5); font: 8.5px var(--mono); letter-spacing: .04em; text-overflow: ellipsis; white-space: nowrap; }
+.ex-voice-status small { overflow: hidden; color: #9fc7d2; text-shadow: 0 0 6px rgba(120,225,255,.3); font-size: 7.5px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 .ex-voice-wave { flex: 1; min-width: 0; height: 25px; opacity: .9; }
 .ex-voice-actions { flex: none; display: flex; align-items: center; gap: 3px; }
 .ex-voice-actions button { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid rgba(255,255,255,.12); border-radius: 7px; color: #cbd2da; background: rgba(255,255,255,.035); }
@@ -462,3 +462,29 @@ button:disabled { cursor: not-allowed; opacity: 0.38; }
 }
 .ex-hand-guide select { width: 100%; margin-top: 2px; padding: 2px 3px; border: 1px solid rgba(255,255,255,.14); border-radius: 4px; background: #0b0d10; color: #aeb7c1; font: 7px var(--mono); outline: 0; }
 .ex-hand-guide select option { background: #0b0d10; color: #dfe4ea; }
+/* Holographic assistant surfaces: translucent, compact, non-blocking. */
+.ex-voice { position: relative; }
+.ex-voice, .ex-hand-hud { border-color: rgba(145,232,255,.42); background: linear-gradient(135deg, rgba(24,70,86,.26), rgba(4,12,18,.2)); backdrop-filter: blur(12px) saturate(1.25); box-shadow: 0 0 26px rgba(80,210,255,.12), inset 0 0 30px rgba(90,220,255,.045); }
+.ex-voice::before, .ex-hand-hud::before { content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: .55; background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(125,225,255,.035) 3px 4px); animation: ex-scan 7s linear infinite; }
+.ex-voice > *, .ex-hand-hud > * { position: relative; z-index: 1; }
+.ex-voice.is-on { border-color: rgba(125,225,255,.38); }
+.ex-voice.is-speaking { border-color: rgba(150,235,255,.62); box-shadow: 0 0 34px rgba(90,220,255,.14), inset 0 0 28px rgba(90,220,255,.06); }
+.ex-voice.is-on .ex-voice-status > i, .ex-hand-state i { background: #9feaff; box-shadow: 0 0 9px rgba(150,235,255,.95); }
+.ex-hand-toggle.is-active { border-color: rgba(125,225,255,.42); color: #bff2ff; background: rgba(125,225,255,.09); }
+.ex-hand-hud { width: 224px; padding: 6px; gap: 6px; overflow: hidden; }
+.ex-hand-preview { width: 62px; height: 46px; background: rgba(0,8,12,.38); border-color: rgba(145,232,255,.25); }
+.ex-hand-state { left: 3px; right: 3px; bottom: 3px; padding: 2px 3px; font-size: 6px; background: rgba(0,10,14,.5); color: #c8f4ff; text-shadow: 0 0 6px rgba(120,225,255,.65); }
+.ex-hand-guide { gap: 1px; font-size: 7px; color: #b9e9f5; text-shadow: 0 0 7px rgba(110,220,255,.35); }
+.ex-hand-guide b { font-size: 7px; letter-spacing: .1em; }
+.ex-hand-guide small { font-size: 6px; margin-top: 0; }
+.ex-hand-guide select { margin-top: 1px; padding: 1px 2px; font-size: 6px; background: rgba(0,10,14,.35); border-color: rgba(145,232,255,.3); color: #c8f4ff; }
+.ex-hand-close { top: 3px; right: 3px; width: 14px; height: 14px; }
+@keyframes ex-scan { from { background-position: 0 0; } to { background-position: 0 40px; } }
+@media (max-width: 900px) {
+  .ex-hand-hud { left: 9px; right: 9px; top: auto; bottom: 9px; width: auto; }
+  .ex-hand-preview { width: 52px; height: 40px; }
+  .ex-hand-guide { font-size: 6.5px; }
+  .ex-hand-guide b { font-size: 6.5px; }
+  .ex-hand-guide small { display: none; }
+  .ex-hand-guide select { font-size: 6px; }
+}

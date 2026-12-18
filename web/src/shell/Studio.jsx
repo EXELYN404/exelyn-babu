@@ -3,7 +3,7 @@ import Glyph from '../core/glyphs.jsx';
 import FileMark from '../core/file-marks.jsx';
 import Markdown from '../core/markdown.jsx';
 import * as api from '../core/api.js';
-import { createAssistant, buildGreeting } from '../core/assistant.js';
+import { createAssistant, buildGreeting, modelGreeting } from '../core/assistant.js';
 import { VoiceDock } from '../core/voice-ui.jsx';
 import { createHandTracker } from '../core/hand-tracker.js';
 
@@ -132,9 +132,9 @@ function Viewport({ holo, onHolo, activePart, model }) {
             <b>HAND TRACKING</b>
             <span>Cubit · zoom</span>
             <span>Telapak · putar</span>
-            <span>Usap kiri/kanan · Hologram / Realistic</span>
-            <span>Kepal 0,6 dtk · reset</span>
-            <small>Gunakan kamera IR/ToF untuk kondisi gelap.</small>
+            <span>Usap · Hologram / Realistic</span>
+            <span>Kepal · reset</span>
+            <small title="Gunakan kamera IR/ToF untuk kondisi gelap">IR/ToF untuk gelap</small>
             <select value={cameraId} onChange={(event) => setCameraId(event.currentTarget.value)} aria-label="Kamera hand tracking"><option value="">Kamera default</option>{cameras.map((camera, index) => <option key={camera.deviceId || index} value={camera.deviceId}>{camera.label || `Kamera ${index + 1}`}</option>)}</select>
           </div>
           <button type="button" class="ex-hand-close" onClick={() => { setHandOn(false); setHandError(''); }} title="Matikan hand tracking"><Glyph name="close" size={12} /></button>
@@ -192,15 +192,15 @@ function Transcript({ messages, busy, onQuick, onClear, tab, onTab, code }) {
   );
 }
 
-function Composer({ value, setValue, onSubmit, busy, onStop, inputRef, attachment, onClearAttachment }) {
+function Composer({ value, setValue, onSubmit, busy, locked, onStop, onStopVoice, inputRef, attachment, onClearAttachment }) {
   return (
     <div class="ex-composer">
-      <button type="button" class="ex-plus" onClick={() => setValue((current) => current || '@')} title="Attach workspace file"><Glyph name="plus" size={16} /></button>
+      <button type="button" class="ex-plus" onClick={() => setValue((current) => current || '@')} title="Attach workspace file" disabled={locked}><Glyph name="plus" size={16} /></button>
       <div class="ex-composer-main">
         {attachment ? <button type="button" class="ex-attach" onClick={onClearAttachment}><FileMark path={attachment} size={12} />{last(attachment)}<Glyph name="close" size={9} /></button> : null}
-        <input ref={inputRef} value={value} onInput={(event) => setValue(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); onSubmit(); } }} placeholder="Describe geometry, a shader, or code changes…" aria-label="Message the agent" />
+        <input ref={inputRef} value={value} disabled={locked} onInput={(event) => setValue(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); onSubmit(); } }} placeholder={locked ? 'Exelyn sedang berbicara…' : 'Describe geometry, a shader, or code changes…'} aria-label="Message the agent" />
       </div>
-      <button type="button" class={`ex-send ${busy ? 'is-stop' : ''}`} onClick={busy ? onStop : onSubmit} title={busy ? 'Stop agent' : 'Send'}><Glyph name={busy ? 'stop' : 'send'} size={17} /></button>
+      <button type="button" class={`ex-send ${busy || locked ? 'is-stop' : ''}`} onClick={locked ? onStopVoice : busy ? onStop : onSubmit} title={locked ? 'Stop voice' : busy ? 'Stop agent' : 'Send'}><Glyph name={busy || locked ? 'stop' : 'send'} size={17} /></button>
     </div>
   );
 }
@@ -501,9 +501,13 @@ export default function Studio() {
     catch (cause) { notify(cause.message, 'error'); }
   };
 
-  const speakGreeting = async (listenAfter = true) => {
-    const greeting = buildGreeting({ model: activeModel, activeFile: activePath, busy, online: Boolean(status?.online) });
-    setVoiceState((current) => ({ ...current, message: greeting }));
+  const speakGreeting = async (listenAfter = true, useModel = true) => {
+    const context = { model: activeModel, activeFile: activePath, busy, online: Boolean(status?.online) };
+    const local = buildGreeting(context);
+    setVoiceState((current) => ({ ...current, message: local }));
+    const generated = useModel ? await modelGreeting(context).catch(() => '') : '';
+    const greeting = generated || local;
+    if (generated) setVoiceState((current) => ({ ...current, message: greeting }));
     try {
       await voiceService.current?.speak(greeting);
       if (listenAfter && voiceService.current?.enabled) startListening();
@@ -514,7 +518,7 @@ export default function Studio() {
     try { await voiceService.current?.enable(); }
     catch (cause) { notify(cause.message, 'error'); }
   };
-  const testVoice = () => speakGreeting(false);
+  const testVoice = () => speakGreeting(false, false);
   const stopVoice = () => voiceService.current?.stop();
   const disableVoice = () => voiceService.current?.disable();
 
@@ -654,7 +658,8 @@ export default function Studio() {
   const objectPanel = <ObjectPanel tree={tree} onToggle={toggleDir} openFolder={openFolder} onOpen={openFile} activePath={activePath} parts={visibleParts} activePart={activePart} onPart={setActivePart} models={models} activeModel={activeModel} onModel={setActiveModel} onRefresh={refreshWorkspace} onNew={() => openFileSheet({ mode: 'create' })} onRename={() => activePath && openFileSheet({ mode: 'rename', path: activePath })} onDelete={() => activePath && openFileSheet({ mode: 'delete', path: activePath })} />;
   const panelCode = <LazyCode tabs={tabs.map((tab) => tab.path)} active={activePath} content={content} dirty={Boolean(active?.dirty)} onChange={changeContent} onSelect={setActivePath} onClose={closeTab} onSave={saveActive} />;
   const transcript = <Transcript messages={messages} busy={busy} onQuick={quick} onClear={() => setMessages([])} tab={panelTab} onTab={setPanelTab} code={panelCode} />;
-  const composer = <Composer value={prompt} setValue={setPrompt} onSubmit={() => send()} busy={busy} onStop={stop} inputRef={promptInput} attachment={attachment} onClearAttachment={() => setAttachment('')} />;
+  const voiceLocked = voiceState.speaking || voiceState.message === 'Menyiapkan suara…';
+  const composer = <Composer value={prompt} setValue={setPrompt} onSubmit={() => send()} busy={busy} locked={voiceLocked} onStop={stop} onStopVoice={stopVoice} inputRef={promptInput} attachment={attachment} onClearAttachment={() => setAttachment('')} />;
   const voiceDock = <VoiceDock state={voiceState} onEnable={enableVoice} onTalk={startListening} onStop={stopVoice} onTest={testVoice} onDisable={disableVoice} />;
   const actions = <Actions mode={mode} meshReady={meshReady} onMesh={() => generate()} onRefactor={() => send('Refactor the active file for clarity while preserving behavior.')} onExport={exportNow} />;
 

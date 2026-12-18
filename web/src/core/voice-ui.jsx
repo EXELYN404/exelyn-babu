@@ -29,7 +29,7 @@ export function VoiceWave({ analyser, active, listening }) {
         data = new Uint8Array(analyser.frequencyBinCount);
         analyser.getByteFrequencyData(data);
       }
-      ctx.fillStyle = listening ? 'rgba(255,255,255,.92)' : 'rgba(255,255,255,.78)';
+      ctx.fillStyle = listening ? 'rgba(150,232,255,.95)' : 'rgba(185,240,255,.82)';
       for (let i = 0; i < bars; i += 1) {
         let level = 0;
         if (data && data.length) {
