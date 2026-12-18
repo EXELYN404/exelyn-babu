@@ -1,4 +1,4 @@
-// Workbench shell: activity bar, editor tabs, breadcrumb, bottom panel,
+// Workbench shell: activity bar, editor tabs, breadcrumb,
 // mobile workspace switcher, and the context pill above the composer.
 import { fileIcon, langName } from '/fileicons.js';
 
@@ -218,118 +218,6 @@ function bindActivity() {
   });
 }
 
-/* ---------- bottom panel ---------- */
-function setBottom(open) {
-  const panel = $('bottom');
-  panel.classList.toggle('closed', !open);
-  $('bottom-toggle')?.setAttribute('aria-pressed', String(open));
-  if (!open) {
-    panel.style.flexBasis = '';
-    panel.closest('.workbench')?.classList.remove('full');
-  }
-  window.dispatchEvent(new CustomEvent('exelyn:bottom', { detail: { open } }));
-}
-
-function bindBottom() {
-  const panel = $('bottom');
-  $('bottom-toggle')?.addEventListener('click', () => setBottom(panel.classList.contains('closed')));
-  $('bottom-close')?.addEventListener('click', () => setBottom(false));
-  $('sb-terminal')?.addEventListener('click', () => setBottom(panel.classList.contains('closed')));
-  $('bottom-max')?.addEventListener('click', () => {
-    panel.classList.remove('closed');
-    const workbench = panel.closest('.workbench');
-    if (workbench?.classList.contains('full')) {
-      workbench.classList.remove('full');
-      panel.style.flexBasis = '';
-    } else {
-      workbench?.classList.add('full');
-      panel.style.flexBasis = `${availableHeight(panel, false)}px`;
-    }
-    window.dispatchEvent(new CustomEvent('exelyn:bottom', { detail: { open: true } }));
-  });
-  bindBottomResize(panel);
-  for (const tab of document.querySelectorAll('.bottom-tab')) {
-    tab.addEventListener('click', () => {
-      for (const item of document.querySelectorAll('.bottom-tab')) {
-        item.classList.toggle('active', item === tab);
-        item.setAttribute('aria-selected', String(item === tab));
-      }
-      panel.classList.toggle('logs', tab.dataset.bottom === 'logs');
-    });
-  }
-  window.addEventListener('keydown', (event) => {
-    if (event.ctrlKey && event.key === '`') {
-      event.preventDefault();
-      setBottom(panel.classList.contains('closed'));
-    }
-  });
-}
-
-/* ---------- bottom panel drag resize ---------- */
-const RESIZE_MIN = 80;
-const RESIZE_FLOOR = 48;
-const RESIZE_SNAP = 0.88;
-
-function availableHeight(panel, keepCrumbs = true) {
-  const workbench = panel.closest('.workbench');
-  if (!workbench) return window.innerHeight;
-  const tabbar = workbench.querySelector('.tabbar');
-  const crumbs = workbench.querySelector('.crumbs');
-  let reserve = tabbar ? tabbar.offsetHeight : 0;
-  if (keepCrumbs && crumbs && window.getComputedStyle(crumbs).display !== 'none') reserve += crumbs.offsetHeight;
-  return Math.max(RESIZE_MIN, workbench.clientHeight - reserve);
-}
-
-function bindBottomResize(panel) {
-  const handle = $('bottom-resize');
-  if (!handle) return;
-  const workbench = panel.closest('.workbench');
-  let drag = null;
-
-  const resize = (height) => {
-    const full = availableHeight(panel, false);
-    const snapped = height >= full * RESIZE_SNAP;
-    const limit = snapped ? full : availableHeight(panel);
-    const next = snapped ? full : Math.max(RESIZE_FLOOR, Math.min(limit, height));
-    workbench?.classList.toggle('full', snapped);
-    panel.style.flexBasis = `${next}px`;
-    return next;
-  };
-
-  handle.addEventListener('pointerdown', (event) => {
-    if (panel.classList.contains('closed')) return;
-    event.preventDefault();
-    drag = { y: event.clientY, height: panel.getBoundingClientRect().height, last: panel.getBoundingClientRect().height };
-    document.body.classList.add('resizing-rows');
-    try {
-      handle.setPointerCapture(event.pointerId);
-    } catch {}
-  });
-
-  handle.addEventListener('pointermove', (event) => {
-    if (!drag) return;
-    drag.last = resize(drag.height + (drag.y - event.clientY));
-  });
-
-  const stop = () => {
-    if (!drag) return;
-    const { last } = drag;
-    drag = null;
-    document.body.classList.remove('resizing-rows');
-    if (last < RESIZE_MIN) {
-      setBottom(false);
-      return;
-    }
-    window.dispatchEvent(new CustomEvent('exelyn:bottom', { detail: { open: true } }));
-  };
-  handle.addEventListener('pointerup', stop);
-  handle.addEventListener('pointercancel', stop);
-
-  window.addEventListener('resize', () => {
-    if (workbench?.classList.contains('full')) panel.style.flexBasis = `${availableHeight(panel, false)}px`;
-  });
-}
-
 /* ---------- mobile workspace switcher ---------- */
 function setMode(mode) {
   if (setMode.busy) return;
@@ -342,7 +230,7 @@ function setMode(mode) {
 }
 
 function applyMode(mode) {
-  shell.classList.remove('mode-agent', 'mode-code', 'mode-terminal', 'mode-settings');
+  shell.classList.remove('mode-agent', 'mode-code', 'mode-settings');
   shell.classList.add(`mode-${mode}`);
   for (const button of document.querySelectorAll('.m-nav-btn')) {
     const active = button.dataset.mTab === mode;
@@ -354,7 +242,6 @@ function applyMode(mode) {
     if (file) app()?.showFile(file);
     else if (app()?.state?.artifact !== 'model') app()?.openArtifact('welcome');
   }
-  if (mode === 'terminal') setBottom(true);
   if (mode === 'settings') app()?.openArtifact('settings');
   if (mode === 'agent') shell.classList.remove('drawer-open');
 }
@@ -373,7 +260,6 @@ function bindMobile() {
   });
   if (window.matchMedia('(max-width: 767px)').matches) {
     setMode('agent');
-    setBottom(false);
   }
 }
 
@@ -428,14 +314,12 @@ function bindEvents() {
 
 /* ---------- boot ---------- */
 bindActivity();
-bindBottom();
 bindMobile();
 bindEvents();
 const initialView = new URLSearchParams(location.search).get('view');
 if (initialView) setTimeout(() => setMode(initialView), 0);
 setSidePanel('explorer');
 setStatus({ lang: 'Plain Text', files: '0 item', model: 'auto' });
-setBottom(false);
 $('ctx-clear')?.addEventListener('click', () => {
   setContext('');
   for (const tab of tabs.querySelectorAll('.file-tab')) tab.classList.remove('active');
@@ -458,11 +342,6 @@ for (const card of document.querySelectorAll('[data-welcome]')) {
       if (window.matchMedia('(max-width: 767px)').matches) setMode('agent');
       return;
     }
-    if (action === 'terminal') {
-      setBottom(true);
-      if (window.matchMedia('(max-width: 767px)').matches) setMode('terminal');
-      return;
-    }
     if (action === 'model') app()?.openArtifact('model');
   });
 }
@@ -474,7 +353,6 @@ window.exelynWorkbench = {
   setContext,
   getContext: () => contextPath,
   setStatus,
-  setBottom,
   setMode,
   setSidePanel,
   ensureArtifactTab,

@@ -10,7 +10,6 @@ const sessions = require('../tui/sessions');
 const meshStages = require('../agent/mesh_stages');
 const exGraph = require('../agent/ex_graph');
 const { stripReasoning, friendlyError } = require('./sanitize');
-const terminal = require('./term');
 const autonomy = require('../core/autonomous');
 
 const ROOT = path.join(__dirname, '..');
@@ -816,11 +815,6 @@ const server = http.createServer(async (req, res) => {
       '/vendor/three.module.js': ['vendor/three.module.js', 'text/javascript; charset=utf-8'],
       '/vendor/prism.js': ['vendor/prism.js', 'text/javascript; charset=utf-8'],
       '/vendor/prism.css': ['vendor/prism.css', 'text/css; charset=utf-8'],
-      '/terminal.js': ['terminal.js', 'text/javascript; charset=utf-8'],
-      '/vendor/xterm/xterm.css': ['vendor/xterm/xterm.css', 'text/css; charset=utf-8'],
-      '/vendor/xterm/xterm.js': ['vendor/xterm/xterm.js', 'text/javascript; charset=utf-8'],
-      '/vendor/xterm/addon-fit.js': ['vendor/xterm/addon-fit.js', 'text/javascript; charset=utf-8'],
-      '/vendor/xterm/addon-web-links.js': ['vendor/xterm/addon-web-links.js', 'text/javascript; charset=utf-8'],
       '/exelyn-logo.png': ['exelyn-logo.png', 'image/png'],
       '/favicon.png': ['favicon.png', 'image/png'],
     };
@@ -832,8 +826,6 @@ const server = http.createServer(async (req, res) => {
     json(res, 500, { error: err.message });
   }
 });
-
-const termSockets = terminal.attach(server, { authorized });
 
 let autonomyBooted = false;
 async function startAutonomy() {
@@ -860,4 +852,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server, resolveSessionId, termSockets, startAutonomy };
+module.exports = { server, resolveSessionId, startAutonomy };
