@@ -98,7 +98,7 @@ exelyn-babu --web     # Web Workbench
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.3/install-v2.23.3.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.4/install-v2.23.4.sh | bash
 ```
 
 Dari source:
@@ -110,7 +110,7 @@ npm install
 cp .env.example .env
 npm run setup
 npm start             # TUI
-npm run web           # Web Workbench
+npm run web           # Web Workbench (background)
 ```
 
 Butuh Node.js 20+ dan Git. Docker, Chromium, Ollama, dan Termux:API opsional.
@@ -124,7 +124,7 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/ins
 Pin versi tertentu jika perlu:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.3/install-v2.23.3.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.4/install-v2.23.4.sh | bash
 ```
 
 Untuk checkout source:

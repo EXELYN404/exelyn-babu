@@ -1,6 +1,6 @@
 {
   "name": "exelyn-babu",
-  "version": "2.23.3",
+  "version": "2.23.4",
   "description": "EXELYN BABU — terminal-native autonomous coding agent with evidence-gated incident replay, flake court, behavioral drift, and self-healing delivery.",
   "homepage": "https://t.me/exelynagentcommunity",
   "repository": {
@@ -74,7 +74,11 @@
     "ambient:bench": "node scripts/ambient-benchmark.js",
     "mcp:serve": "node agent/mcp_server.js",
     "benchmark:swe-local": "node scripts/swe-local-bench.js",
-    "web": "node web/server.js",
+    "web": "node web/cli.js start",
+    "web:foreground": "node web/server.js",
+    "web:stop": "node web/cli.js stop",
+    "web:status": "node web/cli.js status",
+    "web:uninstall": "node web/cli.js uninstall",
     "autonomy": "node core/autonomous/cli.js",
     "screen": "node core/screen/cli.js"
   },
@@ -121,7 +125,13 @@
       "AGENTS.md",
       "docs/**/*",
       "core/autonomous/**/*",
-      "node_modules/sql.js/dist/sql-wasm.wasm"
+      "node_modules/sql.js/dist/sql-wasm.wasm",
+      "web/*.js",
+      "web/*.html",
+      "web/*.css",
+      "web/*.png",
+      "web/vendor/**/*",
+      "web/assets/**/*"
     ],
     "scripts": [
       "provider/*.js",
@@ -135,7 +145,8 @@
       "utils/*.js",
       "tools/*.js",
       "tools/**/*.js",
-      "core/**/*.js"
+      "core/**/*.js",
+      "web/*.js"
     ],
     "targets": [
       "node22-linux-arm64"

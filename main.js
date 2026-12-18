@@ -534,7 +534,9 @@ Usage:
   node main.js capabilities [stats|search <q>|profile <name>]
   node main.js toolsearch <q>  Search the capability catalog for a tool
   node main.js --mode coding   Return to pure Agentic Coding
-  node main.js --web        Open the EXELYN web workbench
+  node main.js --web        Start the EXELYN web workbench in the background
+  node main.js --web-stop   Stop the background web workbench
+  node main.js --web-status Show the background web workbench status
   node main.js --plain      Simple CLI mode (legacy)
   node main.js --setup      Open setup in the TUI (default)
   node main.js --project <id>  Use a specific multi-folder project
@@ -607,9 +609,29 @@ async function attachSession(args = []) {
 }
 
 async function bootstrap() {
+  const args = process.argv.slice(2);
+  if (args.includes('--web-stop')) {
+    const result = await require('./web/service').stop();
+    console.log(result.stopped ? 'EXELYN Web Workbench dihentikan.' : 'EXELYN Web Workbench tidak berjalan.');
+    return;
+  }
+  if (args.includes('--web-status')) {
+    const result = await require('./web/service').status();
+    console.log(`EXELYN Web Workbench: ${result.running ? 'berjalan' : 'berhenti'} · ${result.url}`);
+    if (result.version) console.log(`Versi: ${result.version}`);
+    return;
+  }
+  if (args.includes('--web-uninstall')) {
+    const result = await require('./web/service').uninstallAutostart();
+    console.log(result.skipped ? 'Autostart Web Workbench tidak terpasang.' : 'Autostart Web Workbench dihapus.');
+    return;
+  }
+  if (args.includes('--web-server') || process.env.EXELYN_WEB_SERVER === '1') {
+    await require('./web/server').startWeb();
+    return;
+  }
   try { require('./agent/autonomic/core').start({ workspace: process.cwd() }); } catch {}
   try { require('./agent/hyper_autonomy/core').start({ workspace: process.cwd() }); } catch {}
-  const args = process.argv.slice(2);
   const agentArg = (() => {
     const index = args.findIndex((arg) => arg === '--agent' || arg === '--mode');
     return index >= 0 ? String(args[index + 1] || '').toLowerCase() : '';
@@ -784,12 +806,25 @@ async function bootstrap() {
     }
   }
 
-  const wantsWeb = args.includes('--web') || (process.env.EXELYN_UI_MODE === 'web' && !args.includes('--tui') && !args.includes('--plain') && !args.includes('--legacy'));
+  const uiMode = String(process.env.EXELYN_UI_MODE || '').toLowerCase();
+  const wantsWeb = args.includes('--web') || (uiMode === 'web' && !args.includes('--tui') && !args.includes('--plain') && !args.includes('--legacy'));
   if (wantsWeb) {
-    await require('./web/server').startWeb();
+    if (process.env.EXELYN_WEB_FOREGROUND === '1') {
+      await require('./web/server').startWeb();
+      return;
+    }
+    const result = await require('./web/service').start({ open: !args.includes('--no-open') });
+    if (!result.ok) {
+      console.error(`${c.red}[web] ${result.error || 'gagal menjalankan Web Workbench'}${c.reset}`);
+      if (result.log) console.error(result.log);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`${c.green}EXELYN Web Workbench berjalan di latar belakang.${c.reset}`);
+    console.log(result.url);
     return;
   }
-  if (process.env.EXELYN_UI_MODE === 'cli' && !args.includes('--tui') && !args.includes('--plain')) {
+  if (uiMode === 'cli' && !args.includes('--tui') && !args.includes('--plain')) {
     await plainMain();
     return;
   }
