@@ -222,12 +222,19 @@ class Terminal {
     }
     const { cols, rows } = this.size();
     const sizeKey = `${cols}x${rows}`;
-    if (sizeKey !== this._lastSize) {
+    const resized = sizeKey !== this._lastSize;
+    const full = resized || this._lastLines.length === 0;
+    if (full) {
       this.resetPaint();
       this._lastSize = sizeKey;
     }
     const out = [];
-    let changed = false;
+    let changed = full;
+    // Termux and some multiplexers expose more rows than Node reports. Clear
+    // the real bottom rows inside the synchronized paint so a stale shell
+    // prompt cannot sit below the status line; a resize clears the whole view.
+    if (full) out.push('\u001b[999;1H\u001b[2K\u001b[998;1H\u001b[2K\u001b[997;1H\u001b[2K');
+    if (resized) out.push('\u001b[2J');
     for (let row = 0; row < rows; row++) {
       const line = this.safeLine(lines[row] || '', cols);
       if (this._lastLines[row] === line) continue;

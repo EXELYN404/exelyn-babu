@@ -42,7 +42,21 @@ test('terminal repaints fully after a resize', () => {
   chunks.length = 0;
   term.stdout.columns = 60;
   term.render(['a', 'b'], { visible: false });
-  assert.match(chunks.join(''), /\u001b\[2K/);
+  const output = chunks.join('');
+  assert.match(output, /\u001b\[2K/);
+  assert.match(output, /\u001b\[999;1H\u001b\[2K\u001b\[998;1H\u001b\[2K/);
+});
+
+test('full repaint clears the real bottom row to remove a stray shell prompt', () => {
+  const { term, chunks } = fakeTerminal();
+  term.render(['a', 'b'], { visible: false });
+  chunks.length = 0;
+  term.invalidate();
+  term.render(['a', 'b'], { visible: false });
+  const output = chunks.join('');
+  assert.match(output, /\u001b\[999;1H\u001b\[2K\u001b\[998;1H\u001b\[2K/);
+  assert.match(output, /a/);
+  assert.match(output, /b/);
 });
 
 test('restore leaves the alternate screen even when leave was skipped', () => {
