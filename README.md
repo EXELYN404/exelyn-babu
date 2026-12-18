@@ -74,6 +74,15 @@ Baseline and current health are compared before promotion; rollback requires an 
 ### Evidence-first safety
 All advanced operations default to read-only or dry-run. Code changes, rollbacks, PRs, repairs, and promotions require `apply` plus an explicit callback. Signed proofs, budget gates, and fail-closed shadow promotion remain in the loop.
 
+### Screen and live control
+EXELYN can watch a local screen stream and act on it without moving heavy models into RAM. Screen frames are change-gated, compressed, and timestamped; the planner emits one atomic action per line and a fast decision model answers quick checks. Four modes are available: Background works inside the target app, Drive controls pointer and keyboard with opt-in, Guide points and circles without clicking, and Dry-Run simulates safely. Password fields are never read, risky actions wait behind a confirmation gate, and pressing Esc twice within one second stops everything. The same engine is exposed over a local WebSocket session and a token-protected MCP endpoint.
+
+### Web workbench
+`npm run web` serves the EXELYN workbench on port 12001. The desktop layout uses a conversation rail, a centered chat canvas with a model picker and screen-mode switch, and a right inspector for files, preview, live screen, 3D studio, and settings. Code and file previews keep full syntax colors, the original mascot animation stays full-color, and the composer floats above the stream. Below 960px the rail and inspector become slide-over drawers, the bottom navigation stays reachable, and safe-area insets keep the composer above the keyboard. Screen sharing streams change-gated frames into the live panel; `Esc` twice triggers the emergency stop. The server prints its access token on start and stores it in `web/.token`.
+
+### Proactive chat and direct reply
+A local-first daemon turns notifications, file changes, and calendar events into missions through a zero-token pre-filter. Safe work runs automatically, file changes run with an automatic snapshot and an Undo shortcut, and irreversible actions wait for approval. EXELYN starts conversations on its own when something matters, uses LOW, MEDIUM, and HIGH urgency, and accepts free-form replies directly from Android and Windows notifications. Replies land in the same SQLite thread and the result is reported back to the notification and the chat.
+
 ## Commands for the new layer
 
 | Command | Capability |
@@ -85,6 +94,12 @@ All advanced operations default to read-only or dry-run. Code changes, rollbacks
 | `/hyper memory` | Memory deduplication and compaction preview |
 | `/hyper docs` | Documentation path audit |
 | `/hyper ops` | Advanced operations: incident, flake, drift, hypothesis, experiment, contract, calibration, on-call, docs, environment |
+| `exelyn screen start` | Local screen session server and MCP endpoint |
+| `exelyn screen status` | Runtime status from the local engine or a running server |
+| `exelyn screen mode <mode>` | Switch Background, Drive, Guide, or Dry-Run |
+| `exelyn screen run "<goal>"` | Execute one screen instruction with the planner |
+| `exelyn screen stop` | Emergency stop and shutdown |
+| `exelyn screen mcp` | Serve the screen tools over MCP stdio |
 
 Advanced operations are also available through `POST /api/hyper/ops` and the `hyper_autonomy` tool with `action: "ops"`.
 

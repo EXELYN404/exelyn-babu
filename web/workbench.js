@@ -1,361 +1,213 @@
-// Workbench shell: activity bar, editor tabs, breadcrumb,
-// mobile workspace switcher, and the context pill above the composer.
-import { fileIcon, langName } from '/fileicons.js';
+// EXELYN shell controller: panels, drawers, and workspace status.
 
 const $ = (id) => document.getElementById(id);
 const shell = $('shell');
-const tabs = $('tabs');
-const openTabs = new Map();
-let activeFile = '';
-let contextPath = '';
-
 const app = () => window.exelynApp || null;
 
-/* ---------- tabs ---------- */
-function tabFor(path) {
-  return tabs.querySelector(`.file-tab[data-path="${CSS.escape(path)}"]`);
-}
+let contextPath = '';
+let activeFile = '';
 
-function setActiveTab(path) {
-  activeFile = path || '';
-  for (const tab of tabs.querySelectorAll('.file-tab')) tab.classList.toggle('active', tab.dataset.path === path);
-  if (path) for (const tab of tabs.querySelectorAll('.art-tab')) tab.classList.remove('active');
-  setContext(path);
-  updateBreadcrumb(path);
-}
-
-const ART_TABS = {
-  welcome: { label: 'Welcome', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>' },
-  model: { label: '3D Viewport', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>', close: true },
-  settings: { label: 'Settings', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.4M12 18.6V21M4.2 7.5l2 1.2M17.8 15.3l2 1.2M4.2 16.5l2-1.2M17.8 8.7l2-1.2"/></svg>', close: true },
+const PANEL_IDS = {
+  files: 'insp-files',
+  live: 'insp-live',
+  code: 'insp-code',
+  model: 'insp-model',
+  settings: 'insp-settings',
 };
 
-const CLOSE_ICON = '<button type="button" class="tab-close" aria-label="Tutup tab"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg></button>';
-
-function onTabKey(event, activate) {
-  if (event.key !== 'Enter' && event.key !== ' ') return;
-  event.preventDefault();
-  activate();
-}
-
-function ensureArtifactTab(name) {
-  let tab = tabs.querySelector(`.art-tab[data-art="${name}"]`);
-  if (tab) return tab;
-  const meta = ART_TABS[name];
-  if (!meta) return null;
-  tab = document.createElement('div');
-  tab.className = 'art-tab';
-  tab.dataset.art = name;
-  tab.setAttribute('role', 'tab');
-  tab.tabIndex = 0;
-  tab.innerHTML = `<span class="tab-ico">${meta.icon}</span><span class="tab-name">${meta.label}</span>${meta.close ? CLOSE_ICON : ''}`;
-  const activate = () => app()?.openArtifact(name);
-  tab.addEventListener('click', (event) => {
-    if (event.target.closest('.tab-close')) return;
-    activate();
-  });
-  tab.addEventListener('keydown', (event) => onTabKey(event, activate));
-  tab.querySelector('.tab-close')?.addEventListener('click', (event) => {
-    event.stopPropagation();
-    closeArtifactTab(name);
-  });
-  tabs.append(tab);
-  return tab;
-}
-
-function closeArtifactTab(name) {
-  const tab = tabs.querySelector(`.art-tab[data-art="${name}"]`);
-  if (!tab) return;
-  const wasActive = tab.classList.contains('active');
-  tab.remove();
-  window.dispatchEvent(new CustomEvent('exelyn:tab-closed', { detail: { tab: name } }));
-  if (wasActive) app()?.openArtifact('welcome');
-}
-
-function addFileTab(file) {
-  let tab = tabFor(file.path);
-  if (!tab) {
-    tab = document.createElement('div');
-    tab.className = 'file-tab';
-    tab.dataset.path = file.path;
-    tab.setAttribute('role', 'tab');
-    tab.tabIndex = 0;
-    tab.innerHTML = `<span class="tab-ico">${fileIcon(file.path)}</span><span class="tab-name">${escapeHtml(file.path.split('/').pop())}</span><span class="tab-dot" aria-hidden="true"></span>${CLOSE_ICON}`;
-    const activate = () => app()?.showFile(file.path);
-    tab.addEventListener('click', (event) => {
-      if (event.target.closest('.tab-close')) return;
-      activate();
-    });
-    tab.addEventListener('keydown', (event) => onTabKey(event, activate));
-    tab.querySelector('.tab-close').addEventListener('click', (event) => {
-      event.stopPropagation();
-      closeTab(file.path);
-    });
-    tabs.append(tab);
-  }
-  openTabs.set(file.path, file);
-  for (const item of tabs.querySelectorAll('.file-tab')) item.classList.toggle('active', item.dataset.path === file.path);
-  for (const item of tabs.querySelectorAll('.art-tab')) item.classList.remove('active');
-  setActiveTab(file.path);
-  tabs.scrollLeft = tabs.scrollWidth;
-}
-
-function closeTab(path) {
-  const tab = tabFor(path);
-  if (!tab) return;
-  const wasActive = tab.classList.contains('active');
-  tab.remove();
-  openTabs.delete(path);
-  if (wasActive) {
-    const next = tabs.querySelector('.file-tab:last-of-type');
-    if (next) {
-      app()?.showFile(next.dataset.path);
-    } else {
-      setActiveTab('');
-      app()?.openArtifact('welcome');
-    }
-  }
-}
-
-function escapeHtml(text) {
-  return String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-}
-
-/* ---------- breadcrumb ---------- */
-function updateBreadcrumb(path) {
-  const crumbs = $('crumbs');
-  if (!crumbs) return;
-  crumbs.textContent = '';
-  if (!path) {
-    const root = document.createElement('button');
-    root.type = 'button';
-    root.textContent = 'workspace';
-    crumbs.append(root);
+function setPanel(name) {
+  const target = PANEL_IDS[name] || 'insp-files';
+  if (name === 'chat') {
+    if (isMobile()) closeDrawers();
     return;
   }
-  const parts = String(path).split('/').filter(Boolean);
-  const root = document.createElement('button');
-  root.type = 'button';
-  root.textContent = 'workspace';
-  crumbs.append(root);
-  parts.forEach((part, index) => {
-    const sep = document.createElement('span');
-    sep.className = 'sep';
-    sep.textContent = '›';
-    crumbs.append(sep);
-    const node = document.createElement('button');
-    node.type = 'button';
-    node.textContent = part;
-    if (index === parts.length - 1) {
-      node.insertAdjacentHTML('afterbegin', `<span class="crumb-ico">${fileIcon(part)}</span>`);
-      node.style.color = 'var(--ide-text)';
-    } else {
-      const dir = parts.slice(0, index + 1).join('/');
-      node.addEventListener('click', () => app()?.loadDir(dir));
-    }
-    crumbs.append(node);
-  });
+  shell.classList.remove('inspector-hidden');
+  $('split-toggle')?.setAttribute('aria-pressed', 'true');
+  for (const tab of document.querySelectorAll('.insp-tab')) {
+    const active = tab.dataset.panel === name;
+    tab.classList.toggle('active', active);
+    tab.setAttribute('aria-selected', String(active));
+  }
+  for (const panel of document.querySelectorAll('.insp-panel')) panel.classList.toggle('active', panel.id === target);
+  if (name === 'files' && !$('tree').children.length) app()?.loadDir('.');
+  if (name === 'model') app()?.ensureViewer?.();
+  if (name === 'settings') app()?.loadConfig?.();
+  syncMobileNav(name);
 }
 
-/* ---------- context pill ---------- */
+function showChat() {
+  if (isMobile()) closeDrawers();
+  syncMobileNav('chat');
+}
+
+function toggleInspector(force) {
+  const hide = typeof force === 'boolean' ? !force : !shell.classList.contains('inspector-hidden');
+  shell.classList.toggle('inspector-hidden', hide);
+  $('split-toggle')?.setAttribute('aria-pressed', String(!hide));
+  if (isMobile()) {
+    if (!hide) shell.classList.add('inspector-open');
+    else shell.classList.remove('inspector-open');
+  }
+}
+
+function openRail() {
+  shell.classList.add('rail-open');
+  $('m-menu')?.setAttribute('aria-expanded', 'true');
+  if (!$('tree').children.length) app()?.loadDir('.');
+}
+
+function closeDrawers() {
+  shell.classList.remove('rail-open', 'inspector-open');
+  $('m-menu')?.setAttribute('aria-expanded', 'false');
+}
+
+function isMobile() {
+  return window.matchMedia('(max-width: 960px)').matches;
+}
+
+function syncMobileNav(name) {
+  const map = { files: 'files', live: 'live', settings: 'settings', code: 'files', model: 'files', chat: 'chat' };
+  const active = map[name] || 'chat';
+  for (const button of document.querySelectorAll('.m-nav-btn')) {
+    const on = button.dataset.mTab === active;
+    button.classList.toggle('active', on);
+    button.setAttribute('aria-selected', String(on));
+  }
+}
+
+function setStatus(values = {}) {
+  if (values.model) {
+    if ($('composer-model')) $('composer-model').textContent = values.model;
+    const select = $('model-select');
+    if (select) {
+      const option = [...select.options].find((item) => item.value === values.model);
+      if (option) select.value = values.model;
+    }
+  }
+  if (values.lang && $('file-lang')) $('file-lang').textContent = values.lang;
+}
+
 function setContext(path) {
   contextPath = path || '';
   const pill = $('ctx-pill');
   if (!pill) return;
   pill.classList.toggle('hidden', !contextPath);
   if (!contextPath) return;
-  $('ctx-ico').innerHTML = fileIcon(contextPath);
-  $('ctx-name').textContent = contextPath;
-}
-
-/* ---------- status bar ---------- */
-function setStatus(values) {
-  if (values.lang !== undefined) $('sb-lang').textContent = values.lang;
-  if (values.pos !== undefined) $('sb-pos').textContent = values.pos;
-  if (values.files !== undefined) $('sb-files').textContent = values.files;
-  if (values.workspace !== undefined && $('sb-ws')) $('sb-ws').textContent = values.workspace;
-  if (values.model !== undefined) $('sb-model').textContent = values.model;
-}
-
-/* ---------- activity bar + sidebar ---------- */
-function setSidePanel(name) {
-  $('side-explorer').classList.toggle('hidden', name !== 'explorer');
-  $('side-sessions').classList.toggle('hidden', name !== 'sessions');
-  $('side-title').textContent = name === 'sessions' ? 'SESSIONS' : 'EXPLORER';
-  for (const button of document.querySelectorAll('.act-btn')) {
-    const match = button.dataset.act === name;
-    if (match) button.classList.add('active');
-    else if (button.dataset.act === 'explorer' || button.dataset.act === 'sessions') button.classList.remove('active');
+  if ($('ctx-name')) $('ctx-name').textContent = contextPath;
+  if ($('ctx-ico')) {
+    $('ctx-ico').innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 1.8h5.2l3.3 3.3v9.1H3.5z"/><path d="M8.7 1.8v3.5h3.3"/></svg>';
   }
+}
+
+function updateBreadcrumb(path) {
+  if (path) activeFile = path;
 }
 
 function bindActivity() {
-  for (const button of document.querySelectorAll('.act-btn')) {
-    button.addEventListener('click', () => {
-      const act = button.dataset.act;
-      shell.classList.remove('collapsed');
-      if (act === 'explorer' || act === 'sessions') {
-        const already = !$(`side-${act}`).classList.contains('hidden');
-        if (already && !shell.classList.contains('collapsed')) {
-          shell.classList.add('collapsed');
-        } else {
-          setSidePanel(act);
-          if (act === 'explorer' && !$('tree').children.length) app()?.loadDir('.');
-        }
-        app()?.syncLayout?.();
-        return;
-      }
-      setSidePanel('explorer');
-      if (act === 'model') app()?.openArtifact('model');
-      if (act === 'settings') app()?.openArtifact('settings');
-      if (act === 'settings') for (const item of document.querySelectorAll('.act-btn')) item.classList.toggle('active', item.dataset.act === 'settings');
-    });
+  for (const button of document.querySelectorAll('.insp-tab')) {
+    button.addEventListener('click', () => setPanel(button.dataset.panel));
   }
-  $('agent-history')?.addEventListener('click', () => {
-    shell.classList.remove('collapsed');
-    setSidePanel('sessions');
-    shell.classList.add('drawer-open');
+  $('split-toggle')?.addEventListener('click', () => toggleInspector());
+  $('inspector-close')?.addEventListener('click', () => {
+    if (isMobile()) closeDrawers();
+    else toggleInspector(false);
   });
-}
-
-/* ---------- mobile workspace switcher ---------- */
-function setMode(mode) {
-  if (setMode.busy) return;
-  setMode.busy = true;
-  try {
-    applyMode(mode);
-  } finally {
-    setMode.busy = false;
-  }
-}
-
-function applyMode(mode) {
-  shell.classList.remove('mode-agent', 'mode-code', 'mode-settings');
-  shell.classList.add(`mode-${mode}`);
-  for (const button of document.querySelectorAll('.m-nav-btn')) {
-    const active = button.dataset.mTab === mode;
-    button.classList.toggle('active', active);
-    button.setAttribute('aria-selected', String(active));
-  }
-  if (mode === 'code') {
-    const file = activeFile || app()?.state?.filePath;
-    if (file) app()?.showFile(file);
-    else if (app()?.state?.artifact !== 'model') app()?.openArtifact('welcome');
-  }
-  if (mode === 'settings') app()?.openArtifact('settings');
-  if (mode === 'agent') shell.classList.remove('drawer-open');
+  $('side-toggle')?.addEventListener('click', () => {
+    const collapsed = shell.classList.toggle('rail-collapsed');
+    $('side-toggle').setAttribute('aria-pressed', String(!collapsed));
+    $('side-toggle').classList.toggle('on', !collapsed);
+  });
+  $('open-settings')?.addEventListener('click', () => setPanel('settings'));
+  $('m-menu')?.addEventListener('click', openRail);
+  $('m-side-close')?.addEventListener('click', closeDrawers);
+  $('m-files')?.addEventListener('click', () => { setPanel('files'); shell.classList.add('inspector-open'); });
+  $('m-scrim')?.addEventListener('click', closeDrawers);
 }
 
 function bindMobile() {
   for (const button of document.querySelectorAll('.m-nav-btn')) {
-    button.addEventListener('click', () => setMode(button.dataset.mTab));
+    button.addEventListener('click', () => {
+      const tab = button.dataset.mTab;
+      if (tab === 'chat') { showChat(); return; }
+      if (tab === 'files') { setPanel('files'); shell.classList.add('inspector-open'); return; }
+      if (tab === 'live') { setPanel('live'); shell.classList.add('inspector-open'); return; }
+      if (tab === 'settings') { setPanel('settings'); shell.classList.add('inspector-open'); }
+    });
   }
   $('m-new-top')?.addEventListener('click', () => app()?.newSession());
-  $('m-new')?.addEventListener('click', () => app()?.newSession());
-  $('m-explorer')?.addEventListener('click', () => {
-    shell.classList.remove('collapsed');
-    setSidePanel('explorer');
-    shell.classList.add('drawer-open');
-    if (!$('tree').children.length) app()?.loadDir('.');
-  });
-  if (window.matchMedia('(max-width: 767px)').matches) {
-    setMode('agent');
-  }
+  syncMobileNav('chat');
 }
 
-/* ---------- events from app.js ---------- */
 function bindEvents() {
-  window.addEventListener('exelyn:file-open', (event) => addFileTab(event.detail));
-  window.addEventListener('exelyn:file-dirty', (event) => {
-    const tab = tabFor(event.detail.path);
-    if (tab) tab.classList.toggle('dirty', Boolean(event.detail.dirty));
-    $('file-save')?.classList.toggle('dirty', Boolean(event.detail.dirty));
+  window.addEventListener('exelyn:file-open', (event) => {
+    activeFile = event.detail?.path || '';
+    setPanel('code');
+    if (isMobile()) shell.classList.add('inspector-open');
   });
-  window.addEventListener('exelyn:file-saved', (event) => {
-    const tab = tabFor(event.detail.path);
-    if (tab) tab.classList.remove('dirty');
+  window.addEventListener('exelyn:file-dirty', (event) => {
+    $('file-save')?.classList.toggle('dirty', Boolean(event.detail?.dirty));
+  });
+  window.addEventListener('exelyn:file-saved', () => {
     $('file-save')?.classList.remove('dirty');
   });
-  window.addEventListener('exelyn:files', (event) => {
-    const detail = event.detail || {};
-    setStatus({ files: `${detail.count || 0} item`, workspace: detail.dir });
-    if ($('welcome-dir')) $('welcome-dir').textContent = detail.dir || 'workspace';
-    if ($('welcome-count')) $('welcome-count').textContent = String(detail.count || 0);
-    if ($('welcome-files')) $('welcome-files').textContent = String(detail.files || 0);
-    if ($('welcome-folders')) $('welcome-folders').textContent = String(detail.folders || 0);
-  });
-  window.addEventListener('exelyn:model', (event) => setStatus({ model: event.detail.model || 'auto' }));
+  window.addEventListener('exelyn:model', (event) => setStatus({ model: event.detail?.model || 'auto' }));
   window.addEventListener('exelyn:artifact', (event) => {
-    const tab = event.detail.tab;
-    if (tab && ART_TABS[tab]) ensureArtifactTab(tab);
-    for (const item of tabs.querySelectorAll('.art-tab')) item.classList.toggle('active', item.dataset.art === tab);
-    if (tab === 'code' && activeFile) {
-      for (const item of tabs.querySelectorAll('.art-tab')) item.classList.remove('active');
-      tabFor(activeFile)?.classList.add('active');
-      updateBreadcrumb(activeFile);
-    } else {
-      updateBreadcrumb('');
+    const tab = event.detail?.tab;
+    if (tab) setPanel(tab);
+  });
+  window.addEventListener('exelyn:lang', (event) => {
+    const ext = String(event.detail?.path || '').split('.').pop().toUpperCase();
+    if ($('file-lang')) $('file-lang').textContent = ext || 'TEXT';
+  });
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeDrawers();
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      app()?.newSession();
     }
   });
-  const editor = $('file-editor');
-  const track = () => {
-    const text = editor.value.slice(0, editor.selectionStart);
-    const line = text.split('\n').length;
-    const col = text.length - text.lastIndexOf('\n');
-    setStatus({ pos: `Ln ${line}, Col ${col}` });
-  };
-  editor?.addEventListener('keyup', track);
-  editor?.addEventListener('click', track);
-  editor?.addEventListener('input', () => {
-    if (activeFile) window.dispatchEvent(new CustomEvent('exelyn:file-dirty', { detail: { path: activeFile, dirty: true } }));
+  window.addEventListener('resize', () => {
+    if (!isMobile()) closeDrawers();
   });
-  window.addEventListener('exelyn:lang', (event) => setStatus({ lang: langName(event.detail.path) }));
 }
 
-/* ---------- boot ---------- */
+function ensureArtifactTab() {}
+function addFileTab() {}
+function closeTab() {}
+function setActiveTab() {}
+
 bindActivity();
 bindMobile();
 bindEvents();
-const initialView = new URLSearchParams(location.search).get('view');
-if (initialView) setTimeout(() => setMode(initialView), 0);
-setSidePanel('explorer');
-setStatus({ lang: 'Plain Text', files: '0 item', model: 'auto' });
+setPanel('files');
+setStatus({ lang: 'TEXT', model: 'auto' });
+
 $('ctx-clear')?.addEventListener('click', () => {
   setContext('');
-  for (const tab of tabs.querySelectorAll('.file-tab')) tab.classList.remove('active');
-  app()?.openArtifact('welcome');
+  app()?.closeArtifact?.();
 });
 
-for (const card of document.querySelectorAll('[data-welcome]')) {
-  card.addEventListener('click', () => {
-    const action = card.dataset.welcome;
-    if (action === 'file') {
-      shell.classList.remove('collapsed');
-      setSidePanel('explorer');
-      shell.classList.add('drawer-open');
-      if (!$('tree').children.length) app()?.loadDir('.');
-      $('file-filter')?.focus();
-      return;
-    }
-    if (action === 'chat') {
-      app()?.newSession();
-      if (window.matchMedia('(max-width: 767px)').matches) setMode('agent');
-      return;
-    }
-    if (action === 'model') app()?.openArtifact('model');
-  });
-}
-
 window.exelynWorkbench = {
-  addFileTab,
-  closeTab,
-  setActiveTab,
+  setPanel,
+  showChat,
+  toggleInspector,
+  openRail,
+  closeDrawers,
   setContext,
   getContext: () => contextPath,
   setStatus,
-  setMode,
-  setSidePanel,
+  setMode: (mode) => {
+    if (mode === 'agent' || mode === 'chat') showChat();
+    else if (mode === 'code') setPanel(activeFile ? 'code' : 'files');
+    else if (mode === 'settings') setPanel('settings');
+    else if (mode === 'model') setPanel('model');
+    else if (mode === 'live') setPanel('live');
+  },
+  setSidePanel: (name) => setPanel(name),
   ensureArtifactTab,
+  addFileTab,
+  closeTab,
+  setActiveTab,
   updateBreadcrumb,
-  isMobile: () => window.matchMedia('(max-width: 767px)').matches,
+  isMobile,
 };

@@ -75,7 +75,8 @@
     "mcp:serve": "node agent/mcp_server.js",
     "benchmark:swe-local": "node scripts/swe-local-bench.js",
     "web": "node web/server.js",
-    "autonomy": "node core/autonomous/cli.js"
+    "autonomy": "node core/autonomous/cli.js",
+    "screen": "node core/screen/cli.js"
   },
   "engines": {
     "node": ">=20"

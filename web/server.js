@@ -11,6 +11,7 @@ const scultaStages = require('../agent/sculta_stages');
 const exGraph = require('../agent/ex_graph');
 const { stripReasoning, friendlyError } = require('./sanitize');
 const autonomy = require('../core/autonomous');
+const screenEngine = require('../core/screen');
 
 const ROOT = path.join(__dirname, '..');
 const MEMORY = path.join(ROOT, 'memory');
@@ -264,7 +265,7 @@ function agentEnv() {
 
 const NIM_BASE = process.env.NIM_BASE_URL || 'https://integrate.api.nvidia.com/v1';
 
-async function testProviderKey(provider, apiKey, model) {
+async function testProviderKey(provider, apiKey) {
   const bases = {
     nvidia: NIM_BASE,
     groq: 'https://api.groq.com/openai/v1',
@@ -436,7 +437,7 @@ async function streamMessage(req, res, text, sessionId) {
   let stderrTail = '';
   let finished = false;
   if (!providerReady()) {
-    const message = 'Provider AI belum dikonfigurasi. Buka Settings, isi API key (mis. NVIDIA), lalu kirim lagi.';
+    const message = 'Provider AI belum dikonfigurasi. Buka Pengaturan, isi API key (mis. NVIDIA), lalu kirim lagi.';
     send('final', { ok: false, code: 'missing_api_key', error: message });
     res.end();
     broadcast('session', { id: target });
@@ -593,7 +594,7 @@ const server = http.createServer(async (req, res) => {
       let checked = 0;
       if (key) {
         try {
-          checked = await testProviderKey(provider, key, model);
+          checked = await testProviderKey(provider, key);
         } catch (err) {
           json(res, 400, { ok: false, error: `Key tidak valid: ${err.message}` });
           return;
@@ -645,6 +646,69 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+
+    if (route.startsWith('/api/screen/')) {
+      if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
+      if (route === '/api/screen/status' && method === 'GET') {
+        json(res, 200, await screenEngine.status());
+        return;
+      }
+      if (route === '/api/screen/frame' && method === 'GET') {
+        const frame = screenEngine.frame();
+        json(res, 200, frame ? { frame } : { frame: null });
+        return;
+      }
+      if (route === '/api/screen/audit' && method === 'GET') {
+        json(res, 200, { entries: screenEngine.audit(Number(url.searchParams.get('limit')) || 40) });
+        return;
+      }
+      if (method !== 'POST') { json(res, 405, { error: 'method not allowed' }); return; }
+      const body = JSON.parse((await readBody(req, 24 * 1024 * 1024)) || '{}');
+      if (route === '/api/screen/mode') {
+        json(res, 200, screenEngine.setMode(body.mode));
+        return;
+      }
+      if (route === '/api/screen/command') {
+        const text = String(body.text || '').trim();
+        if (!text) { json(res, 400, { error: 'text is required' }); return; }
+        if (body.mode) screenEngine.setMode(body.mode);
+        const result = await screenEngine.run(text);
+        json(res, result.ok === false ? 400 : 200, { result, status: await screenEngine.status() });
+        return;
+      }
+      if (route === '/api/screen/confirm') {
+        const result = screenEngine.confirm(String(body.id || ''), Boolean(body.approve));
+        json(res, result.ok === false ? 404 : 200, result);
+        return;
+      }
+      if (route === '/api/screen/stop') {
+        json(res, 200, screenEngine.current().emergencyStop(body.reason || 'ui'));
+        return;
+      }
+      if (route === '/api/screen/key') {
+        json(res, 200, screenEngine.handleKey({ key: body.key, at: body.at }));
+        return;
+      }
+      if (route === '/api/screen/activity') {
+        json(res, 200, screenEngine.userActivity(body.kind || 'input'));
+        return;
+      }
+      if (route === '/api/screen/frame') {
+        const buffer = Buffer.from(String(body.data || ''), 'base64');
+        if (!buffer.length) { json(res, 400, { error: 'frame kosong' }); return; }
+        json(res, 200, screenEngine.pushFrame(buffer, { mime: body.mime || 'image/png', width: body.width, height: body.height, target: body.target }));
+        return;
+      }
+      if (route === '/api/screen/audio') {
+        const buffer = Buffer.from(String(body.data || ''), 'base64');
+        if (!buffer.length) { json(res, 400, { error: 'audio kosong' }); return; }
+        const result = await screenEngine.audio(buffer, body.mime || 'audio/webm');
+        json(res, result.ok === false ? 400 : 200, result);
+        return;
+      }
+      json(res, 404, { error: 'not found' });
+      return;
+    }
 
     if (route === '/api/autonomous/status' && method === 'GET') {
       if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
@@ -800,10 +864,10 @@ const server = http.createServer(async (req, res) => {
     const statics = {
       '/': ['index.html', 'text/html; charset=utf-8'],
       '/index.html': ['index.html', 'text/html; charset=utf-8'],
-      '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
-      '/ide.css': ['ide.css', 'text/css; charset=utf-8'],
+      '/ui.css': ['ui.css', 'text/css; charset=utf-8'],
       '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
       '/workbench.js': ['workbench.js', 'text/javascript; charset=utf-8'],
+      '/screen.js': ['screen.js', 'text/javascript; charset=utf-8'],
       '/fileicons.js': ['fileicons.js', 'text/javascript; charset=utf-8'],
       '/pixel.js': ['pixel.js', 'text/javascript; charset=utf-8'],
       '/axo.js': ['axo.js', 'text/javascript; charset=utf-8'],
@@ -827,6 +891,16 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+let screenBooted = false;
+async function startScreen() {
+  if (screenBooted || process.env.EXELYN_SCREEN === '0') return null;
+  screenBooted = true;
+  screenEngine.attach(broadcast);
+  const state = await screenEngine.start();
+  if (!state.started) console.error('[screen] gagal start:', state.lastError || 'unknown');
+  return state;
+}
+
 let autonomyBooted = false;
 async function startAutonomy() {
   if (autonomyBooted || process.env.EXELYN_AUTONOMY === '0') return null;
@@ -849,7 +923,10 @@ if (require.main === module) {
     startAutonomy().then((state) => {
       if (state) console.log(`[autonomy] aktif di ${state.device} (${state.platform})`);
     });
+    startScreen().then((state) => {
+      if (state && state.started) console.log(`[screen] aktif di ${state.url}`);
+    });
   });
 }
 
-module.exports = { server, resolveSessionId, startAutonomy };
+module.exports = { server, resolveSessionId, startAutonomy, startScreen };

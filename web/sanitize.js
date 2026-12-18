@@ -44,10 +44,10 @@ function friendlyError(message) {
   const raw = String(message || '').trim();
   if (!raw) return '';
   if (/401|403|invalid api key|unauthorized|incorrect api key|authentication/i.test(raw)) {
-    return 'API key provider ditolak (401/403). Buka Settings, periksa kembali key-nya.';
+    return 'API key provider ditolak (401/403). Buka Pengaturan, periksa kembali key-nya.';
   }
   if (/api[_ ]?key (is )?(missing|not set)|no api key|NVIDIA_API_KEY/i.test(raw)) {
-    return 'API key provider belum diisi. Buka Settings lalu simpan key terlebih dahulu.';
+    return 'API key provider belum diisi. Buka Pengaturan lalu simpan key terlebih dahulu.';
   }
   if (/ENOTFOUND|ECONNREFUSED|fetch failed|network/i.test(raw)) {
     return 'Tidak bisa menghubungi provider AI (jaringan). Periksa koneksi lalu coba lagi.';

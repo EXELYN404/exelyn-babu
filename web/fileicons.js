@@ -1,5 +1,5 @@
-// VS Code style file and folder icons. Brand marks are filled, UI glyphs use
-// a consistent 1.75 stroke so the explorer and tab bar read like a real IDE.
+// File and folder icons. Brand marks are filled; interface glyphs share a
+// consistent 1.75 stroke so the explorer reads cleanly at small sizes.
 const wrap = (body, extra = '') => `<svg viewBox="0 0 16 16" aria-hidden="true" ${extra}>${body}</svg>`;
 
 const JS = wrap('<rect x="1.5" y="1.5" width="13" height="13" rx="1.6" fill="#F7DF1E"/><text x="8" y="11.4" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="7" font-weight="700" fill="#1a1a1a">JS</text>');
