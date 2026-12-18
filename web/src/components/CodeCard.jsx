@@ -2,36 +2,65 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from '../icons.jsx';
 import { basename, ext } from '../lib/api.js';
 
-function languageFor(path, python, javascript) {
+async function languageFor(path) {
   const type = ext(path);
-  if (type === 'py') return python();
-  if (['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx'].includes(type)) return javascript({ jsx: type.endsWith('x'), typescript: type.startsWith('t') });
+  if (type === 'py') return (await import('@codemirror/lang-python')).python();
+  if (['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx'].includes(type)) {
+    return (await import('@codemirror/lang-javascript')).javascript({ jsx: type.endsWith('x'), typescript: type.startsWith('t') });
+  }
+  if (type === 'json') return (await import('@codemirror/lang-json')).json();
+  if (type === 'md' || type === 'markdown') return (await import('@codemirror/lang-markdown')).markdown();
   return [];
 }
 
-export default function CodeCard({ file, content, onChange, onSave, diff, onToggleDiff, status, branch, compact = false, readOnly = false }) {
+function reviewStats(review) {
+  if (!review) return { added: 0, removed: 0 };
+  const before = String(review.before || '').split('\n');
+  const after = String(review.after || '').split('\n');
+  const beforeSet = new Set(before);
+  const afterSet = new Set(after);
+  return {
+    added: after.filter((line) => !beforeSet.has(line)).length,
+    removed: before.filter((line) => !afterSet.has(line)).length,
+  };
+}
+
+export default function CodeCard({
+  tabs = [],
+  activePath,
+  onSelectTab,
+  onCloseTab,
+  content = '',
+  onChange,
+  onSave,
+  review = null,
+  onAcceptReview,
+  onRejectReview,
+  status = '',
+}) {
   const host = useRef(null);
   const view = useRef(null);
   const contentRef = useRef(content);
   const changeRef = useRef(onChange);
   const saveRef = useRef(onSave);
+  const reviewRef = useRef(review);
   const [ready, setReady] = useState(false);
   contentRef.current = content;
   changeRef.current = onChange;
   saveRef.current = onSave;
+  reviewRef.current = review;
 
   useEffect(() => {
     let disposed = false;
     let editor;
     const setup = async () => {
-      const [stateMod, viewMod, langMod, cmdMod, pyMod, jsMod, highlightMod] = await Promise.all([
+      const [stateMod, viewMod, langMod, cmdMod, highlightMod, language] = await Promise.all([
         import('@codemirror/state'),
         import('@codemirror/view'),
         import('@codemirror/language'),
         import('@codemirror/commands'),
-        import('@codemirror/lang-python'),
-        import('@codemirror/lang-javascript'),
         import('@lezer/highlight'),
+        languageFor(activePath),
       ]);
       if (disposed || !host.current) return;
       const { EditorState } = stateMod;
@@ -44,13 +73,15 @@ export default function CodeCard({ file, content, onChange, onSave, diff, onTogg
         constructor(viewInstance) { this.decorations = this.build(viewInstance); }
         update(update) { if (update.docChanged || update.viewportChanged) this.decorations = this.build(update.view); }
         build(viewInstance) {
+          const activeReview = reviewRef.current;
+          if (!activeReview) return Decoration.none;
+          const before = new Set(String(activeReview.before || '').split('\n'));
           const marks = [];
           for (const { from, to } of viewInstance.visibleRanges) {
             let position = from;
             while (position <= to) {
               const line = viewInstance.state.doc.lineAt(position);
-              if (line.text.startsWith('+')) marks.push(Decoration.line({ class: 'cm-diff-add' }).range(line.from));
-              else if (line.text.startsWith('-')) marks.push(Decoration.line({ class: 'cm-diff-del' }).range(line.from));
+              if (!before.has(line.text)) marks.push(Decoration.line({ class: 'cm-diff-add' }).range(line.from));
               if (line.to >= viewInstance.state.doc.length) break;
               position = line.to + 1;
             }
@@ -60,31 +91,30 @@ export default function CodeCard({ file, content, onChange, onSave, diff, onTogg
       }, { decorations: (value) => value.decorations });
 
       const theme = EditorView.theme({
-        '&': { backgroundColor: 'transparent', color: '#d7dae0', height: '100%', fontSize: '11.5px' },
-        '.cm-scroller': { fontFamily: '"JetBrains Mono", "Geist Mono", ui-monospace, monospace', lineHeight: '1.65', overflow: 'auto' },
-        '.cm-content': { padding: '12px 0 16px', caretColor: '#f3f4f6' },
-        '.cm-line': { padding: '0 12px 0 8px' },
-        '.cm-gutters': { backgroundColor: 'transparent', color: '#3f4552', border: 'none', paddingLeft: '4px' },
-        '.cm-lineNumbers .cm-gutterElement': { minWidth: '26px', padding: '0 6px 0 2px' },
+        '&': { backgroundColor: 'transparent', color: '#d6d9e0', height: '100%', fontSize: '12.5px' },
+        '.cm-scroller': { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', lineHeight: '1.7', overflow: 'auto' },
+        '.cm-content': { padding: '16px 0 28px', caretColor: '#f2f4f8' },
+        '.cm-line': { padding: '0 20px 0 10px' },
+        '.cm-gutters': { backgroundColor: 'transparent', color: '#4b5262', border: 'none', paddingLeft: '8px' },
+        '.cm-lineNumbers .cm-gutterElement': { minWidth: '30px', padding: '0 8px 0 2px' },
         '.cm-activeLine': { backgroundColor: 'rgba(255,255,255,.025)' },
-        '.cm-activeLineGutter': { backgroundColor: 'transparent', color: '#8e95a5' },
-        '.cm-cursor': { borderLeftColor: '#f3f4f6' },
+        '.cm-activeLineGutter': { backgroundColor: 'transparent', color: '#9aa2b1' },
+        '.cm-cursor': { borderLeftColor: '#f2f4f8' },
         '.cm-selectionBackground, ::selection': { backgroundColor: 'rgba(147,197,253,.14) !important' },
-        '.cm-diff-add': { backgroundColor: 'rgba(16,185,129,.12)' },
-        '.cm-diff-del': { backgroundColor: 'rgba(239,68,68,.08)' },
+        '.cm-diff-add': { backgroundColor: 'rgba(64, 184, 126, .12)' },
         '.cm-matchingBracket': { backgroundColor: 'rgba(147,197,253,.12)', outline: 'none' },
       }, { dark: true });
 
       const highlight = HighlightStyle.define([
-        { tag: tags.keyword, color: '#93c5fd' },
-        { tag: [tags.string, tags.special(tags.string)], color: '#6ee7b7' },
-        { tag: [tags.comment, tags.lineComment, tags.blockComment], color: '#525866', fontStyle: 'italic' },
-        { tag: [tags.number, tags.bool, tags.null], color: '#d1d5db' },
-        { tag: [tags.function(tags.variableName), tags.definition(tags.variableName)], color: '#f3f4f6' },
-        { tag: [tags.typeName, tags.className], color: '#93c5fd' },
-        { tag: [tags.propertyName, tags.attributeName], color: '#aeb6c4' },
-        { tag: [tags.operator, tags.punctuation], color: '#6b7280' },
-        { tag: tags.variableName, color: '#d7dae0' },
+        { tag: tags.keyword, color: '#8fb8f8' },
+        { tag: [tags.string, tags.special(tags.string)], color: '#7ed7b4' },
+        { tag: [tags.comment, tags.lineComment, tags.blockComment], color: '#596172', fontStyle: 'italic' },
+        { tag: [tags.number, tags.bool, tags.null], color: '#d5d9e1' },
+        { tag: [tags.function(tags.variableName), tags.definition(tags.variableName)], color: '#eef1f5' },
+        { tag: [tags.typeName, tags.className], color: '#8fb8f8' },
+        { tag: [tags.propertyName, tags.attributeName], color: '#b6bdca' },
+        { tag: [tags.operator, tags.punctuation], color: '#747c8c' },
+        { tag: tags.variableName, color: '#d6d9e0' },
       ]);
 
       const extensions = [
@@ -112,11 +142,11 @@ export default function CodeCard({ file, content, onChange, onSave, diff, onTogg
           changeRef.current?.(value);
         }),
       ];
-      if (readOnly) extensions.push(EditorState.readOnly.of(true), EditorView.editable.of(false));
-      if (diff) extensions.push(diffPlugin);
+      if (language && (Array.isArray(language) ? language.length : true)) extensions.push(language);
+      extensions.push(diffPlugin);
 
       editor = new EditorView({
-        state: EditorState.create({ doc: contentRef.current || '', extensions: [...extensions, languageFor(file.path, pyMod.python, jsMod.javascript)] }),
+        state: EditorState.create({ doc: contentRef.current || '', extensions }),
         parent: host.current,
       });
       view.current = editor;
@@ -129,7 +159,7 @@ export default function CodeCard({ file, content, onChange, onSave, diff, onTogg
       view.current = null;
       setReady(false);
     };
-  }, [file.path, diff, readOnly]);
+  }, [activePath]);
 
   useEffect(() => {
     const editor = view.current;
@@ -139,34 +169,60 @@ export default function CodeCard({ file, content, onChange, onSave, diff, onTogg
     editor.dispatch({ changes: { from: 0, to: current.length, insert: content || '' } });
   }, [content]);
 
-  const subtitle = diff ? 'AI Diff' : ext(file.path) === 'py' ? 'Procedural 3D Script' : 'Agent Source';
+  const stats = reviewStats(review);
+  const showReview = review && review.path === activePath;
 
   return (
-    <article class={`code-card glass ${compact ? 'is-compact' : ''}`}>
-      <header class="code-head">
-        <div class="code-file">
-          <Icon name="file" size={14} />
-          <span class="code-name">{basename(file.path)}</span>
-          <span class="code-sub">• {subtitle}</span>
-        </div>
-        <div class="code-actions">
-          <button type="button" class="icon-btn" onClick={onSave} title="Save file (Ctrl+S)" aria-label="Save file">
-            <Icon name="check" size={13} />
+    <section class="code-card" aria-label="Code editor">
+      <div class="file-tabs" role="tablist" aria-label="Open files">
+        {tabs.map((tab) => (
+          <button
+            key={tab.path || 'empty'}
+            type="button"
+            role="tab"
+            aria-selected={tab.path === activePath}
+            class={`file-tab ${tab.path === activePath ? 'is-active' : ''}`}
+            onClick={() => onSelectTab?.(tab.path)}
+            title={tab.path}
+          >
+            <span>{tab.path ? basename(tab.path) : 'No file'}</span>
+            {tab.dirty ? <span class="tab-dirty" /> : null}
+            <span
+              class="tab-close"
+              role="button"
+              tabindex="0"
+              title="Close file"
+              onClick={(event) => { event.stopPropagation(); onCloseTab?.(tab.path); }}
+              onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.stopPropagation(); onCloseTab?.(tab.path); } }}
+            >
+              <Icon name="close" size={9} />
+            </span>
           </button>
-          <button type="button" class={`branch-pill ${diff ? 'is-active' : ''}`} onClick={onToggleDiff} title="Toggle AI diff">
-            <Icon name={diff ? 'diff' : 'branch'} size={12} />
-            <span>{branch || 'main // ai-generation'}</span>
-          </button>
+        ))}
+      </div>
+
+      {showReview ? (
+        <div class="review-bar">
+          <span class="review-label"><Icon name="diff" size={12} />AI changes</span>
+          <span class="review-stat is-add">+{stats.added}</span>
+          <span class="review-stat is-del">−{stats.removed}</span>
+          <span class="review-path">{basename(activePath)}</span>
+          <div class="review-actions">
+            <button type="button" onClick={onRejectReview}>Reject</button>
+            <button type="button" class="is-primary" onClick={onAcceptReview}>Accept changes</button>
+          </div>
         </div>
-      </header>
+      ) : null}
+
       <div class="code-body">
         <div ref={host} class="code-editor" />
-        {!ready ? <pre class="code-fallback mono">{content || ''}</pre> : null}
+        {!ready ? <pre class="code-fallback">{content || ''}</pre> : null}
       </div>
+
       <footer class="code-foot">
-        <span class="status-check"><Icon name="check" size={12} /></span>
-        <span>{status || 'Script updated • Previewing live'}</span>
+        <span>{activePath || 'Select a file from the project tree'}</span>
+        <span>{status}</span>
       </footer>
-    </article>
+    </section>
   );
 }

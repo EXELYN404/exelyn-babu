@@ -35,7 +35,7 @@ function makeApp() {
   app.session = { id: `web-bridge-${Date.now()}`, title: 'Web bridge', messages: [], updatedAt: Date.now() };
   app.state.messages = app.session.messages;
   app.state.session = app.session;
-  app.state.status = { agentName: 'Exelyn Babu', version: 'web', model: 'auto' };
+  app.state.status = { agentName: 'Exelyn AI', version: 'web', model: 'auto' };
   app.captured = null;
   app.render = () => {};
   app.refreshStatus = () => {};
