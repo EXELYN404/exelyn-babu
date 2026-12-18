@@ -10,6 +10,7 @@ class Capture {
   constructor(options = {}) {
     this.maxLines = options.maxLines || 800;
     this.lines = [];
+    this.total = 0;
     this.buffers = { stdout: '', stderr: '' };
     this.active = false;
     this.onLine = options.onLine || null;
@@ -20,6 +21,7 @@ class Capture {
     if (this.active) return this;
     this.active = true;
     this.lines = [];
+    this.total = 0;
     this.buffers = { stdout: '', stderr: '' };
     this.original = {
       stdout: process.stdout.write.bind(process.stdout),
@@ -44,6 +46,15 @@ class Capture {
     return this;
   }
 
+  mark() {
+    return this.total;
+  }
+
+  since(mark) {
+    const kept = Math.max(0, this.total - (Number(mark) || 0));
+    return this.lines.slice(Math.max(0, this.lines.length - kept));
+  }
+
   push(stream, text) {
     const clean = stripAnsi(text).replace(/\r/g, '');
     const parts = (this.buffers[stream] + clean).split('\n');
@@ -55,6 +66,7 @@ class Capture {
     const value = String(line || '').trimEnd();
     if (!value.trim()) return;
     this.lines.push(value);
+    this.total += 1;
     if (this.lines.length > this.maxLines) this.lines.shift();
     if (this.onLine) this.onLine(value);
   }

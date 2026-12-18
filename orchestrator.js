@@ -140,7 +140,7 @@ async function run(input, ctx = {}) {
       try {
         const ambient = require('./core/ambient_engine');
         if (ambient.enabled()) {
-          ambientStatus = await ambient.ensure({ workspace });
+          ambientStatus = await ambient.ensure({ workspace, waitMs: Number(process.env.EXELYN_AMBIENT_WAIT_MS) || 1200 });
           const injected = ambient.context(input, { workspace });
           if (injected && injected.available) ambientContext = injected.text;
         }

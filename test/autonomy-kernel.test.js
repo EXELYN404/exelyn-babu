@@ -106,3 +106,16 @@ test('a failed verification command queues a repair mission', () => {
   assert.equal(queued.kind, 'repair');
   assert.equal(queued.command, 'npm test');
 });
+
+
+test('provider authentication failures do not queue autonomous retries', () => {
+  missions.clear();
+  const event = kernel.observeTurn('halo', {
+    success: false,
+    blocked: true,
+    error: 'Model error: All native providers failed. nvidia: HTTP 401 Unauthorized',
+    steps: [],
+  }, { workspace: dir });
+  assert.equal(event.type, 'turn.failed');
+  assert.equal(missions.next(), null);
+});
