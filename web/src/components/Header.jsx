@@ -6,7 +6,7 @@ const MODES = [
   { value: 'split', full: 'Split', short: 'Split' },
 ];
 
-export default function Header({ mode, setMode, model, onSettings, onStatus, onExport, busy, statusOk = true }) {
+export default function Header({ mode, setMode, model, onSettings, onModel, onStatus, onSessions, onExport, busy, statusOk = true }) {
   return (
     <>
       <header class="topbar glass">
@@ -32,7 +32,7 @@ export default function Header({ mode, setMode, model, onSettings, onStatus, onE
         </nav>
 
         <div class="topbar-right">
-          <button type="button" class="model-pill" onClick={onSettings} title="Model and provider settings">
+          <button type="button" class="model-pill" onClick={onModel || onSettings} title="Model and provider settings">
             <span class="model-spark"><Icon name="sparkle" size={11} /></span>
             <span class="model-name">{model || 'auto'}</span>
             <Icon name="chevron" size={10} />
@@ -57,8 +57,8 @@ export default function Header({ mode, setMode, model, onSettings, onStatus, onE
         <button type="button" class="utility-btn glass" onClick={onSettings} title="Settings" aria-label="Settings">
           <Icon name="sliders" size={15} />
         </button>
-        <button type="button" class="utility-btn glass" onClick={onStatus} title="System status" aria-label="System status">
-          <Icon name="grid" size={15} />
+        <button type="button" class="utility-btn glass" onClick={onSessions || onStatus} title="Sessions and system status" aria-label="Sessions and system status">
+          <Icon name="user" size={15} />
         </button>
       </div>
     </>

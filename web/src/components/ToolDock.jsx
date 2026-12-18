@@ -1,18 +1,33 @@
 import { Icon } from '../icons.jsx';
 
-export default function ToolDock({ mode, setMode, onSettings, onToggleDiff, onFocusFiles }) {
+export default function ToolDock({
+  mode,
+  setMode,
+  onGenerate,
+  onSelect,
+  onTransform,
+  onToggleWireframe,
+  wireframe,
+  onOpenExplorer,
+  onSettings,
+  collapsed,
+  onToggleCollapse,
+}) {
   const tools = [
-    { name: 'cursor', label: 'Select', active: mode === '3d', onClick: () => setMode('3d') },
-    { name: 'cube', label: 'Mesh / Primitive', active: mode === '3d', onClick: () => setMode('3d') },
-    { name: 'move', label: 'Transform / Move', active: mode === 'split', onClick: () => setMode('split') },
-    { name: 'wireframe', label: 'Wireframe / Diff', active: false, onClick: onToggleDiff },
+    { name: 'cursor', label: 'Select / inspect', active: mode === '3d', onClick: onSelect },
+    { name: 'cube', label: 'Generate mesh', active: false, onClick: onGenerate },
+    { name: 'move', label: 'Transform / orbit', active: mode === 'split', onClick: onTransform },
+    { name: 'wireframe', label: 'Toggle wireframe', active: wireframe, onClick: onToggleWireframe },
     { name: 'code', label: 'Code Agent', active: mode === 'code', onClick: () => setMode('code') },
-    { name: 'folder', label: 'File Tree', active: false, onClick: onFocusFiles },
+    { name: 'folder', label: 'Scene, files, sessions', active: false, onClick: onOpenExplorer },
     { name: 'settings', label: 'Settings', active: false, onClick: onSettings },
   ];
   return (
-    <nav class="tool-dock glass" aria-label="Spatial tools">
-      {tools.map((tool) => (
+    <nav class={`tool-dock glass ${collapsed ? 'is-collapsed' : ''}`} aria-label="Spatial tools">
+      <button type="button" class="dock-collapse" onClick={onToggleCollapse} title={collapsed ? 'Expand tools' : 'Collapse tools'} aria-label={collapsed ? 'Expand tools' : 'Collapse tools'}>
+        <Icon name={collapsed ? 'menu' : 'chevron'} size={12} />
+      </button>
+      {!collapsed ? tools.map((tool) => (
         <button
           key={tool.name}
           type="button"
@@ -23,7 +38,7 @@ export default function ToolDock({ mode, setMode, onSettings, onToggleDiff, onFo
         >
           <Icon name={tool.name} size={16} />
         </button>
-      ))}
+      )) : null}
     </nav>
   );
 }
