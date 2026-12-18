@@ -56,42 +56,6 @@ module.exports = [
     },
   },
 
-  {
-    files: ["web/src/**/*.{js,jsx}", "web/vite.config.mjs"],
-    languageOptions: {
-      ecmaVersion: 2022,
-      sourceType: "module",
-      parserOptions: { ecmaFeatures: { jsx: true } },
-      globals: {
-        console: "readonly",
-        window: "readonly",
-        document: "readonly",
-        navigator: "readonly",
-        location: "readonly",
-        localStorage: "readonly",
-        fetch: "readonly",
-        URL: "readonly",
-        URLSearchParams: "readonly",
-        AbortController: "readonly",
-        FormData: "readonly",
-        HTMLElement: "readonly",
-        requestAnimationFrame: "readonly",
-        cancelAnimationFrame: "readonly",
-        ResizeObserver: "readonly",
-        IntersectionObserver: "readonly",
-        Event: "readonly",
-        CustomEvent: "readonly",
-        getComputedStyle: "readonly",
-        setTimeout: "readonly",
-        clearTimeout: "readonly",
-        process: "readonly",
-      },
-    },
-    rules: {
-      "no-unused-vars": "warn",
-      "no-undef": "error",
-    },
-  },
 
   {
     files: ["web/**/*.cjs"],
@@ -111,7 +75,6 @@ module.exports = [
     ignores: [
       "node_modules/**",
       "dist/**",
-      "web/dist/**",
       "output/**",
       "memory/**",
       ".agents/**",
