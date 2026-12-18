@@ -57,7 +57,8 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
       renderer.setPixelRatio(1);
       renderer.setClearColor(0x050507, 1);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
       renderer.domElement.className = 'viewport-webgl';
       el.appendChild(renderer.domElement);
 
@@ -65,19 +66,22 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
       scene.fog = new THREE.FogExp2(0x050507, 0.04);
 
       const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 80);
-      camera.position.set(0.45, 2.7, 10.2);
+      camera.position.set(0.45, 2.2, 8.5);
       camera.lookAt(0, 0, 0);
 
-      scene.add(new THREE.HemisphereLight(0xaeb6c4, 0x050507, 1.05));
-      const key = new THREE.DirectionalLight(0xffffff, 2.45);
+      scene.add(new THREE.HemisphereLight(0xc3cad4, 0x08090b, 1.35));
+      const key = new THREE.DirectionalLight(0xffffff, 2.9);
       key.position.set(4.5, 6.5, 4.2);
       scene.add(key);
+      const fill = new THREE.DirectionalLight(0xdfe7f2, 1.5);
+      fill.position.set(-5, 2.5, 5.5);
+      scene.add(fill);
 
-      const titanium = new THREE.MeshStandardMaterial({ color: 0xa8adb6, metalness: 0.9, roughness: 0.34 });
-      const dark = new THREE.MeshStandardMaterial({ color: 0x242832, metalness: 0.7, roughness: 0.44 });
-      const steel = new THREE.MeshStandardMaterial({ color: 0xd0d4da, metalness: 0.95, roughness: 0.26 });
+      const titanium = new THREE.MeshStandardMaterial({ color: 0xd5dae2, metalness: 0.42, roughness: 0.28 });
+      const dark = new THREE.MeshStandardMaterial({ color: 0x3d444f, metalness: 0.35, roughness: 0.4 });
+      const steel = new THREE.MeshStandardMaterial({ color: 0xf0f2f5, metalness: 0.5, roughness: 0.2 });
       const recess = new THREE.MeshStandardMaterial({ color: 0x0b0d12, metalness: 0.52, roughness: 0.6 });
-      const accent = new THREE.MeshStandardMaterial({ color: 0x6b7382, metalness: 0.86, roughness: 0.36 });
+      const accent = new THREE.MeshStandardMaterial({ color: 0x9aa3b0, metalness: 0.45, roughness: 0.3 });
 
       const group = new THREE.Group();
       group.rotation.set(-0.08, -0.35, 0.24);
@@ -328,7 +332,7 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
         event.preventDefault();
         const scale = event.deltaY > 0 ? 1.06 : 0.94;
         camera.position.multiplyScalar(scale);
-        camera.position.clampLength(5.2, 9.8);
+        camera.position.clampLength(4.2, 8.9);
         camera.lookAt(0, 0, 0);
         requestRender();
       };
@@ -343,13 +347,13 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
         const target = name;
         if (target === 'front') {
           camera.up.set(0, 1, 0);
-          camera.position.set(0, 1.2, 10.8);
+          camera.position.set(0, 1.2, 8.8);
         } else if (target === 'top') {
           camera.up.set(0, 0, -1);
-          camera.position.set(0, 10.8, 0.01);
+          camera.position.set(0, 8.8, 0.01);
         } else {
           camera.up.set(0, 1, 0);
-          camera.position.set(0.45, 2.7, 10.2);
+          camera.position.set(0.45, 2.2, 8.5);
         }
         camera.lookAt(0, 0, 0);
         orbitTarget.rotation.set(-0.08, -0.35, 0.24);
@@ -484,49 +488,28 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
   }, [highlight]);
 
   return (
-    <div class="viewport-wrap" aria-label="3D studio viewport">
-      <div ref={host} class="viewport-host" />
-      <div class="viewport-toolbar">
-        <div class="camera-presets" role="group" aria-label="Camera presets">
-          {PRESETS.map((item) => (
-            <button key={item.key} type="button" onClick={() => presetRef.current?.(item.key)}>{item.label}</button>
-          ))}
-        </div>
-        <div class="viewport-tools">
-          <button type="button" class={`wire-toggle ${wireframe ? 'is-active' : ''}`} onClick={() => onWireframe?.(!wireframe)}>
-            <Icon name="wireframe" size={12} />{wireframe ? 'Wireframe on' : 'Wireframe'}
-          </button>
-          <button type="button" class={`wire-toggle ${scriptOpen ? 'is-active' : ''}`} onClick={onScript}>
-            <Icon name="script" size={12} />Script
-          </button>
-        </div>
-      </div>
-      {model ? <div class="viewport-model-tag"><span class="status-dot is-live" />{model.name}</div> : null}
-      {modelError ? <div class="viewport-model-error">{modelError}</div> : null}
+    <div class="st-viewport" aria-label="3D viewport">
+      <div ref={host} class="st-viewport-host" />
+      {modelError ? <div class="st-viewport-error">{modelError}</div> : null}
       {failed ? (
-        <div class="viewport-fallback" aria-hidden="true">
+        <div class="st-viewport-fallback" aria-hidden="true">
           <svg viewBox="0 0 420 300" fill="none" stroke="currentColor" stroke-width="1.1">
             <path d="M210 34 338 106v136L210 314 82 242V106L210 34Z" opacity=".55" />
             <path d="m82 106 128 72 128-72M210 178v136" opacity=".35" />
             <circle cx="210" cy="178" r="54" opacity=".55" />
             <circle cx="210" cy="178" r="28" opacity=".35" />
-            <path d="M156 178h108M210 124v108" opacity=".25" />
           </svg>
           <span>WebGL unavailable</span>
         </div>
       ) : null}
-      <div class="callout side-right" data-callout="poly">
-        <span class="callout-dot" /><span class="callout-line" /><span class="callout-pill">{stats?.polys ? `${stats.polys} tris` : 'Mesh stats pending'}</span>
-      </div>
-      <div class="axis-gizmo" aria-hidden="true">
+      <div class="st-axis" aria-hidden="true">
         <svg viewBox="0 0 54 54" fill="none" stroke="currentColor" stroke-width="1">
           <path d="M27 45V16M27 45 11 51M27 45l16 6" opacity=".75" />
           <path d="m27 16-2.6 3.4M27 16l2.6 3.4" opacity=".75" />
           <circle cx="27" cy="45" r="1.2" fill="currentColor" stroke="none" />
         </svg>
-        <span class="axis-y">Y</span><span class="axis-x">X</span><span class="axis-z">Z</span>
+        <span class="st-axis-y">Y</span><span class="st-axis-x">X</span><span class="st-axis-z">Z</span>
       </div>
-      <div class="viewport-hint">Drag to orbit · scroll to zoom</div>
     </div>
   );
 }
