@@ -67,6 +67,7 @@ test('restore leaves the alternate screen even when leave was skipped', () => {
   };
   term.restore();
   const output = chunks.join('');
+  assert.match(output, /\u001b\[2J\u001b\[H/);
   assert.match(output, /\u001b\[\?1049l/);
   assert.match(output, /\u001b\[\?25h/);
   assert.equal(rawDisabled, true);
