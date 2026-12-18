@@ -76,6 +76,7 @@ export default function MobileSheet({
   terminalCommand,
   setTerminalCommand,
   onRunTerminal,
+  terminalBusy = false,
   commands,
   attachments,
   onRemoveAttachment,
@@ -136,7 +137,7 @@ export default function MobileSheet({
             <form class="terminal-input" onSubmit={(event) => { event.preventDefault(); onRunTerminal?.(terminalCommand); }}>
               <span class="mono">$</span>
               <input value={terminalCommand} onInput={(event) => setTerminalCommand(event.currentTarget.value)} placeholder="npm test" spellcheck={false} autocomplete="off" />
-              <button type="submit" class="primary-btn" disabled={busy || !terminalCommand.trim()}>{busy ? 'Running' : 'Run'}</button>
+              <button type="submit" class="primary-btn" disabled={terminalBusy || !terminalCommand.trim()}>{terminalBusy ? 'Running' : 'Run'}</button>
             </form>
           </div>
         ) : null}

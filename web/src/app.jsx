@@ -831,6 +831,7 @@ export default function App() {
         terminalCommand={terminalCommand}
         setTerminalCommand={setTerminalCommand}
         onRunTerminal={runTerminal}
+        terminalBusy={terminalBusy}
         commands={commandsList}
         attachments={attachments}
         onRemoveAttachment={(path) => setAttachments((current) => current.filter((item) => item !== path))}
