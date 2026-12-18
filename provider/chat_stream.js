@@ -3,6 +3,7 @@
 const http = require('http');
 const https = require('https');
 const timeouts = require('../utils/timeouts');
+const { looksLikeThinking, reasoningOnlyError, createThinkingGuard } = require('./reasoning');
 
 function mergeToolCalls(target, deltas) {
   for (const delta of deltas || []) {
@@ -186,7 +187,8 @@ function chatStream(options = {}) {
           clearFirstTimer();
           armIdle();
         };
-        const acc = createAccumulator(onDelta, onActivity, onReasoning);
+        const guard = createThinkingGuard(onDelta);
+        const acc = createAccumulator(guard.push, onActivity, onReasoning);
 
         res.on('data', (chunk) => {
           const value = chunk.toString();
@@ -201,11 +203,16 @@ function chatStream(options = {}) {
             finish(reject, new Error(errorMessage(status, raw)));
             return;
           }
+          guard.flush();
           let result = acc.finish();
           if (!result.content && !result.tool_calls.length && raw.trim().startsWith('{')) {
             try {
               result = parseCompletionJson(raw);
             } catch {}
+          }
+          if (guard.blocked || looksLikeThinking(result.content)) {
+            finish(reject, reasoningOnlyError('Stream', result.finish_reason));
+            return;
           }
           if (!result.content && !result.tool_calls.length) {
             const suffix = result.finish_reason === 'length' ? ' (reasoning kehabisan token)' : '';

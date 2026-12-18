@@ -2,6 +2,7 @@
 
 const https = require('https');
 const { usesCompletionTokens } = require('./openai_compat');
+const { contentOf, reasoningOf, looksLikeThinking, reasoningOnlyError } = require('./reasoning');
 
 const MODEL      = 'llama-3.3-70b-versatile';
 const MAX_TOKENS = 2048;
@@ -49,12 +50,14 @@ async function callOnce(prompt, options = {}) {
           const json = JSON.parse(data);
           if (json.error) return reject(new Error(`Groq error: ${json.error.message}`));
           const message = json.choices?.[0]?.message || {};
-          const text = message.content || message.reasoning_content || message.reasoning;
+          const finish = json.choices?.[0]?.finish_reason || 'unknown';
+          const text = contentOf(message).trim();
           if (!text) {
-            const finish = json.choices?.[0]?.finish_reason || 'unknown';
+            if (reasoningOf(message).trim()) return reject(reasoningOnlyError('Groq', finish));
             return reject(new Error(`Groq: empty response (finish_reason=${finish})`));
           }
-          resolve(text.trim());
+          if (looksLikeThinking(text)) return reject(reasoningOnlyError('Groq', finish));
+          resolve(text);
         } catch {
           reject(new Error(`Parse error: ${data.slice(0, 200)}`));
         }

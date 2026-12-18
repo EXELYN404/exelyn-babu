@@ -149,3 +149,6 @@ memory/soak/
 
 # local web auth token (generated at runtime)
 /web/.token
+
+# generated 3D reference specs
+/references/
