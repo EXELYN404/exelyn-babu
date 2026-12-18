@@ -65,7 +65,7 @@ function isMobile() {
 }
 
 function syncMobileNav(name) {
-  const map = { files: 'files', settings: 'settings', code: 'files', model: 'files', chat: 'chat' };
+  const map = { files: 'files', settings: 'settings', code: 'files', model: 'files', chat: 'chat', tasks: 'tasks' };
   const active = map[name] || 'chat';
   for (const button of document.querySelectorAll('.m-nav-btn')) {
     const on = button.dataset.mTab === active;
@@ -128,6 +128,7 @@ function bindMobile() {
     button.addEventListener('click', () => {
       const tab = button.dataset.mTab;
       if (tab === 'chat') { showChat(); return; }
+      if (tab === 'tasks') { app()?.setView?.('tasks'); showChat(); return; }
       if (tab === 'files') { setPanel('files'); shell.classList.add('inspector-open'); return; }
       if (tab === 'settings') { setPanel('settings'); shell.classList.add('inspector-open'); }
     });

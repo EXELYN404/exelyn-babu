@@ -9,6 +9,10 @@ const $ = (id) => document.getElementById(id);
 
 const state = {
   sessionId: '',
+  view: 'chat',
+  taskId: '',
+  tasks: [],
+  replyTo: '',
   sessions: [],
   tools: [],
   models: [],
@@ -130,6 +134,7 @@ function timeLabel(ts) {
 
 /* ---------- sidebar ---------- */
 function renderSessions() {
+  if (state.view === 'tasks') { renderTasks(); return; }
   const list = $('sessions');
   const query = String($('session-search')?.value || '').trim().toLowerCase();
   const items = query
@@ -186,6 +191,248 @@ async function loadSessions() {
   } catch {
     renderSessions();
   }
+}
+
+/* ---------- EXEL tasks ---------- */
+const TASK_LABEL = {
+  queued: 'antre',
+  running: 'berjalan',
+  waiting: 'menunggu persetujuan',
+  done: 'selesai',
+  failed: 'gagal',
+  stopped: 'dihentikan',
+};
+
+function setView(view) {
+  state.view = view === 'tasks' ? 'tasks' : 'chat';
+  if (state.view === 'chat') state.taskId = '';
+  for (const button of document.querySelectorAll('.rail-seg-btn')) {
+    const on = button.dataset.view === state.view;
+    button.classList.toggle('active', on);
+    button.setAttribute('aria-selected', String(on));
+  }
+  const label = $('rail-label');
+  if (label) label.textContent = state.view === 'tasks' ? 'Tugas EXEL' : 'Riwayat Percakapan';
+  const search = $('session-search');
+  if (search) search.placeholder = state.view === 'tasks' ? 'Cari tugas' : 'Cari riwayat chat';
+  const input = $('input');
+  if (input && !state.replyTo) input.placeholder = state.view === 'tasks' ? 'Tulis tugas…' : 'Beri tugas…';
+  if (state.view === 'tasks') loadTasks();
+  else renderSessions();
+}
+
+async function loadTasks() {
+  try {
+    const res = await api('/api/exel/tasks');
+    const data = await res.json();
+    state.tasks = data.tasks || [];
+  } catch {
+    state.tasks = [];
+  }
+  renderTasks();
+  updateTaskBadge();
+}
+
+function updateTaskBadge() {
+  const waiting = state.tasks.filter((task) => task.status === 'waiting').length;
+  for (const element of [$('task-badge'), $('m-task-badge')]) {
+    if (!element) continue;
+    element.textContent = String(waiting);
+    element.classList.toggle('hidden', waiting === 0);
+  }
+}
+
+function renderTasks() {
+  const list = $('sessions');
+  if (!list) return;
+  const query = String($('session-search')?.value || '').trim().toLowerCase();
+  const items = query
+    ? state.tasks.filter((task) => String(task.title || '').toLowerCase().includes(query))
+    : state.tasks;
+  list.textContent = '';
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'session';
+    empty.innerHTML = query
+      ? '<b>Tidak ada hasil</b><span>coba kata kunci lain</span>'
+      : '<b>Belum ada tugas</b><span>ketik tugas di bawah</span>';
+    list.append(empty);
+    return;
+  }
+  for (const task of items) {
+    const row = document.createElement('div');
+    row.className = `session task-row${task.id === state.taskId ? ' active' : ''}`;
+    row.tabIndex = 0;
+    const title = document.createElement('b');
+    title.textContent = task.title || 'Tugas';
+    const meta = document.createElement('span');
+    meta.className = 'task-meta';
+    const dot = document.createElement('i');
+    dot.className = `task-dot ${task.status}`;
+    meta.append(dot, `${TASK_LABEL[task.status] || task.status}${task.steps ? ` · ${task.steps}` : ''}`);
+    row.append(title, meta);
+    row.addEventListener('click', () => openTask(task.id));
+    list.append(row);
+  }
+}
+
+async function openTask(id) {
+  if (!id) return;
+  state.taskId = id;
+  setView('tasks');
+  try {
+    const res = await api(`/api/exel/task?id=${encodeURIComponent(id)}`);
+    const data = await res.json();
+    renderTaskDetail(data);
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+function renderTaskDetail(data) {
+  const stream = $('stream');
+  const messages = $('messages');
+  if (!stream || !messages || !data || !data.task) return;
+  const { task, messages: history } = data;
+  messages.textContent = '';
+  $('hero')?.classList.add('hidden');
+  const title = $('chat-title');
+  if (title) title.textContent = task.title;
+  const head = document.createElement('div');
+  head.className = 'task-head';
+  const dot = document.createElement('i');
+  dot.className = `task-dot ${task.status}`;
+  const name = document.createElement('b');
+  name.textContent = task.title;
+  const stateLabel = document.createElement('span');
+  stateLabel.className = 'task-state';
+  stateLabel.textContent = TASK_LABEL[task.status] || task.status;
+  head.append(dot, name, stateLabel);
+  if (['queued', 'running', 'waiting'].includes(task.status)) {
+    const stop = document.createElement('button');
+    stop.type = 'button';
+    stop.className = 'task-stop';
+    stop.textContent = 'Hentikan';
+    stop.addEventListener('click', async () => {
+      stop.disabled = true;
+      try {
+        await api('/api/exel/stop', { method: 'POST', body: JSON.stringify({ taskId: task.id }) });
+        await openTask(task.id);
+      } catch (error) { toast(error.message, true); }
+    });
+    head.append(stop);
+  }
+  messages.append(head);
+  for (const step of task.steps || []) {
+    const row = document.createElement('div');
+    row.className = 'step-row';
+    const number = document.createElement('span');
+    number.textContent = String(step.n);
+    row.append(number, document.createTextNode(step.text || ''));
+    messages.append(row);
+  }
+  for (const message of history || []) {
+    if (message.kind === 'approval') continue;
+    addMessage(message.role === 'user' ? 'user' : 'agent', message.text, message.createdAt);
+  }
+  if (task.pending) messages.append(approvalCard(task));
+  if (task.error) {
+    const error = document.createElement('div');
+    error.className = 'task-error';
+    error.textContent = task.error;
+    messages.append(error);
+  }
+  scrollDown();
+}
+
+function approvalCard(task) {
+  const card = document.createElement('div');
+  card.className = 'approval-card';
+  const head = document.createElement('div');
+  head.className = 'approval-head';
+  head.textContent = `Butuh persetujuan · ${task.pending.risk || 'HIGH'}`;
+  const body = document.createElement('div');
+  body.className = 'approval-body';
+  body.textContent = task.pending.description || '';
+  const actions = document.createElement('div');
+  actions.className = 'approval-actions';
+  for (const [label, decision, primary] of [['Setujui', 'approve', true], ['Tolak', 'reject', false]]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = primary ? 'primary' : 'ghost';
+    button.textContent = label;
+    button.addEventListener('click', async () => {
+      for (const item of actions.querySelectorAll('button')) item.disabled = true;
+      try {
+        await api('/api/exel/approve', { method: 'POST', body: JSON.stringify({ taskId: task.id, decision }) });
+        await loadTasks();
+        await openTask(task.id);
+      } catch (error) { toast(error.message, true); }
+    });
+    actions.append(button);
+  }
+  card.append(head, body, actions);
+  return card;
+}
+
+function startReply(messageId, taskId) {
+  state.replyTo = messageId || '';
+  if (taskId) state.taskId = taskId;
+  $('reply-bar')?.classList.remove('hidden');
+  const input = $('input');
+  if (input) {
+    input.placeholder = 'Balas EXEL…';
+    input.focus();
+  }
+}
+
+function cancelReply() {
+  state.replyTo = '';
+  $('reply-bar')?.classList.add('hidden');
+  const input = $('input');
+  if (input) input.placeholder = state.view === 'tasks' ? 'Tulis tugas…' : 'Beri tugas…';
+}
+
+function showExelBanner(payload) {
+  let banner = $('exel-banner');
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'exel-banner';
+    banner.className = 'exel-banner';
+    document.body.append(banner);
+  }
+  banner.textContent = '';
+  const title = document.createElement('b');
+  title.textContent = payload.title || 'EXEL';
+  const body = document.createElement('span');
+  body.textContent = payload.body || '';
+  const reply = document.createElement('button');
+  reply.type = 'button';
+  reply.textContent = 'Balas';
+  reply.addEventListener('click', () => {
+    banner.remove();
+    startReply(payload.messageId, payload.taskId);
+  });
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'ghost';
+  close.textContent = 'Tutup';
+  close.addEventListener('click', () => banner.remove());
+  banner.append(title, body, reply, close);
+  clearTimeout(showExelBanner.timer);
+  showExelBanner.timer = setTimeout(() => banner.remove(), 15000);
+}
+
+async function sendTaskMessage(text) {
+  const res = await api('/api/exel/reply', {
+    method: 'POST',
+    body: JSON.stringify({ text, messageId: state.replyTo || '' }),
+  });
+  const data = await res.json();
+  cancelReply();
+  await loadTasks();
+  if (data.task?.id) await openTask(data.task.id);
+  else if (data.taskId) await openTask(data.taskId);
 }
 
 /* ---------- chat ---------- */
@@ -359,6 +606,7 @@ async function openSession(id) {
 }
 
 async function newSession() {
+  setView('chat');
   try {
     window.exelynWorkbench?.setContext?.('');
     const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: 'Sesi baru' }) });
@@ -509,6 +757,10 @@ function finishTurn(bubble, ok) {
 }
 
 async function sendMessage(text) {
+  if (state.replyTo || state.view === 'tasks') {
+    try { await sendTaskMessage(text); } catch (error) { toast(error.message, true); }
+    return;
+  }
   const context = window.exelynWorkbench?.getContext?.();
   if (context) text = `${text}\n\nKonteks file aktif: ${context}`;
   modelLive.resetTurn();
@@ -1470,6 +1722,10 @@ $('input').addEventListener('keydown', (event) => {
 });
 $('stop').addEventListener('click', () => { if (state.controller) state.controller.abort(); });
 $('new-session').addEventListener('click', newSession);
+for (const button of document.querySelectorAll('.rail-seg-btn')) {
+  button.addEventListener('click', () => setView(button.dataset.view));
+}
+$('reply-cancel')?.addEventListener('click', cancelReply);
 layoutToggles();
 $('art-close')?.addEventListener('click', closeArtifact);
 for (const button of document.querySelectorAll('.art-tab')) button.addEventListener('click', () => openArtifact(button.dataset.art));
@@ -1664,7 +1920,11 @@ function showNativeNotification(payload) {
       icon: '/favicon.png',
       silent: payload.urgency === 'LOW',
     });
-    note.onclick = () => { window.focus(); note.close(); };
+    note.onclick = () => {
+      window.focus();
+      note.close();
+      startReply(payload.messageId, payload.taskId);
+    };
     return true;
   } catch {
     return false;
@@ -1678,10 +1938,19 @@ function connectEvents() {
   source.addEventListener('notify', (event) => {
     try {
       const payload = JSON.parse(event.data);
+      if (payload.reply) showExelBanner(payload);
       if (!showNativeNotification(payload) && payload.urgency === 'HIGH') toast(`${payload.title}: ${payload.body}`, false);
     } catch {}
   });
   source.addEventListener('session', () => loadSessions());
+  let taskTimer = 0;
+  source.addEventListener('exel', () => {
+    clearTimeout(taskTimer);
+    taskTimer = setTimeout(() => {
+      if (state.view === 'tasks') loadTasks();
+      if (state.taskId) openTask(state.taskId);
+    }, 200);
+  });
 }
 
 async function enableNotifications() {
@@ -1706,6 +1975,9 @@ window.exelynApp = {
   openArtifact,
   closeArtifact,
   newSession,
+  setView,
+  openTask,
+  startReply,
   ensureViewer,
   disposeViewer,
   syncLayout: () => { layoutToggles(); syncSplit(); },

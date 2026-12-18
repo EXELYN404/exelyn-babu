@@ -77,6 +77,16 @@ All advanced operations default to read-only or dry-run. Code changes, rollbacks
 ### Web workbench
 Choosing the Web Workbench in setup starts it automatically in the background, opens `http://127.0.0.1:12001/`, and keeps it alive after the terminal closes. `npm run web` starts or reuses the same background service; `npm run web:stop` stops it, and `npm run web:uninstall` removes the login autostart entry. The single binary exposes the same controls as `--web`, `--web-stop`, `--web-status`, and `--web-uninstall`. The desktop layout uses a conversation rail, a centered chat canvas with a model picker, and a right inspector for files, preview, 3D studio, and settings. Code and file previews keep full syntax colors, the original mascot animation stays full-color, and the composer floats above the stream. Below 960px the rail and inspector become slide-over drawers, the bottom navigation stays reachable, and safe-area insets keep the composer above the keyboard. The access token is stored in `web/.token`.
 
+### EXEL tasks
+EXEL is the local task runner. It keeps one queue, runs one task at a time, and pauses before high-risk actions until you approve. Tasks live in `memory/exel/state.json` and never leave the machine.
+
+- Web workbench: switch the rail between **Chat** and **Tugas**, follow steps, and approve or reject inline.
+- CLI: `exelyn exel run "rapikan lint"`, `exelyn exel list`, `exelyn exel show <id>`, `exelyn exel approve <id>`, `exelyn exel reject <id>`, `exelyn exel reply "lanjut"`, `exelyn exel stop <id>`.
+- Notifications behave like a chat: Linux uses `notify-send` with a reply action, Android uses `termux-notification` with a reply button, macOS uses `terminal-notifier`, Windows uses a toast with a text box, and the browser gets an in-app banner with **Balas**.
+- Replies go back to the same task. A reply that starts with `ya` or `setuju` approves a waiting task; `tidak` or `tolak` rejects it; anything else becomes a follow-up task.
+
+`EXELYN_EXEL_DIR` moves the state directory, `EXELYN_EXEL_NOTIFY` forces one adapter, `EXELYN_EXEL_TICK_MS` sets the scheduler interval, and `EXELYN_EXEL_APPROVAL_MS` sets the approval timeout.
+
 ## Commands for the new layer
 
 | Command | Capability |
