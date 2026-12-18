@@ -19,6 +19,7 @@ const bot         = new Telegraf(TOKEN);
 const orchestrator = require('../orchestrator');
 const { TelegramLiveStream } = require('./telegram_live');
 const publisher = require('./telegram_publisher');
+const voiceInput = require('./voice_input');
 
 const LIVE_STREAM_ENABLED = !/^(0|false|off|no)$/i.test(String(process.env.TELEGRAM_LIVE_STREAM || 'true'));
 const LIVE_STREAM_INTERVAL_MS = Math.min(1500, Math.max(1200, Number(process.env.TELEGRAM_STREAM_INTERVAL_MS) || 1300));
@@ -238,10 +239,7 @@ function cleanOutput(text) {
 }
 
 // ─── Handle normal messages ──────────────────────────────────────
-bot.on('text', async (ctx) => {
-  const input    = ctx.message.text.trim();
-  const username = ctx.from?.username || ctx.from?.first_name || 'user';
-
+async function handleUserInput(ctx, input, username) {
   if (!input) return;
 
   let live = null;
@@ -328,6 +326,26 @@ bot.on('text', async (ctx) => {
     const text = `😅 Ada error: ${err.message.slice(0, 100)}`;
     if (live) await live.finish({ text, success: false }).catch(() => {});
     else await ctx.reply(text);
+  }
+}
+
+bot.on('text', async (ctx) => {
+  const input = String(ctx.message.text || '').trim();
+  if (!input) return;
+  return handleUserInput(ctx, input, ctx.from?.username || ctx.from?.first_name || 'user');
+});
+
+bot.on(['voice', 'audio'], async (ctx) => {
+  const username = ctx.from?.username || ctx.from?.first_name || 'user';
+  const media = voiceInput.mediaOf(ctx.message);
+  try {
+    await ctx.sendChatAction('typing').catch(() => {});
+    const result = await voiceInput.transcribeMedia(ctx, media);
+    await ctx.reply(`🎙️ ${result.text}`);
+    return handleUserInput(ctx, result.text, username);
+  } catch (err) {
+    log(`Voice transcription failed: ${err.message}`);
+    await ctx.reply(`⚠️ Could not transcribe the voice note: ${err.message.slice(0, 160)}`).catch(() => {});
   }
 });
 

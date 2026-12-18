@@ -2617,6 +2617,34 @@ function ttsTool(args) {
   return ok ? `TTS: "${text}"` : 'TTS failed. Make sure Termux:API is installed.';
 }
 
+const AUDIO_MIME = {
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.mp4': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.webm': 'audio/webm',
+  '.flac': 'audio/flac',
+  '.aac': 'audio/aac',
+};
+
+async function transcribeAudio(args, ctx = {}) {
+  const voice = require('../core/screen/voice');
+  const action = String(args.action || 'transcribe').toLowerCase();
+  if (action === 'status') return JSON.stringify(voice.available(), null, 2);
+  const input = args.path || args.file;
+  if (!input) throw new Error('path is required.');
+  const file = safePath(input, ctx);
+  const stat = fs.statSync(file);
+  if (!stat.isFile()) throw new Error(`${input} is not a file.`);
+  const buffer = fs.readFileSync(file);
+  const mime = AUDIO_MIME[path.extname(file).toLowerCase()] || 'audio/webm';
+  const result = await voice.transcribe(buffer, mime, { language: args.language });
+  return JSON.stringify({ ...result, file: rel(file, ctx), bytes: buffer.length }, null, 2);
+}
+
 function batteryStatus() {
   const battery = termux().getBattery();
   return battery ? JSON.stringify(battery, null, 2) : 'Battery is not available.';
@@ -4015,6 +4043,7 @@ const EXTRA_TOOLS = [
   tool('guardrail_stats', 'cache', 'Guardrail statistics for this turn.', '{}', 'read', guardrailStats, { cache: false }),
 
   tool('tts', 'media', 'Text-to-speech lewat Termux:API.', '{"text":"...","lang":"id"}', 'read', ttsTool),
+  tool('transcribe_audio', 'media', 'Transcribe a local audio file or voice memo to text with Whisper (Groq, OpenAI, or a custom STT endpoint). Use action="status" to check the configured provider before relying on it.', '{"action":"transcribe","path":"voice.ogg","language":"id"}', 'read', transcribeAudio, { cache: false }),
   tool('battery_status', 'media', 'Baterai device lewat Termux:API.', '{}', 'read', batteryStatus, { cache: false }),
   tool('device_info', 'media', 'Device WiFi and battery info.', '{}', 'read', deviceInfo, { cache: false }),
   tool('clipboard_get', 'media', 'Read the device clipboard.', '{}', 'read', clipboardGet, { cache: false }),

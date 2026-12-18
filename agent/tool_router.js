@@ -3,7 +3,7 @@
 const capabilities = require('./capabilities');
 const skills = require('./skills');
 
-const ACTION_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device|otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron|replay|undo|fork|budget|blackboard|benchmark|impact|memory doctor|policy)\b/i;
+const ACTION_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|stt|voice|vokal|audio|transkripsi|transcribe|whisper|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device|otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron|replay|undo|fork|budget|blackboard|benchmark|impact|memory doctor|policy)\b/i;
 const RESEARCH_HINTS = /\b(riset|research|cari|search|berita|news|artikel|article|paper|dokumen|document|web|internet)\b/i;
 const DATA_HINTS = /\b(database|sql|supabase|postgres|mysql|query|tabel|table|data|analytics|analisis|dashboard)\b/i;
 const OPS_HINTS = /\b(deploy|deployment|docker|kubernetes|k8s|aws|gcp|azure|cloud|server|monitoring|log|logs|ci|cd|pipeline)\b/i;
