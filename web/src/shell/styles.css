@@ -488,3 +488,13 @@ button:disabled { cursor: not-allowed; opacity: 0.38; }
   .ex-hand-guide small { display: none; }
   .ex-hand-guide select { font-size: 6px; }
 }
+/* Transparent HUD: keep the waveform, status, controls, and camera feed only. */
+.ex-voice, .ex-hand-hud { background: transparent; border: 0; box-shadow: none; backdrop-filter: none; }
+.ex-voice::before, .ex-hand-hud::before { display: none; }
+.ex-voice { padding: 4px 2px; }
+.ex-voice.is-speaking, .ex-voice.is-on { border: 0; box-shadow: none; }
+.ex-hand-hud { padding: 2px; }
+.ex-hand-preview { background: transparent; border-color: transparent; }
+.ex-hand-state { background: transparent; }
+.ex-hand-guide select { background: rgba(0,0,0,.16); border-color: rgba(255,255,255,.14); }
+.ex-voice-actions button { background: transparent; border-color: rgba(255,255,255,.14); }
