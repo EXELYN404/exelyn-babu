@@ -12,6 +12,7 @@ process.env.EXELYN_AUTONOMY = '0';
 process.env.EXELYN_SCREEN = '0';
 process.env.EXELYN_NO_BROWSER = '1';
 process.env.EXELYN_WEB_AUTOSTART = '0';
+process.env.EXELYN_NO_WEB = '1';
 process.env.EXELYN_WEB_TOKEN = 'test-token';
 process.env.EXELYN_WEB_TOKEN_FILE = path.join(stateDir, 'web.token');
 
@@ -27,7 +28,7 @@ test('background web service starts, reports status, reuses the process, and sto
   const first = await service.start({ port, open: false, timeoutMs: 15000 });
   assert.equal(first.ok, true);
   assert.equal(first.started, true);
-  assert.equal(first.url, `http://localhost:${port}/`);
+  assert.equal(first.url, `http://127.0.0.1:${port}/`);
   assert.ok(first.pid > 0);
 
   const response = await fetch(`http://127.0.0.1:${port}/api/config`);
@@ -51,6 +52,12 @@ test('background web service starts, reports status, reuses the process, and sto
 });
 
 test('localUrl is clickable and never uses a wildcard host', () => {
-  assert.equal(service.localUrl(12001), 'http://localhost:12001/');
-  assert.equal(service.localUrl('12001'), 'http://localhost:12001/');
+  assert.equal(service.localUrl(12001), 'http://127.0.0.1:12001/');
+  assert.equal(service.localUrl('12001'), 'http://127.0.0.1:12001/');
+});
+
+test('ensureStarted can be disabled for tests and scripts', async () => {
+  const result = await service.ensureStarted({ port });
+  assert.equal(result.ok, true);
+  assert.equal(result.skipped, true);
 });

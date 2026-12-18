@@ -11,6 +11,7 @@ try { require('dotenv').config({ path: path.join(ROOT, '.env'), quiet: true }); 
 const SERVER = path.join(__dirname, 'server.js');
 const VERSION = require(path.join(ROOT, 'package.json')).version;
 const DEFAULT_PORT = 12001;
+const DEFAULT_HOST = '::';
 const WORKDIR = process.pkg ? process.cwd() : ROOT;
 const AUTOSTART_DIR = process.pkg ? (process.env.EXELYN_HOME || os.homedir()) : ROOT;
 
@@ -28,7 +29,7 @@ function statePaths() {
 }
 
 function localUrl(port = DEFAULT_PORT) {
-  return `http://localhost:${Number(port) || DEFAULT_PORT}/`;
+  return `http://127.0.0.1:${Number(port) || DEFAULT_PORT}/`;
 }
 
 function readPid() {
@@ -275,7 +276,7 @@ async function status(options = {}) {
 
 async function start(options = {}) {
   const port = Number(options.port || process.env.EXELYN_WEB_PORT || process.env.PORT || DEFAULT_PORT);
-  const host = options.host || process.env.WEB_HOST || '0.0.0.0';
+  const host = options.host || process.env.WEB_HOST || DEFAULT_HOST;
   const timeoutMs = Number(options.timeoutMs) || 15000;
   const shouldOpen = options.open !== false && process.env.EXELYN_NO_BROWSER !== '1';
   const url = localUrl(port);
@@ -343,6 +344,15 @@ async function start(options = {}) {
   return { ok: true, started: true, url, port, pid: child.pid, version: state.version, token, autostart };
 }
 
+async function ensureStarted(options = {}) {
+  if (process.env.EXELYN_NO_WEB === '1') {
+    return { ok: true, skipped: true, reason: 'disabled' };
+  }
+  const current = await status(options);
+  if (current.running && current.version === VERSION) return { ...current, ok: true, alreadyRunning: true };
+  return start({ ...options, open: false });
+}
+
 async function stop() {
   const pid = readPid();
   if (!isAlive(pid)) {
@@ -365,6 +375,7 @@ async function stop() {
 
 module.exports = {
   start,
+  ensureStarted,
   stop,
   status,
   openUrl,
