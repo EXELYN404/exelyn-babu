@@ -74,6 +74,7 @@ export const files = (path = '.') => api(`/api/files?path=${encodeURIComponent(p
 export const file = (path) => api(`/api/file?path=${encodeURIComponent(path)}`);
 export const saveFile = (path, content) => api('/api/file', { method: 'POST', body: JSON.stringify({ path, content }) });
 export const deleteFile = (path) => api(`/api/file?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
+export const renameFile = (path, nextPath) => api('/api/file', { method: 'PATCH', body: JSON.stringify({ path, nextPath }) });
 export const tools = () => api('/api/tools');
 export const commands = () => api('/api/commands');
 export const runCommand = (name, args = '', confirm = false) => api('/api/command', { method: 'POST', body: JSON.stringify({ name, args, confirm }) });

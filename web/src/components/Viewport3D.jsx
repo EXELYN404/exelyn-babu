@@ -11,7 +11,6 @@ const PRESETS = [
   { key: 'iso', label: 'Iso' },
   { key: 'front', label: 'Front' },
   { key: 'top', label: 'Top' },
-  { key: 'reset', label: 'Reset' },
 ];
 
 function disposeMaterial(material) {
@@ -22,7 +21,7 @@ function disposeMaterial(material) {
   material.dispose?.();
 }
 
-export default function Viewport3D({ stats, onStats, model, wireframe = false, highlight = '', onParts, onWireframe }) {
+export default function Viewport3D({ stats, onStats, model, wireframe = false, highlight = '', onParts, onWireframe, onScript, scriptOpen = false }) {
   const host = useRef(null);
   const statsRef = useRef(onStats);
   const modelRef = useRef(model);
@@ -60,8 +59,7 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
       renderer.setPixelRatio(1);
       renderer.setClearColor(0x050507, 1);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.1;
+      renderer.toneMapping = THREE.NoToneMapping;
       renderer.domElement.className = 'viewport-webgl';
       el.appendChild(renderer.domElement);
 
@@ -72,13 +70,10 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
       camera.position.set(0.45, 2.7, 10.2);
       camera.lookAt(0, 0, 0);
 
-      scene.add(new THREE.HemisphereLight(0xaeb6c4, 0x050507, 0.95));
-      const key = new THREE.DirectionalLight(0xffffff, 2.25);
+      scene.add(new THREE.HemisphereLight(0xaeb6c4, 0x050507, 1.05));
+      const key = new THREE.DirectionalLight(0xffffff, 2.45);
       key.position.set(4.5, 6.5, 4.2);
       scene.add(key);
-      const rim = new THREE.DirectionalLight(0x93c5fd, 0.9);
-      rim.position.set(-4.5, 2.2, -4.2);
-      scene.add(rim);
 
       const titanium = new THREE.MeshStandardMaterial({ color: 0xa8adb6, metalness: 0.9, roughness: 0.34 });
       const dark = new THREE.MeshStandardMaterial({ color: 0x242832, metalness: 0.7, roughness: 0.44 });
@@ -347,7 +342,7 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
       renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
 
       const preset = (name) => {
-        const target = name === 'reset' ? 'iso' : name;
+        const target = name;
         if (target === 'front') {
           camera.up.set(0, 1, 0);
           camera.position.set(0, 1.2, 10.8);
@@ -499,9 +494,14 @@ export default function Viewport3D({ stats, onStats, model, wireframe = false, h
             <button key={item.key} type="button" onClick={() => presetRef.current?.(item.key)}>{item.label}</button>
           ))}
         </div>
-        <button type="button" class={`wire-toggle ${wireframe ? 'is-active' : ''}`} onClick={() => onWireframe?.(!wireframe)}>
-          <Icon name="wireframe" size={12} />{wireframe ? 'Wireframe on' : 'Wireframe'}
-        </button>
+        <div class="viewport-tools">
+          <button type="button" class={`wire-toggle ${wireframe ? 'is-active' : ''}`} onClick={() => onWireframe?.(!wireframe)}>
+            <Icon name="wireframe" size={12} />{wireframe ? 'Wireframe on' : 'Wireframe'}
+          </button>
+          <button type="button" class={`wire-toggle ${scriptOpen ? 'is-active' : ''}`} onClick={onScript}>
+            <Icon name="script" size={12} />Script
+          </button>
+        </div>
       </div>
       {model ? <div class="viewport-model-tag"><span class="status-dot is-live" />{model.name}</div> : null}
       {modelError ? <div class="viewport-model-error">{modelError}</div> : null}

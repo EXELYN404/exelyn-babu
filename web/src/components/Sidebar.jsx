@@ -21,7 +21,7 @@ function relativeTime(value) {
   return `${Math.round(seconds / 86400)}d`;
 }
 
-export function ProjectTree({ path, tree, expanded, onToggle, onOpen, onDelete, activePath, depth = 0 }) {
+export function ProjectTree({ path, tree, expanded, onToggle, onOpen, onDelete, onRename, activePath, depth = 0 }) {
   const entries = tree[path] || [];
   return (
     <div class="tree-level">
@@ -42,13 +42,22 @@ export function ProjectTree({ path, tree, expanded, onToggle, onOpen, onDelete, 
               <span class="tree-name">{entry.name}</span>
               {!isDir ? <span class="tree-size">{formatBytes(entry.size)}</span> : null}
             </button>
-            {!isDir && onDelete ? (
-              <button type="button" class="tree-delete" onClick={() => onDelete(entry.path)} title="Delete file" aria-label={`Delete ${entry.path}`}>
-                <Icon name="trash" size={10} />
-              </button>
+            {!isDir && (onRename || onDelete) ? (
+              <span class="tree-actions">
+                {onRename ? (
+                  <button type="button" class="tree-action" onClick={() => onRename(entry.path)} title="Rename file" aria-label={`Rename ${entry.path}`}>
+                    <Icon name="rename" size={10} />
+                  </button>
+                ) : null}
+                {onDelete ? (
+                  <button type="button" class="tree-action is-danger" onClick={() => onDelete(entry.path)} title="Delete file" aria-label={`Delete ${entry.path}`}>
+                    <Icon name="trash" size={10} />
+                  </button>
+                ) : null}
+              </span>
             ) : null}
             {isDir && isOpen ? (
-              <ProjectTree path={entry.path} tree={tree} expanded={expanded} onToggle={onToggle} onOpen={onOpen} onDelete={onDelete} activePath={activePath} depth={depth + 1} />
+              <ProjectTree path={entry.path} tree={tree} expanded={expanded} onToggle={onToggle} onOpen={onOpen} onDelete={onDelete} onRename={onRename} activePath={activePath} depth={depth + 1} />
             ) : null}
           </div>
         );
@@ -139,6 +148,7 @@ export function CodeSidebar({
   onToggle,
   onOpen,
   onDeleteFile,
+  onRenameFile,
   onCreateFile,
   activePath,
   sessions,
@@ -159,7 +169,7 @@ export function CodeSidebar({
             <span class="sidebar-title">Project files</span>
             <button type="button" class="sidebar-action" onClick={onCreateFile} title="New file"><Icon name="plus" size={13} /></button>
           </div>
-          <ProjectTree path="." tree={tree} expanded={expanded} onToggle={onToggle} onOpen={onOpen} onDelete={onDeleteFile} activePath={activePath} />
+          <ProjectTree path="." tree={tree} expanded={expanded} onToggle={onToggle} onOpen={onOpen} onDelete={onDeleteFile} onRename={onRenameFile} activePath={activePath} />
         </div>
       ) : (
         <div class="sidebar-scroll">

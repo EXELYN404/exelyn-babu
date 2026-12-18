@@ -9,7 +9,7 @@ import { SettingsPanel, StatusPanel, SessionPanel } from './components/Panels.js
 import {
   sse, config as loadConfig, settings as loadSettings, models as loadModels,
   sessions as loadSessions, session as loadSession, createSession, deleteSession,
-  files as loadFiles, file as loadFile, saveFile, deleteFile as deleteFileApi, tools as loadTools, graphStatus,
+  files as loadFiles, file as loadFile, saveFile, deleteFile as deleteFileApi, renameFile, tools as loadTools, graphStatus,
   runModel, basename, ext, commands as loadCommands, runCommand,
   providers as loadProviders, systemStatus,
 } from './lib/api.js';
@@ -50,6 +50,39 @@ function mapSessionMessage(message, index) {
   };
 }
 
+function SheetCode({ activePath, tabs = [], content = '', script = '', review, onAcceptReview, onRejectReview, onSelectTab }) {
+  const openTabs = tabs.filter((tab) => tab.path);
+  const preview = String(content || '').split('\n').slice(0, 140).join('\n');
+  return (
+    <div class="sheet-code">
+      <div class="sheet-code-head">
+        <span class="panel-kicker">Active file</span>
+        <strong>{activePath ? basename(activePath) : 'No file open'}</strong>
+      </div>
+      <div class="sheet-code-meta">{openTabs.length} open tabs · {content ? String(content).split('\n').length : 0} lines</div>
+      {openTabs.length ? (
+        <div class="sheet-code-tabs">
+          {openTabs.map((tab) => (
+            <button key={tab.path} type="button" class={tab.path === activePath ? 'is-active' : ''} onClick={() => onSelectTab?.(tab.path)}>
+              {basename(tab.path)}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {review ? (
+        <div class="sheet-review">
+          <span>AI changes ready</span>
+          <div>
+            <button type="button" onClick={onRejectReview}>Reject</button>
+            <button type="button" class="is-primary" onClick={onAcceptReview}>Accept</button>
+          </div>
+        </div>
+      ) : null}
+      {script ? <pre class="sheet-script">{script}</pre> : preview ? <pre class="sheet-script">{preview}</pre> : null}
+    </div>
+  );
+}
+
 const ANSI_PATTERN = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
 
 function stripAnsi(value) {
@@ -57,9 +90,9 @@ function stripAnsi(value) {
 }
 
 function useMobile() {
-  const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
+  const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches);
   useEffect(() => {
-    const query = window.matchMedia('(max-width: 767px)');
+    const query = window.matchMedia('(max-width: 860px)');
     const update = () => setMobile(query.matches);
     query.addEventListener?.('change', update);
     return () => query.removeEventListener?.('change', update);
@@ -126,9 +159,13 @@ export default function App() {
   const thinkingStartedRef = useRef(0);
   const thinkingBufferRef = useRef('');
   const thinkingTimerRef = useRef(null);
+  const thinkingRafRef = useRef(0);
+  const thinkingFlushedAtRef = useRef(0);
   const assistantIdRef = useRef('');
   const assistantBufferRef = useRef('');
   const assistantTimerRef = useRef(null);
+  const assistantRafRef = useRef(0);
+  const assistantFlushedAtRef = useRef(0);
 
   const activeTab = tabs.find((tab) => tab.path === activePath) || tabs[0] || { path: '', content: '', dirty: false };
   const content = activeTab.content || '';
@@ -157,6 +194,8 @@ export default function App() {
   const finishThinking = () => {
     clearTimeout(thinkingTimerRef.current);
     thinkingTimerRef.current = null;
+    cancelAnimationFrame(thinkingRafRef.current);
+    thinkingRafRef.current = 0;
     if (!thinkingIdRef.current) return;
     const id = thinkingIdRef.current;
     const value = thinkingBufferRef.current;
@@ -167,6 +206,24 @@ export default function App() {
     thinkingBufferRef.current = '';
   };
 
+  const flushThinking = () => {
+    thinkingFlushedAtRef.current = Date.now();
+    setMessages((current) => current.map((message) => message.id === thinkingIdRef.current ? { ...message, content: thinkingBufferRef.current } : message));
+  };
+
+  const scheduleThinking = () => {
+    if (thinkingRafRef.current) return;
+    thinkingRafRef.current = requestAnimationFrame(() => {
+      thinkingRafRef.current = 0;
+      const wait = 80 - (Date.now() - thinkingFlushedAtRef.current);
+      if (wait > 0) {
+        thinkingTimerRef.current = setTimeout(scheduleThinking, wait);
+        return;
+      }
+      flushThinking();
+    });
+  };
+
   const queueThinking = (value) => {
     if (!value) return;
     if (!thinkingIdRef.current) {
@@ -174,14 +231,11 @@ export default function App() {
       thinkingIdRef.current = item.id;
       thinkingStartedRef.current = Date.now();
       thinkingBufferRef.current = value;
+      scheduleThinking();
       return;
     }
     thinkingBufferRef.current = value;
-    if (thinkingTimerRef.current) return;
-    thinkingTimerRef.current = setTimeout(() => {
-      thinkingTimerRef.current = null;
-      setMessages((current) => current.map((message) => message.id === thinkingIdRef.current ? { ...message, content: thinkingBufferRef.current } : message));
-    }, 80);
+    scheduleThinking();
   };
 
   const ensureAssistant = () => {
@@ -194,6 +248,8 @@ export default function App() {
   const flushAssistant = (finalText) => {
     clearTimeout(assistantTimerRef.current);
     assistantTimerRef.current = null;
+    cancelAnimationFrame(assistantRafRef.current);
+    assistantRafRef.current = 0;
     const id = assistantIdRef.current;
     const value = finalText != null ? String(finalText) : assistantBufferRef.current;
     if (id) {
@@ -206,15 +262,29 @@ export default function App() {
     assistantBufferRef.current = '';
   };
 
+  const flushAssistantStream = () => {
+    assistantFlushedAtRef.current = Date.now();
+    setMessages((current) => current.map((message) => message.id === assistantIdRef.current ? { ...message, content: assistantBufferRef.current } : message));
+  };
+
+  const scheduleAssistant = () => {
+    if (assistantRafRef.current) return;
+    assistantRafRef.current = requestAnimationFrame(() => {
+      assistantRafRef.current = 0;
+      const wait = 80 - (Date.now() - assistantFlushedAtRef.current);
+      if (wait > 0) {
+        assistantTimerRef.current = setTimeout(scheduleAssistant, wait);
+        return;
+      }
+      flushAssistantStream();
+    });
+  };
+
   const queueAssistant = (piece) => {
     if (!piece) return;
     ensureAssistant();
     assistantBufferRef.current += piece;
-    if (assistantTimerRef.current) return;
-    assistantTimerRef.current = setTimeout(() => {
-      assistantTimerRef.current = null;
-      setMessages((current) => current.map((message) => message.id === assistantIdRef.current ? { ...message, content: assistantBufferRef.current } : message));
-    }, 80);
+    scheduleAssistant();
   };
 
   const refreshTree = async (path = '.') => {
@@ -329,6 +399,8 @@ export default function App() {
     clearTimeout(toastTimer.current);
     clearTimeout(thinkingTimerRef.current);
     clearTimeout(assistantTimerRef.current);
+    cancelAnimationFrame(thinkingRafRef.current);
+    cancelAnimationFrame(assistantRafRef.current);
   }, []);
 
   const toggleTree = async (path) => {
@@ -392,6 +464,12 @@ export default function App() {
     if (path) setFileDialog({ mode: 'delete', path });
   };
 
+  const requestRenameFile = (path) => {
+    if (!path) return;
+    setNewFilePath(path);
+    setFileDialog({ mode: 'rename', path });
+  };
+
   const submitFileDialog = async () => {
     if (!fileDialog) return;
     if (fileDialog.mode === 'create') {
@@ -405,6 +483,26 @@ export default function App() {
         setFileDialog(null);
         await openFile(target);
         notify('File created.');
+      } catch (error) {
+        notify(error.message, 'error');
+      }
+      return;
+    }
+    if (fileDialog.mode === 'rename') {
+      const target = String(newFilePath || '').trim();
+      if (!target || target === fileDialog.path) { setFileDialog(null); return; }
+      try {
+        const result = await renameFile(fileDialog.path, target);
+        const nextPath = result.path || target;
+        setTabs((current) => current.map((tab) => tab.path === fileDialog.path ? { ...tab, path: nextPath } : tab));
+        if (activePathRef.current === fileDialog.path) setActivePath(nextPath);
+        const parent = nextPath.split('/').slice(0, -1).join('/') || '.';
+        const previousParent = fileDialog.path.split('/').slice(0, -1).join('/') || '.';
+        await refreshTree(parent);
+        if (previousParent !== parent) await refreshTree(previousParent);
+        await refreshTree('.');
+        setFileDialog(null);
+        notify('File renamed.');
       } catch (error) {
         notify(error.message, 'error');
       }
@@ -439,16 +537,6 @@ export default function App() {
     }
   };
 
-  const saveAndCopy = async () => {
-    await saveActive();
-    try {
-      await navigator.clipboard?.writeText(content);
-      notify('File saved and copied.');
-    } catch {
-      notify('File saved.');
-    }
-  };
-
   const changeContent = (value) => {
     setTabs((current) => current.map((tab) => tab.path === activePathRef.current ? { ...tab, content: value, dirty: true } : tab));
     setStatusText('Unsaved changes');
@@ -467,6 +555,7 @@ export default function App() {
     const textValue = String(value || '').trim();
     if (!textValue || busyRef.current) return;
     const attachmentText = attachments.length ? `\n\nAttached workspace files:\n${attachments.map((path) => `- ${path}`).join('\n')}` : '';
+    const activeFileText = modeRef.current === 'code' && activePathRef.current ? `\n\nActive file: ${activePathRef.current}` : '';
     setAttachments([]);
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -480,7 +569,7 @@ export default function App() {
     addMessage({ role: 'user', content: textValue });
     try {
       await sse('/api/message', {
-        text: `${textValue}${attachmentText}`,
+        text: `${textValue}${activeFileText}${attachmentText}`,
         sessionId: sessionIdRef.current,
         intent: options.intent || '',
         model: options.model || '',
@@ -693,6 +782,15 @@ export default function App() {
     return false;
   };
 
+  const runSlashCommand = async (name, args = '') => {
+    try {
+      if (await nativeCommand(name, args)) return;
+      await executeBridge(name, args);
+    } catch (error) {
+      addMessage({ role: 'error', content: error.message });
+    }
+  };
+
   const sendPrompt = async () => {
     const value = prompt.trim();
     if (!value || busy) return;
@@ -702,12 +800,7 @@ export default function App() {
       const name = (match?.[1] || '').toLowerCase();
       const args = (match?.[2] || '').trim();
       if (!name) return;
-      try {
-        if (await nativeCommand(name, args)) return;
-        await executeBridge(name, args);
-      } catch (error) {
-        addMessage({ role: 'error', content: error.message });
-      }
+      await runSlashCommand(name, args);
       return;
     }
     await sendAgent(value);
@@ -789,14 +882,19 @@ export default function App() {
     }
   };
 
-  const handleAction = (key) => {
+  const handleAction = (action) => {
+    const key = typeof action === 'string' ? action : action?.key;
+    if (action && typeof action === 'object' && action.command) {
+      if (action.insert) {
+        setPrompt(`/${action.command} `);
+        requestAnimationFrame(() => promptInput.current?.focus());
+        return undefined;
+      }
+      return runSlashCommand(action.command, action.args || '');
+    }
     if (key === 'mesh') return generateMesh();
     if (key === 'export') return exportModel();
-    if (key === 'attach') { setPrompt('@'); requestAnimationFrame(() => promptInput.current?.focus()); return; }
-    if (key === 'tests') return sendAgent('Run the project test suite and report any failures with root causes.');
-    if (key === 'explain') return activePath ? sendAgent(`Explain ${activePath}. Focus on architecture, data flow, and risks.`) : notify('Open a file first.', 'warn');
-    if (key === 'refactor') return activePath ? sendAgent(`Refactor ${activePath}. Preserve behavior and explain every change.`) : notify('Open a file first.', 'warn');
-    if (key === 'fix') return activePath ? sendAgent(`Find and fix issues in ${activePath}. Run the relevant tests afterward.`) : notify('Open a file first.', 'warn');
+    if (key === 'attach') { setPrompt('@'); requestAnimationFrame(() => promptInput.current?.focus()); return undefined; }
     if (key === 'adjust') return sendAgent('Adjust the dimensions in the active generator script while preserving manifold geometry.');
     return undefined;
   };
@@ -804,33 +902,63 @@ export default function App() {
   const quickStart = (item) => {
     if (item.action === '3d') { changeMode('3d'); return; }
     if (item.action === 'attach') { setPrompt('@'); requestAnimationFrame(() => promptInput.current?.focus()); return; }
+    if (item.command) {
+      if (item.insert) {
+        setPrompt(`/${item.command} `);
+        requestAnimationFrame(() => promptInput.current?.focus());
+        return;
+      }
+      runSlashCommand(item.command, item.args || '');
+      return;
+    }
     if (item.prompt) sendAgent(item.prompt);
   };
 
-  const contextLabel = mode === '3d' ? 'Export GLB' : mode === 'code' ? 'Save / Copy' : 'New Session';
+  const commandByName = (name) => commandsList.find((command) => command.name === name);
+  const commandIcon = (name) => {
+    if (['status', 'doctor', 'stats', 'quota'].includes(name)) return 'bolt';
+    if (['sessions', 'new', 'fork'].includes(name)) return 'layers';
+    if (['research', 'search', 'recall'].includes(name)) return 'search';
+    if (['plan', 'todos', 'review', 'changes'].includes(name)) return 'diff';
+    if (['tests', 'run'].includes(name)) return 'play';
+    if (['fix', 'lsp'].includes(name)) return 'alert';
+    if (['read', 'ls', 'open'].includes(name)) return 'file';
+    return 'slash';
+  };
+  const commandAction = (name, icon = commandIcon(name), extra = {}) => {
+    const command = commandByName(name);
+    if (!command) return null;
+    return { key: `cmd-${name}`, command: name, label: command.name, short: command.name, icon, title: command.description, ...extra };
+  };
+
+  const contextLabel = mode === '3d' ? 'Export GLB' : mode === 'code' ? 'Save' : 'New Session';
   const contextIcon = mode === '3d' ? 'export' : mode === 'code' ? 'save' : 'plus';
-  const contextAction = mode === '3d' ? exportModel : mode === 'code' ? saveAndCopy : newSession;
+  const contextAction = mode === '3d' ? exportModel : mode === 'code' ? saveActive : newSession;
 
   const agentActions = [
-    { key: 'tests', label: 'Run tests', icon: 'play' },
-    { key: 'attach', label: 'Attach file', icon: 'file' },
-  ];
+    commandAction('status'),
+    commandAction('sessions'),
+    commandAction('research', 'search', { insert: true }),
+    commandAction('plan', 'diff', { insert: true }),
+  ].filter(Boolean);
   const codeActions = [
-    { key: 'explain', label: 'Explain file', short: 'Explain', icon: 'file' },
-    { key: 'refactor', label: 'Refactor', icon: 'code' },
-    { key: 'fix', label: 'Fix issues', short: 'Fix', icon: 'alert' },
-  ];
+    activePath ? commandAction('read', 'file', { args: activePath, label: `Read ${basename(activePath)}`, short: 'Read' }) : null,
+    commandAction('changes'),
+    commandAction('tests'),
+    activePath ? commandAction('lsp', 'alert', { args: activePath, label: 'Diagnose', short: 'Lint' }) : null,
+  ].filter(Boolean);
+  const generatorReady = tabs.some((tab) => ext(tab.path) === 'py') || ext(activePath) === 'py';
   const studioActions = [
-    { key: 'mesh', label: 'Generate Mesh', short: 'Mesh', icon: 'sparkle' },
-    { key: 'adjust', label: 'Adjust Dimensions', short: 'Adjust', icon: 'sliders' },
-    { key: 'export', label: 'Export GLB', short: 'Export', icon: 'export' },
-  ];
+    generatorReady ? { key: 'mesh', label: 'Generate Mesh', short: 'Mesh', icon: 'cube' } : null,
+    sceneParts.length ? { key: 'adjust', label: 'Adjust Dimensions', short: 'Adjust', icon: 'sliders' } : null,
+    activeModel ? { key: 'export', label: 'Export GLB', short: 'Export', icon: 'export' } : null,
+  ].filter(Boolean);
   const agentStarts = [
-    { label: 'Inspect workspace', icon: 'search', prompt: 'Inspect this workspace. Summarize the architecture, active risks, and the next useful action.' },
-    { label: 'Run tests', icon: 'play', prompt: 'Run the project test suite and report any failures with root causes.' },
-    { label: 'Attach a file', icon: 'file', action: 'attach' },
-    { label: 'Open 3D Studio', icon: 'cube', action: '3d' },
-  ];
+    commandAction('status'),
+    commandAction('research', 'search', { insert: true }),
+    commandAction('plan', 'diff', { insert: true }),
+    commandAction('tests', 'play'),
+  ].filter(Boolean);
 
   const chatProps = {
     messages,
@@ -876,6 +1004,8 @@ export default function App() {
         highlight={activePart}
         onParts={setSceneParts}
         onWireframe={setWireframe}
+        onScript={() => setScriptOpen((value) => !value)}
+        scriptOpen={scriptOpen}
       />
     );
   };
@@ -900,7 +1030,7 @@ export default function App() {
           ) : null}
           <section class="agent-stage">
             <div class="agent-stage-inner">
-              <AgentChat {...chatProps} quickStarts={agentStarts} onQuickStart={quickStart} emptyTitle="What should Exelyn work on?" emptyText="Read files, run tests, search the web, edit code, or generate a 3D mesh. Type / for TUI commands or @ to attach a file." />
+              <AgentChat {...chatProps} quickStarts={agentStarts} onQuickStart={quickStart} emptyTitle="What should Exelyn work on?" emptyText="Type a task, use / for audited TUI commands, or @ to attach a workspace file." />
             </div>
             {dock}
           </section>
@@ -921,6 +1051,7 @@ export default function App() {
               onOpen={openFile}
               onCreateFile={requestCreateFile}
               onDeleteFile={requestDeleteFile}
+              onRenameFile={requestRenameFile}
               activePath={activePath}
               sessions={sessionsList}
               sessionId={sessionId}
@@ -929,33 +1060,31 @@ export default function App() {
               onDeleteSession={removeSession}
             />
           ) : null}
-          <section class="code-stage">
-            <div class="stage-head">
-              <div><span class="stage-kicker">Code Agent</span><strong>{activePath ? basename(activePath) : 'No file open'}</strong></div>
-              <button type="button" class="stage-action" onClick={saveActive}><Icon name="save" size={12} />Save</button>
-            </div>
-            <div class="editor-wrap">
-              <CodeCard
-                tabs={tabs}
-                activePath={activePath}
-                onSelectTab={setActivePath}
-                onCloseTab={closeTab}
-                content={content}
-                onChange={changeContent}
-                onSave={saveActive}
-                review={review}
-                onAcceptReview={acceptReview}
-                onRejectReview={rejectReview}
-                status={statusText}
-              />
-            </div>
-            {dock}
-          </section>
-          {rightOpen ? (
-            <RightPanel title="Agent Chat" onCollapse={() => setRightOpen(false)}>
-              <AgentChat {...chatProps} compact emptyTitle="Code agent ready" emptyText="Open a file and ask for an explanation, refactor, or fix." />
-            </RightPanel>
-          ) : <button type="button" class="panel-rail" onClick={() => setRightOpen(true)} title="Open agent chat"><Icon name="panelRight" size={14} /></button>}
+          <div class="workspace-body">
+            <section class="code-stage">
+              <div class="editor-wrap">
+                <CodeCard
+                  tabs={tabs}
+                  activePath={activePath}
+                  onSelectTab={setActivePath}
+                  onCloseTab={closeTab}
+                  content={content}
+                  onChange={changeContent}
+                  onSave={saveActive}
+                  review={review}
+                  onAcceptReview={acceptReview}
+                  onRejectReview={rejectReview}
+                  status={statusText}
+                />
+              </div>
+            </section>
+            <div class="workspace-dock">{dock}</div>
+            {rightOpen ? (
+              <RightPanel title="Code Agent" onCollapse={() => setRightOpen(false)}>
+                <AgentChat {...chatProps} compact emptyTitle="Code agent ready" emptyText="Open a file and ask for an explanation, refactor, or fix. The active file is attached automatically." />
+              </RightPanel>
+            ) : <button type="button" class="panel-rail" onClick={() => setRightOpen(true)} title="Open agent chat"><Icon name="panelRight" size={14} /></button>}
+          </div>
         </main>
       );
     }
@@ -973,27 +1102,25 @@ export default function App() {
             onRefresh={refreshModels}
           />
         ) : null}
-        <section class="studio-stage">
-          <div class="stage-head studio-head">
-            <div><span class="stage-kicker">3D Studio</span><strong>{activeModel ? basename(activeModel) : 'Procedural assembly'}</strong></div>
-            <button type="button" class={`stage-action ${scriptOpen ? 'is-active' : ''}`} onClick={() => setScriptOpen((value) => !value)}><Icon name="script" size={12} />View Script</button>
-          </div>
-          <div class="studio-viewport">
-            {renderViewport()}
-            {scriptOpen ? (
-              <aside class="script-drawer" aria-label="Generator script">
-                <header><span>{DEFAULT_PATH}</span><button type="button" class="header-icon" onClick={() => setScriptOpen(false)}><Icon name="close" size={13} /></button></header>
-                {scriptContent ? <pre>{scriptContent}</pre> : <div class="sidebar-empty">Open {DEFAULT_PATH} in Code mode to inspect the script.</div>}
-              </aside>
-            ) : null}
-          </div>
-          {dock}
-        </section>
-        {rightOpen ? (
-          <RightPanel title="3D Agent" onCollapse={() => setRightOpen(false)}>
-            <AgentChat {...chatProps} compact emptyTitle="3D agent ready" emptyText="Describe a shape, dimension change, or generator script update." />
-          </RightPanel>
-        ) : <button type="button" class="panel-rail" onClick={() => setRightOpen(true)} title="Open agent chat"><Icon name="panelRight" size={14} /></button>}
+        <div class="workspace-body">
+          <section class="studio-stage">
+            <div class="studio-viewport">
+              {renderViewport()}
+              {scriptOpen ? (
+                <aside class="script-drawer" aria-label="Generator script">
+                  <header><span>{DEFAULT_PATH}</span><button type="button" class="header-icon" onClick={() => setScriptOpen(false)}><Icon name="close" size={13} /></button></header>
+                  {scriptContent ? <pre>{scriptContent}</pre> : <div class="sidebar-empty">Open {DEFAULT_PATH} in Code mode to inspect the script.</div>}
+                </aside>
+              ) : null}
+            </div>
+          </section>
+          <div class="workspace-dock">{dock}</div>
+          {rightOpen ? (
+            <RightPanel title="3D Agent" onCollapse={() => setRightOpen(false)}>
+              <AgentChat {...chatProps} compact emptyTitle="3D agent ready" emptyText="Describe a shape, dimension change, or generator script update." />
+            </RightPanel>
+          ) : <button type="button" class="panel-rail" onClick={() => setRightOpen(true)} title="Open agent chat"><Icon name="panelRight" size={14} /></button>}
+        </div>
       </main>
     );
   };
@@ -1009,6 +1136,12 @@ export default function App() {
     }
 
     const isCode = mode === 'code';
+    const sheetTabs = [
+      { id: 'chat', label: 'Agent' },
+      { id: 'code', label: 'Code' },
+      { id: 'files', label: 'Files' },
+      { id: 'scene', label: 'Scene' },
+    ];
     return (
       <main class="mobile-split">
         <section class="mobile-stage">
@@ -1029,14 +1162,18 @@ export default function App() {
           ) : renderViewport()}
         </section>
         <section class="mobile-sheet">
-          <div class="sheet-tabs">
-            <button type="button" class={mobileTab === 'chat' ? 'is-active' : ''} onClick={() => setMobileTab('chat')}>Agent Chat</button>
-            <button type="button" class={mobileTab !== 'chat' ? 'is-active' : ''} onClick={() => setMobileTab(isCode ? 'files' : 'scene')}>{isCode ? 'Files' : 'Scene'}</button>
+          <div class="sheet-tabs" role="tablist" aria-label="Workspace sheet">
+            {sheetTabs.map((tab) => (
+              <button key={tab.id} type="button" role="tab" aria-selected={mobileTab === tab.id} class={mobileTab === tab.id ? 'is-active' : ''} onClick={() => setMobileTab(tab.id)}>
+                {tab.label}
+              </button>
+            ))}
           </div>
           <div class="sheet-body">
-            {mobileTab === 'chat' ? <AgentChat {...chatProps} compact emptyTitle={isCode ? 'Code agent ready' : '3D agent ready'} emptyText={isCode ? 'Ask for an explanation, refactor, or fix.' : 'Describe a shape, dimension change, or generator script update.'} /> : null}
-            {mobileTab === 'files' && isCode ? <ProjectTree path="." tree={tree} expanded={expanded} onToggle={toggleTree} onOpen={openFile} onDelete={requestDeleteFile} activePath={activePath} /> : null}
-            {mobileTab === 'scene' && !isCode ? <SceneSidebar parts={sceneParts} activePart={activePart} onHighlight={setActivePart} models={models} activeModel={activeModel} onSelectModel={(model) => setActiveModel(model?.name || '')} onRefresh={refreshModels} /> : null}
+            {mobileTab === 'chat' ? <AgentChat {...chatProps} compact emptyTitle={isCode ? 'Code agent ready' : '3D agent ready'} emptyText={isCode ? 'Ask for an explanation, refactor, or fix. The active file is attached automatically.' : 'Describe a shape, dimension change, or generator script update.'} /> : null}
+            {mobileTab === 'code' ? <SheetCode activePath={activePath} tabs={tabs} content={content} script={!isCode ? scriptContent : ''} review={review} onAcceptReview={acceptReview} onRejectReview={rejectReview} onSelectTab={setActivePath} /> : null}
+            {mobileTab === 'files' ? <ProjectTree path="." tree={tree} expanded={expanded} onToggle={toggleTree} onOpen={openFile} onDelete={requestDeleteFile} onRename={requestRenameFile} activePath={activePath} /> : null}
+            {mobileTab === 'scene' ? <SceneSidebar parts={sceneParts} activePart={activePart} onHighlight={setActivePart} models={models} activeModel={activeModel} onSelectModel={(model) => setActiveModel(model?.name || '')} onRefresh={refreshModels} /> : null}
           </div>
           {dock}
         </section>
@@ -1106,20 +1243,18 @@ export default function App() {
 
       {fileDialog ? (
         <div class="modal-backdrop">
-          <div class="confirm-card" role="dialog" aria-label={fileDialog.mode === 'create' ? 'New file' : 'Delete file'}>
-            <div class="panel-kicker">{fileDialog.mode === 'create' ? 'New file' : 'Delete file'}</div>
-            {fileDialog.mode === 'create' ? (
+          <div class="confirm-card" role="dialog" aria-label={fileDialog.mode === 'create' ? 'New file' : fileDialog.mode === 'rename' ? 'Rename file' : 'Delete file'}>
+            <div class="panel-kicker">{fileDialog.mode === 'create' ? 'New file' : fileDialog.mode === 'rename' ? 'Rename file' : 'Delete file'}</div>
+            {fileDialog.mode === 'delete' ? <h3>{fileDialog.path}</h3> : (
               <>
-                <h3>Create a workspace file</h3>
+                <h3>{fileDialog.mode === 'rename' ? 'Rename workspace file' : 'Create a workspace file'}</h3>
                 <input class="file-dialog-input" value={newFilePath} onInput={(event) => setNewFilePath(event.currentTarget.value)} placeholder="src/new-file.js" autofocus />
               </>
-            ) : (
-              <h3>{fileDialog.path}</h3>
             )}
-            <p>{fileDialog.mode === 'create' ? 'The file is created empty and opened in the editor.' : 'This removes the file from the workspace. This cannot be undone.'}</p>
+            <p>{fileDialog.mode === 'create' ? 'The file is created empty and opened in the editor.' : fileDialog.mode === 'rename' ? 'The file is moved to the new path. Open tabs follow it.' : 'This removes the file from the workspace. This cannot be undone.'}</p>
             <div class="panel-actions">
               <button type="button" class="ghost-btn" onClick={() => setFileDialog(null)}>Cancel</button>
-              <button type="button" class="primary-btn" onClick={submitFileDialog} disabled={fileDialog.mode === 'create' && !newFilePath.trim()}>{fileDialog.mode === 'create' ? 'Create file' : 'Delete file'}</button>
+              <button type="button" class="primary-btn" onClick={submitFileDialog} disabled={fileDialog.mode !== 'delete' && !newFilePath.trim()}>{fileDialog.mode === 'create' ? 'Create file' : fileDialog.mode === 'rename' ? 'Rename file' : 'Delete file'}</button>
             </div>
           </div>
         </div>
