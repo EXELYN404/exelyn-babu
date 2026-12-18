@@ -11,6 +11,10 @@ const DESTRUCTIVE_TEXT = /(?:rm\s+-rf|drop\s+table|truncate\s+table|format\s+[a-
 const DELETE_TEXT = /(?:delete|hapus|remove|trash|uninstall|hapus permanen)/i;
 
 const CONFIRM_CATEGORIES = new Set(['message', 'email', 'delete', 'financial', 'credentials', 'system', 'share']);
+const INTENT_CATEGORY = { send: 'message', email: 'email', delete: 'delete', financial: 'financial', credentials: 'credentials', share: 'share' };
+const GOAL_SEND = /\b(?:kirim|send|balas|reply|submit|post|publish)\b/i;
+const GOAL_DELETE = /\b(?:hapus|delete|remove|trash|uninstall)\b/i;
+const GOAL_CREDENTIALS = /(?:password|passwd|passcode|\bpin\b|otp|kode verifikasi|recovery code|kredensial|login|sign in)/i;
 
 const pending = new Map();
 
@@ -35,6 +39,11 @@ function classify(action = {}, context = {}) {
   const label = `${targetLabel(context)} ${text}`.trim();
   const secure = Boolean(context.secureField) || PASSWORD_TARGET.test(label);
 
+  const intent = String(action.intent || '').toLowerCase();
+  if (INTENT_CATEGORY[intent]) {
+    const category = INTENT_CATEGORY[intent];
+    return { decision: 'confirm', category, reason: 'Aksi berisiko tinggi dan butuh persetujuan.' };
+  }
   if (secure && ['read', 'observe', 'type', 'click'].includes(kind)) {
     return { decision: 'block', category: 'credentials', reason: 'Kolom kata sandi tidak boleh dibaca atau diisi otomatis.' };
   }
@@ -60,6 +69,16 @@ function classify(action = {}, context = {}) {
   }
   if (kind === 'share' || kind === 'upload') {
     return { decision: 'confirm', category: 'share', reason: 'Membagikan data keluar butuh persetujuan.' };
+  }
+  const goal = String(context.goal || '');
+  if (goal && ['click', 'double_click', 'press', 'type', 'send', 'share', 'shell'].includes(kind)) {
+    if (GOAL_SEND.test(goal)) {
+      const category = /mail|email|gmail|outlook/i.test(goal) ? 'email' : 'message';
+      return { decision: 'confirm', category, reason: 'Mengirim pesan atau email butuh persetujuan.' };
+    }
+    if (GOAL_DELETE.test(goal)) return { decision: 'confirm', category: 'delete', reason: 'Aksi menghapus data butuh persetujuan.' };
+    if (FINANCIAL_TEXT.test(goal)) return { decision: 'confirm', category: 'financial', reason: 'Transaksi finansial butuh persetujuan.' };
+    if (GOAL_CREDENTIALS.test(goal)) return { decision: 'confirm', category: 'credentials', reason: 'Aksi menyentuh kredensial dan butuh persetujuan.' };
   }
   return { decision: 'allow', category: 'safe', reason: '' };
 }

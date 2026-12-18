@@ -480,7 +480,9 @@ async function chat(messages, options = {}) {
     .filter(providerHasNative)
     .filter((name) => quota.available(name));
   if (!candidates.length) {
-    const error = new Error('provider this not yet mendukung native tool calls.');
+    const error = new Error(hasAnyProvider()
+      ? 'Provider aktif belum mendukung native tool calls. Pilih provider atau model lain di Pengaturan.'
+      : 'Belum ada provider AI aktif. Buka Pengaturan dan isi API key.');
     error.code = 'NATIVE_UNSUPPORTED';
     throw error;
   }
@@ -550,7 +552,9 @@ async function chatStream(messages, options = {}, onDelta, onReset) {
     .filter(providerHasNative)
     .filter((name) => quota.available(name));
   if (!candidates.length) {
-    const error = new Error('provider this not yet mendukung native tool calls.');
+    const error = new Error(hasAnyProvider()
+      ? 'Provider aktif belum mendukung native tool calls. Pilih provider atau model lain di Pengaturan.'
+      : 'Belum ada provider AI aktif. Buka Pengaturan dan isi API key.');
     error.code = 'NATIVE_UNSUPPORTED';
     throw error;
   }

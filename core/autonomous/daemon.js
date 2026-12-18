@@ -49,11 +49,13 @@ function eventKind(event) {
   return 'summarize';
 }
 
-async function ingest(event) {
+async function ingest(input) {
+  const priority = String(input.priority || '').toUpperCase();
+  const event = !input.urgency && ['LOW', 'MEDIUM', 'HIGH'].includes(priority) ? { ...input, urgency: priority } : input;
   const verdict = prefilter.evaluate(event);
   emit('autonomy:event', { event, verdict });
-  if (event.type === 'notification') rememberNotification(event);
   if (!verdict.pass) return { ok: true, skipped: verdict.reason };
+  if (event.type === 'notification') rememberNotification(event);
 
   const kind = eventKind(event);
   const zone = policy.classify({ kind }).zone === 'GREEN' ? verdict.zone : policy.classify({ kind }).zone;
@@ -282,13 +284,23 @@ function flushOutbox() {
   return sent;
 }
 
+function pidAlive(pid) {
+  if (!pid || pid === process.pid) return false;
+  try { process.kill(pid, 0); } catch { return false; }
+  if (process.platform === 'linux') {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      if (stat.slice(stat.lastIndexOf(')') + 2).startsWith('Z')) return false;
+    } catch {}
+  }
+  return true;
+}
+
 function acquirePid() {
   try {
     if (fs.existsSync(runtime.pidFile)) {
       const pid = Number(fs.readFileSync(runtime.pidFile, 'utf8'));
-      if (pid && pid !== process.pid) {
-        try { process.kill(pid, 0); return false; } catch {}
-      }
+      if (pidAlive(pid)) return false;
     }
     fs.mkdirSync(state.dir, { recursive: true });
     fs.writeFileSync(runtime.pidFile, String(process.pid));

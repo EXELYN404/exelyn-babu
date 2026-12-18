@@ -53,6 +53,7 @@ class ScreenSession extends EventEmitter {
     this.createdAt = now();
     this.updatedAt = now();
     this.abort = null;
+    this.goal = '';
     this.fastChecks = String(process.env.EXELYN_SCREEN_FAST_CHECK || '1') !== '0';
     this.maxActions = Math.max(1, Math.min(60, Number(process.env.EXELYN_SCREEN_MAX_ACTIONS) || 24));
   }
@@ -120,11 +121,12 @@ class ScreenSession extends EventEmitter {
     if (this.status === 'executing') return { ok: false, error: 'Tugas sebelumnya masih berjalan.' };
     this.stopped = false;
     this.takeover = false;
+    this.goal = text;
     const parsed = grammar.parse(text);
     if (parsed.matched) {
       this.emitEvent('screen:command', { source: 'grammar', rule: parsed.rule, text, latency: 'instant' });
       const result = await this.execute(parsed.action, { source: 'grammar' });
-      return { ok: true, source: 'grammar', action: parsed.action, result };
+      return { ok: result.ok !== false, source: 'grammar', action: parsed.action, result };
     }
     if (!this.planner) return { ok: false, error: 'Planner tidak tersedia.' };
     return this.plan(text, meta);
@@ -136,6 +138,9 @@ class ScreenSession extends EventEmitter {
     this.emitEvent('screen:plan', { text, mode: this.mode, source: 'planner' });
     audit.write({ type: 'plan', session: this.id, text: text.slice(0, 240), mode: this.mode });
     let executed = 0;
+    let rejected = 0;
+    let blocked = 0;
+    let failed = 0;
     try {
       const result = await this.planner.planStream({
         instruction: text,
@@ -145,15 +150,24 @@ class ScreenSession extends EventEmitter {
         onAction: (action) => {
           if (executed >= this.maxActions) return;
           executed += 1;
-          this.queue = this.queue.then(() => this.execute(action, { source: 'planner', index: executed })).catch((err) => {
-            this.emitEvent('screen:error', { message: err.message });
-          });
+          this.queue = this.queue
+            .then(() => this.execute(action, { source: 'planner', index: executed }))
+            .then((outcome) => {
+              if (outcome?.rejected) rejected += 1;
+              else if (outcome?.blocked) blocked += 1;
+              else if (outcome?.ok === false) failed += 1;
+            })
+            .catch((err) => {
+              failed += 1;
+              this.emitEvent('screen:error', { message: err.message });
+            });
         },
       });
       await this.queue;
       this.status = this.stopped ? 'stopped' : 'idle';
-      this.emitEvent('screen:done', { actions: executed, stopped: this.stopped, planned: result.actions });
-      return { ok: true, source: 'planner', actions: executed };
+      const ok = !rejected && !blocked && !failed;
+      this.emitEvent('screen:done', { actions: executed, stopped: this.stopped, planned: result.actions, rejected, blocked, failed });
+      return { ok, source: 'planner', actions: executed, rejected, blocked, failed };
     } catch (err) {
       this.status = 'idle';
       const message = friendlyError(err);
@@ -203,31 +217,14 @@ class ScreenSession extends EventEmitter {
     this.status = 'executing';
     this.emitEvent('screen:action', { action, describe, mode: mode.id, phase: 'start', source: meta.source || 'planner' });
 
-    if (mode.id === 'dry-run') {
-      const summary = `Simulasi: ${describe}`;
-      this.record(action, { ok: true, simulated: true, summary });
-      this.emitEvent('screen:action', { action, describe, mode: mode.id, phase: 'done', simulated: true });
-      this.status = this.stopped ? 'stopped' : 'idle';
-      return { ok: true, simulated: true };
-    }
-
-    if (mode.id === 'guide') {
-      const overlay = this.guideOverlay(action);
-      this.record(action, { ok: true, guided: true, summary: `Panduan: ${describe}` });
-      this.emitEvent('screen:guide', { action, describe, overlay });
-      this.emitEvent('screen:action', { action, describe, mode: mode.id, phase: 'done', guided: true });
-      this.status = this.stopped ? 'stopped' : 'idle';
-      return { ok: true, guided: true, overlay };
-    }
-
-    const verdict = safety.gate(action, this.context({ text: action.text, confirmed: Boolean(meta.confirmed) }));
+    const verdict = safety.gate(action, this.context({ text: action.text, goal: this.goal, confirmed: Boolean(meta.confirmed) }));
     if (verdict.decision === 'block') {
       this.record(action, { ok: false, blocked: true, summary: verdict.reason });
       this.emitEvent('screen:blocked', { action, describe, reason: verdict.reason, category: verdict.category });
       this.status = 'idle';
       return { ok: false, blocked: true, reason: verdict.reason };
     }
-    if (verdict.decision === 'confirm' && !meta.confirmed) {
+    if (verdict.decision === 'confirm' && !meta.confirmed && mode.id !== 'guide') {
       this.status = 'waiting_confirm';
       this.confirmation = { id: verdict.confirmationId, action, describe, reason: verdict.reason, category: verdict.category, expiresAt: verdict.expiresAt };
       this.emitEvent('screen:confirm', {
@@ -246,6 +243,23 @@ class ScreenSession extends EventEmitter {
         return { ok: false, rejected: true };
       }
       return this.execute(action, { ...meta, confirmed: true });
+    }
+
+    if (mode.id === 'dry-run') {
+      const summary = `Simulasi: ${describe}`;
+      this.record(action, { ok: true, simulated: true, summary });
+      this.emitEvent('screen:action', { action, describe, mode: mode.id, phase: 'done', simulated: true });
+      this.status = this.stopped ? 'stopped' : 'idle';
+      return { ok: true, simulated: true };
+    }
+
+    if (mode.id === 'guide') {
+      const overlay = this.guideOverlay(action);
+      this.record(action, { ok: true, guided: true, summary: `Panduan: ${describe}` });
+      this.emitEvent('screen:guide', { action, describe, overlay });
+      this.emitEvent('screen:action', { action, describe, mode: mode.id, phase: 'done', guided: true });
+      this.status = this.stopped ? 'stopped' : 'idle';
+      return { ok: true, guided: true, overlay };
     }
 
     if (!this.adapter || !this.adapter.caps.available) {
@@ -314,7 +328,23 @@ class ScreenSession extends EventEmitter {
 
   waitForConfirmation(id) {
     return new Promise((resolve) => {
-      this.paused = { id, resolve };
+      const timer = setTimeout(() => {
+        if (this.paused?.id !== id) return;
+        this.paused = null;
+        this.confirmation = null;
+        safety.reject(id);
+        this.status = this.stopped ? 'stopped' : 'idle';
+        this.emitEvent('screen:confirm-timeout', { id });
+        resolve(false);
+      }, config.confirmTtlMs);
+      timer.unref?.();
+      this.paused = {
+        id,
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+      };
     });
   }
 

@@ -14,6 +14,8 @@ const PLANNER_SYSTEM = [
   '{"action":"scroll","direction":"down","amount":4}',
   '{"action":"press","keys":["ctrl","l"]}',
   '{"action":"type","text":"hello"}',
+  '{"action":"press","keys":["enter"],"intent":"send"}',
+  '{"action":"click","x":120,"y":340,"intent":"delete"}',
   '{"action":"open","target":"https://example.com"}',
   '{"action":"focus","target":"Window title"}',
   '{"action":"wait","ms":400}',
@@ -21,6 +23,7 @@ const PLANNER_SYSTEM = [
   'Coordinates are pixels in the attached screen frame. Never target password fields, never type credentials, never confirm payments or deletion.',
   'Use actual values from the goal. Never emit placeholders such as "target URL", "text", "keys like ctrl+l", or "<url>".',
   'If no screen frame is attached, prefer open, type, and press actions that do not need coordinates.',
+  'If an action sends a message or email, deletes data, pays, fills credentials, or shares data, add "intent":"send"|"delete"|"financial"|"credentials"|"share".',
   'If the goal needs confirmation, still plan the steps; the runtime will gate them.',
 ].join('\n');
 
@@ -99,49 +102,62 @@ function createPlanner(options = {}) {
       { role: 'system', content: PLANNER_SYSTEM },
       { role: 'user', content: user },
     ];
-    let buffer = '';
-    let emitted = 0;
-    let done = false;
-    const handleLine = (line) => {
-      const parsed = parseLine(line);
-      if (parsed.done) { done = true; return; }
-      if (!parsed.action || !usable(parsed.action)) return;
-      emitted += 1;
-      if (typeof onAction === 'function') onAction(parsed.action, emitted);
-    };
-    const consume = (text) => {
-      buffer += text;
-      let cut = buffer.indexOf('\n');
-      while (cut >= 0) {
-        const line = buffer.slice(0, cut);
-        buffer = buffer.slice(cut + 1);
-        if (signal?.aborted) return;
-        handleLine(line);
-        cut = buffer.indexOf('\n');
-      }
-    };
+    async function attempt(inputMessages, maxTokens) {
+      let buffer = '';
+      let emitted = 0;
+      let done = false;
+      const handleLine = (line) => {
+        const parsed = parseLine(line);
+        if (parsed.done) { done = true; return; }
+        if (!parsed.action || !usable(parsed.action)) return;
+        emitted += 1;
+        if (typeof onAction === 'function') onAction(parsed.action, emitted);
+      };
+      const consume = (text) => {
+        buffer += text;
+        let cut = buffer.indexOf('\n');
+        while (cut >= 0) {
+          const line = buffer.slice(0, cut);
+          buffer = buffer.slice(cut + 1);
+          if (signal?.aborted) return;
+          handleLine(line);
+          cut = buffer.indexOf('\n');
+        }
+      };
 
-    if (typeof router.chatStream === 'function') {
-      await router.chatStream(messages, {
-        role: plannerRole,
-        maxTokens: options.maxTokens || 700,
-        temperature: 0.1,
-        signal,
-      }, (delta) => {
-        if (typeof onDelta === 'function') onDelta(delta);
-        consume(delta);
-      });
-    } else {
-      const result = await router.chat(messages, { role: plannerRole, maxTokens: options.maxTokens || 700, temperature: 0.1, signal });
-      consume(result?.content || '');
+      if (typeof router.chatStream === 'function') {
+        await router.chatStream(inputMessages, {
+          role: plannerRole,
+          maxTokens,
+          temperature: 0.1,
+          signal,
+        }, (delta) => {
+          if (typeof onDelta === 'function') onDelta(delta);
+          consume(delta);
+        });
+      } else {
+        const result = await router.chat(inputMessages, { role: plannerRole, maxTokens, temperature: 0.1, signal });
+        consume(result?.content || '');
+      }
+      if (buffer.trim()) handleLine(buffer);
+      return { emitted, done };
     }
-    if (buffer.trim()) handleLine(buffer);
-    if (!emitted && !done) {
+
+    const budget = options.maxTokens || 700;
+    let outcome = await attempt(messages, budget);
+    if (!outcome.emitted && !outcome.done && !signal?.aborted) {
+      const retry = [
+        ...messages,
+        { role: 'user', content: 'Output only the atomic action lines now. Do not explain your reasoning.' },
+      ];
+      outcome = await attempt(retry, Math.max(budget, 1200));
+    }
+    if (!outcome.emitted && !outcome.done) {
       const error = new Error('Model tidak menghasilkan aksi yang bisa dijalankan.');
       error.code = 'EMPTY_PLAN';
       throw error;
     }
-    return { ok: true, actions: emitted, done };
+    return { ok: true, actions: outcome.emitted, done: outcome.done };
   }
 
   async function decide({ question, context = {}, action = null, kind = 'done' }) {

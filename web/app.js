@@ -123,15 +123,21 @@ function timeLabel(ts) {
 /* ---------- sidebar ---------- */
 function renderSessions() {
   const list = $('sessions');
+  const query = String($('session-search')?.value || '').trim().toLowerCase();
+  const items = query
+    ? state.sessions.filter((item) => String(item.title || '').toLowerCase().includes(query))
+    : state.sessions;
   list.textContent = '';
-  if (!state.sessions.length) {
+  if (!items.length) {
     const empty = document.createElement('div');
     empty.className = 'session';
-    empty.innerHTML = '<b>Belum ada sesi</b><span>mulai percakapan baru</span>';
+    empty.innerHTML = query
+      ? '<b>Tidak ada hasil</b><span>coba kata kunci lain</span>'
+      : '<b>Belum ada sesi</b><span>mulai percakapan baru</span>';
     list.append(empty);
     return;
   }
-  for (const item of state.sessions) {
+  for (const item of items) {
     const row = document.createElement('div');
     row.className = `session${item.id === state.sessionId ? ' active' : ''}`;
     row.tabIndex = 0;
@@ -1596,6 +1602,7 @@ $('file-editor').addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key === 's') { event.preventDefault(); saveFile(); }
 });
 $('tool-search').addEventListener('input', () => renderTools($('tool-search').value));
+$('session-search').addEventListener('input', renderSessions);
 async function loadDevices() {
   try {
     const res = await api('/api/autonomous/devices');
@@ -1645,7 +1652,7 @@ $('set-save').addEventListener('click', async () => {
     });
     const data = await res.json();
     setConn('set-conn', 'ok', 'connected');
-    setConn('set-status', 'ok', data.models ? `Tersimpan · ${data.models} model tersedia` : 'Tersimpan.');
+    setConn('set-status', 'ok', data.verified ? 'Tersimpan · key terverifikasi' : 'Tersimpan.');
     $('set-apikey').value = '';
     $('set-apikey').placeholder = '•••••• tersimpan';
     toast('Runtime model tersimpan');
@@ -1657,6 +1664,28 @@ $('set-save').addEventListener('click', async () => {
   }
 });
 
+$('set-key-clear').addEventListener('click', async () => {
+  if (!window.confirm('Hapus API key yang tersimpan di server?')) return;
+  const button = $('set-key-clear');
+  button.disabled = true;
+  setConn('set-status', 'busy', 'Menghapus key…');
+  try {
+    await api('/api/settings', {
+      method: 'POST',
+      body: JSON.stringify({ clearKey: true, provider: $('set-provider').value, model: $('set-model-name').value.trim() }),
+    });
+    $('set-apikey').value = '';
+    $('set-apikey').placeholder = 'nvapi-…';
+    setConn('set-conn', '', 'belum dikonfigurasi');
+    setConn('set-status', 'ok', 'Key dihapus.');
+    toast('API key dihapus');
+  } catch (err) {
+    setConn('set-status', 'err', err.message);
+    toast(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
 $('token-save').addEventListener('click', () => { setToken($('token-input').value.trim()); toast('Token disimpan'); });
 $('model-select')?.addEventListener('change', (event) => switchProvider(event.target.value));
 $('composer-model')?.addEventListener('click', () => $('open-settings').click());

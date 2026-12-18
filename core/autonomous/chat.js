@@ -191,7 +191,9 @@ async function replyToMessage(text, options = {}) {
     const result = await llm.chat(messages, { role: 'chatter' });
     answer = String(result?.content || result?.text || '').trim();
   } catch (err) {
-    answer = `Aku mencatat pesanmu. (model belum bisa dihubungi: ${err.message.slice(0, 80)})`;
+    answer = err?.code === 'NATIVE_UNSUPPORTED'
+      ? 'Aku mencatat pesanmu. Provider AI belum aktif; buka Pengaturan untuk menghubungkan model.'
+      : 'Aku mencatat pesanmu. Layanan model sedang tidak tersedia; coba lagi sebentar lagi.';
   }
   if (!answer) answer = 'Aku mencatat pesanmu dan akan menindaklanjutinya.';
   await agent({ text: answer, urgency: 'LOW', zone: 'GREEN', taskId: task?.id, notify: false });
