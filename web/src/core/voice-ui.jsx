@@ -69,11 +69,11 @@ export function VoiceDock({ state, onEnable, onTalk, onStop, onTest, onDisable }
     <div class={`ex-voice ${speaking ? 'is-speaking' : ''} ${listening ? 'is-listening' : ''} ${enabled ? 'is-on' : ''}`}>
       <div class="ex-voice-status">
         <i />
-        <div><span>{label}</span><small>{state.message || (enabled ? 'Ucapkan atau ketik jawaban Anda' : 'Aktifkan mikrofon untuk mulai')}</small></div>
+        <div><span>{label}</span><small>{state.message || (enabled ? 'Ucapkan atau ketik jawaban Anda' : 'Klik Aktifkan untuk memulai')}</small></div>
       </div>
       <VoiceWave analyser={state.analyser} active={speaking || listening} listening={listening} />
       <div class="ex-voice-actions">
-        {!enabled ? <button type="button" onClick={onEnable} title="Aktifkan asisten suara"><Glyph name="mic" size={15} /></button> : null}
+        {!enabled ? <button type="button" class="is-wide" onClick={onEnable} title="Aktifkan asisten suara"><Glyph name="mic" size={15} /><span>Aktifkan</span></button> : null}
         {enabled ? <button type="button" class={listening ? 'is-active' : ''} onClick={onTalk} title="Bicara"><Glyph name="mic" size={15} /></button> : null}
         <button type="button" onClick={onTest} title="Tes suara" disabled={!enabled}><Glyph name="play" size={13} /></button>
         {enabled ? <button type="button" onClick={speaking || listening ? onStop : onDisable} title={speaking || listening ? 'Hentikan' : 'Matikan asisten'}><Glyph name={speaking || listening ? 'stop' : 'close'} size={13} /></button> : null}
