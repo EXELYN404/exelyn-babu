@@ -4,7 +4,16 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="theme-color" content="#050507" />
+  <meta http-equiv="Cache-Control" content="no-store" />
+  <meta http-equiv="Pragma" content="no-cache" />
   <title>EXELYN — Agent</title>
+  <style>
+    html, body { margin: 0; background: #050507; color: #f4f4f5; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    svg { width: 1em; height: 1em; }
+    img { max-width: 100%; height: auto; }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    .hidden { display: none !important; }
+  </style>
   <link rel="icon" type="image/png" href="/favicon.png" />
   <link rel="apple-touch-icon" href="/exelyn-logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -23,7 +32,7 @@
   <div class="app" id="shell">
     <aside class="rail" id="rail" aria-label="Riwayat dan pengaturan">
       <div class="brand">
-        <img class="brand-mark" src="/exelyn-logo.png" alt="EXELYN" width="30" height="30" />
+        <img class="brand-mark" src="/exelyn-logo.png" alt="EXELYN" width="30" height="30" onerror="this.remove()" />
         <div class="brand-text"><b>EXELYN</b><span>Autonomous Agent</span></div>
         <button type="button" class="icon-btn rail-close" id="m-side-close" aria-label="Tutup riwayat">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -105,7 +114,7 @@
             <div class="hero" id="hero">
               <div class="mascot-wrap" id="mascot-wrap" role="button" tabindex="0" aria-label="Maskot EXELYN">
                 <canvas id="mascot" width="320" height="320"></canvas>
-                <img class="mascot-fallback hidden" id="mascot-fallback" src="/assets/mascot.png" alt="Maskot EXELYN" width="140" height="140" decoding="async" draggable="false" />
+                <img class="mascot-fallback hidden" id="mascot-fallback" src="/assets/mascot.png" alt="Maskot EXELYN" width="140" height="140" decoding="async" draggable="false" onerror="this.remove()" />
                 <span class="mascot-bubble" id="mascot-bubble">Siap!</span>
               </div>
               <h1>Apa yang kita kerjakan hari ini?</h1>
