@@ -48,6 +48,36 @@ test('grammar: instant commands parse without a model', () => {
   assert.equal(play.action.target, 'https://www.youtube.com/results?search_query=cinderella');
   assert.equal(grammar.parse('buka youtube').action.target, 'https://www.youtube.com');
   assert.equal(grammar.parse('apa kabar').matched, false);
+  assert.deepEqual(grammar.parse('jeda video').action, { kind: 'press', keys: ['space'] });
+  assert.deepEqual(grammar.parse('lanjut video').action, { kind: 'press', keys: ['space'] });
+  assert.deepEqual(grammar.parse('putar video').action, { kind: 'press', keys: ['space'] });
+  assert.deepEqual(grammar.parse('mute').action, { kind: 'press', keys: ['m'] });
+  assert.deepEqual(grammar.parse('fullscreen').action, { kind: 'press', keys: ['f'] });
+  assert.deepEqual(grammar.parse('volume naik').action, { kind: 'press', keys: ['Up'] });
+  assert.deepEqual(grammar.parse('maju video').action, { kind: 'press', keys: ['Right'] });
+  assert.equal(grammar.parse('stop').action.kind, 'stop');
+  assert.equal(grammar.parse('stop video').action.keys.join('+'), 'space');
+  assert.deepEqual(grammar.nearest('jeda video'), ['jeda video']);
+  assert.deepEqual(grammar.nearest('apa kabar'), []);
+});
+
+test('session: unavailable planner answers from context without waiting for a model', async () => {
+  const adapter = fakeAdapter();
+  let planned = 0;
+  const planner = { available: () => false, planStream: async () => { planned += 1; return { actions: 0 }; } };
+  const session = new ScreenSession({ mode: 'dry-run', adapter, planner });
+  const started = Date.now();
+  const miss = await session.instruction('apa kabar dunia');
+  assert.equal(miss.ok, false);
+  assert.equal(miss.code, 'LOCAL_ONLY');
+  assert.match(miss.error, /"apa kabar dunia"/);
+  assert.ok(Date.now() - started < 1000);
+  const hit = await session.instruction('jeda video');
+  assert.equal(hit.ok, true);
+  assert.equal(hit.source, 'grammar');
+  assert.equal(hit.describe, 'Tekan space');
+  assert.equal(planned, 0);
+  assert.equal(adapter.calls.length, 0);
 });
 
 test('actions: normalize clamps and rejects unsafe targets', () => {
@@ -163,10 +193,23 @@ test('session: missing planner provider returns an actionable message', async ()
     adapter: fakeAdapter(),
     planner: { planStream: async () => { throw error; } },
   });
-  const result = await session.instruction('apa kabar hari ini');
+  const result = await session.instruction('geser jendela ke kanan');
   assert.equal(result.ok, false);
   assert.equal(result.code, 'NATIVE_UNSUPPORTED');
-  assert.match(result.error, /API key/);
+  assert.match(result.error, /"geser jendela ke kanan"/);
+  assert.match(result.error, /planner tidak aktif/);
+  assert.match(result.error, /tab berikutnya/);
+});
+
+test('session: non-action text never waits for the planner', async () => {
+  let planned = 0;
+  const planner = { available: () => true, planStream: async () => { planned += 1; return { actions: 0 }; } };
+  const session = new ScreenSession({ mode: 'dry-run', adapter: fakeAdapter(), planner });
+  const started = Date.now();
+  const result = await session.instruction('apa kabar dunia');
+  assert.equal(result.code, 'LOCAL_ONLY');
+  assert.equal(planned, 0);
+  assert.ok(Date.now() - started < 1000);
 });
 
 test('session: dry-run still gates risky actions', async () => {
