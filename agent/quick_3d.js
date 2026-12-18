@@ -95,7 +95,8 @@ async function askJson(messages) {
   // The spec is one JSON answer: a fast planner model beats a heavy VL model
   // that can stall for over a minute on the same prompt.
   const model = process.env.MODEL_QUICK_3D || require('../provider/router').getModel('planner');
-  const result = await router.chat(messages, { model, maxTokens: 1800, temperature: 0.2 });
+  const timeoutMs = Math.max(10000, Number(process.env.EXELYN_QUICK_3D_TIMEOUT_MS) || 40000);
+  const result = await router.chat(messages, { model, maxTokens: 1800, temperature: 0.2, timeoutMs, fast: true });
   const text = String((result && (result.content || result.text)) || '').trim();
   const match = text.match(/\{[\s\S]*\}/);
   if (!match) throw new Error('model returned no JSON spec');

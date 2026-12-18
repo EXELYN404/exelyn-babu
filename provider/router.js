@@ -139,8 +139,9 @@ for (const provider of registry.list()) {
 const MODEL_FALLBACK_LIMIT = 3;
 
 function isModelFallbackError(err) {
+  if (err && err.code === 'REASONING_ONLY') return true;
   const message = String(err && err.message ? err.message : err || '');
-  return /respons stream kosong|respons kosong|response kosong|finish_reason=length|reasoning kehabisan token|NATIVE_UNSUPPORTED|HTTP (?:400|404|410|422)|model.*(?:not found|unsupported|invalid|end of life)|(?:stream|request|first token|provider) timeout|timed out|timeout setelah|deadline/i.test(message);
+  return /respons stream kosong|respons kosong|response kosong|finish_reason=length|reasoning kehabisan token|only returned its thinking|NATIVE_UNSUPPORTED|HTTP (?:400|404|410|422)|model.*(?:not found|unsupported|invalid|end of life)|(?:stream|request|first token|provider) timeout|timed out|timeout setelah|deadline/i.test(message);
 }
 
 const SLOW_MODEL = /(?:ultra|550b|large|pro|opus|sonnet|reasoning|thinking)/i;

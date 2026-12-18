@@ -6,6 +6,7 @@ const endpoint = require('./nvidia_endpoint');
 const { redactSecrets, safeErrorMessage } = require('../utils/redact');
 const { debugEnabled } = require('../utils/debug');
 const timeouts = require('../utils/timeouts');
+const { contentOf, reasoningOf, looksLikeThinking, reasoningOnlyError, createThinkingGuard } = require('./reasoning');
 
 const MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 const DEFAULT_MODEL = () => process.env.NIM_MODEL || process.env.NVIDIA_MODEL || MODEL;
@@ -119,12 +120,14 @@ async function callOnce(prompt, options = {}) {
                 )
               );
             const message = json.choices?.[0]?.message || {};
-            const text = message.content || message.reasoning_content || message.reasoning;
+            const finish = json.choices?.[0]?.finish_reason || 'unknown';
+            const text = contentOf(message).trim();
             if (!text) {
-              const finish = json.choices?.[0]?.finish_reason || 'unknown';
+              if (reasoningOf(message).trim()) return reject(reasoningOnlyError('NVIDIA', finish));
               return reject(new Error(`NVIDIA: empty response (finish_reason=${finish})`));
             }
-            resolve(text.trim());
+            if (looksLikeThinking(text)) return reject(reasoningOnlyError('NVIDIA', finish));
+            resolve(text);
           } catch {
             reject(
               new Error(
@@ -215,10 +218,15 @@ async function chat(messages, options = {}) {
               return;
             }
             const toolCalls = message.tool_calls || [];
-            const content = message.content || message.reasoning_content || message.reasoning || null;
+            const finish = json.choices?.[0]?.finish_reason || 'unknown';
+            const content = contentOf(message).trim() || null;
             if (!content && !toolCalls.length) {
-              const finish = json.choices?.[0]?.finish_reason || 'unknown';
-              reject(new Error(`NVIDIA: empty response (finish_reason=${finish})`));
+              if (reasoningOf(message).trim()) reject(reasoningOnlyError('NVIDIA', finish));
+              else reject(new Error(`NVIDIA: empty response (finish_reason=${finish})`));
+              return;
+            }
+            if (looksLikeThinking(content)) {
+              reject(reasoningOnlyError('NVIDIA', finish));
               return;
             }
             resolve({
@@ -264,7 +272,10 @@ async function stream(prompt, options = {}, onToken) {
 
   return new Promise((resolve, reject) => {
     let fullText = '',
+      reasoning = '',
+      finishReason = null,
       buffer = '';
+    const guard = createThinkingGuard(onToken);
     const req = lib.request(
       {
         protocol: target.protocol,
@@ -288,22 +299,31 @@ async function stream(prompt, options = {}, onToken) {
             const data = trimmed.slice(5).trim();
             if (data === '[DONE]') continue;
             try {
-              const delta = JSON.parse(data).choices?.[0]?.delta || {};
-              const token = delta.content || delta.reasoning_content || delta.reasoning || '';
+              const choice = JSON.parse(data).choices?.[0] || {};
+              if (choice.finish_reason) finishReason = choice.finish_reason;
+              const delta = choice.delta || {};
+              const token = delta.content || '';
               if (token) {
                 fullText += token;
-                if (onToken) onToken(token);
+                guard.push(token);
               }
+              const thinking = delta.reasoning_content || delta.reasoning || '';
+              if (thinking) reasoning += thinking;
             } catch {}
           }
         });
         res.on('end', () => {
+          guard.flush();
           if (res.statusCode < 200 || res.statusCode >= 300) {
             reject(new Error(`NVIDIA HTTP ${res.statusCode}: ${redactSecrets(fullText).slice(0, 240)}`));
             return;
           }
           if (!fullText.trim()) {
-            reject(new Error('NVIDIA: empty response stream'));
+            reject(reasoning.trim() ? reasoningOnlyError('NVIDIA stream', finishReason) : new Error('NVIDIA: empty response stream'));
+            return;
+          }
+          if (guard.blocked || looksLikeThinking(fullText)) {
+            reject(reasoningOnlyError('NVIDIA stream', finishReason));
             return;
           }
           resolve(fullText.trim());

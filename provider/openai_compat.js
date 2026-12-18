@@ -1,6 +1,7 @@
 'use strict';
 
 const https = require('https');
+const { contentOf, reasoningOf, looksLikeThinking, reasoningOnlyError } = require('./reasoning');
 
 function requestJson(options, body, timeoutMs = 30000) {
   return new Promise((resolve, reject) => {
@@ -72,11 +73,13 @@ async function chat(messages, options = {}, config = {}) {
   }, body, Math.max(5000, Number(options.timeoutMs) || Number(process.env.EXELYN_REQUEST_TIMEOUT_MS) || 30000));
   const message = json.choices?.[0]?.message || {};
   const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
-  const content = message.content || message.reasoning_content || message.reasoning || null;
+  const finish = json.choices?.[0]?.finish_reason || 'unknown';
+  const content = contentOf(message).trim() || null;
   if (!content && !toolCalls.length) {
-    const finish = json.choices?.[0]?.finish_reason || 'unknown';
+    if (reasoningOf(message).trim()) throw reasoningOnlyError('HTTP 200', finish);
     throw new Error(`HTTP 200: empty response (finish_reason=${finish})`);
   }
+  if (looksLikeThinking(content)) throw reasoningOnlyError('HTTP 200', finish);
   return {
     content,
     tool_calls: toolCalls,

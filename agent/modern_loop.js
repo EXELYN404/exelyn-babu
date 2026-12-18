@@ -27,6 +27,7 @@ const workspaceState = require('./workspace_state');
 const projects = require('../utils/projects');
 const { redactSecrets } = require('../utils/redact');
 const { stripSystemPromptLeak } = require('../utils/prompt_leak');
+const { looksLikeThinking } = require('../provider/reasoning');
 const timeouts = require('../utils/timeouts');
 const taskContract = require('./task_contract');
 const contextIntegrity = require('./context_integrity');
@@ -1662,6 +1663,12 @@ async function approve(spec, args, ctx) {
 }
 
 async function finalAnswer(state, ctx, answer, options = {}) {
+  if (looksLikeThinking(answer)) {
+    state.finalFeedback = 'The model returned its thinking instead of an answer. Answer the request directly.';
+    state.mustAct = true;
+    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'reasoning_leak', message: state.finalFeedback, step: state.steps?.length || 0 });
+    return null;
+  }
   const checked = safetyRails.checkOutput(stripSystemPromptLeak(redactSecrets(String(answer == null ? '' : answer))));
   if (checked.action === 'redact' && ctx.audit) ctx.audit({ type: 'safety_rail', rail: checked.rail, action: 'redact', step: state.steps?.length || 0 });
   const text = checked.text.trim();
@@ -3466,6 +3473,10 @@ async function runNative(input, ctx = {}) {
     const reasoning = reasoningText(final);
     if (reasoning && ctx.onEvent) ctx.onEvent({ type: 'thinking', text: reasoning, step: maxSteps, done: true });
     const answer = String(final.content || '').trim();
+    if (looksLikeThinking(answer)) {
+      resetFinal();
+      return finishBlocked(state, ctx, 'the model returned its thinking instead of an answer');
+    }
     if (answer) {
       const result = await finalAnswer(state, ctx, answer, { skipToken: streamedFinal, allowRefine: false });
       if (result) return result;

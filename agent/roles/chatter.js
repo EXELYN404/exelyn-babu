@@ -78,9 +78,9 @@ Reply as Exelyn Babu (Exelyn Agent). Answer directly and naturally, without a gr
   try {
     let output;
     if (ctx.stream && typeof ctx.onToken === 'function' && typeof provider.stream === 'function') {
-      output = await provider.stream(prompt, { maxTokens: 900, role: 'chatter', systemPrompt }, ctx.onToken);
+      output = await provider.stream(prompt, { maxTokens: 900, role: 'chatter', systemPrompt, fast: true }, ctx.onToken);
     } else {
-      output = await provider.call(prompt, { maxTokens: 900, role: 'chatter', systemPrompt });
+      output = await provider.call(prompt, { maxTokens: 900, role: 'chatter', systemPrompt, fast: true });
     }
     const text = stripSystemPromptLeak(redactSecrets(String(output || ''))).trim();
     if (!text) {
