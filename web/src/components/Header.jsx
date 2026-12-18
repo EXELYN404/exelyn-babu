@@ -1,9 +1,9 @@
-import { BrandMark, Icon } from '../icons.jsx';
+import { Icon } from '../icons.jsx';
 
 const MODES = [
   { value: 'agent', full: 'Agent', short: 'Agent' },
   { value: 'code', full: 'Code', short: 'Code' },
-  { value: '3d', full: '3D Studio', short: '3D' },
+  { value: '3d', full: '3D Lab', short: '3D' },
 ];
 
 export default function Header({
@@ -23,13 +23,12 @@ export default function Header({
   return (
     <header class="app-header">
       <div class="header-left">
-        <button type="button" class="header-icon" onClick={onToggleSidebar} title="Toggle sidebar" aria-label="Toggle sidebar">
-          <Icon name="panelLeft" size={16} />
+        <button type="button" class={`header-status ${statusOk ? 'is-live' : ''}`} onClick={onStatus} title="System status" aria-label="System status">
+          <span class="status-dot" />
         </button>
-        <button type="button" class="brand" onClick={onStatus} title="System status">
-          <span class={`status-dot ${statusOk ? 'is-live' : ''}`} />
-          <BrandMark size={18} />
-          <span class="brand-name">EXELYN AI</span>
+        <button type="button" class="header-brand" onClick={onStatus} title="System status">EXELYN</button>
+        <button type="button" class="header-icon sidebar-toggle" onClick={onToggleSidebar} title="Toggle sidebar" aria-label="Toggle sidebar">
+          <Icon name="panelLeft" size={15} />
         </button>
       </div>
 
@@ -49,8 +48,8 @@ export default function Header({
       </nav>
 
       <div class="header-right">
-        <button type="button" class="model-pill" onClick={onModel} title="Provider and model">
-          <Icon name="sparkle" size={12} />
+        <button type="button" class="model-selector" onClick={onModel} title="Provider and model">
+          <Icon name="layers" size={12} />
           <span class="model-name">{model || 'auto'}</span>
           <Icon name="chevron" size={10} />
         </button>
@@ -58,10 +57,11 @@ export default function Header({
           <Icon name={contextIcon || 'save'} size={12} />
           <span>{contextLabel}</span>
         </button>
-        <button type="button" class="header-icon" onClick={onSettings} title="Settings" aria-label="Settings">
-          <Icon name="settings" size={16} />
+        <button type="button" class="header-icon settings-toggle" onClick={onSettings} title="Settings" aria-label="Settings">
+          <Icon name="settings" size={15} />
         </button>
       </div>
     </header>
   );
 }
+

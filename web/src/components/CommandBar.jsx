@@ -147,7 +147,7 @@ export default function CommandBar({
       ) : null}
 
       <form class="command-pill" onSubmit={(event) => { event.preventDefault(); onSubmit?.(); }}>
-        <span class="command-icon"><Icon name="sparkle" size={15} /></span>
+        <span class="command-icon"><Icon name="slash" size={15} /></span>
         {attachments.length ? (
           <div class="attach-pills">
             {attachments.map((path) => (
@@ -180,8 +180,8 @@ export default function CommandBar({
       {actions.length ? (
         <div class="quick-chips">
           {actions.map((action) => (
-            <button key={action.key} type="button" class="quick-chip" onClick={() => onAction?.(action.key)}>
-              <Icon name={action.icon || 'sparkle'} size={12} />
+            <button key={action.key} type="button" class="quick-chip" onClick={() => onAction?.(action)} title={action.title || action.label}>
+              <Icon name={action.icon || 'slash'} size={12} />
               <span>{compact ? action.short || action.label : action.label}</span>
             </button>
           ))}

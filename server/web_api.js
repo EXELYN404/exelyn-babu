@@ -147,20 +147,6 @@ function serveFile(req, res, file, type) {
   });
 }
 
-let indexHtml = '';
-function renderIndex() {
-  if (indexHtml) return indexHtml;
-  let html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-  for (const [href, file] of [['/vendor/prism.css', 'vendor/prism.css'], ['/ui.css', 'ui.css']]) {
-    try {
-      const css = fs.readFileSync(path.join(__dirname, file), 'utf8').replace(/<\/style/gi, '<\\/style');
-      html = html.replace(`<link rel="stylesheet" href="${href}" />`, `<style data-inline="${file}">\n${css}\n</style>`);
-    } catch {}
-  }
-  indexHtml = html;
-  return indexHtml;
-}
-
 function listSessions() {
   try {
     return sessions.listSessions().map((item) => ({
@@ -944,6 +930,18 @@ const server = http.createServer(async (req, res) => {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, String(body.content ?? ''));
       json(res, 200, { ok: true, path: path.relative(ROOT, file) });
+      return;
+    }
+    if (route === '/api/file' && method === 'PATCH') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const from = safeJoin(ROOT, body.path);
+      const to = safeJoin(ROOT, body.nextPath);
+      if (!from || !to || isSecret(from) || isSecret(to)) { json(res, 400, { error: 'path tidak diizinkan' }); return; }
+      if (!fs.existsSync(from) || !fs.statSync(from).isFile()) { json(res, 404, { error: 'not found' }); return; }
+      if (fs.existsSync(to)) { json(res, 409, { error: 'target already exists' }); return; }
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.renameSync(from, to);
+      json(res, 200, { ok: true, path: path.relative(ROOT, to), previous: path.relative(ROOT, from) });
       return;
     }
     if (route === '/api/file' && method === 'DELETE') {

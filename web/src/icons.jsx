@@ -9,7 +9,6 @@ const P = {
   settings: <><path d="m12 3.5 6.7 3.9v7.2L12 20.5l-6.7-3.9V7.4L12 3.5Z" /><circle cx="12" cy="12" r="3.1" /><path d="M12 3.5v3M12 17.5v3M5.3 7.4l2.6 1.5M16.1 15.1l2.6 1.5M5.3 16.6l2.6-1.5M16.1 8.9l2.6-1.5" /></>,
   user: <><circle cx="12" cy="8.5" r="3.2" /><path d="M5.5 20c.7-3.5 3.1-5.4 6.5-5.4s5.8 1.9 6.5 5.4" /></>,
   send: <><path d="M4 12h14M13 7l5 5-5 5" /></>,
-  sparkle: <><path d="M12 3v5M12 16v5M3 12h5M16 12h5M6.2 6.2l3 3M14.8 14.8l3 3M17.8 6.2l-3 3M9.2 14.8l-3 3" /></>,
   branch: <><circle cx="6.5" cy="5.5" r="2" /><circle cx="6.5" cy="18.5" r="2" /><circle cx="17.5" cy="8.5" r="2" /><path d="M6.5 7.5v9M8.4 7.8c4.2.3 7.1 1.2 7.1 3.2v3.5" /></>,
   file: <><path d="M6 3.5h7l5 5v12H6z" /><path d="M13 3.5v5h5M9 13h6M9 16.5h4" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
@@ -41,6 +40,8 @@ const P = {
   script: <><path d="M6 3.5h8l4 4v13H6z" /><path d="M14 3.5v4h4M9 12h6M9 15.5h4" /></>,
   minus: <path d="M5 12h14" />,
   trash: <><path d="M4 7h16M9 7V4.5h6V7M6.5 7l.8 13h9.4l.8-13M10 11v5M14 11v5" /></>,
+  rename: <><path d="m4 20 4.2-1 10.6-10.6a2.1 2.1 0 0 0-3-3L5.2 16 4 20Z" /><path d="m13.5 6.8 3.7 3.7" /></>,
+  slash: <path d="M15.5 4 8.5 20" />,
 };
 
 export function Icon({ name, size = 16, stroke = 1.25, class: className = '' }) {
@@ -58,15 +59,6 @@ export function Icon({ name, size = 16, stroke = 1.25, class: className = '' }) 
       aria-hidden="true"
     >
       {P[name] || P.cube}
-    </svg>
-  );
-}
-
-export function BrandMark({ size = 18 }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" aria-hidden="true">
-      <path d="m12 2.8 8.2 4.7v9.4L12 21.6l-8.2-4.7V7.5L12 2.8Z" stroke="currentColor" stroke-width="1.25" />
-      <path d="m8.1 8.3 3.9 2.2 3.9-2.2M12 10.5v5.2M8.1 15.7l3.9 2.2 3.9-2.2" stroke="currentColor" stroke-width="1.1" opacity=".65" />
     </svg>
   );
 }
