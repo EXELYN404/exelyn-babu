@@ -14,11 +14,13 @@ const autonomy = require('../core/autonomous');
 const screenEngine = require('../core/screen');
 
 const ROOT = path.join(__dirname, '..');
+try { require('dotenv').config({ path: path.join(ROOT, '.env'), quiet: true }); } catch {}
+try { require('../provider/vault').hydrate(); } catch {}
 const MEMORY = path.join(ROOT, 'memory');
 const MODELS = path.join(MEMORY, 'sculta');
 const TTS_DIR = path.join(__dirname, 'tts');
-const TOKEN_FILE = path.join(__dirname, '.token');
-const PORT = Number(process.env.PORT || 12001);
+const TOKEN_FILE = process.env.EXELYN_WEB_TOKEN_FILE || path.join(__dirname, '.token');
+const PORT = Number(process.env.EXELYN_WEB_PORT || process.env.PORT || 12001);
 const HOST = process.env.WEB_HOST || '0.0.0.0';
 const PYTHON = process.env.PYTHON || 'python3';
 const VOICE = process.env.EXELYN_TTS_VOICE || 'en-US-AvaMultilingualNeural';
@@ -28,12 +30,33 @@ const PUBLIC_API = new Set(['/api/config', '/api/telemetry']);
 const SECRET_PATTERNS = [/^\.env/i, /\.(pem|key|p12|pfx|crt)$/i, /^id_(rsa|ed25519|ecdsa)/i, /^\.token$/];
 const SKIP_DIRS = new Set(['node_modules', '.git', '.cache', 'dist', 'coverage', '.openhands']);
 const MAX_FILE = 512 * 1024;
+const STATE_DIR = process.env.EXELYN_STATE_DIR || path.join(ROOT, '.exelyn');
+const PID_FILE = path.join(STATE_DIR, 'web.pid');
+
+function writePid() {
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true });
+    fs.writeFileSync(PID_FILE, `${process.pid}\n`, { mode: 0o600 });
+  } catch {}
+}
+
+function clearPid() {
+  try {
+    if (Number(fs.readFileSync(PID_FILE, 'utf8').trim()) === process.pid) fs.unlinkSync(PID_FILE);
+  } catch {}
+}
+
+function stopServer() {
+  clearPid();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 1500).unref();
+}
 
 fs.mkdirSync(TTS_DIR, { recursive: true });
 fs.mkdirSync(MODELS, { recursive: true });
 
 const AUTH_OFF = process.env.EXELYN_WEB_AUTH === 'off';
-const TOKEN = process.env.EXELYN_WEB_TOKEN || (fs.existsSync(TOKEN_FILE) ? fs.readFileSync(TOKEN_FILE, 'utf8').trim() : crypto.randomBytes(12).toString('hex'));
+const TOKEN = process.env.EXELYN_WEB_TOKEN || (!process.pkg && fs.existsSync(TOKEN_FILE) ? fs.readFileSync(TOKEN_FILE, 'utf8').trim() : crypto.randomBytes(12).toString('hex'));
 fs.writeFileSync(TOKEN_FILE, `${TOKEN}\n`, { mode: 0o600 });
 try { fs.chmodSync(TOKEN_FILE, 0o600); } catch {}
 
@@ -982,9 +1005,16 @@ async function startAutonomy() {
 }
 
 function startWeb() {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    const onError = (err) => reject(err);
+    server.once('error', onError);
     server.listen(PORT, HOST, () => {
-      console.log(`EXELYN web http://${HOST}:${PORT} token=${TOKEN}`);
+      server.removeListener('error', onError);
+      writePid();
+      process.once('exit', clearPid);
+      process.once('SIGINT', () => stopServer());
+      process.once('SIGTERM', () => stopServer());
+      console.log(`EXELYN web http://localhost:${PORT}/`);
       startAutonomy().then((state) => {
         if (state?.alreadyRunning) console.warn('[autonomy] proses lain masih memegang lock; daemon tidak dijalankan ulang.');
         else if (state) console.log(`[autonomy] aktif di ${state.device} (${state.platform})`);
@@ -998,7 +1028,10 @@ function startWeb() {
 }
 
 if (require.main === module) {
-  startWeb();
+  startWeb().catch((err) => {
+    console.error(`EXELYN web failed: ${err.message}`);
+    process.exitCode = 1;
+  });
 }
 
 module.exports = { server, startWeb, resolveSessionId, startAutonomy, startScreen };

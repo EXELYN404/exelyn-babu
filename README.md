@@ -78,7 +78,7 @@ All advanced operations default to read-only or dry-run. Code changes, rollbacks
 EXELYN can watch a local screen stream and act on it without moving heavy models into RAM. Screen frames are change-gated, compressed, and timestamped; the planner emits one atomic action per line and a fast decision model answers quick checks. Four modes are available: Background works inside the target app, Drive controls pointer and keyboard with opt-in, Guide points and circles without clicking, and Dry-Run simulates safely. Password fields are never read, risky actions wait behind a confirmation gate, and pressing Esc twice within one second stops everything. The same engine is exposed over a local WebSocket session and a token-protected MCP endpoint.
 
 ### Web workbench
-`npm run web` serves the EXELYN workbench on port 12001. The desktop layout uses a conversation rail, a centered chat canvas with a model picker and screen-mode switch, and a right inspector for files, preview, live screen, 3D studio, and settings. Code and file previews keep full syntax colors, the original mascot animation stays full-color, and the composer floats above the stream. Below 960px the rail and inspector become slide-over drawers, the bottom navigation stays reachable, and safe-area insets keep the composer above the keyboard. Screen sharing streams change-gated frames into the live panel; `Esc` twice triggers the emergency stop. The server prints its access token on start and stores it in `web/.token`.
+Choosing the Web Workbench in setup starts it automatically in the background, opens `http://localhost:12001/`, and keeps it alive after the terminal closes. `npm run web` starts or reuses the same background service; `npm run web:stop` stops it, and `npm run web:uninstall` removes the login autostart entry. The single binary exposes the same controls as `--web`, `--web-stop`, `--web-status`, and `--web-uninstall`. The desktop layout uses a conversation rail, a centered chat canvas with a model picker and screen-mode switch, and a right inspector for files, preview, live screen, 3D studio, and settings. Code and file previews keep full syntax colors, the original mascot animation stays full-color, and the composer floats above the stream. Below 960px the rail and inspector become slide-over drawers, the bottom navigation stays reachable, and safe-area insets keep the composer above the keyboard. Screen sharing streams change-gated frames into the live panel; `Esc` twice triggers the emergency stop. The access token is stored in `web/.token`.
 
 ### Proactive chat and direct reply
 A local-first daemon turns notifications, file changes, and calendar events into missions through a zero-token pre-filter. Safe work runs automatically, file changes run with an automatic snapshot and an Undo shortcut, and irreversible actions wait for approval. EXELYN starts conversations on its own when something matters, uses LOW, MEDIUM, and HIGH urgency, and accepts free-form replies directly from Android and Windows notifications. Replies land in the same SQLite thread and the result is reported back to the notification and the chat.
@@ -117,7 +117,7 @@ exelyn-babu --web     # Web Workbench
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.3/install-v2.23.3.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.4/install-v2.23.4.sh | bash
 ```
 
 From source:
@@ -129,7 +129,7 @@ npm install
 cp .env.example .env
 npm run setup
 npm start             # TUI
-npm run web           # Web Workbench
+npm run web           # Web Workbench (background)
 ```
 
 Requires Node.js 20+ and Git. Docker, Chromium, Ollama, and Termux:API are optional.
@@ -143,7 +143,7 @@ curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/latest/download/ins
 Pin a release when needed:
 
 ```bash
-curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.3/install-v2.23.3.sh | bash
+curl -fsSL https://github.com/EXELYN404/exelyn-babu/releases/download/v2.23.4/install-v2.23.4.sh | bash
 ```
 
 For a source checkout:

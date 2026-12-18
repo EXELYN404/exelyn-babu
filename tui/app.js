@@ -2890,7 +2890,7 @@ class App {
     const current = String(process.env.EXELYN_UI_MODE || 'tui').toLowerCase();
     this.openItems('Antarmuka', [
       { label: 'TUI', description: 'Terminal interaktif dengan panel, riwayat, dan perintah.', action: 'set-ui-mode', value: 'tui', active: current === 'tui' },
-      { label: 'Web Workbench', description: 'Buka di browser pada http://localhost:12001.', action: 'set-ui-mode', value: 'web', active: current === 'web' },
+      { label: 'Web Workbench', description: `Server berjalan otomatis di latar belakang pada http://localhost:${process.env.EXELYN_WEB_PORT || 12001}.`, action: 'set-ui-mode', value: 'web', active: current === 'web' },
       { label: 'CLI', description: 'Mode teks sederhana untuk skrip dan Termux.', action: 'set-ui-mode', value: 'cli', active: current === 'cli' },
     ], options.afterSetup ? 'last step · ↑↓ select · ⏎ apply · esc close' : '↑↓ select · ⏎ apply · esc close');
   }
@@ -2900,10 +2900,16 @@ class App {
     if (this.term?.isTTY) features.writeEnv({ EXELYN_UI_MODE: mode });
     process.env.EXELYN_UI_MODE = mode;
     if (mode === 'web') {
-      this.showToast('Web Workbench aktif · jalankan npm run web lalu buka http://localhost:12001', 'success', 7000);
+      this.showToast('Menjalankan Web Workbench di latar belakang…', 'success', 5000);
+      require('../web/service').start({ open: true }).then((result) => {
+        if (result.ok) this.showToast(`Web Workbench aktif · ${result.url}`, 'success', 8000);
+        else this.showToast(result.error || 'Web Workbench gagal dijalankan', 'error', 8000);
+      }).catch((err) => this.showToast(`Web Workbench gagal dijalankan: ${err.message}`, 'error', 8000));
     } else if (mode === 'cli') {
+      try { require('../web/service').uninstallAutostart(); } catch {}
       this.showToast('CLI aktif · jalankan npm run plain', 'success', 5000);
     } else {
+      try { require('../web/service').uninstallAutostart(); } catch {}
       this.showToast('TUI aktif · antarmuka default', 'success', 5000);
     }
   }

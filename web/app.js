@@ -35,6 +35,14 @@ function setToken(value) {
   else localStorage.removeItem('exelyn_token');
 }
 
+const urlToken = new URLSearchParams(window.location.search).get('token');
+if (urlToken) {
+  setToken(urlToken);
+  const clean = new URL(window.location.href);
+  clean.searchParams.delete('token');
+  window.history.replaceState({}, '', `${clean.pathname}${clean.search}${clean.hash}`);
+}
+
 function toast(message, isError = false) {
   const el = $('toast');
   el.textContent = message;
