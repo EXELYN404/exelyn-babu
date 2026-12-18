@@ -24,7 +24,7 @@ const TOKEN_FILE = process.env.EXELYN_WEB_TOKEN_FILE || path.join(__dirname, '.t
 const PORT = Number(process.env.EXELYN_WEB_PORT || process.env.PORT || 12001);
 const HOST = process.env.WEB_HOST || '::';
 const PYTHON = process.env.PYTHON || 'python3';
-const VOICE = process.env.EXELYN_TTS_VOICE || 'en-US-AvaMultilingualNeural';
+const VOICE = process.env.EXELYN_TTS_VOICE || 'id-ID-GadisNeural';
 const SCULTA = process.env.SCULTA_BIN || path.join(ROOT, 'tools', 'sculta', process.platform === 'win32' ? 'sculta.exe' : 'sculta');
 
 const PUBLIC_API = new Set(['/api/config', '/api/telemetry']);
@@ -738,6 +738,7 @@ function tts(req, res) {
     if (!text) { json(res, 400, { error: 'text is required' }); return; }
     const hash = crypto.createHash('sha1').update(`${VOICE}:${text}`).digest('hex').slice(0, 16);
     const file = path.join(TTS_DIR, `${hash}.mp3`);
+    fs.mkdirSync(TTS_DIR, { recursive: true });
     const send = () => { res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' }); fs.createReadStream(file).pipe(res); };
     if (fs.existsSync(file)) { send(); return; }
     execFile(PYTHON, ['-m', 'edge_tts', '--voice', VOICE, '--text', text, '--write-media', file], { timeout: 45000 }, (err) => {

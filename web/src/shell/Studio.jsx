@@ -3,6 +3,9 @@ import Glyph from '../core/glyphs.jsx';
 import FileMark from '../core/file-marks.jsx';
 import Markdown from '../core/markdown.jsx';
 import * as api from '../core/api.js';
+import { createAssistant, buildGreeting } from '../core/assistant.js';
+import { VoiceDock } from '../core/voice-ui.jsx';
+import { createHandTracker } from '../core/hand-tracker.js';
 
 const START_FILE = 'examples/generator_mesh.py';
 const FALLBACK_PARTS = ['Base Mount', 'Main Column', 'Shoulder Joint', 'Upper Arm', 'Elbow Joint', 'Forearm', 'Wrist Assembly', 'End Effector'];
@@ -56,7 +59,15 @@ function ObjectPanel({ tree, onToggle, openFolder, onOpen, activePath, parts, ac
 function Viewport({ holo, onHolo, activePart, model }) {
   const host = useRef(null);
   const scene = useRef(null);
+  const handVideo = useRef(null);
+  const handCanvas = useRef(null);
+  const handTracker = useRef(null);
   const [error, setError] = useState('');
+  const [handOn, setHandOn] = useState(false);
+  const [handStatus, setHandStatus] = useState('Kamera nonaktif');
+  const [handError, setHandError] = useState('');
+  const [cameras, setCameras] = useState([]);
+  const [cameraId, setCameraId] = useState('');
   const modelPath = model?.glb || model?.path || '';
   useEffect(() => {
     if (!host.current) return undefined;
@@ -71,16 +82,64 @@ function Viewport({ holo, onHolo, activePart, model }) {
   useEffect(() => { scene.current?.setHologram(holo); }, [holo]);
   useEffect(() => { scene.current?.setHighlight(activePart); }, [activePart]);
   useEffect(() => { if (modelPath) scene.current?.load(modelPath).catch((cause) => setError(cause.message || 'Model could not be loaded.')); }, [modelPath]);
+  useEffect(() => {
+    if (!handOn) { setHandStatus('Kamera nonaktif'); return undefined; }
+    let alive = true;
+    setHandError('');
+    setHandStatus('Memuat hand tracking…');
+    createHandTracker({
+      video: handVideo.current,
+      canvas: handCanvas.current,
+      deviceId: cameraId,
+      onStatus: setHandStatus,
+      onGesture: (gesture) => {
+        const current = scene.current;
+        if (!current) return;
+        if (gesture.type === 'zoom') current.zoomBy(gesture.factor);
+        else if (gesture.type === 'orbit') current.orbitBy(gesture.dx, gesture.dy);
+        else if (gesture.type === 'reset') current.resetView();
+        else if (gesture.type === 'mode') onHolo(gesture.value === 'holo');
+      },
+    }).then((tracker) => {
+      if (!alive) { tracker.dispose(); return; }
+      handTracker.current = tracker;
+      navigator.mediaDevices?.enumerateDevices().then((list) => setCameras(list.filter((item) => item.kind === 'videoinput'))).catch(() => {});
+    }).catch((cause) => {
+      if (!alive) return;
+      setHandError(cause?.message || 'Hand tracking tidak tersedia.');
+      setHandOn(false);
+    });
+    return () => { alive = false; handTracker.current?.dispose(); handTracker.current = null; };
+  }, [handOn, onHolo, cameraId]);
   return (
     <section class={`ex-viewport ${holo ? 'is-holo' : 'is-real'}`}>
       <div class="ex-viewport-host" ref={host} />
       <div class="ex-corner tl" /><div class="ex-corner tr" /><div class="ex-corner bl" /><div class="ex-corner br" />
-      <div class="ex-vp-top"><span class="ex-live"><i />Live preview</span><div class="ex-vp-modes"><button type="button" class={holo ? 'is-active' : ''} onClick={() => onHolo(true)}>Hologram</button><button type="button" class={!holo ? 'is-active' : ''} onClick={() => onHolo(false)}>Realistic</button></div></div>
+      <div class="ex-vp-top"><span class="ex-live"><i />Live preview</span><div class="ex-vp-actions"><button type="button" class={`ex-hand-toggle ${handOn ? 'is-active' : ''}`} onClick={() => setHandOn((value) => !value)} title="Hand tracking"><Glyph name="hand" size={13} /> Hand</button><div class="ex-vp-modes"><button type="button" class={holo ? 'is-active' : ''} onClick={() => onHolo(true)}>Hologram</button><button type="button" class={!holo ? 'is-active' : ''} onClick={() => onHolo(false)}>Realistic</button></div></div></div>
       {!modelPath ? <div class="ex-callout a"><span>{activePart || 'Assembly'}</span><small>Pitch Pivot · 42.5°</small></div> : null}
       {!modelPath ? <div class="ex-callout b"><span>Actuator clearance</span><small>0.15 mm · within tolerance</small></div> : null}
       {!modelPath ? <div class="ex-callout c"><span>8.3K polys</span><small>Manifold</small></div> : null}
       <div class="ex-axis"><b>Y</b><i>X</i><em>Z</em></div>
       <div class="ex-vp-foot"><span>Perspective</span><span>{holo ? 'Hologram' : 'Realistic'}</span><span>Focus: {modelPath ? last(modelPath) : (activePart || 'assembly')}</span></div>
+      {handOn || handError ? (
+        <div class={`ex-hand-hud ${handError ? 'has-error' : ''}`}>
+          <div class="ex-hand-preview">
+            <video ref={handVideo} muted playsInline />
+            <canvas ref={handCanvas} />
+            <span class="ex-hand-state"><i />{handError || handStatus}</span>
+          </div>
+          <div class="ex-hand-guide">
+            <b>HAND TRACKING</b>
+            <span>Cubit · zoom</span>
+            <span>Telapak · putar</span>
+            <span>Usap kiri/kanan · Hologram / Realistic</span>
+            <span>Kepal 0,6 dtk · reset</span>
+            <small>Gunakan kamera IR/ToF untuk kondisi gelap.</small>
+            <select value={cameraId} onChange={(event) => setCameraId(event.currentTarget.value)} aria-label="Kamera hand tracking"><option value="">Kamera default</option>{cameras.map((camera, index) => <option key={camera.deviceId || index} value={camera.deviceId}>{camera.label || `Kamera ${index + 1}`}</option>)}</select>
+          </div>
+          <button type="button" class="ex-hand-close" onClick={() => { setHandOn(false); setHandError(''); }} title="Matikan hand tracking"><Glyph name="close" size={12} /></button>
+        </div>
+      ) : null}
       {error ? <div class="ex-viewport-error">{error}</div> : null}
     </section>
   );
@@ -267,12 +326,19 @@ export default function Studio() {
   const [graph, setGraph] = useState({});
   const [providers, setProviders] = useState([]);
   const [toast, setToast] = useState(null);
+  const [voiceState, setVoiceState] = useState({ enabled: false, speaking: false, listening: false, message: '', analyser: null });
   const promptInput = useRef(null);
   const abort = useRef(null);
   const assistant = useRef('');
   const assistantText = useRef('');
   const thinking = useRef('');
   const toastTimer = useRef(null);
+  const voiceService = useRef(null);
+  const voiceSpeakNext = useRef(false);
+  const voiceClap = useRef(() => {});
+  const voiceTranscript = useRef(() => {});
+  const sendRef = useRef(null);
+  const busyRef = useRef(false);
 
   const active = tabs.find((tab) => tab.path === activePath);
   const content = active?.content || '';
@@ -280,6 +346,7 @@ export default function Studio() {
   const modelLabel = settings?.model || settings?.active?.model || 'auto';
   const visibleParts = parts.length ? parts : FALLBACK_PARTS;
   const meshReady = Boolean(tabs.some((tab) => api.extOf(tab.path) === 'py'));
+  busyRef.current = busy;
 
   const notify = (text, kind = 'ok') => {
     setToast({ text, kind });
@@ -343,6 +410,16 @@ export default function Studio() {
       if (result[3].status === 'fulfilled') setSessions(result[3].value.sessions || []);
     })();
     return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    const service = createAssistant({
+      onState: (next) => setVoiceState(next),
+      onDoubleClap: () => voiceClap.current(),
+      onTranscript: (text) => voiceTranscript.current(text),
+    });
+    voiceService.current = service;
+    return () => { service.dispose(); voiceService.current = null; };
   }, []);
 
   useEffect(() => () => { clearTimeout(toastTimer.current); abort.current?.abort(); }, []);
@@ -419,7 +496,37 @@ export default function Studio() {
     assistantText.current = '';
   };
 
-  const send = async (value) => {
+  const startListening = () => {
+    try { voiceService.current?.listen({ onError: (error) => notify(error.message, 'error') }); }
+    catch (cause) { notify(cause.message, 'error'); }
+  };
+
+  const speakGreeting = async (listenAfter = true) => {
+    const greeting = buildGreeting({ model: activeModel, activeFile: activePath, busy, online: Boolean(status?.online) });
+    setVoiceState((current) => ({ ...current, message: greeting }));
+    try {
+      await voiceService.current?.speak(greeting);
+      if (listenAfter && voiceService.current?.enabled) startListening();
+    } catch (cause) { notify(cause.message, 'error'); }
+  };
+
+  const enableVoice = async () => {
+    try { await voiceService.current?.enable(); }
+    catch (cause) { notify(cause.message, 'error'); }
+  };
+  const testVoice = () => speakGreeting(false);
+  const stopVoice = () => voiceService.current?.stop();
+  const disableVoice = () => voiceService.current?.disable();
+
+  voiceClap.current = () => { speakGreeting(true); };
+  voiceTranscript.current = (text) => {
+    if (busyRef.current) { notify('Agent masih bekerja. Tunggu sebentar.', 'warn'); return; }
+    voiceSpeakNext.current = true;
+    sendRef.current?.(text, { voice: true });
+  };
+
+  const send = async (value, options = {}) => {
+    if (!options.voice) voiceSpeakNext.current = false;
     const text = String(value ?? prompt).trim();
     if (!text || busy) return;
     setPrompt('');
@@ -453,8 +560,13 @@ export default function Studio() {
           if (data.type === 'error') addMessage({ role: 'error', content: data.text || data.detail || 'Agent error' });
         }
         if (event === 'final') {
-          finishAssistant(data?.text || data?.output || assistantText.current || '');
+          const finalText = data?.text || data?.output || assistantText.current || '';
+          finishAssistant(finalText);
           if (data?.ok === false) addMessage({ role: 'error', content: data.error || 'Agent could not complete the task.' });
+          if (voiceSpeakNext.current) {
+            voiceSpeakNext.current = false;
+            if (finalText) voiceService.current?.speak(finalText, { onEnd: () => startListening() }).catch(() => {});
+          }
         }
       }, controller.signal);
       await Promise.allSettled([refreshTree('.'), refreshModels(), refreshSessions()]);
@@ -466,7 +578,9 @@ export default function Studio() {
     }
   };
 
-  const stop = () => { abort.current?.abort(); setBusy(false); finishAssistant(); notify('Agent stopped.', 'warn'); };
+  sendRef.current = send;
+
+  const stop = () => { abort.current?.abort(); setBusy(false); finishAssistant(); voiceSpeakNext.current = false; notify('Agent stopped.', 'warn'); };
 
   const generate = async (code) => {
     const script = String(code || (api.extOf(activePath) === 'py' ? content : '')).trim();
@@ -541,6 +655,7 @@ export default function Studio() {
   const panelCode = <LazyCode tabs={tabs.map((tab) => tab.path)} active={activePath} content={content} dirty={Boolean(active?.dirty)} onChange={changeContent} onSelect={setActivePath} onClose={closeTab} onSave={saveActive} />;
   const transcript = <Transcript messages={messages} busy={busy} onQuick={quick} onClear={() => setMessages([])} tab={panelTab} onTab={setPanelTab} code={panelCode} />;
   const composer = <Composer value={prompt} setValue={setPrompt} onSubmit={() => send()} busy={busy} onStop={stop} inputRef={promptInput} attachment={attachment} onClearAttachment={() => setAttachment('')} />;
+  const voiceDock = <VoiceDock state={voiceState} onEnable={enableVoice} onTalk={startListening} onStop={stopVoice} onTest={testVoice} onDisable={disableVoice} />;
   const actions = <Actions mode={mode} meshReady={meshReady} onMesh={() => generate()} onRefactor={() => send('Refactor the active file for clarity while preserving behavior.')} onExport={exportNow} />;
 
   return (
@@ -551,7 +666,7 @@ export default function Studio() {
           <div class="ex-stage">{mode === 'code' ? <div class="ex-code-stage">{codeDesk}</div> : viewport}</div>
           <Rail tool={mode === 'code' ? 'code' : tool} onTool={toolAction} />
           {objectPanel}
-          <div class="ex-dock">{composer}{actions}</div>
+          <div class="ex-dock">{voiceDock}{composer}{actions}</div>
           {transcript}
         </main>
       ) : (
@@ -567,7 +682,7 @@ export default function Studio() {
               {mobileTab === 'files' ? objectPanel : null}
               {mobileTab === 'terminal' ? <div class="ex-terminal"><span>workspace://exelyn</span>{messages.map((message) => <p key={message.id}><b>{message.role}</b> {String(message.content || '').slice(0, 200)}</p>)}</div> : null}
             </div>
-            <div class="ex-mobile-compose">{composer}{actions}</div>
+            <div class="ex-mobile-compose">{voiceDock}{composer}{actions}</div>
           </section>
         </main>
       )}

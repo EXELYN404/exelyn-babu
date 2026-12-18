@@ -211,6 +211,8 @@ export function createScene(host, options = {}) {
   camera.position.set(fitCenter.x + 0.6, fitCenter.y + 1.2, fitCenter.z + fitDistance);
   controls.target.copy(fitCenter);
   controls.update();
+  let homePosition = camera.position.clone();
+  let homeTarget = controls.target.clone();
   let disposed = false;
 
   const frame = new THREE.Group();
@@ -250,6 +252,33 @@ export function createScene(host, options = {}) {
 
   function setWireframe(value) {
     setHologram(value);
+  }
+
+  function saveHome() {
+    homePosition = camera.position.clone();
+    homeTarget = controls.target.clone();
+  }
+
+  function zoomBy(factor) {
+    const offset = camera.position.clone().sub(controls.target);
+    const next = THREE.MathUtils.clamp(offset.length() * factor, controls.minDistance, controls.maxDistance);
+    camera.position.copy(controls.target).add(offset.setLength(next));
+    controls.update();
+  }
+
+  function orbitBy(dx, dy) {
+    const offset = camera.position.clone().sub(controls.target);
+    const spherical = new THREE.Spherical().setFromVector3(offset);
+    spherical.theta -= dx;
+    spherical.phi = THREE.MathUtils.clamp(spherical.phi - dy, controls.minPolarAngle, controls.maxPolarAngle);
+    camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));
+    controls.update();
+  }
+
+  function resetView() {
+    camera.position.copy(homePosition);
+    controls.target.copy(homeTarget);
+    controls.update();
   }
 
   function setHighlight(name) {
@@ -297,6 +326,7 @@ export function createScene(host, options = {}) {
     camera.position.set(viewCenter.x + 0.4, viewCenter.y + 1, viewCenter.z + viewDistance);
     controls.target.copy(viewCenter);
     controls.update();
+    saveHome();
     setHologram(holo);
     options.onLoaded?.();
   }
@@ -309,5 +339,5 @@ export function createScene(host, options = {}) {
     if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement);
   }
 
-  return { setHologram, setWireframe, setHighlight, load, dispose, resize };
+  return { setHologram, setWireframe, setHighlight, load, dispose, resize, zoomBy, orbitBy, resetView };
 }

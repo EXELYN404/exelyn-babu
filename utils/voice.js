@@ -62,7 +62,7 @@ async function transcribe(buffer, mime = 'audio/webm', options = {}) {
 function speak(text, options = {}) {
   const value = String(text || '').trim().slice(0, 1200);
   if (!value) return Promise.reject(new Error('Teks kosong.'));
-  const voice = options.voice || process.env.EXELYN_TTS_VOICE || 'en-US-AvaMultilingualNeural';
+  const voice = options.voice || process.env.EXELYN_TTS_VOICE || 'id-ID-GadisNeural';
   const file = path.join(os.tmpdir(), `exelyn-voice-${crypto.randomBytes(6).toString('hex')}.mp3`);
   const python = options.python || process.env.PYTHON || 'python3';
   return new Promise((resolve, reject) => {

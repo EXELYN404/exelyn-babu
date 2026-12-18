@@ -151,3 +151,6 @@ memory/soak/
 
 # Local web auth token
 server/.token
+
+# Generated TTS cache
+server/tts/
