@@ -20,10 +20,5 @@ export default defineConfig({
       '/tts': { target: api, changeOrigin: true },
     },
   },
-  build: {
-    outDir: 'dist',
-    emptyOutDir: true,
-    target: 'es2020',
-    cssCodeSplit: true,
-  },
+  build: { outDir: 'dist', emptyOutDir: true, target: 'es2020' },
 });
