@@ -36,7 +36,7 @@ Hasil akhir: gear 20 gigi siap cetak.`;
 });
 
 test('friendlyError maps auth and network failures', () => {
-  assert.match(friendlyError('401 Unauthorized'), /Settings/);
+  assert.match(friendlyError('401 Unauthorized'), /Pengaturan/);
   assert.match(friendlyError('fetch failed'), /jaringan/);
   assert.equal(friendlyError(''), '');
 });

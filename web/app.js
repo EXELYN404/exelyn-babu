@@ -44,7 +44,7 @@ function toast(message, isError = false) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 3400);
 }
 
-const MASCOT_LINES = ['Ready!', 'Halo!', 'Siap!', 'Let us build!', 'Mantap!'];
+const MASCOT_LINES = ['Siap!', 'Halo!', 'Ayo mulai!', 'Siap membantu!', 'Mantap!'];
 
 function mascotSay(text) {
   const bubble = $('mascot-bubble');
@@ -58,8 +58,11 @@ function mascotSay(text) {
 function setAgent(next) {
   state.agent = next;
   if (next === 'done') mascotSay('Selesai!');
-  const head = $('m-sub');
-  if (head) head.textContent = 'workspace';
+  const label = next === 'thinking' ? 'Menalar…' : next === 'working' ? 'Mengerjakan…' : next === 'done' ? 'Selesai' : 'Siap membantu';
+  for (const id of ['chat-sub', 'm-sub']) {
+    const node = $(id);
+    if (node) node.textContent = label;
+  }
 }
 
 function askToken() {
@@ -135,7 +138,7 @@ function renderSessions() {
     const title = document.createElement('b');
     title.textContent = item.title || 'Sesi';
     const meta = document.createElement('span');
-    meta.textContent = `${item.count || 0} pesan · ${new Date(item.updatedAt).toLocaleDateString()}`;
+    meta.textContent = new Date(item.updatedAt).toLocaleDateString([], { day: '2-digit', month: 'short' });
     row.append(title, meta);
     row.addEventListener('click', () => openSession(item.id));
     row.addEventListener('dblclick', async () => {
@@ -242,7 +245,7 @@ function addMessage(role, text, ts, typing = false, meta = {}) {
     time.textContent = timeLabel(ts);
     actions.append(
       time,
-      actionButton('Copy', COPY_ICON, () => {
+      actionButton('Salin', COPY_ICON, () => {
         navigator.clipboard.writeText(body.textContent || '').then(() => toast('Disalin')).catch(() => toast('Clipboard tidak tersedia', true));
       }),
       actionButton('Bacakan', SPEAK_ICON, () => speakText(body.textContent)),
@@ -250,6 +253,17 @@ function addMessage(role, text, ts, typing = false, meta = {}) {
     main.append(body);
     const quick = Array.isArray(meta.quickActions) && meta.quickActions.length ? quickActionBar(meta.quickActions, meta.taskId) : null;
     if (quick) main.append(quick);
+    else if (meta.proactive) {
+      const bar = document.createElement('div');
+      bar.className = 'quick-actions';
+      const reply = document.createElement('button');
+      reply.type = 'button';
+      reply.className = 'qa-btn';
+      reply.textContent = 'Balas';
+      reply.addEventListener('click', () => $('input')?.focus());
+      bar.append(reply);
+      main.append(bar);
+    }
     main.append(actions);
     node.append(avatar, main);
   }
@@ -259,8 +273,8 @@ function addMessage(role, text, ts, typing = false, meta = {}) {
     if (!button) return;
     const code = button.parentElement.querySelector('code');
     navigator.clipboard.writeText(code ? code.textContent : '').then(() => {
-      button.textContent = 'COPIED';
-      setTimeout(() => { button.textContent = 'COPY'; }, 1200);
+      button.textContent = 'TERSALIN';
+      setTimeout(() => { button.textContent = 'SALIN'; }, 1200);
     }).catch(() => toast('Clipboard tidak tersedia', true));
   });
   $('messages').append(node);
@@ -279,7 +293,7 @@ function syncComposerHeight() {
 function dockMascot(docked) {
   const wrap = $('mascot-wrap');
   const dock = $('mascot-dock');
-  const panel = document.querySelector('.agent');
+  const panel = document.querySelector('.chat-pane');
   const hero = $('hero');
   if (!wrap || !dock || !panel) return;
   if (docked) {
@@ -340,10 +354,10 @@ async function openSession(id) {
     const session = await res.json();
     if (request !== sessionRequest) return;
     state.sessionId = session.id === 'default' ? '' : session.id;
-    $('chat-title').textContent = session.title || 'New session';
+    $('chat-title').textContent = session.title || 'Sesi baru';
     const mobileTitle = $('m-title');
-    if (mobileTitle) mobileTitle.textContent = session.title || 'New session';
-    $('chat-sub').textContent = 'local workspace';
+    if (mobileTitle) mobileTitle.textContent = session.title || 'Sesi baru';
+    $('chat-sub').textContent = 'Siap membantu';
     $('messages').textContent = '';
     const messages = session.messages || [];
     if (!messages.length) {
@@ -376,7 +390,7 @@ async function openSession(id) {
 async function newSession() {
   try {
     window.exelynWorkbench?.setContext?.('');
-    const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: 'New session' }) });
+    const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: 'Sesi baru' }) });
     const created = await res.json();
     await loadSessions();
     await openSession(created.id);
@@ -392,7 +406,7 @@ function ensureThink(bubble) {
   think = document.createElement('details');
   think.className = 'think';
   think.open = false;
-  think.innerHTML = '<summary><span class="spin"></span><b>Thinking</b><span class="think-state">berpikir</span></summary><div class="think-body"></div>';
+  think.innerHTML = '<summary><span class="spin"></span><b>Berpikir</b><span class="think-state">berpikir</span></summary><div class="think-body"></div>';
   bubble.querySelector('.body').before(think);
   return think;
 }
@@ -487,19 +501,6 @@ const SCRATCHPAD = /thinking process|analy[sz]e user input|identify the relevant
 
 const ANSWER_TYPES = new Set(['token', 'message', 'assistant', 'assistant_message', 'text', 'answer']);
 
-function extractText(line) {
-  try {
-    const data = JSON.parse(line);
-    if (typeof data === 'string') return data;
-    const pick = data.message || data.output || data.content || data.text || data.result;
-    if (typeof pick === 'string') return pick;
-    if (Array.isArray(data.content)) return data.content.map((part) => part.text || '').join('');
-    return '';
-  } catch {
-    return line.startsWith('{') ? '' : line;
-  }
-}
-
 function answerTextFrom(line) {
   try {
     const data = JSON.parse(line);
@@ -537,6 +538,9 @@ function finishTurn(bubble, ok) {
 }
 
 async function sendMessage(text) {
+  if (window.exelynScreen?.isLive?.() && !/^@chat\b/i.test(text)) {
+    return window.exelynScreen.run(text.replace(/^@chat\s*/i, ''));
+  }
   const context = window.exelynWorkbench?.getContext?.();
   if (context) text = `${text}\n\nKonteks file aktif: ${context}`;
   modelLive.resetTurn();
@@ -694,115 +698,87 @@ async function sendMessage(text) {
 
 /* ---------- workspace layout ---------- */
 function setDrawer(open) {
-  $('shell').classList.toggle('drawer-open', Boolean(open));
-  const menu = $('m-menu');
-  if (menu) menu.setAttribute('aria-expanded', String(Boolean(open)));
+  if (open) window.exelynWorkbench?.openRail?.();
+  else window.exelynWorkbench?.closeDrawers?.();
 }
 
 function syncMobile() {
   const workbench = window.exelynWorkbench;
   if (!workbench || !workbench.isMobile()) return;
   if (state.artifact === 'settings') workbench.setMode('settings');
-  else if (state.artifact === 'code' || state.artifact === 'model') workbench.setMode('code');
+  else if (state.artifact === 'code') workbench.setMode('code');
+  else if (state.artifact === 'model') workbench.setMode('model');
+  else if (state.artifact === 'live') workbench.setMode('live');
+  else workbench.setMode('chat');
 }
 
 function initMobile() {
-  const menu = $('m-menu');
-  if (menu) menu.addEventListener('click', () => setDrawer(!$('shell').classList.contains('drawer-open')));
-  const scrim = $('m-scrim');
-  if (scrim) scrim.addEventListener('click', () => setDrawer(false));
-  const close = $('m-side-close');
-  if (close) close.addEventListener('click', () => setDrawer(false));
-  const compact = window.matchMedia('(max-width: 767px)');
+  const compact = window.matchMedia('(max-width: 960px)');
   const phrase = () => {
     $('input').placeholder = compact.matches
-      ? 'Ask anything…'
-      : 'Ask EXELYN to build, debug, or model…';
+      ? 'Tanya apa saja…'
+      : 'Beri tugas atau kendalikan layar…';
   };
   phrase();
   compact.addEventListener('change', phrase);
-  window.addEventListener('keydown', (event) => { if (event.key === 'Escape') setDrawer(false); });
   syncMobile();
 }
 
 /* ---------- workbench ---------- */
 function layoutToggles() {
-  const collapsed = $('shell').classList.contains('collapsed');
-  const splitToggle = $('split-toggle');
-  if (splitToggle) splitToggle.setAttribute('aria-pressed', String(!$('shell').classList.contains('agent-hidden')));
+  const collapsed = $('shell').classList.contains('rail-collapsed');
   const tabToggle = $('side-toggle');
   if (tabToggle) {
     tabToggle.setAttribute('aria-pressed', String(!collapsed));
     tabToggle.classList.toggle('on', !collapsed);
   }
+  const splitToggle = $('split-toggle');
+  if (splitToggle) {
+    const hidden = $('shell').classList.contains('inspector-hidden');
+    splitToggle.setAttribute('aria-pressed', String(!hidden));
+    splitToggle.classList.toggle('on', !hidden);
+  }
 }
 
 function syncSplit() {
-  const hidden = $('shell').classList.contains('agent-hidden');
-  const toggle = $('split-toggle');
-  if (toggle) {
-    toggle.classList.toggle('on', !hidden);
-    toggle.setAttribute('aria-pressed', String(!hidden));
-  }
   layoutToggles();
 }
 
-function initSplitDrag() {
-  const handle = $('split-handle');
-  const shell = $('shell');
-  let dragging = false;
-  const move = (event) => {
-    if (!dragging) return;
-    const rect = shell.getBoundingClientRect();
-    const width = Math.max(300, Math.min(560, rect.right - event.clientX));
-    shell.style.setProperty('--agent-w', `${Math.round(width)}px`);
-  };
-  const stop = () => {
-    dragging = false;
-    handle.classList.remove('dragging');
-    document.body.style.cursor = '';
-  };
-  handle.addEventListener('pointerdown', (event) => {
-    if ($('shell').classList.contains('agent-hidden')) return;
-    dragging = true;
-    handle.classList.add('dragging');
-    document.body.style.cursor = 'col-resize';
-    handle.setPointerCapture(event.pointerId);
-  });
-  handle.addEventListener('pointermove', move);
-  handle.addEventListener('pointerup', stop);
-  handle.addEventListener('pointercancel', stop);
-}
-
 function toggleSplit() {
-  $('shell').classList.toggle('agent-hidden');
-  syncSplit();
+  window.exelynWorkbench?.toggleInspector?.();
+  layoutToggles();
 }
 
 function openArtifact(tab) {
-  const panel = $('artifact');
-  panel.classList.add('open');
-  panel.setAttribute('aria-hidden', 'false');
-  state.lastArt = tab || state.artifact || 'welcome';
-  state.artifact = tab || 'welcome';
+  const target = tab || 'chat';
+  state.lastArt = state.artifact || 'chat';
+  state.artifact = target;
   const workbench = window.exelynWorkbench;
-  if (state.artifact === 'files') {
-    $('shell').classList.remove('collapsed');
-    workbench?.setSidePanel('explorer');
+  if (target === 'files') {
+    workbench?.setPanel('files');
     if (!$('tree').children.length) loadDir('.');
-    workbench?.setMode('code');
     return;
   }
-  for (const pane of document.querySelectorAll('.art-pane')) pane.classList.toggle('active', pane.id === `art-${state.artifact}`);
-  if (state.artifact === 'model') ensureViewer();
-  window.dispatchEvent(new CustomEvent('exelyn:artifact', { detail: { tab: state.artifact } }));
-  if (state.artifact === 'settings') loadConfig();
-  if (state.artifact === 'model') loadModels();
+  if (target === 'model') {
+    workbench?.setPanel('model');
+    ensureViewer();
+    loadModels();
+  } else if (target === 'settings') {
+    workbench?.setPanel('settings');
+    loadConfig();
+  } else if (target === 'code') {
+    workbench?.setPanel('code');
+  } else if (target === 'live') {
+    workbench?.setPanel('live');
+  } else {
+    workbench?.showChat();
+  }
+  window.dispatchEvent(new CustomEvent('exelyn:artifact', { detail: { tab: target } }));
   syncMobile();
 }
 
 function closeArtifact() {
-  openArtifact('welcome');
+  openArtifact('chat');
 }
 
 /* ---------- syntax highlighting ---------- */
@@ -936,6 +912,39 @@ function setProvider(id) {
   }
   for (const card of $('providers').querySelectorAll('.provider-card')) {
     card.classList.toggle('active', card.dataset.provider === provider.id);
+  }
+}
+
+function renderModelPicker() {
+  const select = $('model-select');
+  if (!select) return;
+  const data = state.config || {};
+  const active = new Set((data.providers || []).filter((item) => item.set).map((item) => item.key));
+  const current = String($('set-provider')?.value || data.provider || 'nvidia');
+  select.textContent = '';
+  for (const provider of PROVIDERS) {
+    const option = document.createElement('option');
+    option.value = provider.id;
+    option.textContent = provider.label;
+    if (!active.has(provider.env) && provider.id !== current) option.textContent = `${provider.label} · belum`;
+    select.append(option);
+  }
+  select.value = current;
+}
+
+async function switchProvider(id) {
+  const provider = PROVIDERS.find((item) => item.id === id);
+  if (!provider) return;
+  setProvider(id);
+  try {
+    await api('/api/settings', {
+      method: 'POST',
+      body: JSON.stringify({ provider: id, model: String($('set-model-name')?.value || '').trim() }),
+    });
+    toast(`Provider aktif: ${provider.label}`);
+    await loadConfig();
+  } catch (err) {
+    toast(`Provider: ${err.message}`, true);
   }
 }
 
@@ -1146,7 +1155,6 @@ async function loadDir(rel) {
     state.entries = entries;
     state.cwd = '.';
     renderTree();
-    $('file-dir').textContent = 'workspace';
     const files = entries.filter((entry) => entry.type !== 'dir').length;
     window.dispatchEvent(new CustomEvent('exelyn:files', {
       detail: { count: entries.length, files, folders: entries.length - files, dir: 'workspace' },
@@ -1242,7 +1250,6 @@ function renderTree() {
     if (!hits.length) tree.append(treeNote(`Tidak ada yang cocok dengan "${filter}".`));
     for (const entry of hits) tree.append(treeRow(entry, { label: entry.path }));
   }
-  $('file-count').textContent = `${root.length} item`;
 }
 
 const fileCache = new Map();
@@ -1331,7 +1338,6 @@ async function loadConfig() {
     $('set-voice').textContent = data.voice;
     $('set-mesh').textContent = data.mesh ? 'mesh v0.4.7' : 'missing';
     $('composer-model').textContent = data.model;
-    $('model-chip').textContent = data.model;
     window.dispatchEvent(new CustomEvent('exelyn:model', { detail: { model: data.model } }));
     const active = (data.providers || []).filter((p) => p.set);
     $('provider-count').textContent = `${active.length} aktif`;
@@ -1353,6 +1359,7 @@ async function loadConfig() {
       box.append(card);
     }
     setProvider($('set-provider').value);
+    renderModelPicker();
   } catch (err) {
     toast(`Config: ${err.message}`, true);
   }
@@ -1378,6 +1385,7 @@ function renderStarters() {
       if (item.script) {
         $('model-script').value = item.script;
         $('model-name').value = item.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        openArtifact('model');
         buildModel();
       } else {
         sendMessage(item.prompt);
@@ -1388,15 +1396,8 @@ function renderStarters() {
 }
 
 /* ---------- misc ---------- */
-function startClock() {
-  const tick = () => {
-    const now = new Date();
-    const h = String(now.getHours()).padStart(2, '0');
-    const m = String(now.getMinutes()).padStart(2, '0');
-    document.title = `${h}:${m} · EXELYN`;
-  };
-  tick();
-  setInterval(tick, 30000);
+function setTitle() {
+  document.title = 'EXELYN — Agent';
 }
 
 function autoGrow() {
@@ -1408,15 +1409,14 @@ function autoGrow() {
 /* ---------- wiring ---------- */
 $('split-toggle').addEventListener('click', toggleSplit);
 const toggleSidebar = () => {
-  if (window.matchMedia('(max-width: 767px)').matches) {
-    $('m-explorer')?.click();
+  if (window.matchMedia('(max-width: 960px)').matches) {
+    window.exelynWorkbench?.openRail?.();
     return;
   }
-  $('shell').classList.toggle('collapsed');
+  $('shell').classList.toggle('rail-collapsed');
   layoutToggles();
 };
 $('side-toggle').addEventListener('click', toggleSidebar);
-initSplitDrag();
 
 /* ---------- mascot ---------- */
 let mascotRaf = 0;
@@ -1596,6 +1596,25 @@ $('file-editor').addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key === 's') { event.preventDefault(); saveFile(); }
 });
 $('tool-search').addEventListener('input', () => renderTools($('tool-search').value));
+async function loadDevices() {
+  try {
+    const res = await api('/api/autonomous/devices');
+    const data = await res.json();
+    const list = Array.isArray(data.devices) ? data.devices : [];
+    const label = $('device-label');
+    const box = $('device-status');
+    if (!label || !box) return;
+    if (!list.length) {
+      label.textContent = 'Perangkat lokal';
+      box.title = 'Hanya perangkat ini';
+      return;
+    }
+    const online = list.filter((device) => Date.now() - Number(device.lastSeen || 0) < 120000);
+    label.textContent = online.length ? `${online.length} perangkat terhubung` : `${list.length} perangkat terdaftar`;
+    box.title = list.map((device) => device.name || device.platform || device.id).join(', ');
+  } catch {}
+}
+
 async function loadRuntimeSettings() {
   try {
     const res = await api('/api/settings');
@@ -1639,6 +1658,8 @@ $('set-save').addEventListener('click', async () => {
 });
 
 $('token-save').addEventListener('click', () => { setToken($('token-input').value.trim()); toast('Token disimpan'); });
+$('model-select')?.addEventListener('change', (event) => switchProvider(event.target.value));
+$('composer-model')?.addEventListener('click', () => $('open-settings').click());
 $('token-modal-save').addEventListener('click', () => {
   setToken($('token-modal-input').value.trim());
   $('token-modal').classList.add('hidden');
@@ -1650,7 +1671,7 @@ $('tts-play').addEventListener('click', () => speakText($('tts-text').value));
 paintIcons();
 $('token-input').value = token();
 $('download').setAttribute('aria-disabled', 'true');
-startClock();
+setTitle();
 window.addEventListener('resize', syncComposerHeight);
 syncComposerHeight();
 stickToBottom();
@@ -1658,6 +1679,8 @@ renderStarters();
 initMobile();
 loadConfig();
 loadRuntimeSettings();
+loadDevices();
+setInterval(loadDevices, 60000);
 loadSessions().then(() => openSession(''));
 loadDir('.');
 loadTools();
@@ -1706,9 +1729,45 @@ function showNativeNotification(payload) {
   }
 }
 
+window.addEventListener('exelyn:screen-confirm', (event) => {
+  const detail = event.detail || {};
+  const node = addMessage('agent', `EXELYN menahan langkah berisiko: **${detail.describe || detail.category}**.\n${detail.reason || ''}`, Date.now(), false, { urgency: 'HIGH' });
+  const bar = document.createElement('div');
+  bar.className = 'quick-actions';
+  for (const item of [
+    { label: 'Setuju', action: true, cls: 'approve' },
+    { label: 'Tolak', action: false, cls: 'reject' },
+  ]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `qa-btn ${item.cls}`;
+    button.textContent = item.label;
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        const result = await api('/api/screen/confirm', { method: 'POST', body: JSON.stringify({ id: detail.id, approve: item.action }) });
+        if (result.ok === false) {
+          button.disabled = false;
+          toast(result.error || 'Konfirmasi kedaluwarsa', true);
+          return;
+        }
+        bar.querySelectorAll('button').forEach((el) => el.classList.add('done'));
+        toast(item.action ? 'Langkah disetujui' : 'Langkah ditolak');
+      } catch (err) {
+        button.disabled = false;
+        toast(err.message, true);
+      }
+    });
+    bar.append(button);
+  }
+  node.querySelector('.msg-main')?.append(bar);
+  scrollDown();
+});
+
 function connectEvents() {
   if (typeof EventSource === 'undefined') return;
   const source = new EventSource(`/api/events?token=${encodeURIComponent(token())}`);
+  window.exelynEvents = source;
   source.addEventListener('chat', (event) => {
     try { handleIncomingChat(JSON.parse(event.data)); } catch {}
   });
@@ -1718,7 +1777,7 @@ function connectEvents() {
       if (!showNativeNotification(payload) && payload.urgency === 'HIGH') toast(`${payload.title}: ${payload.body}`, false);
     } catch {}
   });
-  source.addEventListener('autonomy:status', () => {});
+  source.addEventListener('autonomy:status', () => { loadDevices(); });
   source.addEventListener('session', () => loadSessions());
 }
 
@@ -1735,6 +1794,8 @@ window.addEventListener('exelyn:tab-closed', (event) => {
 /* ---------- workbench bridge ---------- */
 window.exelynApp = {
   state,
+  addMessage,
+  toast,
   openFile,
   showFile,
   saveFile,
