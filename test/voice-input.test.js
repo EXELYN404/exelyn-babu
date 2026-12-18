@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 
 const voiceInput = require('../gateway/voice_input');
-const voice = require('../core/screen/voice');
+const voice = require('../utils/voice');
 const tools = require('../agent/modern_tools');
 
 const AUDIO = Buffer.from('fake-ogg-audio-bytes');

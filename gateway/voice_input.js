@@ -1,6 +1,6 @@
 'use strict';
 
-const voice = require('../core/screen/voice');
+const voice = require('../utils/voice');
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const DEFAULT_MIME = 'audio/ogg';

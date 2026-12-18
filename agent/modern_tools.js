@@ -2631,7 +2631,7 @@ const AUDIO_MIME = {
 };
 
 async function transcribeAudio(args, ctx = {}) {
-  const voice = require('../core/screen/voice');
+  const voice = require('../utils/voice');
   const action = String(args.action || 'transcribe').toLowerCase();
   if (action === 'status') return JSON.stringify(voice.available(), null, 2);
   const input = args.path || args.file;

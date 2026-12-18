@@ -10,8 +10,6 @@ const sessions = require('../tui/sessions');
 const scultaStages = require('../agent/sculta_stages');
 const exGraph = require('../agent/ex_graph');
 const { stripReasoning, friendlyError } = require('./sanitize');
-const autonomy = require('../core/autonomous');
-const screenEngine = require('../core/screen');
 
 const ROOT = path.join(__dirname, '..');
 try { require('dotenv').config({ path: path.join(ROOT, '.env'), quiet: true }); } catch {}
@@ -168,32 +166,6 @@ function appendMessage(id, role, content) {
     if (role === 'user' && (!session.title || session.title === 'Sesi baru')) {
       session.title = String(content || '').trim().slice(0, 48) || session.title;
     }
-    sessions.saveSession(session);
-    return session;
-  } catch { return null; }
-}
-
-function appendRichMessage(sessionId, message) {
-  try {
-    const id = sessionId || resolveSessionId('');
-    const session = sessions.loadSession(id) || sessions.createSession('Sesi baru');
-    session.messages = Array.isArray(session.messages) ? session.messages : [];
-    session.messages.push({
-      id: message.id || `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-      ts: message.createdAt || Date.now(),
-      role: message.sender === 'USER' ? 'user' : 'assistant',
-      name: message.sender === 'USER' ? 'You' : 'Exelyn Babu',
-      content: String(message.content || ''),
-      streaming: false,
-      sender: message.sender || 'AGENT',
-      kind: message.kind || 'text',
-      urgency: message.urgency || 'LOW',
-      zone: message.zone || null,
-      taskId: message.taskId || null,
-      quickActions: message.quickActions || [],
-      sourceDevice: message.sourceDevice || '',
-      proactive: message.sender === 'AGENT_PROACTIVE',
-    });
     sessions.saveSession(session);
     return session;
   } catch { return null; }
@@ -742,134 +714,6 @@ const server = http.createServer(async (req, res) => {
     }
 
 
-    if (route.startsWith('/api/screen/')) {
-      if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
-      if (route === '/api/screen/status' && method === 'GET') {
-        json(res, 200, await screenEngine.status());
-        return;
-      }
-      if (route === '/api/screen/frame' && method === 'GET') {
-        const frame = screenEngine.frame();
-        json(res, 200, frame ? { frame } : { frame: null });
-        return;
-      }
-      if (route === '/api/screen/audit' && method === 'GET') {
-        json(res, 200, { entries: screenEngine.audit(Number(url.searchParams.get('limit')) || 40) });
-        return;
-      }
-      if (method !== 'POST') { json(res, 405, { error: 'method not allowed' }); return; }
-      const body = JSON.parse((await readBody(req, 24 * 1024 * 1024)) || '{}');
-      if (route === '/api/screen/mode') {
-        json(res, 200, screenEngine.setMode(body.mode));
-        return;
-      }
-      if (route === '/api/screen/command') {
-        const text = String(body.text || '').trim();
-        if (!text) { json(res, 400, { error: 'text is required' }); return; }
-        if (body.mode) screenEngine.setMode(body.mode);
-        const result = await screenEngine.run(text);
-        json(res, 200, { result, error: result.ok === false ? result.error : undefined, status: await screenEngine.status() });
-        return;
-      }
-      if (route === '/api/screen/confirm') {
-        const result = screenEngine.confirm(String(body.id || ''), Boolean(body.approve));
-        json(res, result.ok === false ? 404 : 200, result);
-        return;
-      }
-      if (route === '/api/screen/stop') {
-        json(res, 200, screenEngine.current().emergencyStop(body.reason || 'ui'));
-        return;
-      }
-      if (route === '/api/screen/key') {
-        json(res, 200, screenEngine.handleKey({ key: body.key, at: body.at }));
-        return;
-      }
-      if (route === '/api/screen/activity') {
-        json(res, 200, screenEngine.userActivity(body.kind || 'input'));
-        return;
-      }
-      if (route === '/api/screen/frame') {
-        const buffer = Buffer.from(String(body.data || ''), 'base64');
-        if (!buffer.length) { json(res, 400, { error: 'frame kosong' }); return; }
-        json(res, 200, screenEngine.pushFrame(buffer, { mime: body.mime || 'image/png', width: body.width, height: body.height, target: body.target }));
-        return;
-      }
-      if (route === '/api/screen/audio') {
-        const buffer = Buffer.from(String(body.data || ''), 'base64');
-        if (!buffer.length) { json(res, 400, { error: 'audio kosong' }); return; }
-        const result = await screenEngine.audio(buffer, body.mime || 'audio/webm');
-        json(res, result.ok === false ? 400 : 200, result);
-        return;
-      }
-      json(res, 404, { error: 'not found' });
-      return;
-    }
-
-    if (route === '/api/autonomous/status' && method === 'GET') {
-      if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
-      await autonomy.init();
-      json(res, 200, await autonomy.status());
-      return;
-    }
-    if (route === '/api/autonomous/messages' && method === 'GET') {
-      if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
-      await autonomy.init();
-      const list = autonomy.store.listMessages({ sessionId: url.searchParams.get('sessionId') || undefined, limit: Number(url.searchParams.get('limit')) || 60 });
-      json(res, 200, { messages: list.map((item) => autonomy.chat.publicMessage(item)) });
-      return;
-    }
-    if (route === '/api/autonomous/devices' && method === 'GET') {
-      if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
-      await autonomy.init();
-      json(res, 200, { devices: autonomy.routing.summarizeDevices() });
-      return;
-    }
-    if (route === '/api/autonomous/reply' && method === 'POST') {
-      if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
-      await autonomy.init();
-      const body = JSON.parse((await readBody(req)) || '{}');
-      const text = String(body.text || '').trim();
-      if (!text) { json(res, 400, { error: 'text is required' }); return; }
-      const result = await autonomy.handleUserMessage(text, { messageId: body.messageId || '' });
-      broadcast('session', { id: resolveSessionId(body.sessionId || '') });
-      json(res, 200, result);
-      return;
-    }
-    if (route === '/api/autonomous/action' && method === 'POST') {
-      if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
-      await autonomy.init();
-      const body = JSON.parse((await readBody(req)) || '{}');
-      const action = String(body.action || url.searchParams.get('action') || '');
-      const taskId = String(body.taskId || url.searchParams.get('taskId') || '');
-      const result = await autonomy.chat.quickAction(action, taskId);
-      broadcast('autonomy:task', { action, taskId, ok: result.ok !== false });
-      json(res, result.ok === false ? 400 : 200, result);
-      return;
-    }
-    if (route === '/api/autonomous/event' && method === 'POST') {
-      if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
-      await autonomy.init();
-      const body = JSON.parse((await readBody(req)) || '{}');
-      const result = await autonomy.ingest(body);
-      json(res, 200, result);
-      return;
-    }
-    if (route === '/api/autonomous/task' && method === 'POST') {
-      if (!authorized(req, url)) { json(res, 401, { error: 'token diperlukan' }); return; }
-      await autonomy.init();
-      const body = JSON.parse((await readBody(req)) || '{}');
-      const kind = String(body.kind || 'summarize');
-      const available = autonomy.executors.executors;
-      if (!available[kind]) {
-        json(res, 400, { error: `jenis tugas tidak dikenal: ${kind}`, kinds: Object.keys(available) });
-        return;
-      }
-      const zone = autonomy.policy.classify({ kind }).zone;
-      const task = autonomy.tasks.create({ title: String(body.title || kind), zone, payload: { kind, ...(body.payload || {}) }, sessionId: body.sessionId || null });
-      const result = await autonomy.runTask(task);
-      json(res, 200, { taskId: task.id, zone, result });
-      return;
-    }
     if (route === '/api/events') {
       const send = sse(res);
       send('hello', { ok: true });
@@ -966,7 +810,6 @@ const server = http.createServer(async (req, res) => {
       '/ui.css': ['ui.css', 'text/css; charset=utf-8'],
       '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
       '/workbench.js': ['workbench.js', 'text/javascript; charset=utf-8'],
-      '/screen.js': ['screen.js', 'text/javascript; charset=utf-8'],
       '/fileicons.js': ['fileicons.js', 'text/javascript; charset=utf-8'],
       '/pixel.js': ['pixel.js', 'text/javascript; charset=utf-8'],
       '/axo.js': ['axo.js', 'text/javascript; charset=utf-8'],
@@ -989,33 +832,6 @@ const server = http.createServer(async (req, res) => {
     json(res, 500, { error: err.message });
   }
 });
-
-let screenBooted = false;
-async function startScreen() {
-  if (screenBooted || process.env.EXELYN_SCREEN === '0') return null;
-  screenBooted = true;
-  screenEngine.attach(broadcast);
-  const state = await screenEngine.start();
-  if (!state.started) console.error('[screen] gagal start:', state.lastError || 'unknown');
-  return state;
-}
-
-let autonomyBooted = false;
-async function startAutonomy() {
-  if (autonomyBooted || process.env.EXELYN_AUTONOMY === '0') return null;
-  autonomyBooted = true;
-  try {
-    applySettingsToEnv();
-    await autonomy.init();
-    return await autonomy.start({
-      broadcast,
-      mirror: (message) => appendRichMessage(message.sessionId || resolveSessionId(''), message)?.id || '',
-    });
-  } catch (err) {
-    console.error('[autonomy] gagal start:', err.message);
-    return null;
-  }
-}
 
 function listen(port, host) {
   const candidates = host === '::' ? ['::', '0.0.0.0'] : [host];
@@ -1050,15 +866,6 @@ async function startWeb() {
   process.once('SIGTERM', () => stopServer());
   server.on('error', (err) => console.error('[web] server error:', err.message));
   console.log(`EXELYN web http://127.0.0.1:${PORT}/ (${host})`);
-  setImmediate(() => {
-    startAutonomy().then((state) => {
-      if (state?.alreadyRunning) console.warn('[autonomy] proses lain masih memegang lock; daemon tidak dijalankan ulang.');
-      else if (state) console.log(`[autonomy] aktif di ${state.device} (${state.platform})`);
-    }).catch((err) => console.error('[autonomy] gagal start:', err.message));
-    startScreen().then((state) => {
-      if (state && state.started) console.log(`[screen] aktif di ${state.url}`);
-    }).catch((err) => console.error('[screen] gagal start:', err.message));
-  });
   return server;
 }
 
@@ -1071,4 +878,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server, startWeb, resolveSessionId, startAutonomy, startScreen };
+module.exports = { server, startWeb, resolveSessionId };
