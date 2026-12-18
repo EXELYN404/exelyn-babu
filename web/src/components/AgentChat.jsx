@@ -95,23 +95,23 @@ export default function AgentChat({ messages, busy, onApply, onRender, onClear }
         ) : null}
         {messages.map((message, index) => {
           if (message.role === 'user') {
-            return <div key={message.id || index} class="tui-user"><span class="tui-user-label">User</span><p>{message.content}</p></div>;
+            return <div key={`${message.id || 'msg'}-${index}`} class="tui-user"><span class="tui-user-label">User</span><p>{message.content}</p></div>;
           }
-          if (message.role === 'thinking') return <ThinkingCard key={message.id || index} message={message} />;
-          if (message.role === 'tool') return <ToolCard key={message.id || index} message={message} onApply={onApply} onRender={onRender} />;
+          if (message.role === 'thinking') return <ThinkingCard key={`${message.id || 'msg'}-${index}`} message={message} />;
+          if (message.role === 'tool') return <ToolCard key={`${message.id || 'msg'}-${index}`} message={message} onApply={onApply} onRender={onRender} />;
           if (message.role === 'plan') {
             return (
-              <div key={message.id || index} class="tui-plan">
+              <div key={`${message.id || 'msg'}-${index}`} class="tui-plan">
                 <div class="tui-plan-head mono">PLAN</div>
                 <Markdown text={message.content} onApply={onApply} onRender={onRender} />
               </div>
             );
           }
           if (message.role === 'error') {
-            return <div key={message.id || index} class="tui-error"><Icon name="alert" size={12} />{message.content}</div>;
+            return <div key={`${message.id || 'msg'}-${index}`} class="tui-error"><Icon name="alert" size={12} />{message.content}</div>;
           }
           return (
-            <div key={message.id || index} class={`tui-assistant ${message.streaming ? 'is-streaming' : ''}`}>
+            <div key={`${message.id || 'msg'}-${index}`} class={`tui-assistant ${message.streaming ? 'is-streaming' : ''}`}>
               <div class="tui-assistant-name">{message.name || 'Exelyn AI'}</div>
               <Markdown text={message.content} onApply={onApply} onRender={onRender} />
               {message.streaming ? <span class="tui-cursor" /> : null}
