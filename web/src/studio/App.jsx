@@ -1,19 +1,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Icon } from './icons.jsx';
-import Header from './components/Header.jsx';
-import AgentChat from './components/AgentChat.jsx';
-import CommandBar from './components/CommandBar.jsx';
-import CodeCard from './components/CodeCard.jsx';
-import { CodeSidebar, SceneSidebar, RightPanel, ProjectTree } from './components/Sidebar.jsx';
-import { SettingsPanel, StatusPanel, SessionPanel } from './components/Panels.jsx';
+import { Icon } from '../icons.jsx';
+import CodeEditor from './CodeEditor.jsx';
+import { StudioHeader, StudioRail, StudioScene, StudioAgent, StudioComposer, StudioActions, StudioStage, StudioTerminal } from './Studio.jsx';
+import { SettingsSheet, StatusSheet, SessionSheet } from './Overlays.jsx';
 import {
   sse, config as loadConfig, settings as loadSettings, models as loadModels,
   sessions as loadSessions, session as loadSession, createSession, deleteSession,
   files as loadFiles, file as loadFile, saveFile, deleteFile as deleteFileApi, renameFile, tools as loadTools, graphStatus,
   runModel, exportWorkspace, basename, ext, commands as loadCommands, runCommand,
   providers as loadProviders, systemStatus,
-} from './lib/api.js';
-
+} from '../lib/api.js';
 const DEFAULT_PATH = 'examples/generator_mesh.py';
 const MAX_TOOL_LINES = 200;
 
@@ -123,8 +119,11 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const [mobileTab, setMobileTab] = useState('chat');
+  const [rightTab, setRightTab] = useState('chat');
+  const [glow, setGlow] = useState(true);
   const [scriptOpen, setScriptOpen] = useState(false);
-  const [wireframe, setWireframe] = useState(true);
+  const [wireframe, setWireframe] = useState(false);
+  const [railTool, setRailTool] = useState('select');
   const [sceneParts, setSceneParts] = useState([]);
   const [activePart, setActivePart] = useState('');
   const [stats, setStats] = useState({ polys: '', manifold: true });
@@ -352,7 +351,7 @@ export default function App() {
   useEffect(() => {
     if (!['3d', 'split'].includes(mode) || ViewportComponent) return undefined;
     let alive = true;
-    import('./components/Viewport3D.jsx')
+    import('./SceneViewport.jsx')
       .then((module) => { if (alive) setViewportComponent(() => module.default); })
       .catch(() => { if (alive) notify('3D engine failed to load.', 'error'); });
     return () => { alive = false; };
@@ -916,78 +915,32 @@ export default function App() {
     return undefined;
   };
 
-  const commandByName = (name) => commandsList.find((command) => command.name === name);
-  const commandIcon = (name) => {
-    if (['status', 'doctor', 'stats', 'quota'].includes(name)) return 'bolt';
-    if (['sessions', 'new', 'fork'].includes(name)) return 'layers';
-    if (['research', 'search', 'recall'].includes(name)) return 'search';
-    if (['plan', 'todos', 'review', 'changes'].includes(name)) return 'diff';
-    if (['tests', 'run'].includes(name)) return 'play';
-    if (['fix', 'lsp'].includes(name)) return 'alert';
-    if (['read', 'ls', 'open'].includes(name)) return 'file';
-    return 'slash';
-  };
-  const commandAction = (name, icon = commandIcon(name), extra = {}) => {
-    const command = commandByName(name);
-    if (!command) return null;
-    return { key: `cmd-${name}`, command: name, label: command.name, short: command.name, icon, title: command.description, ...extra };
-  };
-
-  const contextLabel = mode === '3d' ? 'Export model' : mode === 'code' ? 'Export ZIP' : 'Export';
-  const contextIcon = 'export';
-  const contextAction = exportContextual;
-
-
-  const exportAction = { key: 'export', label: contextLabel, short: 'Export', icon: 'export' };
-  const codeActions = [
-    exportAction,
-    activePath ? commandAction('read', 'file', { args: activePath, label: `Read ${basename(activePath)}`, short: 'Read' }) : null,
-    commandAction('changes'),
-    commandAction('tests'),
-    activePath ? commandAction('lsp', 'alert', { args: activePath, label: 'Diagnose', short: 'Lint' }) : null,
-  ].filter(Boolean);
-  const generatorReady = tabs.some((tab) => ext(tab.path) === 'py') || ext(activePath) === 'py';
-  const studioActions = [
-    generatorReady ? { key: 'mesh', label: 'Generate Mesh', short: 'Mesh', icon: 'cube' } : null,
-    sceneParts.length ? { key: 'adjust', label: 'Adjust Dimensions', short: 'Adjust', icon: 'sliders' } : null,
-    exportAction,
-  ].filter(Boolean);
-
-  const chatProps = {
+  const agentProps = {
     messages,
     busy,
     onApply: applyCode,
     onRender: generateMesh,
     onClear: () => setMessages([]),
     onOpenFile: openFile,
+    onPrompt: (text) => { setPrompt(text); requestAnimationFrame(() => promptInput.current?.focus()); },
   };
 
-  const dock = (
-    <div class="dock">
-      <CommandBar
-        prompt={prompt}
-        setPrompt={setPrompt}
-        onSubmit={sendPrompt}
-        onAction={handleAction}
-        actions={mode === 'code' ? codeActions : studioActions}
-        busy={busy}
-        onStop={stopAgent}
-        inputRef={promptInput}
-        commands={commandsList}
-        tree={tree}
-        attachments={attachments}
-        onRemoveAttachment={(path) => setAttachments((current) => current.filter((item) => item !== path))}
-        onAttach={(path) => setAttachments((current) => current.includes(path) ? current : [...current, path])}
-        compact={mobile}
-      />
-    </div>
-  );
-
-  const scriptTab = tabs.find((tab) => tab.path === DEFAULT_PATH);
-  const scriptContent = scriptTab?.content || (ext(activePath) === 'py' ? content : '');
+  const editorProps = {
+    tabs,
+    activePath,
+    onSelectTab: setActivePath,
+    onCloseTab: closeTab,
+    content,
+    onChange: changeContent,
+    onSave: saveActive,
+    review,
+    onAcceptReview: acceptReview,
+    onRejectReview: rejectReview,
+    status: statusText,
+  };
 
   const renderViewport = () => {
-    if (!ViewportComponent) return <div class="stage-loading">Loading 3D engine…</div>;
+    if (!ViewportComponent) return <div class="st-stage-loading">Loading 3D engine…</div>;
     return (
       <ViewportComponent
         stats={stats}
@@ -996,230 +949,151 @@ export default function App() {
         wireframe={wireframe}
         highlight={activePart}
         onParts={setSceneParts}
-        onWireframe={setWireframe}
-        onScript={() => setScriptOpen((value) => !value)}
-        scriptOpen={scriptOpen}
       />
     );
   };
 
-  const renderDesktop = () => {
-    if (mode === 'split') {
-      return (
-        <main class={`mode-layout split-layout ${sidebarOpen ? '' : 'sidebar-closed'} ${rightOpen ? '' : 'right-closed'}`}>
-          {sidebarOpen ? (
-            <SceneSidebar
-              parts={sceneParts}
-              activePart={activePart}
-              onHighlight={setActivePart}
-              models={models}
-              activeModel={activeModel}
-              onSelectModel={(model) => setActiveModel(model?.name || '')}
-              onRefresh={refreshModels}
-            />
-          ) : null}
-          <div class="workspace-body">
-            <section class="split-stage">
-              <div class="split-viewport">{renderViewport()}</div>
-              <div class="split-editor">
-                <CodeCard
-                  tabs={tabs}
-                  activePath={activePath}
-                  onSelectTab={setActivePath}
-                  onCloseTab={closeTab}
-                  content={content}
-                  onChange={changeContent}
-                  onSave={saveActive}
-                  review={review}
-                  onAcceptReview={acceptReview}
-                  onRejectReview={rejectReview}
-                  status={statusText}
-                />
-              </div>
-            </section>
-            <div class="workspace-dock">{dock}</div>
-            {rightOpen ? (
-              <RightPanel title="Agent Chat" onCollapse={() => setRightOpen(false)}>
-                <AgentChat {...chatProps} compact emptyTitle="Split workspace ready" emptyText="Describe a 3D change or a code change. The active file is attached automatically." />
-              </RightPanel>
-            ) : <button type="button" class="panel-rail" onClick={() => setRightOpen(true)} title="Open agent chat"><Icon name="panelRight" size={14} /></button>}
-          </div>
-        </main>
-      );
-    }
+  const scenePanel = (
+    <StudioScene
+      mode={mode}
+      tree={tree}
+      parts={sceneParts}
+      activePart={activePart}
+      onPart={setActivePart}
+      models={models}
+      activeModel={activeModel}
+      onModel={(model) => setActiveModel(model?.name || '')}
+      onRefresh={refreshModels}
+      activePath={activePath}
+      onOpenFile={openFile}
+    />
+  );
 
-    if (mode === 'code') {
-      return (
-        <main class={`mode-layout code-layout ${sidebarOpen ? '' : 'sidebar-closed'} ${rightOpen ? '' : 'right-closed'}`}>
-          {sidebarOpen ? (
-            <CodeSidebar
-              tab={codeSidebarTab}
-              setTab={setCodeSidebarTab}
-              tree={tree}
-              expanded={expanded}
-              onToggle={toggleTree}
-              onOpen={openFile}
-              onCreateFile={requestCreateFile}
-              onDeleteFile={requestDeleteFile}
-              onRenameFile={requestRenameFile}
-              activePath={activePath}
-              sessions={sessionsList}
-              sessionId={sessionId}
-              onNewSession={newSession}
-              onOpenSession={openSession}
-              onDeleteSession={removeSession}
-            />
-          ) : null}
-          <div class="workspace-body">
-            <section class="code-stage">
-              <div class="editor-wrap">
-                <CodeCard
-                  tabs={tabs}
-                  activePath={activePath}
-                  onSelectTab={setActivePath}
-                  onCloseTab={closeTab}
-                  content={content}
-                  onChange={changeContent}
-                  onSave={saveActive}
-                  review={review}
-                  onAcceptReview={acceptReview}
-                  onRejectReview={rejectReview}
-                  status={statusText}
-                />
-              </div>
-            </section>
-            <div class="workspace-dock">{dock}</div>
-            {rightOpen ? (
-              <RightPanel title="Code Agent" onCollapse={() => setRightOpen(false)}>
-                <AgentChat {...chatProps} compact emptyTitle="Code agent ready" emptyText="Open a file and ask for an explanation, refactor, or fix. The active file is attached automatically." />
-              </RightPanel>
-            ) : <button type="button" class="panel-rail" onClick={() => setRightOpen(true)} title="Open agent chat"><Icon name="panelRight" size={14} /></button>}
-          </div>
-        </main>
-      );
-    }
+  const stage = <StudioStage activePart={activePart} stats={stats} wireframe={wireframe}>{renderViewport()}</StudioStage>;
 
-    return (
-      <main class={`mode-layout studio-layout ${sidebarOpen ? '' : 'sidebar-closed'} ${rightOpen ? '' : 'right-closed'}`}>
-        {sidebarOpen ? (
-          <SceneSidebar
-            parts={sceneParts}
-            activePart={activePart}
-            onHighlight={setActivePart}
-            models={models}
-            activeModel={activeModel}
-            onSelectModel={(model) => setActiveModel(model?.name || '')}
-            onRefresh={refreshModels}
-          />
-        ) : null}
-        <div class="workspace-body">
-          <section class="studio-stage">
-            <div class="studio-viewport">
-              {renderViewport()}
-              {scriptOpen ? (
-                <aside class="script-drawer" aria-label="Generator script">
-                  <header><span>{DEFAULT_PATH}</span><button type="button" class="header-icon" onClick={() => setScriptOpen(false)}><Icon name="close" size={13} /></button></header>
-                  {scriptContent ? <pre>{scriptContent}</pre> : <div class="sidebar-empty">Open {DEFAULT_PATH} in Code mode to inspect the script.</div>}
-                </aside>
-              ) : null}
-            </div>
-          </section>
-          <div class="workspace-dock">{dock}</div>
-          {rightOpen ? (
-            <RightPanel title="3D Agent" onCollapse={() => setRightOpen(false)}>
-              <AgentChat {...chatProps} compact emptyTitle="3D agent ready" emptyText="Describe a shape, dimension change, or generator script update." />
-            </RightPanel>
-          ) : <button type="button" class="panel-rail" onClick={() => setRightOpen(true)} title="Open agent chat"><Icon name="panelRight" size={14} /></button>}
-        </div>
-      </main>
-    );
+  const composer = (
+    <StudioComposer
+      prompt={prompt}
+      setPrompt={setPrompt}
+      onSubmit={sendPrompt}
+      busy={busy}
+      onStop={stopAgent}
+      inputRef={promptInput}
+      activePath={activePath}
+      attachments={attachments}
+      onRemove={(path) => setAttachments((current) => current.filter((item) => item !== path))}
+      onAttach={() => { setPrompt('@'); requestAnimationFrame(() => promptInput.current?.focus()); }}
+    />
+  );
+
+  const generatorReady = tabs.some((tab) => ext(tab.path) === 'py') || ext(activePath) === 'py';
+  const actions = (
+    <StudioActions
+      mode={mode}
+      meshReady={generatorReady}
+      onMesh={() => generateMesh()}
+      onRefactor={() => sendAgent(mode === '3d' ? 'Adjust the dimensions in the active generator script while preserving manifold geometry.' : 'Refactor the active file for clarity while preserving behavior.')}
+      onExport={exportContextual}
+    />
+  );
+
+  const railAction = (id) => {
+    setRailTool(id);
+    if (id === 'code') changeMode('code');
+    else if (id === 'files') { setSidebarOpen(true); notify('Scene panel is pinned on desktop.'); }
+    else if (id === 'settings') setSettingsOpen(true);
+    else if (id === 'wire') setWireframe((value) => !value);
+    else if (id === 'move') notify('Transform gizmo active.');
+    else if (id === 'world') { setWireframe((value) => !value); notify('World grid toggled.'); }
+    else if (id === 'select') { setActivePart(''); notify('Select tool active.'); }
   };
 
+  const renderDesktop = () => (
+    <main class={`st-workspace is-${mode}`}>
+      <StudioRail active={mode === 'code' ? 'code' : railTool} onAction={railAction} />
+      {scenePanel}
+      <section class="st-center">
+        {mode === 'code' ? <div class="st-center-code"><CodeEditor {...editorProps} /></div> : stage}
+        <div class="st-center-dock">{composer}{actions}</div>
+      </section>
+      <StudioAgent {...agentProps} tab={rightTab} onTab={setRightTab} code={<CodeEditor {...editorProps} />} />
+    </main>
+  );
+
   const renderMobile = () => {
-    const isCode = mode === 'code';
-    const isSplit = mode === 'split';
-    const sheetTabs = [
-      { id: 'chat', label: 'Agent' },
+    const tabsList = [
+      { id: 'chat', label: 'Agent Chat' },
       { id: 'code', label: 'Code' },
-      { id: 'files', label: 'Files' },
       { id: 'scene', label: 'Scene' },
+      { id: 'files', label: 'Files' },
+      { id: 'terminal', label: 'Terminal' },
     ];
     return (
-      <main class="mobile-split">
-        <section class="mobile-stage">
-          {isCode ? (
-            <CodeCard
-              tabs={tabs}
-              activePath={activePath}
-              onSelectTab={setActivePath}
-              onCloseTab={closeTab}
-              content={content}
-              onChange={changeContent}
-              onSave={saveActive}
-              review={review}
-              onAcceptReview={acceptReview}
-              onRejectReview={rejectReview}
-              status={statusText}
-            />
-          ) : renderViewport()}
+      <main class="st-mobile">
+        <section class="st-mobile-stage">
+          {mode === 'code' ? <div class="st-center-code"><CodeEditor {...editorProps} /></div> : (
+            <>
+              {stage}
+              <StudioRail active={mode === 'code' ? 'code' : railTool} onAction={railAction} />
+            </>
+          )}
         </section>
-        <section class="mobile-sheet">
-          <div class="sheet-tabs" role="tablist" aria-label="Workspace sheet">
-            {sheetTabs.map((tab) => (
+        <section class="st-mobile-sheet">
+          <div class="st-grabber" />
+          <div class="st-sheet-tabs" role="tablist" aria-label="Workspace sheet">
+            {tabsList.map((tab) => (
               <button key={tab.id} type="button" role="tab" aria-selected={mobileTab === tab.id} class={mobileTab === tab.id ? 'is-active' : ''} onClick={() => setMobileTab(tab.id)}>
                 {tab.label}
               </button>
             ))}
           </div>
-          <div class="sheet-body">
-            {mobileTab === 'chat' ? <AgentChat {...chatProps} compact emptyTitle={isCode ? 'Code agent ready' : isSplit ? 'Split workspace ready' : '3D agent ready'} emptyText={isCode ? 'Ask for an explanation, refactor, or fix. The active file is attached automatically.' : isSplit ? 'Describe a 3D change or a code change. The active file is attached automatically.' : 'Describe a shape, dimension change, or generator script update.'} /> : null}
-            {mobileTab === 'code' ? <SheetCode activePath={activePath} tabs={tabs} content={content} script={!isCode ? scriptContent : ''} review={review} onAcceptReview={acceptReview} onRejectReview={rejectReview} onSelectTab={setActivePath} /> : null}
-            {mobileTab === 'files' ? <ProjectTree path="." tree={tree} expanded={expanded} onToggle={toggleTree} onOpen={openFile} onDelete={requestDeleteFile} onRename={requestRenameFile} activePath={activePath} /> : null}
-            {mobileTab === 'scene' ? <SceneSidebar parts={sceneParts} activePart={activePart} onHighlight={setActivePart} models={models} activeModel={activeModel} onSelectModel={(model) => setActiveModel(model?.name || '')} onRefresh={refreshModels} /> : null}
+          <div class="st-sheet-body">
+            {mobileTab === 'chat' ? <StudioAgent {...agentProps} tab="chat" hideTabs /> : null}
+            {mobileTab === 'code' ? <div class="st-code-editor"><CodeEditor {...editorProps} /></div> : null}
+            {mobileTab === 'scene' ? scenePanel : null}
+            {mobileTab === 'files' ? <StudioScene mode="code" tree={tree} parts={sceneParts} activePart={activePart} onPart={setActivePart} models={models} activeModel={activeModel} onModel={(model) => setActiveModel(model?.name || '')} onRefresh={refreshModels} activePath={activePath} onOpenFile={openFile} /> : null}
+            {mobileTab === 'terminal' ? <StudioTerminal messages={messages} /> : null}
           </div>
-          {dock}
+          <div class="st-mobile-compose">{composer}</div>
+          <div class="st-mobile-actions">{actions}</div>
         </section>
       </main>
     );
   };
 
   return (
-    <div class={`app mode-${mode} ${mobile ? 'is-mobile' : 'is-desktop'}`}>
-      <Header
+    <div class={`st-app mode-${mode} ${mobile ? 'is-mobile' : 'is-desktop'}`}>
+      <StudioHeader
         mode={mode}
-        setMode={changeMode}
+        onMode={changeMode}
         model={modelLabel}
         onModel={() => setSettingsOpen(true)}
-        onSettings={() => setSettingsOpen(true)}
+        onExport={exportContextual}
         onStatus={() => { setStatusOpen(true); refreshStatus(); }}
-        onToggleSidebar={() => setSidebarOpen((value) => !value)}
-        onContext={contextAction}
-        contextLabel={contextLabel}
-        contextIcon={contextIcon}
+        onSettings={() => setSettingsOpen(true)}
+        onSessions={() => setSessionsOpen(true)}
         busy={busy}
-        statusOk={Boolean(config)}
       />
       {mobile ? renderMobile() : renderDesktop()}
 
-      <SettingsPanel
+      <SettingsSheet
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         initial={settingsData}
         providers={providersList}
         onSaved={() => { refreshStatus(); notify('Settings saved.'); }}
       />
-      <StatusPanel
+      <StatusSheet
         open={statusOpen}
         onClose={() => setStatusOpen(false)}
         config={config}
-        statusData={statusData}
-        toolsData={toolsData}
+        status={statusData}
+        tools={toolsData?.tools || []}
         graph={graph}
         sessionsCount={sessionsList.length}
         modelsCount={models.length}
-        onRefresh={refreshStatus}
       />
-      <SessionPanel
+      <SessionSheet
         open={sessionsOpen}
         onClose={() => setSessionsOpen(false)}
         sessions={sessionsList}
@@ -1230,39 +1104,30 @@ export default function App() {
       />
 
       {confirmAction ? (
-        <div class="modal-backdrop">
-          <div class="confirm-card" role="dialog" aria-label="Confirm command">
-            <div class="panel-kicker">Confirm command</div>
-            <h3>/{confirmAction.name} {confirmAction.args}</h3>
-            <p>This command can change the workspace, sessions, or configuration. Continue?</p>
-            <div class="panel-actions">
-              <button type="button" class="ghost-btn" onClick={() => setConfirmAction(null)}>Cancel</button>
-              <button type="button" class="primary-btn" onClick={() => { const action = confirmAction; setConfirmAction(null); executeBridge(action.name, action.args, true); }}>Run</button>
+        <div class="st-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmAction(null); }}>
+          <div class="st-sheet st-confirm" role="dialog" aria-label="Confirm command">
+            <header class="st-sheet-head"><div><span>CONFIRM COMMAND</span><h2>/{confirmAction.name} {confirmAction.args}</h2></div><button type="button" onClick={() => setConfirmAction(null)}><Icon name="close" size={14} /></button></header>
+            <div class="st-sheet-body-scroll"><p class="st-confirm-text">This command can change the workspace, sessions, or configuration. Continue?</p>
+              <div class="st-row"><button type="button" class="st-btn" onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" class="st-btn is-primary" onClick={() => { const action = confirmAction; setConfirmAction(null); executeBridge(action.name, action.args, true); }}>Run</button></div>
             </div>
           </div>
         </div>
       ) : null}
 
       {fileDialog ? (
-        <div class="modal-backdrop">
-          <div class="confirm-card" role="dialog" aria-label={fileDialog.mode === 'create' ? 'New file' : fileDialog.mode === 'rename' ? 'Rename file' : 'Delete file'}>
-            <div class="panel-kicker">{fileDialog.mode === 'create' ? 'New file' : fileDialog.mode === 'rename' ? 'Rename file' : 'Delete file'}</div>
-            {fileDialog.mode === 'delete' ? <h3>{fileDialog.path}</h3> : (
-              <>
-                <h3>{fileDialog.mode === 'rename' ? 'Rename workspace file' : 'Create a workspace file'}</h3>
-                <input class="file-dialog-input" value={newFilePath} onInput={(event) => setNewFilePath(event.currentTarget.value)} placeholder="src/new-file.js" autofocus />
-              </>
-            )}
-            <p>{fileDialog.mode === 'create' ? 'The file is created empty and opened in the editor.' : fileDialog.mode === 'rename' ? 'The file is moved to the new path. Open tabs follow it.' : 'This removes the file from the workspace. This cannot be undone.'}</p>
-            <div class="panel-actions">
-              <button type="button" class="ghost-btn" onClick={() => setFileDialog(null)}>Cancel</button>
-              <button type="button" class="primary-btn" onClick={submitFileDialog} disabled={fileDialog.mode !== 'delete' && !newFilePath.trim()}>{fileDialog.mode === 'create' ? 'Create file' : fileDialog.mode === 'rename' ? 'Rename file' : 'Delete file'}</button>
+        <div class="st-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setFileDialog(null); }}>
+          <div class="st-sheet st-confirm" role="dialog" aria-label={fileDialog.mode === 'create' ? 'New file' : fileDialog.mode === 'rename' ? 'Rename file' : 'Delete file'}>
+            <header class="st-sheet-head"><div><span>{fileDialog.mode === 'create' ? 'NEW FILE' : fileDialog.mode === 'rename' ? 'RENAME FILE' : 'DELETE FILE'}</span><h2>{fileDialog.mode === 'delete' ? fileDialog.path : fileDialog.mode === 'rename' ? 'Rename workspace file' : 'Create a workspace file'}</h2></div><button type="button" onClick={() => setFileDialog(null)}><Icon name="close" size={14} /></button></header>
+            <div class="st-sheet-body-scroll">
+              {fileDialog.mode !== 'delete' ? <div class="st-field"><label>PATH</label><input value={newFilePath} onInput={(event) => setNewFilePath(event.currentTarget.value)} placeholder="src/new-file.js" autofocus /></div> : null}
+              <p class="st-confirm-text">{fileDialog.mode === 'create' ? 'The file is created empty and opened in the editor.' : fileDialog.mode === 'rename' ? 'The file is moved to the new path. Open tabs follow it.' : 'This removes the file from the workspace. This cannot be undone.'}</p>
+              <div class="st-row"><button type="button" class="st-btn" onClick={() => setFileDialog(null)}>Cancel</button><button type="button" class="st-btn is-primary" onClick={submitFileDialog} disabled={fileDialog.mode !== 'delete' && !newFilePath.trim()}>{fileDialog.mode === 'create' ? 'Create file' : fileDialog.mode === 'rename' ? 'Rename file' : 'Delete file'}</button></div>
             </div>
           </div>
         </div>
       ) : null}
 
-      {toast ? <div class={`toast is-${toast.kind}`}>{toast.text}</div> : null}
+      {toast ? <div class={`st-toast is-${toast.kind}`}>{toast.text}</div> : null}
     </div>
   );
 }
