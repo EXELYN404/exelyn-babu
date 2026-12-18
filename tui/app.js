@@ -345,6 +345,7 @@ class App {
     if (this._signalsInstalled) return;
     this._signalsInstalled = true;
     process.on('SIGTERM', () => this.quit());
+    process.on('SIGHUP', () => this.quit());
     process.on('SIGINT', () => {
       if (!this.term.active) return;
       this.handleCtrlC();

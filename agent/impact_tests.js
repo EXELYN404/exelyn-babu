@@ -25,9 +25,20 @@ function normalize(file) {
   return String(file || '').replace(/\\/g, '/').replace(/^\.\//, '');
 }
 
+function relativeToRoot(root, file) {
+  const value = normalize(file);
+  if (!value) return '';
+  const absolute = path.isAbsolute(value) ? value : path.resolve(root, value);
+  const relative = normalize(path.relative(root, absolute));
+  if (!relative || relative === '..' || relative.startsWith('../')) return '';
+  return relative;
+}
+
 function changedFiles(ctx = {}) {
-  if (Array.isArray(ctx.changedFiles)) return ctx.changedFiles.map(normalize).filter(Boolean);
   const cwd = path.resolve(ctx.workspace || process.cwd());
+  if (Array.isArray(ctx.changedFiles)) {
+    return Array.from(new Set(ctx.changedFiles.map((file) => relativeToRoot(cwd, file)).filter(Boolean)));
+  }
   const output = git(cwd, ['status', '--porcelain=v1', '--untracked-files=all']);
   const files = [];
   for (const line of output.split('\n')) {

@@ -96,9 +96,30 @@ class Terminal {
     };
     this.stdin.on('data', this._boundData);
     process.on('SIGWINCH', this._boundResize);
+    if (this.stdout === process.stdout) {
+      this._exitRestore = () => {
+        if (this.active) this.restore();
+      };
+      process.once('exit', this._exitRestore);
+    }
     this.stdin.resume();
     this.log('enter', `raw=${this.rawMode} size=${this.cols}x${this.rows}`);
     return true;
+  }
+
+  restore() {
+    const sequence = '\u001b[?2004l\u001b[?1000l\u001b[?1006l\u001b[?7h\u001b[?25h\u001b[?1049l';
+    try {
+      this.stdin.setRawMode(false);
+    } catch {}
+    try {
+      if (this.stdout === process.stdout && typeof this.stdout.fd === 'number') {
+        fs.writeSync(this.stdout.fd, sequence);
+      } else {
+        this.writeRaw(sequence);
+      }
+    } catch {}
+    this.active = false;
   }
 
   log(event, detail = '') {
@@ -115,6 +136,10 @@ class Terminal {
     this.active = false;
     if (this._boundData) this.stdin.removeListener('data', this._boundData);
     if (this._boundResize) process.removeListener('SIGWINCH', this._boundResize);
+    if (this._exitRestore) {
+      process.removeListener('exit', this._exitRestore);
+      this._exitRestore = null;
+    }
     try {
       this.stdin.setRawMode(false);
     } catch {}

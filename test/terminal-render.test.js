@@ -44,3 +44,17 @@ test('terminal repaints fully after a resize', () => {
   term.render(['a', 'b'], { visible: false });
   assert.match(chunks.join(''), /\u001b\[2K/);
 });
+
+test('restore leaves the alternate screen even when leave was skipped', () => {
+  const { term, chunks } = fakeTerminal();
+  let rawDisabled = false;
+  term.stdin.setRawMode = (value) => {
+    if (value === false) rawDisabled = true;
+  };
+  term.restore();
+  const output = chunks.join('');
+  assert.match(output, /\u001b\[\?1049l/);
+  assert.match(output, /\u001b\[\?25h/);
+  assert.equal(rawDisabled, true);
+  assert.equal(term.active, false);
+});
