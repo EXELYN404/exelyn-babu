@@ -136,14 +136,8 @@ memory/behavior/
 docs/exelyn-vs-openhands.md
 docs/exelyn-openhands-parity-plan.md
 
-# mesh generated models
-memory/mesh/
-
 .exelyn/
 memory/autonomous/
 
 # soak test logs
 memory/soak/
-
-# generated 3D reference specs
-/references/

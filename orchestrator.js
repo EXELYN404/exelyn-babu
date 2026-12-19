@@ -171,25 +171,6 @@ async function run(input, ctx = {}) {
       value.error = `Structured output does not match the response schema: ${structured.formatErrors(checked.errors)}`;
       return value;
     };
-    const quick = require('./agent/quick_mesh');
-    if (quick.handles(input, ctx)) {
-      try {
-        const fast = await quick.run(input, { ...ctx, workspace });
-        if (fast && fast.handled) {
-          return {
-            success: fast.ok !== false,
-            output: fast.output,
-            steps: [],
-            observations: [],
-            savedFiles: fast.files || [],
-            usage: { modelCalls: fast.modelCalls },
-          };
-        }
-      } catch (error) {
-        if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'quick_mesh', message: `Fast 3D path failed, falling back to the agent loop: ${error.message}` });
-      }
-    }
-
     let result = validateStructured(await runLoop(input, {
       ...ctx,
       history,

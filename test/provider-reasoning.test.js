@@ -34,7 +34,7 @@ function sse(payload) {
 test('looksLikeThinking catches a leaked scratchpad but not a normal answer', () => {
   assert.equal(looksLikeThinking(LEAK), true);
   assert.equal(looksLikeThinking('Halo! Saya EXELYN, siap membantu apa saja yang Anda butuhkan.'), false);
-  assert.equal(looksLikeThinking('Model 3D siap: teapot. Ukuran 180 x 120 x 150 mm · 7 bagian.'), false);
+  assert.equal(looksLikeThinking('Model siap: teapot. Ukuran 180 x 120 x 150 mm · 7 bagian.'), false);
 });
 
 test('content and reasoning are read from separate fields', () => {

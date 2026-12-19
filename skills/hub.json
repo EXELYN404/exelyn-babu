@@ -2,20 +2,6 @@
   "name": "Exelyn Skills Hub",
   "entries": [
     {
-      "id": "model-precision",
-      "name": "mesh CAD Precision",
-      "description": "Ubah permintaan 3D singkat menjadi model multi-bagian dengan dimensi mm, bevel, dan verifikasi lint.",
-      "tags": [
-        "3d",
-        "cad",
-        "mesh",
-        "engineering",
-        "precision"
-      ],
-      "source": "skills/model-precision/SKILL.md",
-      "github": "https://github.com/wrong-nebula/mesh"
-    },
-    {
       "id": "systematic-debugging",
       "name": "Systematic Debugging (Superpowers)",
       "description": "Debug kegagalan dengan root cause, reproduksi, dan verifikasi. Diimpor dari obra/superpowers.",

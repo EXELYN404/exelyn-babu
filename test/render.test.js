@@ -415,7 +415,7 @@ test('finished thoughts render as a compact card with duration', () => {
       { role: 'user', content: 'lanjutkan file mahjong.py', ts: Date.now() },
       {
         role: 'thinking',
-        content: 'Membaca mahjong.py, lalu menambahkan render 3D pixel tanpa menghapus aturan kasino.',
+        content: 'Membaca mahjong.py, lalu menambahkan render pixel tanpa menghapus aturan kasino.',
         streaming: false,
         durationMs: 2400,
         ts: Date.now() - 2400,
@@ -428,7 +428,7 @@ test('finished thoughts render as a compact card with duration', () => {
   assert.match(plain, /Thought/);
   assert.match(plain, /2\.4s/);
   assert.match(plain, /mahjong\.py/);
-  assert.match(plain, /3D pixel/);
+  assert.match(plain, /pixel/);
 });
 
 test('markdown tables and task lists stay inside the transcript width', () => {
