@@ -243,9 +243,9 @@ export function AiThinkingStates({
             key={label}
             className={`${LABEL_CLASS} col-start-1 row-start-1`}
             style={labelColour}
-            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4, filter: "blur(3px)" }}
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4, filter: "blur(1.5px)" }}
             animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-            exit={reduce ? { opacity: 0, transition: { duration: 0.12 } } : { opacity: 0, y: -4, filter: "blur(3px)", transition: { duration: 0.16, ease: EASE_IN } }}
+            exit={reduce ? { opacity: 0, transition: { duration: 0.12 } } : { opacity: 0, y: -4, filter: "blur(1.5px)", transition: { duration: 0.16, ease: EASE_IN } }}
             transition={reduce ? { duration: 0.15 } : SWAP}
           >
             {variant === "shimmer" ? <span className="ats-shimmer">{label}</span> : label}
@@ -361,7 +361,7 @@ export default function AiThinkingStatesDemo({ variant: forcedVariant, label: fo
           {stopped ? (
             <motion.span
               data-demo="stopped"
-              initial={reduce ? false : { opacity: 0, filter: "blur(3px)" }}
+              initial={reduce ? false : { opacity: 0, filter: "blur(1.5px)" }}
               animate={{ opacity: 1, filter: "blur(0px)" }}
               transition={SWAP}
               className="inline-block"

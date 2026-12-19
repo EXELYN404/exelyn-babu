@@ -331,9 +331,9 @@ function VersionCount({ index, total, dir, sizeClass, reduce }: { index: number;
           key={`${key}-${value}`}
           custom={dir}
           variants={{
-            enter: (d: number) => (reduce ? { opacity: 0 } : { y: d >= 0 ? "70%" : "-70%", opacity: 0, filter: "blur(2px)" }),
+            enter: (d: number) => (reduce ? { opacity: 0 } : { y: d >= 0 ? "70%" : "-70%", opacity: 0, filter: "blur(1px)" }),
             show: { y: "0%", opacity: 1, filter: "blur(0px)", transition: { duration: reduce ? 0.12 : 0.24, ease: EASE_OUT } },
-            leave: (d: number) => (reduce ? { opacity: 0, transition: { duration: 0.08 } } : { y: d >= 0 ? "-70%" : "70%", opacity: 0, filter: "blur(2px)", transition: { duration: 0.16, ease: EASE_IN } }),
+            leave: (d: number) => (reduce ? { opacity: 0, transition: { duration: 0.08 } } : { y: d >= 0 ? "-70%" : "70%", opacity: 0, filter: "blur(1px)", transition: { duration: 0.16, ease: EASE_IN } }),
           }}
           initial="enter"
           animate="show"
@@ -362,7 +362,7 @@ function InkedParagraph({ text, start, step }: { text: string; start: number; st
       {words.map((w, i) => (
         <motion.span
           key={i}
-          initial={{ opacity: 0, filter: "blur(4px)" }}
+          initial={{ opacity: 0, filter: "blur(1px)" }}
           animate={{ opacity: 1, filter: "blur(0px)" }}
           transition={{ duration: 0.32, ease: EASE_OUT, delay: (start + i) * step }}
         >
@@ -433,7 +433,7 @@ function ReasonPopover({ author, reasons, reduce, onSend, onClose }: ReasonPopov
       aria-modal="false"
       aria-labelledby={titleId}
       onKeyDown={onKeyDown}
-      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98, filter: "blur(4px)" }}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98, filter: "blur(1px)" }}
       animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)", transition: { duration: reduce ? 0.12 : 0.22, ease: EASE_OUT } }}
       exit={reduce ? { opacity: 0, transition: { duration: 0.1 } } : { opacity: 0, y: 4, scale: 0.98, transition: { duration: 0.14, ease: EASE_IN } }}
       style={{ transformOrigin: "20% 100%" }}
@@ -734,7 +734,7 @@ export function AiMessageActions({
 
       {showHeader ? (
         <motion.header
-          initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8, filter: "blur(6px)" }}
+          initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8, filter: "blur(1px)" }}
           animate={seen ? { opacity: 1, y: 0, filter: "blur(0px)" } : undefined}
           transition={{ duration: reduce ? 0.15 : 0.5, ease: EASE_OUT }}
           className="mb-2.5 flex items-center gap-2"
@@ -755,9 +755,9 @@ export function AiMessageActions({
               key={current.id}
               custom={dir}
               variants={{
-                enter: (d: number) => (reduce ? { opacity: 0 } : { opacity: 0, x: d * 8, filter: "blur(3px)" }),
+                enter: (d: number) => (reduce ? { opacity: 0 } : { opacity: 0, x: d * 8, filter: "blur(1px)" }),
                 show: { opacity: 1, x: 0, filter: "blur(0px)", transition: { duration: reduce ? 0.12 : 0.26, ease: EASE_OUT } },
-                leave: (d: number) => (reduce ? { opacity: 0, transition: { duration: 0.08 } } : { opacity: 0, x: d * -6, filter: "blur(3px)", transition: { duration: 0.15, ease: EASE_IN } }),
+                leave: (d: number) => (reduce ? { opacity: 0, transition: { duration: 0.08 } } : { opacity: 0, x: d * -6, filter: "blur(1px)", transition: { duration: 0.15, ease: EASE_IN } }),
               }}
               initial="enter"
               animate="show"
@@ -766,7 +766,7 @@ export function AiMessageActions({
               className="space-y-3 text-[15.5px] leading-[1.65] text-[var(--ma-body)] [text-wrap:pretty]"
             >
               <motion.div
-                animate={pending ? { opacity: 0.32, filter: reduce ? "blur(0px)" : "blur(1.5px)" } : { opacity: 1, filter: "blur(0px)" }}
+                animate={pending ? { opacity: 0.32, filter: reduce ? "blur(0px)" : "blur(1px)" } : { opacity: 1, filter: "blur(0px)" }}
                 transition={{ duration: reduce ? 0.12 : 0.3, ease: EASE_OUT }}
                 className="space-y-3"
               >
@@ -777,7 +777,7 @@ export function AiMessageActions({
                   ) : (
                     <motion.p
                       key={i}
-                      initial={!intro ? false : reduce ? { opacity: 0 } : { opacity: 0, y: 8, filter: "blur(6px)" }}
+                      initial={!intro ? false : reduce ? { opacity: 0 } : { opacity: 0, y: 8, filter: "blur(1px)" }}
                       animate={seen ? { opacity: 1, y: 0, filter: "blur(0px)" } : undefined}
                       transition={{ duration: reduce ? 0.15 : 0.5, ease: EASE_OUT, delay: reduce ? 0 : 0.08 + i * 0.06 }}
                     >
@@ -893,7 +893,7 @@ export function AiMessageActions({
             <AnimatePresence mode="wait" initial={false}>
               <motion.span
                 key={pending ? "pending" : (status ?? current.id)}
-                initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4, filter: "blur(2px)" }}
+                initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4, filter: "blur(1px)" }}
                 animate={{ opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: reduce ? 0.12 : 0.22, ease: EASE_OUT } }}
                 exit={{ opacity: 0, transition: { duration: 0.1, ease: EASE_IN } }}
                 className="truncate"
@@ -988,14 +988,14 @@ export default function AiMessageActionsDemo({ branches = 2, ...overrides }: AiM
   return (
     <div ref={stage} className="flex min-h-dvh items-center justify-center px-4 py-10 sm:px-8" style={{ background: st.bg }}>
       <motion.div
-        initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12, filter: "blur(8px)" }}
+        initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12, filter: "blur(1px)" }}
         animate={seen ? { opacity: 1, y: 0, filter: "blur(0px)" } : undefined}
         transition={{ duration: reduce ? 0.15 : 0.5, ease: EASE_OUT }}
         className="w-full max-w-[640px] rounded-[20px] px-5 pb-6 pt-6 sm:px-8 sm:pb-8 sm:pt-8"
         style={{ background: st.panel, boxShadow: `inset 0 0 0 1px ${st.ring}, 0 40px 80px -48px rgba(0,0,0,${theme === "dark" ? 0.9 : 0.3})` }}
       >
         <motion.div
-          initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8, filter: "blur(6px)" }}
+          initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8, filter: "blur(1px)" }}
           animate={seen ? { opacity: 1, y: 0, filter: "blur(0px)" } : undefined}
           transition={{ duration: reduce ? 0.15 : 0.5, ease: EASE_OUT, delay: reduce ? 0 : 0.06 }}
           className="mb-8 flex flex-col items-end gap-1.5"

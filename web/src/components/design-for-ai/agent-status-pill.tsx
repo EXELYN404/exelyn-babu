@@ -243,9 +243,9 @@ const swap = (reduce: boolean) =>
   reduce
     ? { initial: { opacity: 0 }, animate: { opacity: 1, transition: { duration: 0.15 } }, exit: { opacity: 0, transition: { duration: 0.1 } } }
     : {
-        initial: { opacity: 0, y: 5, filter: "blur(3px)" },
+        initial: { opacity: 0, y: 5, filter: "blur(1.5px)" },
         animate: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: 0.24, ease: EASE_OUT } },
-        exit: { opacity: 0, y: -5, filter: "blur(3px)", transition: { duration: 0.16, ease: EASE_IN } },
+        exit: { opacity: 0, y: -5, filter: "blur(1.5px)", transition: { duration: 0.16, ease: EASE_IN } },
       };
 
 type PanelProps = {
@@ -272,7 +272,7 @@ function ActivityPanel({ id, state, tone, heading, agent, summary, command, acti
       id={id}
       role="dialog"
       aria-label={agent ? `${agent}: ${heading}` : heading}
-      initial={reduce ? { opacity: 0 } : { opacity: 0, y: fromY, scale: 0.98, filter: "blur(4px)" }}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, y: fromY, scale: 0.98, filter: "blur(2px)" }}
       animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)", transition: { duration: reduce ? 0.15 : 0.22, ease: EASE_OUT } }}
       exit={reduce ? { opacity: 0, transition: { duration: 0.1 } } : { opacity: 0, y: fromY / 2, scale: 0.98, transition: { duration: 0.14, ease: EASE_IN } }}
       className={[
@@ -790,7 +790,7 @@ function copyFor(agent: DemoAgent, state: AgentStatus, go: (s: AgentStatus) => v
 
 function enter(play: boolean, delay: number, reduce: boolean) {
   return {
-    initial: reduce ? { opacity: 0 } : { opacity: 0, y: 12, filter: "blur(8px)" },
+    initial: reduce ? { opacity: 0 } : { opacity: 0, y: 12, filter: "blur(2px)" },
     animate: play ? { opacity: 1, y: 0, filter: "blur(0px)" } : undefined,
     transition: reduce ? { duration: 0.15 } : { duration: 0.5, delay, ease: EASE_OUT },
   };

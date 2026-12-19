@@ -902,7 +902,7 @@ function useDispatched(enabled: boolean): boolean {
 /** First-view entrance: blocks rise 10px and a 6px blur clears, 60ms apart, in reading order. */
 function entrance(reduce: boolean): Variants {
   return {
-    hidden: reduce ? { opacity: 0 } : { opacity: 0, y: 10, filter: "blur(6px)" },
+    hidden: reduce ? { opacity: 0 } : { opacity: 0, y: 10, filter: "blur(2px)" },
     shown: (index: number) => ({
       opacity: 1,
       y: 0,

@@ -81,7 +81,7 @@ const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 const PRESS = "active:scale-[0.98] active:duration-[90ms] motion-reduce:active:scale-100";
 
 const rise: Variants = {
-  hidden: { opacity: 0, y: 10, filter: "blur(6px)" },
+  hidden: { opacity: 0, y: 10, filter: "blur(2px)" },
   show: (delay: number) => ({
     opacity: 1,
     y: 0,

@@ -198,7 +198,7 @@ function timeline(steps: number) {
 function rise(reduce: boolean, delay: number) {
   if (reduce) return { initial: { opacity: 0 }, animate: { opacity: 1 }, transition: { duration: 0.15 } };
   return {
-    initial: { opacity: 0, y: 6, filter: "blur(4px)" },
+    initial: { opacity: 0, y: 6, filter: "blur(2px)" },
     animate: { opacity: 1, y: 0, filter: "blur(0px)" },
     transition: { duration: STEP_IN, ease: EASE_OUT, delay },
   };
@@ -542,11 +542,11 @@ export function ReasoningTrace({
     >
       {/* Ambient and word-level motion, namespaced to this component. Reduced motion keeps opacity only. */}
       <style>{`
-        @keyframes ai-rt-word { from { opacity: 0; filter: blur(3px); } to { opacity: 1; filter: blur(0); } }
+        @keyframes ai-rt-word { from { opacity: 0; filter: blur(1.5px); } to { opacity: 1; filter: blur(0); } }
         @keyframes ai-rt-fade { from { opacity: 0; } to { opacity: 1; } }
         @keyframes ai-rt-breathe { from { opacity: 0.45; } to { opacity: 1; } }
-        @keyframes ai-rt-label-in { from { opacity: 0; filter: blur(3px); } to { opacity: 1; filter: blur(0); } }
-        @keyframes ai-rt-label-out { from { opacity: 1; filter: blur(0); } to { opacity: 0; filter: blur(3px); } }
+        @keyframes ai-rt-label-in { from { opacity: 0; filter: blur(1.5px); } to { opacity: 1; filter: blur(0); } }
+        @keyframes ai-rt-label-out { from { opacity: 1; filter: blur(0); } to { opacity: 0; filter: blur(1.5px); } }
         @keyframes ai-rt-fade-out { from { opacity: 1; } to { opacity: 0; } }
         .ai-rt-word { animation: ai-rt-word 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
         .ai-rt-breathe { animation: ai-rt-breathe 1600ms ease-in-out infinite alternate; }
@@ -614,9 +614,9 @@ export function ReasoningTrace({
                 {current ? (
                   <motion.p
                     key={count}
-                    initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6, filter: "blur(3px)" }}
+                    initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6, filter: "blur(1.5px)" }}
                     animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                    exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6, filter: "blur(3px)", transition: { duration: SUMMARY_OUT, ease: "easeIn" } }}
+                    exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6, filter: "blur(1.5px)", transition: { duration: SUMMARY_OUT, ease: "easeIn" } }}
                     transition={{ duration: reduce ? 0.15 : SUMMARY_IN, ease: EASE_OUT }}
                     className="truncate text-[15px] leading-[1.5] tracking-[-0.005em] text-[var(--ai-rt-ink)] @md:text-[16px]"
                   >
@@ -689,7 +689,7 @@ export function ReasoningTrace({
               className="pt-5 transition-[opacity,filter] motion-reduce:transition-opacity"
               style={{
                 opacity: hasAnswer ? 1 : 0,
-                filter: hasAnswer || reduce ? "blur(0px)" : "blur(3px)",
+                filter: hasAnswer || reduce ? "blur(0px)" : "blur(1.5px)",
                 transitionDuration: hasAnswer ? "200ms" : "260ms",
                 transitionTimingFunction: hasAnswer ? EASE_OUT_CSS : "cubic-bezier(0.4, 0, 1, 1)",
               }}

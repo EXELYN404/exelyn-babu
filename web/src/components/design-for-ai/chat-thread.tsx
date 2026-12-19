@@ -155,17 +155,17 @@ const SPRING_SEND = { type: "spring", stiffness: 420, damping: 34 } as const;
 
 /** One place for the choreography. Seconds unless noted. */
 const MOTION = {
-  rise: 12, // px
-  blur: 8, // px
-  block: 0.5,
+  rise: 6, // px
+  blur: 2, // px
+  block: 0.32,
   step: 0.05, // header: title → subtitle → button
   messagesAt: 0.16,
   messageStep: 0.06, // message to message, in reading order
   composerGap: 0.06, // after the last message starts
   controlStep: 0.04, // composer controls
   think: 0.42, // dots before the first chunk of a reply
-  ink: 380, // ms: each chunk settles from a blur, like ink drying
-  inkBlur: 3, // px
+  ink: 220, // ms: each chunk settles from a blur, like ink drying
+  inkBlur: 1, // px
   exit: 0.16,
   copiedFor: 1600, // ms
   fade: 0.15, // reduced motion
@@ -502,7 +502,7 @@ function CodeBlock({ block, theme, accent }: { block: Extract<ChatBlock, { type:
 function BlockReveal({ children, index, reduce }: { children: ReactNode; index: number; reduce: boolean }) {
   return (
     <motion.div
-      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 7, filter: "blur(4px)" }}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 7, filter: "blur(2px)" }}
       animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
       transition={reduce ? { duration: MOTION.fade } : { duration: 0.34, delay: index * 0.045, ease: EASE_OUT }}
     >
@@ -723,8 +723,8 @@ function AssistantMessage({
   const durationLabel = thoughtForMs ? `${(thoughtForMs / 1000).toFixed(1)}s` : null;
 
   return (
-    <motion.article {...enter(play, delay, reduce)} aria-label={`${name} agent run`} aria-busy={!done} className="group/reply relative pl-7">
-      <span aria-hidden="true" className={done ? "absolute -left-[4px] top-2 size-2 rounded-full border-2 border-[var(--ct-window)] bg-[var(--ct-faint)]" : "absolute -left-[4px] top-2 size-2 animate-pulse rounded-full border-2 border-[var(--ct-window)] bg-[var(--ct-ink)]"} />
+    <motion.article {...enter(play, delay, reduce)} aria-label={`${name} agent run`} aria-busy={!done} className="group/reply relative max-w-[min(100%,52rem)]">
+      <span aria-hidden="true" className={done ? "absolute -left-[4px] top-1 size-2 rounded-full border-2 border-[var(--ct-window)] bg-[var(--ct-faint)]" : "absolute -left-[4px] top-1 size-2 animate-pulse rounded-full border-2 border-[var(--ct-window)] bg-[var(--ct-ink)]"} />
       <header className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
         <AssistantMark name={name} live={!done} reduce={reduce} />
         <span className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--ct-ink)]">{name}</span>
@@ -793,30 +793,66 @@ function AssistantMessage({
   );
 }
 
+/** Stable per-turn seed so the connector shape varies but never jitters between renders. */
+function hashSeed(value: string) {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i += 1) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+  return hash >>> 0;
+}
+
+/** A curved instruction-to-result connector. The variant and bends depend on the turn. */
+function connectorPath(seed: string) {
+  const hash = hashSeed(seed);
+  const variant = hash % 4;
+  const startX = 96 + (hash % 4);
+  const bendY = 18 + ((hash >>> 3) % 12);
+  const midX = 42 + ((hash >>> 7) % 24);
+  if (variant === 0) return `M ${startX} 0 L ${startX} ${bendY - 6} Q ${startX} ${bendY} ${startX - 7} ${bendY} L ${midX + 8} ${bendY} Q ${midX} ${bendY} ${midX} ${bendY + 7} L ${midX} 72 Q ${midX} 82 ${midX - 10} 82 L 12 82 Q 2 82 2 92 L 2 100`;
+  if (variant === 1) return `M ${startX} 0 C ${startX} ${bendY + 20}, ${midX + 18} ${bendY - 4}, ${midX} ${bendY + 18} S ${midX - 14} 72, 2 100`;
+  if (variant === 2) return `M ${startX} 0 L ${startX} ${bendY} Q ${startX} ${bendY + 8} ${startX - 8} ${bendY + 8} L ${midX + 12} ${bendY + 8} Q ${midX} ${bendY + 8} ${midX} ${bendY + 16} L ${midX} 68 Q ${midX} 78 ${midX - 10} 78 L 14 78 Q 2 78 2 90 L 2 100`;
+  return `M ${startX} 0 C ${startX - 2} ${bendY}, ${midX + 24} ${bendY - 2}, ${midX + 8} ${bendY + 10} C ${midX - 8} ${bendY + 24}, ${midX - 2} 74, 2 100`;
+}
+
+function AgentTurn({ seed, instruction, response }: { seed: string; instruction: ReactNode; response: ReactNode }) {
+  return (
+    <div className="relative">
+      <div className="relative z-10 flex justify-end">{instruction}</div>
+      {response ? (
+        <div aria-hidden="true" className="relative h-20 @xl:h-24">
+          <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <path d={connectorPath(seed)} fill="none" stroke="var(--ct-faint)" strokeOpacity="0.55" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+          </svg>
+        </div>
+      ) : null}
+      {response ? <div className="relative z-10">{response}</div> : null}
+    </div>
+  );
+}
+
 function UserMessage({ message, play, delay, sent, reduce }: { message: Extract<ChatMessage, { role: "user" }>; play: boolean; delay: number; sent: boolean; reduce: boolean }) {
   const { copied, copy } = useCopy();
   // A message you just sent springs up out of the composer; history rises with the thread.
   const motionProps = sent
     ? {
-        initial: reduce ? { opacity: 0 } : { opacity: 0, y: 12, filter: "blur(5px)" },
+        initial: reduce ? { opacity: 0 } : { opacity: 0, y: 12, filter: "blur(2px)" },
         animate: { opacity: 1, y: 0, filter: "blur(0px)" },
         transition: reduce ? { duration: MOTION.fade } : SPRING_SEND,
       }
     : enter(play, delay, reduce);
   return (
-    <motion.article {...motionProps} aria-label="Instruction" className="group/user relative pl-7">
-      <span aria-hidden="true" className="absolute -left-[4px] top-2 size-2 rounded-full border-2 border-[var(--ct-window)] bg-[var(--ct-muted)]" />
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+    <motion.article {...motionProps} aria-label="Instruction" className="group/user relative w-fit max-w-[min(88%,34rem)]">
+      <span aria-hidden="true" className="absolute -right-[4px] bottom-0 size-2 rounded-full border-2 border-[var(--ct-window)] bg-[var(--ct-muted)]" />
+      <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1">
         <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[var(--ct-faint)]">Instruction</span>
         {message.time ? <time className="font-mono text-[10px] tabular-nums text-[var(--ct-faint)]">{message.time}</time> : null}
-        <button type="button" onClick={() => copy(message.text)} aria-label={copied ? "Copied" : "Copy instruction"} className={`ml-auto inline-flex h-6 items-center gap-1 rounded-[6px] px-1.5 font-mono text-[10px] text-[var(--ct-faint)] opacity-0 transition-[opacity,background-color,color] duration-150 hover:bg-[var(--ct-hover)] hover:text-[var(--ct-ink)] focus-visible:opacity-100 group-hover/user:opacity-100 ${focusRing}`}>
+        <button type="button" onClick={() => copy(message.text)} aria-label={copied ? "Copied" : "Copy instruction"} className={`inline-flex h-6 items-center gap-1 rounded-[6px] px-1.5 font-mono text-[10px] text-[var(--ct-faint)] opacity-0 transition-[opacity,background-color,color] duration-150 hover:bg-[var(--ct-hover)] hover:text-[var(--ct-ink)] focus-visible:opacity-100 group-hover/user:opacity-100 ${focusRing}`}>
           {copied ? <Check className="size-3" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
-      <p className="mt-1.5 max-w-[72ch] whitespace-pre-wrap break-words text-[15.5px] leading-[1.65] text-[var(--ct-ink)]">{message.text}</p>
+      <p className="mt-1.5 whitespace-pre-wrap break-words text-[15.5px] leading-[1.65] text-[var(--ct-ink)]">{message.text}</p>
       {message.attachments?.length ? (
-        <div className="mt-2 flex flex-wrap gap-1.5">
+        <div className="mt-2 flex flex-wrap justify-end gap-1.5">
           {message.attachments.map((file) => (
             <span key={file} className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-[var(--ct-line)] bg-[var(--ct-chip)] px-2 font-mono text-[10.5px] text-[var(--ct-muted)]">
               <Paperclip className="size-3" aria-hidden="true" />
@@ -1103,6 +1139,27 @@ export function ChatThread({
     setThread([]);
   };
 
+  const renderAssistant = (m: Extract<ChatMessage, { role: "assistant" }>, index: number) => (
+    <AssistantMessage
+      message={m}
+      name={assistantName}
+      reduce={reduce}
+      play={play}
+      delay={m.id.startsWith("local") ? MOTION.step * 2 : messageDelay(index)}
+      streaming={m.id === streamingId}
+      onDone={() => finish(m.id)}
+      theme={theme}
+      accent={accent}
+      reasoning={m.id === lastAssistantId ? reasoning : undefined}
+      reasoningStartedAt={m.id === lastAssistantId ? reasoningStartedAt : undefined}
+      reasoningFinishedAt={m.id === lastAssistantId ? reasoningFinishedAt : undefined}
+      reasoningBusy={m.id === lastAssistantId ? reasoningBusy : false}
+      thinkingLabel={thinkingLabel}
+      onRegenerate={m.id === lastAssistantId ? onRegenerate : undefined}
+      onFeedback={onFeedback}
+    />
+  );
+
   return (
     <section
       ref={root}
@@ -1139,34 +1196,24 @@ export function ChatThread({
 
         <div className="relative min-h-0 flex-1">
           <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto overscroll-contain">
-            <div role="log" aria-label={`Agent transcript with ${assistantName}`} className="relative mx-auto max-w-[760px] space-y-8 px-4 pb-10 pt-8 @xl:px-8 @xl:pt-10">
-              <div aria-hidden="true" className="pointer-events-none absolute bottom-10 left-4 top-8 w-px bg-[var(--ct-line)] @xl:left-8" />
+            <div role="log" aria-label={`Agent transcript with ${assistantName}`} className="relative mr-auto max-w-[1000px] space-y-10 px-4 pb-10 pt-8 @xl:px-8 @xl:pt-10">
               {thread.length === 0 ? <EmptyThread name={assistantName} reduce={reduce} /> : null}
-              {thread.map((m, i) =>
-                m.role === "user" ? (
-                  <UserMessage key={m.id} message={m} play={play} delay={messageDelay(i)} sent={!!m.local} reduce={reduce} />
-                ) : (
-                  <AssistantMessage
-                    key={m.id}
-                    message={m}
-                    name={assistantName}
-                    reduce={reduce}
-                    play={play}
-                    delay={m.local ? MOTION.step * 2 : messageDelay(i)}
-                    streaming={m.id === streamingId}
-                    onDone={() => finish(m.id)}
-                    theme={theme}
-                    accent={accent}
-                    reasoning={m.id === lastAssistantId ? reasoning : undefined}
-                    reasoningStartedAt={m.id === lastAssistantId ? reasoningStartedAt : undefined}
-                    reasoningFinishedAt={m.id === lastAssistantId ? reasoningFinishedAt : undefined}
-                    reasoningBusy={m.id === lastAssistantId ? reasoningBusy : false}
-                    thinkingLabel={thinkingLabel}
-                    onRegenerate={m.id === lastAssistantId ? onRegenerate : undefined}
-                    onFeedback={onFeedback}
-                  />
-                ),
-              )}
+              {thread.map((m, i) => {
+                if (m.role === "user") {
+                  const next = thread[i + 1];
+                  const response = next?.role === "assistant" ? next : null;
+                  return (
+                    <AgentTurn
+                      key={m.id}
+                      seed={`${m.id}:${response?.id ?? ""}:${m.text.length}`}
+                      instruction={<UserMessage message={m} play={play} delay={messageDelay(i)} sent={!!m.local} reduce={reduce} />}
+                      response={response ? renderAssistant(response, i + 1) : null}
+                    />
+                  );
+                }
+                if (i > 0 && thread[i - 1].role === "user") return null;
+                return <Fragment key={m.id}>{renderAssistant(m, i)}</Fragment>;
+              })}
             </div>
           </div>
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-7 bg-gradient-to-b from-[var(--ct-window)] to-transparent" />
