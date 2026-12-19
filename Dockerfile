@@ -13,7 +13,11 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
+COPY web/package.json web/package-lock.json ./web/
+RUN npm --prefix web ci --ignore-scripts --no-audit --no-fund
+
 COPY . .
+RUN npm --prefix web run build && rm -rf web/node_modules
 RUN mkdir -p /data /app/memory /app/logs \
     && groupadd --system exelyn \
     && useradd --system --gid exelyn --home-dir /data --shell /bin/bash exelyn \

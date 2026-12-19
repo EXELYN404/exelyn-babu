@@ -1,0 +1,114 @@
+{
+  "component": "SettingsPanel",
+  "intent": "A dark, monochrome settings card driven by a sections prop: rows stagger in, switches fill once they land, sections cross-fade while the card eases to height, and a save bar counts unsaved changes.",
+  "platform": "web",
+  "stack": {
+    "framework": "React 19",
+    "styling": "Tailwind CSS v4 with @container queries; colour tokens as CSS variables on the root",
+    "animation": "motion/react: motion values and useTransform for counting figures and path geometry (no per-frame React setState), layoutId for selection, AnimatePresence for swaps",
+    "icons": "lucide-react",
+    "fonts": "font-display (Geist) for headlines, font-sans (Geist) with tnum, font-mono (Geist Mono) for small labels"
+  },
+  "layout": {
+    "card": "surface, 1px line, 16px radius, inset highlight + deep shadow, overflow hidden, @container root",
+    "header": "title, description, section tabs with travelling underline and unsaved dots",
+    "rows": "switch inline at every width; segmented hugs right from @lg; select/text fill a 1fr/1.15fr column from @lg, stacked below",
+    "saveBar": "foot of the card: count, Discard, Save (fixed min width, ⌘S kbd from @md). The message shares the actual 36px action height, retaining the settled bar footprint on acceptance until its deliberate exit.",
+    "subComponents": [
+      "Section",
+      "Row",
+      "Toggle",
+      "Segmented",
+      "SelectField",
+      "TextField",
+      "SectionTabs",
+      "SaveBar"
+    ],
+    "hooks": [
+      "useSettingsForm",
+      "useSaveShortcut",
+      "useContentHeight",
+      "useSettled"
+    ]
+  },
+  "typography": {
+    "title": {
+      "font": "display",
+      "size": "clamp(1.5rem, 1.1rem + 2cqi, 2rem)",
+      "weight": 600,
+      "tracking": "-0.035em",
+      "leading": 1
+    },
+    "description": "14px muted, max 56ch",
+    "tabs": "14px",
+    "label": "14px medium",
+    "hint": "13px faint",
+    "fields": "14px; prefix and username in mono 12.5px"
+  },
+  "color": {
+    "approach": "greyscale; one accent prop (default theme ink) for switches that are on and Save; segmented selection is an ink pill; focus rings are ink",
+    "dark": {
+      "surface": "#111113",
+      "raised": "#18181b",
+      "field": "#0c0c0e",
+      "line": "#232327",
+      "rule": "#1c1c1f",
+      "ink": "#f4f4f5",
+      "muted": "#a1a1aa",
+      "faint": "#8a8a93",
+      "track": "#27272a",
+      "trackHover": "#303034",
+      "knob": "#a1a1aa",
+      "danger": "#f87171"
+    },
+    "light": {
+      "surface": "#ffffff",
+      "raised": "#f6f6f7",
+      "field": "#fafafa",
+      "line": "#e4e4e7",
+      "rule": "#efeff1",
+      "ink": "#18181b",
+      "muted": "#52525b",
+      "faint": "#71717a",
+      "track": "#e4e4e7",
+      "knob": "#ffffff",
+      "danger": "#b91c1c"
+    }
+  },
+  "motion": {
+    "trigger": "once at 20% in view",
+    "order": "card → title → description → tabs (60ms apart) → rows from 0.22s, 50ms apart → each control settles 0.16s after its row",
+    "switch": "accent layer fades in, knob slides on spring 500/40",
+    "segmented": "pill lands with opacity + 0.92 scale, then travels by layoutId",
+    "sectionSwitch": "rows exit together (6px up, 4px blur, 0.16s); next rows 40ms apart; card height eases over 0.32s",
+    "saveBar": "height 0 → auto (0.34s); message cross-fades; saving spinner in the same box; 'Changes saved' lingers 1.8s then collapses",
+    "reducedMotion": "150ms fades, controls instant, no height animation",
+    "mountedPreference": "Stop owned entry blur and translation immediately when the mounted reduced-motion preference changes. Use clear field boundaries in both themes. On coarse pointers, fields, week choices and Save/Discard actions are at least 44px high. On narrow containers, put complete save feedback above the actions and allow error text to wrap."
+  },
+  "responsive": {
+    "390": "fields and segmented controls full width under their labels; switches stay inline",
+    "680": "two-column field rows"
+  },
+  "accessibility": [
+    "role=switch with aria-checked, labelled and described by the row",
+    "segmented radiogroups with roving tabindex and arrow keys",
+    "tablist/tabpanel for sections",
+    "real labels and native selects; color-scheme follows theme",
+    "save bar aria-live polite",
+    "44px hit areas"
+  ],
+  "content": {
+    "brand": "Fieldnote, a research notes app",
+    "sections": "Notifications (Mentions, Replies, Weekly digest, Product news, Delivery), Appearance (Theme, Density, Week starts on, Calm mode), Profile (Display name, Username with prefix, Time zone)",
+    "saveOwnership": "The host persists onSave. Missing callbacks disable saving. Pending Save/Discard use aria-disabled and synchronous guards while retaining native focus. Rejection retains the focused retry target. Accepted or discarded action retirement recovers owned focus to the last current field or selected tab. Primary outside pointer, external focus and window blur expire ownership. Keyboard save is scoped to the focused panel; rejected drafts remain editable.",
+    "textDirection": "Select natural text direction for complete headings, labels, descriptions, feedback and entered values. Keep the page layout direction and all saved callback data intact."
+  },
+  "avoid": [
+    "lime or brand colour on focus rings and nav",
+    "glass, glow, gradients",
+    "a full page with header and side nav",
+    "a modal for saving",
+    "div controls without roles",
+    "per-row hard-coded sections"
+  ]
+}

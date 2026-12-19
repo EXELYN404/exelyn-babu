@@ -74,7 +74,9 @@
     "ambient:bench": "node scripts/ambient-benchmark.js",
     "mcp:serve": "node agent/mcp_server.js",
     "benchmark:swe-local": "node scripts/swe-local-bench.js",
-    "web:api": "node server/web_api.js"
+    "web:api": "node server/web_api.js",
+    "web:dev": "npm --prefix web run dev",
+    "web:build": "npm --prefix web run build"
   },
   "engines": {
     "node": ">=20"
@@ -117,7 +119,10 @@
       "README.md",
       "AGENTS.md",
       "docs/**/*",
-      "node_modules/sql.js/dist/sql-wasm.wasm"
+      "node_modules/sql.js/dist/sql-wasm.wasm",
+      "web/dist/**/*",
+      "web/COMPONENT_SPEC.md",
+      "web/src/components/design-for-ai/prompts/**/*"
     ],
     "scripts": [
       "provider/*.js",
