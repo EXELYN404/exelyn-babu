@@ -44,7 +44,7 @@ const SPEC_PROMPT = [
   '- Declare the shape from the real form. NEVER box a curved body: a helmet is dome, a bottle/cup/teapot is profile, a shoe is loft, a handle is sweep or loop, a ball is sphere.',
   `- Shapes: ${SHAPES}.`,
   '- profile, path and section numbers may be fractions of the part size (0..1).',
-  'Sanity anchors: a bicycle helmet is about 270 x 210 x 160 mm, a size-M helmet about 250 x 200 x 155 mm, a smartphone about 151 x 76 x 8 mm, a mug about 85 x 85 x 100 mm, a sneaker about 280 x 105 x 110 mm, a spoon about 200 x 40 x 15 mm, a realistic adult hand about 190 x 85 x 30 mm. Scale the object you were asked for to that order of magnitude.',
+  'Sanity anchors: a bicycle helmet is about 270 x 210 x 160 mm, a size-M helmet about 250 x 200 x 155 mm, a smartphone about 151 x 76 x 8 mm, a mug about 85 x 85 x 100 mm, a sneaker about 280 x 105 x 110 mm, a spoon about 200 x 40 x 15 mm. Scale the object you were asked for to that order of magnitude.',
   'If the object is curved or organic, at least one part must use dome, profile, ellipsoid, sweep or loft.',
 ].join('\n');
 
@@ -138,7 +138,9 @@ function sanitizeDraft(draft) {
     }
     return next;
   });
-  return { ...draft, parts };
+  // Feature prose is not geometry; a claim without a matching part must not
+  // trigger a second model call before the first build.
+  return { ...draft, parts, features: [] };
 }
 
 async function saveSpec(name, draft, input, onEvent) {
