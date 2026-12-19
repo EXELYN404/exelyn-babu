@@ -96,7 +96,7 @@ const PALETTE = {
 
 type Palette = Record<keyof (typeof PALETTE)["dark"], string>;
 
-const DEFAULT_ACCENT = "#ff7a45";
+const DEFAULT_ACCENT = "#f4f4f5";
 
 /** The demo’s quiet backdrop; not part of the component. */
 const STAGE = "#0a0a0b";

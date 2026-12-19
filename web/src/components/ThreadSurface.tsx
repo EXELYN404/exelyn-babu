@@ -35,6 +35,7 @@ export function ThreadSurface({ messages, busy, title, subtitle, model, theme, a
         onSend={onSend}
         onStop={onStop}
         onNewThread={onNewThread}
+        hideHeader
         className="h-full"
       />
     </div>

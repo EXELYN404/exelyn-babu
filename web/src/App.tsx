@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Cpu, FolderTree, MessageSquare, Settings as SettingsIcon, Terminal } from "lucide-react";
 import { WorkspaceShell } from "./components/design-for-ai/layout-workspace-shell";
-import { AgentStatusPill } from "./components/design-for-ai/agent-status-pill";
 import { CommandPalette, type CommandGroup, type CommandItem } from "./components/design-for-ai/command-palette";
 import { ThemeToggle } from "./components/design-for-ai/button-theme-toggle";
-import { PressDepthButton } from "./components/design-for-ai/button-press-depth";
 import { InlineAlert } from "./components/design-for-ai/feedback-inline-alert";
 import { AiThinkingStates } from "./components/design-for-ai/ai-thinking-states";
 import { JsonInspector } from "./components/design-for-ai/devtools-json-inspector";
@@ -21,7 +19,6 @@ import type { ReasoningStep } from "./components/design-for-ai/ai-reasoning-trac
 
 type View = "thread" | "run" | "files" | "runtime" | "settings";
 type Theme = "dark" | "light";
-const ACCENT = "#ff7a45";
 const makeId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 const normalizeMessage = (message: ChatMessage): ChatMessage => ({ ...message, id: message.id || makeId(), ts: message.ts || Date.now(), content: String(message.content || "") });
 
@@ -30,6 +27,7 @@ export default function App() {
   if (shareId) return <SharePage id={decodeURIComponent(shareId)} />;
 
   const [theme, setThemeState] = useState<Theme>(() => (localStorage.getItem("exelyn.theme") === "light" ? "light" : "dark"));
+  const accent = theme === "dark" ? "#f4f4f5" : "#18181b";
   const [view, setView] = useState<View>("thread");
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSession, setActiveSession] = useState("");
@@ -252,7 +250,6 @@ export default function App() {
     if (lastUser) void send(lastUser.content, { reuse: true });
   }, [messages, send]);
 
-  const online = Boolean(status?.online) || Boolean(providers.find((provider) => provider.id === activeProvider)?.hasKey || providers.find((provider) => provider.id === activeProvider)?.set || activeProvider === "ollama" || activeProvider === "local");
   const sessionTitle = sessions.find((session) => session.id === activeSession)?.title || "Thread";
   const tools = useMemo(() => messages.filter((message) => message.role === "tool"), [messages]);
   const title = view === "thread" ? sessionTitle : view === "run" ? "Run rail" : view === "files" ? "Workspace files" : view === "runtime" ? "Runtime" : "Settings";
@@ -285,78 +282,65 @@ export default function App() {
     }
   };
 
-  if (needsToken) return <TokenGate error={bootError} theme={theme} accent={ACCENT} onUnlock={boot} />;
+  if (needsToken) return <TokenGate error={bootError} theme={theme} accent={accent} onUnlock={boot} />;
   if (booting) return <main className="token-stage"><AiThinkingStates label="Opening the local workspace…" reserve={["Opening the local workspace…", "Reading sessions…", "Loading providers…"]} size="md" theme="dark" /></main>;
   if (bootError) return <main className="token-stage"><div className="w-full max-w-[560px]"><InlineAlert title="Workspace unavailable" description={bootError} tone="warning" actionLabel="Retry" onAction={() => void boot()} theme={theme} /></div></main>;
 
   return (
     <div className="app-frame">
       <WorkspaceShell
-        brand="Exelyn"
-        eyebrow="Agent workspace"
+        brand="EXELYN AI"
+        showHeader={view !== "thread"}
+        eyebrow="Workspace"
         title={title}
         subtitle={subtitle}
         links={[
           { id: "thread", label: "Thread", href: "#thread", icon: <MessageSquare className="size-4" />, badge: messages.length || undefined },
           { id: "run", label: "Run", href: "#run", icon: <Activity className="size-4" />, badge: tools.length || undefined },
           { id: "files", label: "Files", href: "#files", icon: <FolderTree className="size-4" />, badge: workspaceFiles.length || undefined },
-          { id: "runtime", label: "Runtime", href: "#runtime", icon: <Cpu className="size-4" />, badge: online ? "on" : "off" },
+          { id: "runtime", label: "Runtime", href: "#runtime", icon: <Cpu className="size-4" /> },
           { id: "settings", label: "Settings", href: "#settings", icon: <SettingsIcon className="size-4" /> },
         ]}
         activeId={view}
         onNavigate={(id) => setView(id as View)}
         navLabel="Workspace"
         theme={theme}
-        accent={ACCENT}
+        accent={accent}
         className="h-dvh md:h-[calc(100dvh-24px)]"
         contentClassName={view === "thread" ? "shell-flush" : ""}
-        actions={
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <PressDepthButton label="Threads" variant="ghost" size="sm" theme={theme} onPress={() => { openPalette(); }} />
-            <AgentStatusPill
-              state={busy ? "running" : "idle"}
-              label={busy ? undefined : online ? "Ready" : "Offline"}
-              elapsed={Boolean(startedAt)}
-              since={startedAt || undefined}
-              until={finishedAt || undefined}
-              agent="Exelyn"
-              theme={theme}
-              activity={tools.slice(-4).map((tool, index) => ({ id: tool.id, text: `${tool.toolName || "tool"} · ${tool.toolStatus || "queued"}`, time: index === tools.slice(-4).length - 1 ? "now" : "", live: tool.toolStatus === "running" }))}
-              actions={busy ? [{ label: "Stop turn", onSelect: stop, primary: true }] : [{ label: "New thread", onSelect: () => void newSession() }]}
-            />
-            <ThemeToggle mode={theme} onModeChange={(mode) => { if (mode !== "system") setTheme(mode); }} variant="icon" surface={theme} />
-          </div>
-        }
         railFooter={
           <div className="min-w-0">
             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--ws-faint)]">active model</p>
             <p className="mt-1 truncate text-[12px] text-[var(--ws-ink)]">{activeModel}</p>
             <p className="mt-0.5 truncate font-mono text-[10px] text-[var(--ws-muted)]">{activeProvider}</p>
+            <div className="mt-4 flex items-center gap-1">
+              <ThemeToggle mode={theme} onModeChange={(mode) => { if (mode !== "system") setTheme(mode); }} variant="icon" surface={theme} />
+            </div>
           </div>
         }
         footer={
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-[10.5px] uppercase tracking-[0.12em]">{online ? "runtime online" : "runtime offline"} · {graph?.files ?? 0} files indexed</span>
+            <span className="font-mono text-[10.5px] uppercase tracking-[0.12em]">{graph?.files ?? 0} files indexed</span>
             <span className="font-mono text-[10.5px] text-[var(--ws-faint)]">⌘K threads & commands</span>
           </div>
         }
       >
         {view === "thread" ? (
-          <ThreadSurface messages={messages} busy={busy} title={sessionTitle} subtitle={subtitle} model={`${activeProvider} · ${activeModel}`} theme={theme} accent={ACCENT} onSend={(text, files) => void send(files?.length ? `${text}\n\nAttached: ${files.join(", ")}` : text)} onStop={stop} onNewThread={() => void newSession()} />
+          <ThreadSurface messages={messages} busy={busy} title={sessionTitle} subtitle={subtitle} model={`${activeProvider} · ${activeModel}`} theme={theme} accent={accent} onSend={(text, files) => void send(files?.length ? `${text}\n\nAttached: ${files.join(", ")}` : text)} onStop={stop} onNewThread={() => void newSession()} />
         ) : view === "run" ? (
-          <RunSurface messages={messages} busy={busy} theme={theme} accent={ACCENT} startedAt={startedAt} finishedAt={finishedAt} trace={trace} thinkingLabel={thinkingLabel} onRegenerate={regenerate} onStop={stop} onNewThread={() => void newSession()} onFeedback={(value) => { if (value) toast.success(value === "up" ? "Marked as useful." : "Feedback noted."); }} />
+          <RunSurface messages={messages} busy={busy} theme={theme} accent={accent} startedAt={startedAt} finishedAt={finishedAt} trace={trace} thinkingLabel={thinkingLabel} onRegenerate={regenerate} onStop={stop} onNewThread={() => void newSession()} onFeedback={(value) => { if (value) toast.success(value === "up" ? "Marked as useful." : "Feedback noted."); }} />
         ) : view === "files" ? (
           <FilesSurface theme={theme} />
         ) : view === "runtime" ? (
-          <RuntimeSurface telemetry={telemetry} status={status} graph={graph} online={online} theme={theme} accent={ACCENT} onRefresh={() => void refreshAux()} />
+          <RuntimeSurface telemetry={telemetry} status={status} graph={graph} theme={theme} accent={accent} onRefresh={() => void refreshAux()} />
         ) : (
-          <SettingsSurface providers={providers} activeProvider={activeProvider} activeModel={activeModel} theme={theme} accent={ACCENT} onRefresh={async () => { await refreshProviders(); await refreshAux(); }} onTheme={setTheme} />
+          <SettingsSurface providers={providers} activeProvider={activeProvider} activeModel={activeModel} theme={theme} accent={accent} onRefresh={async () => { await refreshProviders(); await refreshAux(); }} onTheme={setTheme} />
         )}
       </WorkspaceShell>
       <div className="command-host">
-        <CommandPalette hideTrigger defaultOpen={false} groups={commandGroups} onSelect={onCommand} theme={theme} accent={ACCENT} placeholder="Search threads, commands, or views…" />
+        <CommandPalette hideTrigger defaultOpen={false} groups={commandGroups} onSelect={onCommand} theme={theme} accent={accent} placeholder="Search threads, commands, or views…" />
       </div>
-      <Toaster theme={theme} accent={ACCENT} />
+      <Toaster theme={theme} accent={accent} />
     </div>
   );
 }

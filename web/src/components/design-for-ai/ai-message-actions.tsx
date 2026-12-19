@@ -107,7 +107,7 @@ const PALETTE = {
   },
 } as const;
 
-const DEFAULT_ACCENT = "#ff9a6b";
+const DEFAULT_ACCENT = "#f4f4f5";
 
 const SIZES = {
   sm: { button: "size-7 rounded-[7px]", icon: 14, count: "text-[11.5px]", gap: "gap-0.5" },

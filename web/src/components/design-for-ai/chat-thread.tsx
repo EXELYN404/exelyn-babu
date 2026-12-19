@@ -61,6 +61,8 @@ export type ChatThreadProps = {
   onSend?: (text: string, files?: string[]) => void;
   /** Called by the “New thread” button. Without it, the button clears this thread. */
   onNewThread?: () => void;
+  /** Hide the thread header when the host already provides one. */
+  hideHeader?: boolean;
   /** The one accent: the send button and the assistant’s live dot. */
   accent?: string;
   theme?: "dark" | "light";
@@ -121,7 +123,7 @@ const PALETTE = {
 
 type Palette = Record<keyof (typeof PALETTE)["dark"], string>;
 
-const DEFAULT_ACCENT = "#ff9a6b";
+const DEFAULT_ACCENT = "#f4f4f5";
 
 /** The demo’s quiet backdrop; not part of the component. It follows the theme. */
 const STAGE = { dark: "#000000", light: "#e9e9ec" } as const;
@@ -940,6 +942,7 @@ export function ChatThread({
   onSend,
   onNewThread,
   accent = DEFAULT_ACCENT,
+  hideHeader = false,
   theme = "dark",
   className = "",
 }: ChatThreadProps) {
@@ -1005,40 +1008,45 @@ export function ChatThread({
         {...enter(play, 0, reduce, 16)}
         className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[var(--ct-window)] text-[var(--ct-ink)] @xl:rounded-[22px] @xl:border @xl:border-[var(--ct-line)] @xl:shadow-[var(--ct-shadow)]"
       >
-        <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-[var(--ct-line)] px-4 @xl:px-6">
-          <div className="min-w-0">
-            <motion.h2 {...enter(play, MOTION.step, reduce, 6)} className="truncate font-display text-[16px] font-semibold tracking-[-0.02em] @xl:text-[17px]">
-              {thread.length ? title : "New thread"}
-            </motion.h2>
-            <motion.p {...enter(play, MOTION.step * 2, reduce, 6)} className="truncate font-mono text-[10.5px] uppercase tracking-[0.12em] text-[var(--ct-faint)]">
-              {thread.length ? subtitle : `${assistantName} · Just now`}
-            </motion.p>
-          </div>
-          <motion.button {...enter(play, MOTION.step * 3, reduce, 6)} type="button" aria-label="New thread" onClick={newThread} className={iconButton}>
-            <SquarePen className="size-[18px]" aria-hidden="true" />
-          </motion.button>
-        </header>
+        {hideHeader ? null : (
+          <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-[var(--ct-line)] px-4 @xl:px-6">
+            <div className="min-w-0">
+              <motion.h2 {...enter(play, MOTION.step, reduce, 6)} className="truncate font-display text-[16px] font-semibold tracking-[-0.02em] @xl:text-[17px]">
+                {thread.length ? title : "New thread"}
+              </motion.h2>
+              <motion.p {...enter(play, MOTION.step * 2, reduce, 6)} className="truncate font-mono text-[10.5px] uppercase tracking-[0.12em] text-[var(--ct-faint)]">
+                {thread.length ? subtitle : `${assistantName} · Just now`}
+              </motion.p>
+            </div>
+            <motion.button {...enter(play, MOTION.step * 3, reduce, 6)} type="button" aria-label="New thread" onClick={newThread} className={iconButton}>
+              <SquarePen className="size-[18px]" aria-hidden="true" />
+            </motion.button>
+          </header>
+        )}
 
-        <div ref={scroller} onScroll={onScroll} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div role="log" aria-label={`Conversation with ${assistantName}`} className="mx-auto max-w-[720px] space-y-9 px-4 pb-10 pt-8 @xl:px-8 @xl:pt-10">
-            {thread.length === 0 ? <EmptyThread name={assistantName} reduce={reduce} /> : null}
-            {thread.map((m, i) =>
-              m.role === "user" ? (
-                <UserMessage key={m.id} message={m} play={play} delay={messageDelay(i)} sent={!!m.local} reduce={reduce} />
-              ) : (
-                <AssistantMessage
-                  key={m.id}
-                  message={m}
-                  name={assistantName}
-                  reduce={reduce}
-                  play={play}
-                  delay={m.local ? MOTION.step * 2 : messageDelay(i)}
-                  streaming={m.id === streamingId}
-                  onDone={() => finish(m.id)}
-                />
-              ),
-            )}
+        <div className="relative min-h-0 flex-1">
+          <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto overscroll-contain">
+            <div role="log" aria-label={`Conversation with ${assistantName}`} className="mx-auto max-w-[720px] space-y-9 px-4 pb-10 pt-8 @xl:px-8 @xl:pt-10">
+              {thread.length === 0 ? <EmptyThread name={assistantName} reduce={reduce} /> : null}
+              {thread.map((m, i) =>
+                m.role === "user" ? (
+                  <UserMessage key={m.id} message={m} play={play} delay={messageDelay(i)} sent={!!m.local} reduce={reduce} />
+                ) : (
+                  <AssistantMessage
+                    key={m.id}
+                    message={m}
+                    name={assistantName}
+                    reduce={reduce}
+                    play={play}
+                    delay={m.local ? MOTION.step * 2 : messageDelay(i)}
+                    streaming={m.id === streamingId}
+                    onDone={() => finish(m.id)}
+                  />
+                ),
+              )}
+            </div>
           </div>
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-7 bg-gradient-to-b from-[var(--ct-window)] to-transparent" />
         </div>
 
         <Composer

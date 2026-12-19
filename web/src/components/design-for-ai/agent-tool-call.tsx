@@ -51,7 +51,7 @@ export type AgentToolCallProps = {
 /* Tokens                                                              */
 /* ------------------------------------------------------------------ */
 
-const DEFAULT_ACCENT = "#ff9d5c";
+const DEFAULT_ACCENT = "#f4f4f5";
 const EASE = [0.22, 1, 0.36, 1] as const;
 const EASE_IN = [0.4, 0, 1, 1] as const;
 

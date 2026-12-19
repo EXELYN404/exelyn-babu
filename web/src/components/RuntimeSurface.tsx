@@ -9,13 +9,12 @@ type Props = {
   telemetry?: Telemetry;
   status: Record<string, unknown>;
   graph?: GraphStatus;
-  online: boolean;
   theme: "dark" | "light";
   accent: string;
   onRefresh: () => void;
 };
 
-export function RuntimeSurface({ telemetry, status, graph, online, theme, accent, onRefresh }: Props) {
+export function RuntimeSurface({ telemetry, status, graph, theme, accent, onRefresh }: Props) {
   const channels = [
     { name: "CPU", value: Number(telemetry?.cpuPct || 0) },
     { name: "Memory", value: Number(telemetry?.memPct || 0) },
@@ -40,10 +39,6 @@ export function RuntimeSurface({ telemetry, status, graph, online, theme, accent
   );
   return (
     <div className="space-y-4">
-      <div className={`flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.14em] ${online ? "text-emerald-300/80" : "text-amber-300/80"}`}>
-        <span className={`size-1.5 rounded-full ${online ? "bg-emerald-300" : "bg-amber-300"}`} />
-        {online ? "runtime online" : "runtime offline"}
-      </div>
       <TabsUnderlineGlide
         label="Runtime"
         items={[

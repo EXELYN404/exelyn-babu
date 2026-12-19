@@ -31,6 +31,8 @@ export type WorkspaceLink = {
 
 export type WorkspaceShellProps = {
   brand?: string;
+  /** Hide the page header while keeping navigation and content. */
+  showHeader?: boolean;
   eyebrow?: string;
   title?: string;
   subtitle?: string;
@@ -135,9 +137,8 @@ const STYLE = {
     "@3xl/ws:block",
   ),
   brandMark: cx(
-    "relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-[9px]",
-    "border border-[var(--ws-line)] bg-[linear-gradient(180deg,var(--ws-raised),var(--ws-bg))]",
-    "font-serif text-lg leading-none shadow-[inset_0_1px_0_var(--ws-highlight)]",
+    "relative grid size-9 shrink-0 place-items-center",
+    "text-[var(--ws-ink)] drop-shadow-[0_1px_0_var(--ws-highlight)]",
   ),
   hoverWash: cx(
     "absolute inset-0 rounded-[10px] bg-[var(--ws-wash)] opacity-0 transition-opacity duration-150",
@@ -356,10 +357,13 @@ function SelectionMark({ compact, layoutId, reduce }: { compact: boolean; layout
 }
 
 function BrandMark({ brand }: { brand: string }) {
-  const initial = brand.trim().slice(0, 1).toUpperCase() || "N";
   return (
     <span aria-hidden="true" className={STYLE.brandMark}>
-      {initial}
+      <svg viewBox="0 0 32 32" className="size-[24px]" fill="none">
+        <path d="M16 3.8 26.4 9.8v12.4L16 28.2 5.6 22.2V9.8L16 3.8Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" opacity="0.8" />
+        <path d="M11.2 10.8h9.6v3h-6.1v2.2h5.1v3h-5.1v2.2h6.1v3h-9.6V10.8Z" fill="currentColor" />
+      </svg>
+      <span className="sr-only">{brand}</span>
     </span>
   );
 }
@@ -438,6 +442,7 @@ function WorkspaceHeader({
 /** A container-responsive application frame. Links point at real routes, anchors or tab panels. */
 export function WorkspaceShell({
   brand = "Northstar",
+  showHeader = true,
   eyebrow = "Workspace",
   title = "Overview",
   subtitle,
@@ -531,7 +536,7 @@ export function WorkspaceShell({
         <aside className={STYLE.rail}>
           <div className="flex min-h-16 items-center gap-3 px-5 @3xl/ws:min-h-[76px] @3xl/ws:px-6">
             <BrandMark brand={brand} />
-            <span className="min-w-0 truncate text-sm font-medium tracking-[-0.01em]">{brand}</span>
+            <span className="min-w-0 truncate text-[13px] font-semibold uppercase tracking-[0.08em]">{brand}</span>
           </div>
           {links.length > 0 && (
             <>
@@ -549,7 +554,7 @@ export function WorkspaceShell({
           {links.length > 0 && (
             <div className="border-b border-[var(--ws-line)] bg-[var(--ws-surface)] @3xl/ws:hidden">{nav(true)}</div>
           )}
-          <WorkspaceHeader eyebrow={eyebrow} title={title} subtitle={subtitle} actions={actions} reduce={reduce} />
+          {showHeader ? <WorkspaceHeader eyebrow={eyebrow} title={title} subtitle={subtitle} actions={actions} reduce={reduce} /> : null}
           <div className={cx(STYLE.content, contentClassName)}>{children}</div>
           {footer && <footer className={STYLE.footer}>{footer}</footer>}
         </div>

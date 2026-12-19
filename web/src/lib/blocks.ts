@@ -46,11 +46,11 @@ export function threadMessages(messages: ChatMessage[]): ThreadMessage[] {
       const suffix = message.attachments?.length ? `\n\nAttached: ${message.attachments.join(", ")}` : "";
       out.push({ id: message.id, role: "user", text: `${message.content}${suffix}`, time: clock(message.ts) });
     } else if (message.role === "assistant" || message.role === "error") {
-      if (!message.content.trim() && !message.streaming) continue;
+      const fallback = message.role === "error" ? "The turn failed." : "No response returned.";
       out.push({
         id: message.id,
         role: "assistant",
-        blocks: blocksFromMarkdown(message.content || (message.role === "error" ? "The turn failed." : " ")),
+        blocks: blocksFromMarkdown(message.content.trim() ? message.content : fallback),
         time: clock(message.ts),
       });
     }
