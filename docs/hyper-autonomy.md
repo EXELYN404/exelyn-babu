@@ -102,7 +102,7 @@ The directory is gitignored. Shadow worktrees are temporary and are removed afte
 
 - `agent/modern_loop.js` calls `beginTurn` before the runtime loop and `finishTurn` after it.
 - `agent/modern_tools.js` records capability-gap signals from tool results.
-- `main.js`, `daemon.js`, and `server/remote.js` start the engine automatically.
+- `main.js` and `server/remote.js` start the engine automatically.
 - `hyper_autonomy` tool: `status`, `route`, `staged`, `metrics`, `learning`, `delivery-plan`, `canary`, `dependency`, `memory-consolidate`, `docs-audit`, `ops`, `discover`.
 - TUI: `/hyper [status|route <task>|staged [query]|metrics|learning|delivery <command>|memory|docs|ops|discover <need>]`.
 - HTTP: `/api/hyper/status`, `/api/hyper/metrics`, `/api/hyper/learning`, `/api/hyper/staged`, `/api/hyper/discover`, `/api/hyper/docs/audit`, `POST /api/hyper/route`, `POST /api/hyper/delivery/plan`, `POST /api/hyper/canary`, `POST /api/hyper/dependency`, `POST /api/hyper/memory/consolidate`, `POST /api/hyper/ops`.
