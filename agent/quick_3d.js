@@ -350,6 +350,14 @@ function adoptMeasured(spec, payload) {
   return references.save({ object: spec.object, spec: { ...spec, size: extents, parts }, source: 'model' }).spec;
 }
 
+function measuredSize(payload) {
+  const parts = payload && Array.isArray(payload.partList) ? payload.partList : [];
+  if (!parts.length) return null;
+  const min = [0, 1, 2].map((axis) => Math.min(...parts.map((part) => Number(part.bbox_min[axis]))));
+  const max = [0, 1, 2].map((axis) => Math.max(...parts.map((part) => Number(part.bbox_max[axis]))));
+  return max.map((value, axis) => Math.round((value - min[axis]) * 1000) / 1000);
+}
+
 function simplifySpec(spec) {
   return {
     ...spec,
@@ -526,6 +534,7 @@ async function run(input, ctx = {}) {
   }
 
   onEvent({ type: 'sculta:pipeline', stage: 'deliver', status: 'done', detail: `${(spec.parts || []).length} parts` });
+  const size = measuredSize(payload) || payload.size || spec.size;
   const seconds = Math.round((Date.now() - started) / 1000);
   const lines = [];
   // A valid build is a deliverable even when the numeric reference is stricter
@@ -534,7 +543,7 @@ async function run(input, ctx = {}) {
   const ok = Boolean(payload.ok);
   lines.push(`${ok ? 'Model 3D siap' : 'Model 3D terbangun dengan catatan'}: ${spec.object}.`);
   const partCount = Array.isArray(payload.parts) ? payload.parts.length : Number(payload.parts || (spec.parts || []).length);
-  lines.push(`Ukuran ${(payload.size || spec.size).map((value) => Math.round(value)).join(' x ')} mm · ${partCount} bagian · ${Math.round((payload.tris || 0) / 1000)}k tris · ${seconds} detik.`);
+  lines.push(`Ukuran ${size.map((value) => Math.round(value)).join(' x ')} mm · ${partCount} bagian · ${Math.round((payload.tris || 0) / 1000)}k tris · ${seconds} detik.`);
   if (verify && verify.ok) lines.push('Verifikasi terhadap referensi: cocok.');
   else if (verify && verifyModule.minor(verify)) lines.push('Verifikasi: selisih di bawah 5%, diterima sebagai toleransi.');
   else if (verify) lines.push(`Verifikasi: ${(verify.mismatches || []).join('; ')}`);
@@ -542,7 +551,7 @@ async function run(input, ctx = {}) {
   if (payload.png) lines.push(`Render: ${payload.png}`);
   if (payload.glb) lines.push(`Model: ${payload.glb}`);
 
-  onEvent({ type: 'sculta:complete', ok, object: spec.object, ms: Date.now() - started, size: payload.size, parts: payload.parts, png: payload.png, glb: payload.glb, verify });
+  onEvent({ type: 'sculta:complete', ok, object: spec.object, ms: Date.now() - started, size, parts: payload.parts, png: payload.png, glb: payload.glb, verify });
 
   return {
     handled: true,
