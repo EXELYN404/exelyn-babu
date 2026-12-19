@@ -724,7 +724,6 @@ function AssistantMessage({
 
   return (
     <motion.article {...enter(play, delay, reduce)} aria-label={`${name} agent run`} aria-busy={!done} className="group/reply relative max-w-[min(100%,52rem)]">
-      <span aria-hidden="true" className={done ? "absolute -left-[4px] top-1 size-2 rounded-full border-2 border-[var(--ct-window)] bg-[var(--ct-faint)]" : "absolute -left-[4px] top-1 size-2 animate-pulse rounded-full border-2 border-[var(--ct-window)] bg-[var(--ct-ink)]"} />
       <header className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
         <AssistantMark name={name} live={!done} reduce={reduce} />
         <span className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--ct-ink)]">{name}</span>
@@ -793,42 +792,6 @@ function AssistantMessage({
   );
 }
 
-/** Stable per-turn seed so the connector shape varies but never jitters between renders. */
-function hashSeed(value: string) {
-  let hash = 2166136261;
-  for (let i = 0; i < value.length; i += 1) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
-  return hash >>> 0;
-}
-
-/** A curved instruction-to-result connector. The variant and bends depend on the turn. */
-function connectorPath(seed: string) {
-  const hash = hashSeed(seed);
-  const variant = hash % 4;
-  const startX = 96 + (hash % 4);
-  const bendY = 18 + ((hash >>> 3) % 12);
-  const midX = 42 + ((hash >>> 7) % 24);
-  if (variant === 0) return `M ${startX} 0 L ${startX} ${bendY - 6} Q ${startX} ${bendY} ${startX - 7} ${bendY} L ${midX + 8} ${bendY} Q ${midX} ${bendY} ${midX} ${bendY + 7} L ${midX} 72 Q ${midX} 82 ${midX - 10} 82 L 12 82 Q 2 82 2 92 L 2 100`;
-  if (variant === 1) return `M ${startX} 0 C ${startX} ${bendY + 20}, ${midX + 18} ${bendY - 4}, ${midX} ${bendY + 18} S ${midX - 14} 72, 2 100`;
-  if (variant === 2) return `M ${startX} 0 L ${startX} ${bendY} Q ${startX} ${bendY + 8} ${startX - 8} ${bendY + 8} L ${midX + 12} ${bendY + 8} Q ${midX} ${bendY + 8} ${midX} ${bendY + 16} L ${midX} 68 Q ${midX} 78 ${midX - 10} 78 L 14 78 Q 2 78 2 90 L 2 100`;
-  return `M ${startX} 0 C ${startX - 2} ${bendY}, ${midX + 24} ${bendY - 2}, ${midX + 8} ${bendY + 10} C ${midX - 8} ${bendY + 24}, ${midX - 2} 74, 2 100`;
-}
-
-function AgentTurn({ seed, instruction, response }: { seed: string; instruction: ReactNode; response: ReactNode }) {
-  return (
-    <div className="relative">
-      <div className="relative z-10 flex justify-end">{instruction}</div>
-      {response ? (
-        <div aria-hidden="true" className="relative h-20 @xl:h-24">
-          <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <path d={connectorPath(seed)} fill="none" stroke="var(--ct-faint)" strokeOpacity="0.55" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-          </svg>
-        </div>
-      ) : null}
-      {response ? <div className="relative z-10">{response}</div> : null}
-    </div>
-  );
-}
-
 function UserMessage({ message, play, delay, sent, reduce }: { message: Extract<ChatMessage, { role: "user" }>; play: boolean; delay: number; sent: boolean; reduce: boolean }) {
   const { copied, copy } = useCopy();
   // A message you just sent springs up out of the composer; history rises with the thread.
@@ -840,8 +803,7 @@ function UserMessage({ message, play, delay, sent, reduce }: { message: Extract<
       }
     : enter(play, delay, reduce);
   return (
-    <motion.article {...motionProps} aria-label="Instruction" className="group/user relative w-fit max-w-[min(88%,34rem)]">
-      <span aria-hidden="true" className="absolute -right-[4px] bottom-0 size-2 rounded-full border-2 border-[var(--ct-window)] bg-[var(--ct-muted)]" />
+    <motion.article {...motionProps} aria-label="Instruction" className="group/user relative ml-auto w-fit max-w-[min(88%,34rem)]">
       <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1">
         <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[var(--ct-faint)]">Instruction</span>
         {message.time ? <time className="font-mono text-[10px] tabular-nums text-[var(--ct-faint)]">{message.time}</time> : null}
@@ -1198,22 +1160,13 @@ export function ChatThread({
           <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto overscroll-contain">
             <div role="log" aria-label={`Agent transcript with ${assistantName}`} className="relative mr-auto max-w-[1000px] space-y-10 px-4 pb-10 pt-8 @xl:px-8 @xl:pt-10">
               {thread.length === 0 ? <EmptyThread name={assistantName} reduce={reduce} /> : null}
-              {thread.map((m, i) => {
-                if (m.role === "user") {
-                  const next = thread[i + 1];
-                  const response = next?.role === "assistant" ? next : null;
-                  return (
-                    <AgentTurn
-                      key={m.id}
-                      seed={`${m.id}:${response?.id ?? ""}:${m.text.length}`}
-                      instruction={<UserMessage message={m} play={play} delay={messageDelay(i)} sent={!!m.local} reduce={reduce} />}
-                      response={response ? renderAssistant(response, i + 1) : null}
-                    />
-                  );
-                }
-                if (i > 0 && thread[i - 1].role === "user") return null;
-                return <Fragment key={m.id}>{renderAssistant(m, i)}</Fragment>;
-              })}
+              {thread.map((m, i) =>
+                m.role === "user" ? (
+                  <UserMessage key={m.id} message={m} play={play} delay={messageDelay(i)} sent={!!m.local} reduce={reduce} />
+                ) : (
+                  <Fragment key={m.id}>{renderAssistant(m, i)}</Fragment>
+                ),
+              )}
             </div>
           </div>
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-7 bg-gradient-to-b from-[var(--ct-window)] to-transparent" />
