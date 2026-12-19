@@ -13,7 +13,6 @@ import { SettingsDrawer } from "./components/SettingsDrawer";
 import { ShareView } from "./components/ShareView";
 import { TokenGate } from "./components/TokenGate";
 import { CommandPalette, type CommandGroup } from "./components/design-for-ai/command-palette";
-import { Badge, cx } from "./components/ui";
 
 type Toast = { text: string; kind: "info" | "success" | "error" } | null;
 const makeId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -41,7 +40,7 @@ function App() {
   const [view, setView] = useState<AppView>("chat");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebar, setMobileSidebar] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(() => window.innerWidth >= 1280);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -300,26 +299,27 @@ function App() {
     catch (error) { showToast(error instanceof Error ? error.message : "Could not switch model", "error"); }
   };
 
+  const share = async () => {
+    if (!activeSession) { showToast("Start a chat first.", "info"); return; }
+    const url = `${window.location.origin}/share/${activeSession}`;
+    try { await navigator.clipboard.writeText(url); showToast("Share link copied.", "success"); }
+    catch { showToast(url, "info"); }
+  };
+
   const groups = useMemo(() => commandGroups(commands), [commands]);
   const activeProviderInfo = providers.find((provider) => provider.id === activeProvider);
   const online = Boolean(status?.online) || Boolean(activeProviderInfo?.hasKey || activeProviderInfo?.set || activeProvider === "ollama" || activeProvider === "local");
-  const mode = view === "crew" ? "Crew" : view === "mission" ? "Mission" : view === "telemetry" ? "Telemetry" : "Chat";
-
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-[var(--canvas)] text-[var(--ink)]">
-      <Sidebar open={sidebarOpen} mobileOpen={mobileSidebar} onMobileClose={() => setMobileSidebar(false)} sessions={sessions} activeSessionId={activeSession} query={sessionQuery} onQuery={setSessionQuery} onSelectSession={selectSession} onNewSession={() => void newSession()} view={view} onView={(next) => { setView(next); setMobileSidebar(false); }} onSettings={() => setSettingsOpen(true)} loading={sessionsLoading} online={online} model={activeModel} />
+      <Sidebar open={sidebarOpen} mobileOpen={mobileSidebar} onMobileClose={() => setMobileSidebar(false)} sessions={sessions} activeSessionId={activeSession} query={sessionQuery} onQuery={setSessionQuery} onSelectSession={selectSession} onNewSession={() => void newSession()} view={view} onView={(next) => { setView(next); setMobileSidebar(false); }} onSettings={() => setSettingsOpen(true)} loading={sessionsLoading} online={online} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar view={view} online={online} provider={activeProvider} model={activeModel} providers={providers} sidebarOpen={sidebarOpen} inspectorOpen={inspectorOpen} onMenu={() => { if (window.innerWidth < 1024) setMobileSidebar(true); else setSidebarOpen((value) => !value); }} onInspector={() => setInspectorOpen((value) => !value)} onSettings={() => setSettingsOpen(true)} onPalette={() => setPaletteOpen(true)} onSelectModel={onSelectModel} />
+        <TopBar sidebarOpen={sidebarOpen} inspectorOpen={inspectorOpen} onMenu={() => { if (window.innerWidth < 1024) setMobileSidebar(true); else setSidebarOpen((value) => !value); }} onInspector={() => setInspectorOpen((value) => !value)} onShare={() => void share()} />
         <div className="flex min-h-0 flex-1">
           <main className="flex min-w-0 flex-1 flex-col">
             {view === "telemetry" ? <TelemetryView telemetry={telemetry} status={status} graph={graph} onRefresh={() => void refreshAux()} /> : view === "mission" ? <MissionView onRefresh={() => void refreshAux()} /> : (
               <>
-                <div className="flex items-center justify-between border-b border-[var(--hairline)] px-4 py-2 sm:px-8 lg:px-10">
-                  <div className="flex items-center gap-2"><span className="size-1.5 rounded-full bg-[#d9f99d]" /><span className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--faint)]">{mode} workspace</span></div>
-                  <div className="flex items-center gap-2"><Badge tone="neutral">{activeSession ? `session ${activeSession.slice(-6)}` : "new session"}</Badge><span className="hidden font-mono text-[9px] uppercase tracking-[0.1em] text-[var(--faint)] sm:inline">{messages.length} messages</span></div>
-                </div>
                 <MessageStream messages={messages} busy={busy} onOpenFile={openFile} onTts={(text) => void onTts(text)} onApproval={(message, decision) => void onApproval(message, decision)} onSuggestion={(text) => void send(text, [])} />
-                <ComposerDock busy={busy} commands={commands} files={workspaceFiles} onSend={send} onStop={() => { abortRef.current?.abort(); setBusy(false); }} onTts={() => void onTts()} onOpenFile={openFile} />
+                <ComposerDock busy={busy} files={workspaceFiles} providers={providers} activeProvider={activeProvider} activeModel={activeModel} onSend={send} onStop={() => { abortRef.current?.abort(); setBusy(false); }} onCommands={() => setPaletteOpen(true)} onOpenFile={openFile} onSelectModel={onSelectModel} />
               </>
             )}
           </main>
@@ -328,10 +328,10 @@ function App() {
       </div>
 
       <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} providers={providers} activeProvider={activeProvider} activeModel={activeModel} onRefresh={refreshProviders} />
-      <AnimatePresence>{paletteOpen ? <div className="fixed inset-0 z-[70] bg-[#09090b]"><CommandPalette groups={groups} defaultOpen autoFocus placeholder="Search all 122 commands…" onSelect={(item) => { setPaletteOpen(false); void runSlash(`/${item.id}`); }} theme="dark" accent="#d9f99d" className="h-full [&>div:first-child]:hidden" /><div className="pointer-events-none absolute inset-x-0 bottom-4 text-center font-mono text-[9px] uppercase tracking-[0.12em] text-[var(--faint)]">esc to close · ↑↓ to move · enter to run</div></div> : null}</AnimatePresence>
-      <AnimatePresence>{toast ? <motion.div initial={reduce ? false : { opacity: 0, y: 8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8 }} className={cx("fixed bottom-4 right-4 z-[90] flex max-w-[360px] items-center gap-2 rounded-[9px] border px-3 py-2.5 text-[11.5px] shadow-2xl", toast.kind === "error" ? "border-[#f87171]/25 bg-[#2a1114] text-[#fca5a5]" : toast.kind === "success" ? "border-[#6ee7b7]/20 bg-[#10231d] text-[#a7f3d0]" : "border-[var(--hairline-strong)] bg-[#17171b] text-[var(--ink)]")}><span className="size-1.5 rounded-full bg-current" />{toast.text}<button type="button" onClick={() => setToast(null)} className="ml-1 text-current/60 hover:text-current"><X size={12} /></button></motion.div> : null}</AnimatePresence>
+      <AnimatePresence>{paletteOpen ? <div className="fixed inset-0 z-[70] bg-[#09090b]"><CommandPalette groups={groups} defaultOpen autoFocus placeholder="Search commands…" onSelect={(item) => { setPaletteOpen(false); void runSlash(`/${item.id}`); }} theme="dark" accent="#f4f4f5" className="h-full [&>div:first-child]:hidden" /></div> : null}</AnimatePresence>
+      <AnimatePresence>{toast ? <motion.div initial={reduce ? false : { opacity: 0, y: 8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8 }} className={`fixed bottom-4 right-4 z-[90] flex max-w-[360px] items-center gap-2 rounded-xl px-3.5 py-2.5 text-[12px] shadow-2xl ${toast.kind === "error" ? "bg-[#2a1114] text-[#fca5a5]" : toast.kind === "success" ? "bg-[#10231d] text-[#a7f3d0]" : "bg-[#1a1a1e] text-[var(--ink)]"}`}><span className="size-1.5 rounded-full bg-current" />{toast.text}<button type="button" onClick={() => setToast(null)} className="ml-1 text-current/60 hover:text-current"><X size={12} /></button></motion.div> : null}</AnimatePresence>
       {needsToken ? <TokenGate error={bootError} onUnlock={async () => { await boot(); }} /> : null}
-      {!needsToken && booting ? <div className="fixed inset-0 z-[75] grid place-items-center bg-[var(--canvas)]"><div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--faint)]"><Loader2 size={14} className="animate-spin text-[#d9f99d]" /> opening workspace</div></div> : null}
+      {!needsToken && booting ? <div className="fixed inset-0 z-[75] grid place-items-center bg-[var(--canvas)]"><div className="flex items-center gap-2 text-[12px] text-[var(--faint)]"><Loader2 size={14} className="animate-spin" /> Opening workspace</div></div> : null}
     </div>
   );
 }

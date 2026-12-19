@@ -1,8 +1,8 @@
 import { motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, Check, Copy, Filter, Loader2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Check, Copy, Loader2, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
-import { Badge, EmptyState, IconButton, SectionLabel, Skeleton, cx } from "./ui";
+import { cx } from "./ui";
 
 export function ShareView({ id }: { id: string }) {
   const reduce = useReducedMotion();
@@ -33,22 +33,36 @@ export function ShareView({ id }: { id: string }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--canvas)]">
-      <header className="flex h-[64px] shrink-0 items-center justify-between border-b border-[var(--hairline)] px-4 sm:px-8">
-        <div className="flex items-center gap-3"><a href="/" className="grid size-8 place-items-center rounded-[8px] border border-[var(--hairline)] text-[var(--muted)] hover:bg-white/[0.05] hover:text-[var(--ink)]" aria-label="Back to workspace"><ArrowLeft size={15} /></a><div><div className="font-display text-[14px] font-medium tracking-[-0.03em]">Shared trace</div><div className="font-mono text-[9px] uppercase tracking-[0.12em] text-[var(--faint)]">{id}</div></div></div>
-        <div className="flex items-center gap-2"><Badge tone="success"><ShieldCheck size={10} /> read-only</Badge><IconButton label={copied ? "Copied" : "Copy filtered events"} onClick={() => void copy()}>{copied ? <Check size={14} /> : <Copy size={14} />}</IconButton></div>
+      <header className="flex h-12 shrink-0 items-center justify-between px-3 sm:px-5">
+        <div className="flex items-center gap-2.5">
+          <a href="/" aria-label="Back to workspace" className="grid size-8 place-items-center rounded-lg text-[var(--faint)] hover:bg-white/[0.055] hover:text-[var(--ink)]"><ArrowLeft size={15} /></a>
+          <div><div className="text-[13px] font-medium text-[var(--ink)]">Shared trace</div><div className="text-[10.5px] text-[var(--faint)]">{id}</div></div>
+        </div>
+        <button type="button" onClick={() => void copy()} aria-label={copied ? "Copied" : "Copy events"} className="grid size-8 place-items-center rounded-lg text-[var(--faint)] hover:bg-white/[0.055] hover:text-[var(--ink)]">{copied ? <Check size={14} /> : <Copy size={14} />}</button>
       </header>
-      <main className="ex-scroll min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-        <div className="mx-auto w-full max-w-[980px]">
-          <div className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><div className="mb-2 flex items-center gap-2"><Badge tone="accent">trace</Badge><span className="font-mono text-[9px] uppercase tracking-[0.12em] text-[var(--faint)]">read-only viewer</span></div><h1 className="font-display text-[clamp(1.8rem,4vw,2.8rem)] font-medium leading-[0.98] tracking-[-0.055em]">A session, without the noise.</h1><p className="mt-2 max-w-[55ch] text-[13px] leading-relaxed text-[var(--muted)]">Filter the recorded events, search the payload, and copy what matters.</p></div><span className="font-mono text-[10px] text-[var(--faint)]">{filtered.length} / {events.length} events</span></div>
-          <div className="flex flex-wrap items-center gap-2 rounded-[11px] border border-[var(--hairline)] bg-white/[0.018] p-2">
-            <div className="flex items-center gap-1"><Filter size={13} className="ml-1 text-[var(--faint)]" />{["all", "token", "tool", "error", "final"].map((value) => <button key={value} type="button" onClick={() => setFilter(value)} className={cx("rounded-[6px] px-2 py-1 font-mono text-[9px] uppercase tracking-[0.1em]", filter === value ? "bg-white/[0.08] text-[var(--ink)]" : "text-[var(--faint)] hover:text-[var(--ink)]")}>{value}</button>)}</div>
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search events" className="ml-auto h-7 min-w-[160px] flex-1 rounded-[6px] border border-[var(--hairline)] bg-[#0d0d0f] px-2 font-mono text-[10px] text-[var(--ink)] outline-none placeholder:text-[var(--faint)] focus:border-[var(--hairline-strong)] sm:max-w-[260px]" />
+
+      <main className="ex-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-10 sm:px-6">
+        <div className="mx-auto w-full max-w-[900px]">
+          <div className="pt-4">
+            <h1 className="text-[clamp(1.7rem,3.5vw,2.4rem)] font-medium leading-[1.04] tracking-[-0.05em] text-[var(--ink)]">A session, without the noise.</h1>
+            <p className="mt-2 text-[13px] text-[var(--muted)]">Filter the recorded events and copy what matters.</p>
           </div>
-          <div className="mt-3 space-y-2">
-            {loading ? <div className="space-y-2">{[0, 1, 2, 3, 4].map((item) => <Skeleton key={item} className="h-20" />)}</div> : error ? <EmptyState title="Trace unavailable" body={error} /> : filtered.length ? filtered.map((event, index) => {
+
+          <div className="mt-5 flex flex-wrap items-center gap-2">
+            {["all", "token", "tool", "error", "final"].map((value) => (
+              <button key={value} type="button" onClick={() => setFilter(value)} className={cx("rounded-full px-3 py-1.5 text-[11.5px] transition-colors", filter === value ? "bg-white/[0.09] text-[var(--ink)]" : "text-[var(--faint)] hover:bg-white/[0.045] hover:text-[var(--muted)]")}>{value}</button>
+            ))}
+            <label className="relative ml-auto min-w-[180px] flex-1 sm:max-w-[260px]">
+              <Search size={12} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--faint)]" />
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search events" className="h-8 w-full rounded-lg bg-white/[0.045] pl-8 pr-2 text-[11.5px] text-[var(--ink)] outline-none placeholder:text-[var(--faint)] focus:bg-white/[0.065]" />
+            </label>
+          </div>
+
+          <div className="mt-4 space-y-1.5">
+            {loading ? <div className="space-y-2">{[0, 1, 2, 3, 4].map((item) => <div key={item} className="h-16 animate-pulse rounded-xl bg-white/[0.03]" />)}</div> : error ? <p className="py-8 text-center text-[12px] text-[#f87171]">{error}</p> : filtered.length ? filtered.map((event, index) => {
               const item = event as { type?: string; ts?: number };
-              return <motion.details key={index} initial={reduce ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.018 }} className="group rounded-[9px] border border-[var(--hairline)] bg-[#0d0d0f] open:bg-white/[0.025]"><summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5"><span className="font-mono text-[9px] tabular-nums text-[var(--faint)]">{item.ts ? new Date(item.ts).toLocaleTimeString() : "—"}</span><Badge tone={String(item.type || "").includes("error") ? "danger" : String(item.type || "").includes("tool") ? "accent" : "neutral"}>{String(item.type || "event")}</Badge><span className="ml-auto font-mono text-[9px] text-[var(--faint)] group-open:hidden">open</span><span className="ml-auto hidden font-mono text-[9px] text-[var(--faint)] group-open:inline">close</span></summary><pre className="ex-scroll max-h-[320px] overflow-auto border-t border-[var(--hairline)] p-3 font-mono text-[10px] leading-relaxed text-[var(--muted)]">{JSON.stringify(event, null, 2)}</pre></motion.details>;
-            }) : <EmptyState title="No matching events" body="Try a different filter or search term." />}
+              return <motion.details key={index} initial={reduce ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.018 }} className="group rounded-xl bg-white/[0.025] open:bg-white/[0.045]"><summary className="flex cursor-pointer list-none items-center gap-3 px-3 py-2.5"><span className="text-[10.5px] tabular-nums text-[var(--faint)]">{item.ts ? new Date(item.ts).toLocaleTimeString() : "—"}</span><span className={cx("text-[11.5px]", String(item.type || "").includes("error") ? "text-[#f87171]" : "text-[var(--muted)]")}>{String(item.type || "event")}</span><span className="ml-auto text-[10.5px] text-[var(--faint)] group-open:hidden">Open</span><span className="ml-auto hidden text-[10.5px] text-[var(--faint)] group-open:inline">Close</span></summary><pre className="ex-scroll max-h-[320px] overflow-auto px-3 pb-3 font-mono text-[10px] leading-relaxed text-[var(--muted)]">{JSON.stringify(event, null, 2)}</pre></motion.details>;
+            }) : <p className="py-8 text-center text-[12px] text-[var(--faint)]">No matching events.</p>}
           </div>
         </div>
       </main>
