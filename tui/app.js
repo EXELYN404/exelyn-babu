@@ -5455,48 +5455,49 @@ class App {
   }
 
   async runBrowser(args = '') {
-    const browser = require('../agent/browser');
+    const browser = require('../tools/lightweight_browser');
     const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
     const action = (parts.shift() || 'menu').toLowerCase();
     if (action === 'menu') {
       return this.openActions('Browser', [
-        { label: 'Open URL', description: 'snapshot page', action: 'prefill', value: '/browser ' },
-        { label: 'Screenshot', description: 'take a page screenshot', action: 'prefill', value: '/browser screenshot ' },
-        { label: 'Console', description: 'lihat console log', action: 'open-command', value: 'browser', args: 'console' },
-        { label: 'Network', description: 'view network requests', action: 'open-command', value: 'browser', args: 'network' },
-        { label: 'Close', description: 'close browser', action: 'open-command', value: 'browser', args: 'close' },
+        { label: 'Open URL', description: 'readable snapshot with numbered elements', action: 'prefill', value: '/browser ' },
+        { label: 'Back', description: 'return to the previous page', action: 'open-command', value: 'browser', args: 'back' },
+        { label: 'Close', description: 'close the browser session', action: 'open-command', value: 'browser', args: 'close' },
       ]);
     }
     if (action === 'close') {
-      this.showToast(await browser.close(), 'success');
+      this.showToast(browser.close(), 'success');
       return;
     }
-    if (action === 'console' || action === 'network') {
-      const result = await this.withBusy(`browser ${action}`, () => action === 'console' ? browser.consoleLogs({}) : browser.networkLog({}));
+    if (action === 'console' || action === 'network' || action === 'screenshot') {
+      return this.openBody('Browser', [
+        c.warn(`${action} is not available in the lightweight DOM browser.`),
+        c.faint('It does not execute JavaScript or render pixels.'),
+      ], 'esc close');
+    }
+    if (action === 'back') {
+      const result = await this.withBusy('browser back', () => browser.back());
       if (!result) return;
-      return this.openBody(`Browser ${action}`, JSON.stringify(result, null, 2).split('\n'));
+      return this.openBody('Browser', this.browserLines(result), 'esc close');
     }
     const url = parts.find((item) => /^https?:\/\//i.test(item)) || '';
-    if (action === 'screenshot') {
-      const result = await this.withBusy('browser screenshot', async () => {
-        if (url) await browser.open({ url });
-        return browser.screenshot({ full_page: true });
-      });
-      if (result) this.showToast(result, 'success', 6000);
-      return;
-    }
-    if (!url) return this.showToast('Pakai: /browser <url> | screenshot <url> | console | network | close', 'warn');
+    if (!url) return this.showToast('Pakai: /browser <url> | back | close', 'warn');
     const result = await this.withBusy(`membuka ${url}`, () => browser.open({ url }));
     if (!result) return;
-    this.openBody('Browser', [
+    this.openBody('Browser', this.browserLines(result), 'esc close');
+  }
+
+  browserLines(result) {
+    const elements = Array.isArray(result.interactiveElements) ? result.interactiveElements : [];
+    return [
       `${c.faint('url')} ${c.text(result.url)}`,
-      `${c.faint('title')} ${c.text(result.title)}`,
+      `${c.faint('title')} ${c.text(result.title || '(untitled)')}`,
+      `${c.faint('interactive')} ${elements.length}`,
       '',
-      ...String(result.text || '').split('\n').slice(0, 120),
+      ...String(result.textSummary || '').split('\n').slice(0, 120),
       '',
-      `${c.faint('interactive')} ${result.interactive.length}`,
-      ...result.interactive.slice(0, 30).map((item) => c.muted(`- ${item}`)),
-    ], 'esc close');
+      ...elements.slice(0, 40).map((item) => c.muted(`[${item.id}] ${item.tag} ${item.text || item.name || ''}${item.href ? ` -> ${item.href}` : ''}`)),
+    ];
   }
 
   async runIndex(args = '') {

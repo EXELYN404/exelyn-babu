@@ -595,19 +595,30 @@ function imageInfo(args, ctx = {}) {
   return JSON.stringify(require('./vision').info(safePath(args.path, ctx)), null, 2);
 }
 
-async function browserOpen(args) {
-
-  const result = await require('./browser').open(args);
-  return JSON.stringify(result, null, 2);
+async function browserOpen(args = {}) {
+  const result = await require('../tools/lightweight_browser').open(args);
+  return require('../tools/lightweight_browser').formatSnapshot(result);
 }
 
-async function browserSnapshot(args) {
-  const result = await require('./browser').snapshot(args);
-  return JSON.stringify(result, null, 2);
+async function browserSnapshot() {
+  const result = await require('../tools/lightweight_browser').snapshot();
+  return require('../tools/lightweight_browser').formatSnapshot(result);
 }
 
-async function browserClick(args) {
-  return require('./browser').click(args);
+async function browserClick(args = {}) {
+  const result = await require('../tools/lightweight_browser').click(args);
+  return require('../tools/lightweight_browser').formatSnapshot(result);
+}
+
+async function browserFillAndSubmit(args = {}) {
+  const inputs = args.inputs || args.fields || args.values || {};
+  const result = await require('../tools/lightweight_browser').fillAndSubmit(inputs, args.submitElementId ?? args.submitId ?? args.submit);
+  return require('../tools/lightweight_browser').formatSnapshot(result);
+}
+
+async function browserBack() {
+  const result = await require('../tools/lightweight_browser').back();
+  return require('../tools/lightweight_browser').formatSnapshot(result);
 }
 
 async function browserType(args) {
@@ -638,8 +649,9 @@ async function browserUpload(args) {
   return require('./browser').upload(args);
 }
 
-async function browserNavigate(args) {
-  return require('./browser').navigate(args);
+async function browserNavigate(args = {}) {
+  const result = await require('../tools/lightweight_browser').navigate(args);
+  return require('../tools/lightweight_browser').formatSnapshot(result);
 }
 
 async function browserWait(args) {
@@ -663,7 +675,7 @@ async function browserAssert(args) {
 }
 
 async function browserClose() {
-  return require('./browser').close();
+  return require('../tools/lightweight_browser').close();
 }
 
 async function webSearch(args) {
@@ -3412,25 +3424,40 @@ const BASE_TOOLS = [
   },
   {
     name: 'browser_open',
-    description: 'Open a URL in Chromium and take a page snapshot.',
-    args: '{"url":"http://localhost:3000","headless":true}',
+    description: 'Open a URL with the lightweight DOM browser. Returns title, readable summary, and numbered interactive elements.',
+    args: '{"url":"https://example.com"}',
     risk: 'read',
     run: browserOpen,
   },
   {
     name: 'browser_snapshot',
-    description: 'Fetch text and interactive elements from the active page.',
-    args: '{"max":12000}',
+    description: 'Return the current lightweight page summary and numbered interactive elements.',
+    args: '{}',
     risk: 'read',
     run: browserSnapshot,
   },
   {
     name: 'browser_click',
-    description: 'Click an element by selector or text.',
-    args: '{"selector":"button.login"}',
+    description: 'Click an indexed element by number. Follows links or submits its form.',
+    args: '{"elementId":1}',
     risk: 'exec',
     approval: true,
     run: browserClick,
+  },
+  {
+    name: 'browser_fill_and_submit',
+    description: 'Fill indexed fields by id or name, then submit the form. GET uses query params; POST uses form encoding.',
+    args: '{"inputs":{"3":"hello","email":"a@b.c"},"submitElementId":4}',
+    risk: 'exec',
+    approval: true,
+    run: browserFillAndSubmit,
+  },
+  {
+    name: 'browser_back',
+    description: 'Go back to the previous page in the lightweight browser session.',
+    args: '{}',
+    risk: 'read',
+    run: browserBack,
   },
   {
     name: 'browser_type',
@@ -3489,7 +3516,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'browser_navigate',
-    description: 'Go back, forward, reload, or open a URL in the active page.',
+    description: 'Navigate the lightweight browser: back, reload, or goto a URL.',
     args: '{"action":"back"}',
     risk: 'exec',
     approval: true,
@@ -3608,6 +3635,8 @@ const BASE_META = {
   browser_open: { toolset: 'browser', cache: false },
   browser_snapshot: { toolset: 'browser', cache: false },
   browser_click: { toolset: 'browser', cache: false },
+  browser_fill_and_submit: { toolset: 'browser', cache: false },
+  browser_back: { toolset: 'browser', cache: false },
   browser_type: { toolset: 'browser', cache: false },
   browser_press: { toolset: 'browser', cache: false },
   browser_scroll: { toolset: 'browser', cache: false },
@@ -3953,6 +3982,9 @@ const REQUIRED_ARGS = {
   web_search: ['query'],
   fetch_url: ['url'],
   web_verify: ['url'],
+  browser_open: ['url'],
+  browser_click: ['elementId'],
+  browser_fill_and_submit: ['inputs'],
   todo_write: ['todos'],
   skill_view: ['name'],
   invoke_skill: ['name'],
@@ -4227,6 +4259,13 @@ function normalizeToolArgs(name, args) {
     next.todos = next.todos || next.items || next.tasks;
   } else if (name === 'todo_update') {
     next.id = firstText(next.id, next.todo_id, next.todoId);
+  } else if (name === 'browser_open') {
+    next.url = firstText(next.url, next.link, next.href);
+  } else if (name === 'browser_click') {
+    next.elementId = next.elementId ?? next.element_id ?? next.id ?? next.index;
+  } else if (name === 'browser_fill_and_submit') {
+    next.inputs = next.inputs || next.fields || next.values;
+    next.submitElementId = next.submitElementId ?? next.submitId ?? next.submit;
   } else if (name === 'web_search') {
     next.query = firstText(next.query, next.q, next.search);
   } else if (name === 'fetch_url' || name === 'web_verify') {

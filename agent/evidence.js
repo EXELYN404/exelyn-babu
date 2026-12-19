@@ -9,7 +9,7 @@ const VERIFY = new Set([
 ]);
 const SOURCE = new Set([
   'web_search', 'fetch_url', 'browser_open', 'browser_snapshot', 'browser_text',
-  'browser_click', 'browser_type', 'browser_eval',
+  'browser_click', 'browser_fill_and_submit', 'browser_back', 'browser_type', 'browser_eval',
 ]);
 const READ = new Set([
   'read_file', 'read_json', 'list_files', 'list_dir', 'search_files', 'search_content',

@@ -392,6 +392,8 @@ async function testProviderKey(provider, apiKey, model) {
   return 1;
 }
 
+const LINKEDOM_BROWSER_TOOLS = new Set(['browser_open', 'browser_snapshot', 'browser_click', 'browser_fill_and_submit', 'browser_back', 'browser_navigate', 'browser_close']);
+
 function toolRegistry() {
   try {
     const tools = require('../agent/modern_tools');
@@ -400,6 +402,7 @@ function toolRegistry() {
       toolset: tool.toolset,
       risk: tool.risk,
       description: String(tool.description || '').slice(0, 200),
+      ...(LINKEDOM_BROWSER_TOOLS.has(tool.name) ? { engine: 'linkedom' } : {}),
     }));
   } catch { return []; }
 }
@@ -753,7 +756,13 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === '/api/config') { json(res, 200, { ...telemetry(), providers: providerKeys(), shell: path.basename(process.env.SHELL || 'bash'), tokenRequired: true }); return; }
     if (route === '/api/telemetry') { json(res, 200, telemetry()); return; }
-    if (route === '/api/tools') { json(res, 200, { tools: toolRegistry() }); return; }
+    if (route === '/api/tools') {
+      json(res, 200, {
+        tools: toolRegistry(),
+        browser: { engine: 'linkedom', tools: ['browser_open', 'browser_snapshot', 'browser_click', 'browser_fill_and_submit', 'browser_back', 'browser_navigate', 'browser_close'] },
+      });
+      return;
+    }
     if (route === '/api/commands') { json(res, 200, { commands: tuiBridge.list() }); return; }
     if (route === '/api/providers') {
       json(res, 200, {

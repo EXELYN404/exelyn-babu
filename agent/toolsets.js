@@ -11,7 +11,7 @@ const TOOLSETS = {
   file: { label: 'File', description: 'advanced file operations: append, copy, move, delete, hash, diff.' },
   search: { label: 'Search', description: 'Search file and text in project.' },
   code: { label: 'Code', description: 'repo map, symbol search, references, and impact analysis.' },
-  browser: { label: 'Browser', description: 'Chromium automation: open, click, input, screenshot, console, network, and web_verify.' },
+  browser: { label: 'Browser', description: 'lightweight DOM browser: open, numbered links, form fill/submit, history, and web_verify.' },
   vision: { label: 'Vision', description: 'Read images, screenshots, OCR, and UI analysis.' },
   channel: { label: 'Channel', description: 'Send results to Discord/Slack/Telegram.' },
   schedule: { label: 'Schedule', description: 'schedule natural language and job automatically.' },

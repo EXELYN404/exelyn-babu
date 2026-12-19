@@ -103,7 +103,7 @@ const COMMANDS = [
   { name: 'compare', aliases: ['ab'], group: 'Operations', usage: '/compare <prompt>', description: 'Compare free models: latency, output, and tool support' },
   { name: 'prompt', aliases: ['prompts'], group: 'Knowledge', usage: '/prompt [list|save <name> <fill>|use <name>|delete <name>]', description: 'local prompt library with variables' },
   { name: 'lsp', aliases: ['diagnostics'], group: 'Tools', usage: '/lsp [status|diagnose <file>]', description: 'LSP diagnostics, symbols, and automatic language-server install' },
-  { name: 'browser', aliases: ['playwright'], group: 'Tools', usage: '/browser <URL|screenshot|console|network>', description: 'browser agent: snapshot, screenshot, console, and network' },
+  { name: 'browser', aliases: [], group: 'Tools', usage: '/browser <URL|back|close>', description: 'lightweight browser: readable page snapshot, numbered links, and forms' },
   { name: 'index', aliases: ['repo-index'], group: 'Tools', usage: '/index [refresh|search <symbol>|semantic <query>|build|impact <file>]', description: 'repo index: symbol graph, semantic search, references, and impact' },
   { name: 'ci', aliases: ['workflow'], group: 'Operations', usage: '/ci [init|status|watch] [--branch <name>] [--max N]', description: 'CI: create a workflow, check status, or autofix until green' },
   { name: 'security', aliases: ['audit'], group: 'Tools', usage: '/security [pack|sbom]', description: 'security pack: secrets, dependencies, licenses, and SBOM' },

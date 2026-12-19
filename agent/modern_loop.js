@@ -567,7 +567,7 @@ const EXECUTION_MUTATION = /\b(?:perbaiki|fix|ubah|ganti|tambah|hapus|jalankan|r
 
 const READ_ONLY_TOOLS = new Set([
   'read_file', 'read_json', 'list_files', 'list_dir', 'search_files', 'search_symbols', 'find_references',
-  'repo_map', 'root', 'git_status', 'git_diff', 'image_info', 'browser_snapshot', 'browser_console', 'browser_network',
+  'repo_map', 'root', 'git_status', 'git_diff', 'image_info', 'browser_snapshot', 'browser_back', 'browser_console', 'browser_network',
   'web_search', 'fetch_url', 'skill_view', 'memory_read', 'memory_search', 'session_search', 'semantic_search',
   'recall', 'time', 'calculator', 'tool_search', 'skill_list', 'capability_list', 'observability_status', 'agent_metrics',
   'engine_status', 'ci_status',

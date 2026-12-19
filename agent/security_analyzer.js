@@ -12,7 +12,7 @@ const READ_TOOLS = new Set([
   'memory_search', 'session_search', 'recall', 'semantic_search', 'skill_list',
   'skill_view', 'invoke_skill', 'tool_search', 'tool_describe', 'capability_list',
   'repo_map', 'search_symbols', 'find_references', 'impact_analysis', 'agent_list',
-  'agent_view', 'time', 'calculator', 'image_info', 'browser_snapshot', 'browser_console',
+  'agent_view', 'time', 'calculator', 'image_info', 'browser_open', 'browser_snapshot', 'browser_back', 'browser_console',
   'browser_network', 'browser_screenshot',
 ]);
 

@@ -2,7 +2,7 @@
 
 const NETWORK_TOOLS = new Set([
   'search_web', 'fetch_url', 'download_file', 'http_request', 'search_github',
-  'browser_open', 'browser_snapshot', 'browser_click', 'browser_type',
+  'browser_open', 'browser_snapshot', 'browser_click', 'browser_fill_and_submit', 'browser_back', 'browser_type',
   'browser_press', 'browser_wait', 'browser_screenshot', 'browser_console',
   'browser_network', 'browser_assert', 'browser_close',
   'mcp_call', 'mcp_health', 'mcp_list', 'channel_send',
