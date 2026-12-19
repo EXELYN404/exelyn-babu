@@ -371,3 +371,27 @@ test('generated CAD scripts carry smooth normals and UVs for PBR surfaces', () =
   assert.match(script, /unwrap\(45, 0\.01\)/);
   assert.match(script, /bevel\(all,/);
 });
+
+test('context-aware shape pass removes boxes from organic objects but keeps flat devices', () => {
+  const quick = require('../agent/quick_3d');
+  const organic = {
+    object: 'organic creature',
+    size: [100, 80, 120],
+    parts: [
+      { name: 'body', role: 'body', shape: 'box', size: [100, 80, 120], pos: [0, 0, 0] },
+      { name: 'left_leg', role: 'leg', shape: 'box', size: [20, 20, 60], pos: [-30, 0, -30] },
+      { name: 'head', role: 'head', shape: 'box', size: [60, 60, 60], pos: [0, 0, 70] },
+    ],
+  };
+  const rounded = quick.deboxSpec(organic, 'buatkan 3D model kucing realistis');
+  assert.equal(rounded.parts.find((part) => part.name === 'body').shape, 'ellipsoid');
+  assert.equal(rounded.parts.find((part) => part.name === 'left_leg').shape, 'cyl');
+  assert.equal(rounded.parts.find((part) => part.name === 'head').shape, 'ellipsoid');
+
+  const phone = {
+    object: 'phone',
+    size: [76, 8, 151],
+    parts: [{ name: 'body', role: 'body', shape: 'box', size: [76, 8, 151], pos: [0, 0, 0] }],
+  };
+  assert.equal(quick.deboxSpec(phone, 'buatkan 3D model smartphone').parts[0].shape, 'box');
+});

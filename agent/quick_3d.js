@@ -19,6 +19,9 @@ const THREE_D = /\b(3d|3 d|model|mesh|objek|object)\b/i;
 const CONTINUATION = /\b(ubah|edit|ganti|tambah|kurangi|perbesar|perkecil|perbaiki|resize|modify|change|add|remove|fix)\b/i;
 const PATHY = /[/\\]|\.(sculta|glb|stl|step|js|py)\b/i;
 const HEAVY = /\b(humanoid|android|cyborg|robot|mecha|mechanical|prosthetic|exoskeleton|drone|vehicle)\b/i;
+const RECTANGULAR = /\b(phone|smartphone|tablet|monitor|screen|tv|television|laptop|keyboard|book|notebook|box|crate|case|enclosure|cabinet|drawer|shelf|rack|door|window|frame|panel|plate|board|pcb|circuit|console|router|modem|printer|scanner|camera|battery|power bank|hard drive|ssd|gpu|motherboard|mother board|card|badge|sign|label|ponsel|telepon|hp|layar|televisi|buku|kotak|peti|lemari|rak|pintu|jendela)\b/i;
+const FURNITURE = /\b(chair|table|desk|sofa|couch|bench|stool|shelf|cabinet|kursi|meja|bangku|sofa|lemari|rak)\b/i;
+const ORGANIC = /\b(mug|cup|bottle|vase|teapot|bowl|jar|glass|tumbler|shoe|sneaker|boot|sandal|helmet|cap|hat|ball|sphere|globe|orb|humanoid|robot|android|cyborg|animal|cat|dog|bird|fish|horse|dragon|monster|creature|person|human|hand|arm|leg|head|face|torso|body|plant|tree|flower|fruit|food|bread|cake|sofa|pillow|cushion|bag|backpack|rocket|missile|lamp|light|bulb|drone|kucing|anjing|burung|ikan|kuda|naga|makhluk|serigala|beruang|kelinci|sapi|kambing|ayam|bebek|harimau|singa|gajah|monyet|sepatu|sandal|vas|gelas|cangkir|botol|toples|pohon|tanaman|bunga|roket|lampu|helm)\b/i;
 
 const SHAPES = [
   'box (slabs, panels, frames, screens)',
@@ -175,6 +178,31 @@ function sanitizeDraft(draft, options = {}) {
   return { ...draft, parts, features: [] };
 }
 
+function deboxSpec(spec, input) {
+  if (!spec || !Array.isArray(spec.parts) || !spec.parts.length) return spec;
+  const text = `${input || ''} ${spec.object || ''}`;
+  if (RECTANGULAR.test(text)) return spec;
+  const furniture = FURNITURE.test(text);
+  const organic = ORGANIC.test(text);
+  const parts = spec.parts.map((part) => {
+    const shape = String(part.shape || 'box').toLowerCase();
+    if (shape !== 'box') return part;
+    const role = `${part.name || ''} ${part.role || ''}`.toLowerCase();
+    if (/display|screen|button|key|plate|badge|label|sticker|logo|frame|bezel|port|slot|vent|fastener|seam|trim|handle|strap/.test(role)) return part;
+    if (furniture) {
+      if (/leg|foot|base|support|stool|stand/.test(role)) return { ...part, shape: 'cyl' };
+      return part;
+    }
+    if (/sole|outsole|midsole/.test(role)) return part;
+    if (/head|skull|helmet|face|torso|body|chest|abdomen|pelvis|hip|shell|palm|hand|foot|paw|hoof|ear|wing|fin|ball|globe|orb/.test(role)) return { ...part, shape: 'ellipsoid' };
+    if (/arm|leg|thigh|shin|forearm|neck|finger|thumb|tail|trunk|stem|pole|wheel|tire|tyre|knob|lens|rim|ring|cap|leg/.test(role)) return { ...part, shape: 'cyl' };
+    if (organic) return { ...part, shape: 'ellipsoid' };
+    // Unknown objects should still read as a form, not a cube.
+    return { ...part, shape: 'ellipsoid' };
+  });
+  return { ...spec, parts };
+}
+
 function bootstrapHumanoid(name) {
   const parts = [
     { name: 'torso_chassis', role: 'body', shape: 'box', size: [380, 260, 500], pos: [0, 0, 900], material: 'aluminium', color: '#8a8f98' },
@@ -192,7 +220,7 @@ function bootstrapHumanoid(name) {
     { name: 'left_hand', role: 'hand', shape: 'box', size: [90, 40, 120], pos: [-210, 0, 430], material: 'aluminium', color: '#8a8f98' },
     { name: 'right_hand', role: 'hand', shape: 'box', size: [90, 40, 120], pos: [210, 0, 430], material: 'aluminium', color: '#8a8f98' },
   ];
-  return normalizeHumanScale(detailSpec(humanoidDetails(completeHumanoid({ object: name, size: [500, 250, 1700], parts }, 'humanoid'), 'humanoid'), 'humanoid'), 'humanoid');
+  return normalizeHumanScale(detailSpec(deboxSpec(humanoidDetails(completeHumanoid({ object: name, size: [500, 250, 1700], parts }, 'humanoid'), 'humanoid'), 'humanoid'), 'humanoid'), 'humanoid');
 }
 
 function missingStructure(input, spec) {
@@ -334,36 +362,88 @@ function bootstrapObject(name, input) {
   const text = `${name} ${input}`.toLowerCase();
   if (/\b(humanoid|android|biped|bipedal)\b/.test(text)) return bootstrapHumanoid(name);
   let size = [100, 100, 100];
-  let shape = 'box';
+  let shape = RECTANGULAR.test(text) || FURNITURE.test(text) ? 'box' : 'ellipsoid';
+  let bodyName = 'body';
+  let bodyRole = 'body';
+  let bodyExtra = {};
   const parts = [];
-  if (/\b(mug|cup|teapot|bottle|vase|glass|tumbler)\b/.test(text)) {
+  const add = (part) => parts.push(part);
+  if (/\b(mug|cup|teapot|tumbler|gelas|cangkir)\b/.test(text)) {
     size = [85, 85, 100];
     shape = 'cyl';
-    parts.push({ name: 'handle', role: 'handle', shape: 'loop', size: [28, 48, 68], pos: [size[0] / 2 + 18, 0, 0], material: 'ceramic', color: '#d8d2c8' });
-    parts.push({ name: 'rim', role: 'rim', shape: 'loop', size: [size[0], size[1], 5], pos: [0, 0, size[2] / 2 - 3], material: 'ceramic', color: '#d8d2c8' });
-  } else if (/\b(shoe|sneaker|boot|sandal)\b/.test(text)) {
+    add({ name: 'handle', role: 'handle', shape: 'loop', size: [28, 48, 68], pos: [size[0] / 2 + 18, 0, 0], material: 'ceramic', color: '#d8d2c8' });
+    add({ name: 'rim', role: 'rim', shape: 'loop', size: [size[0], size[1], 5], pos: [0, 0, size[2] / 2 - 3], material: 'ceramic', color: '#d8d2c8' });
+  } else if (/\b(bottle|jar|vase|flask|vas|botol|toples)\b/.test(text)) {
+    size = [90, 90, 240];
+    shape = 'cyl';
+    add({ name: 'neck', role: 'neck', shape: 'cyl', size: [42, 42, 60], pos: [0, 0, size[2] / 2 + 20], material: 'glass', color: '#a8c4cc' });
+    add({ name: 'cap', role: 'cap', shape: 'cyl', size: [48, 48, 18], pos: [0, 0, size[2] / 2 + 55], material: 'steel', color: '#555b66' });
+  } else if (/\b(shoe|sneaker|boot|sandal|sepatu)\b/.test(text)) {
     size = [280, 105, 110];
-    parts.push({ name: 'sole', role: 'sole', shape: 'box', size: [280, 105, 18], pos: [0, 0, -46], material: 'rubber', color: '#202226' });
-    parts.push({ name: 'toe_cap', role: 'toe', shape: 'box', size: [100, 100, 45], pos: [85, 0, -10], material: 'rubber', color: '#2b2f36' });
-  } else if (/\b(phone|smartphone|tablet)\b/.test(text)) {
+    shape = 'ellipsoid';
+    add({ name: 'sole', role: 'sole', shape: 'box', size: [280, 105, 18], pos: [0, 0, -46], material: 'rubber', color: '#202226' });
+    add({ name: 'toe_cap', role: 'toe', shape: 'ellipsoid', size: [100, 100, 45], pos: [85, 0, -10], material: 'rubber', color: '#2b2f36' });
+    add({ name: 'heel_counter', role: 'heel', shape: 'ellipsoid', size: [60, 90, 70], pos: [-105, 0, 5], material: 'rubber', color: '#2b2f36' });
+  } else if (/\b(phone|smartphone|tablet|ponsel|telepon|hp)\b/.test(text)) {
     size = [76, 8, 151];
-    parts.push({ name: 'display', role: 'display', shape: 'box', size: [70, 1, 145], pos: [0, -4.5, 0], material: 'glass', color: '#10151f' });
-    parts.push({ name: 'camera', role: 'camera', shape: 'cyl', size: [22, 22, 2], pos: [-24, -4.5, 58], material: 'glass', color: '#10151f' });
-  } else if (/\b(helmet|cap|hat)\b/.test(text)) {
+    shape = 'box';
+    add({ name: 'display', role: 'display', shape: 'box', size: [70, 1, 145], pos: [0, -4.5, 0], material: 'glass', color: '#10151f' });
+    add({ name: 'camera', role: 'camera', shape: 'cyl', size: [22, 22, 2], pos: [-24, -4.5, 58], material: 'glass', color: '#10151f' });
+  } else if (/\b(helmet|cap|hat|helm)\b/.test(text)) {
     size = [270, 210, 160];
     shape = 'dome';
-  } else if (/\b(ball|sphere|globe|orb)\b/.test(text)) {
+    add({ name: 'brim', role: 'brim', shape: 'loop', size: [270, 210, 12], pos: [0, 0, -70], material: 'painted metal', color: '#555b66' });
+  } else if (/\b(ball|sphere|globe|orb|planet)\b/.test(text)) {
     size = [100, 100, 100];
     shape = 'sphere';
-  } else if (/\b(chair|table|desk|shelf|box|crate|case|enclosure)\b/.test(text)) {
-    size = [450, 450, 900];
+  } else if (/\b(cat|dog|animal|bird|fish|horse|dragon|monster|creature|fox|wolf|bear|rabbit|kucing|anjing|burung|ikan|kuda|naga|makhluk|serigala|beruang|kelinci|sapi|kambing|ayam|bebek|harimau|singa|gajah|monyet)\b/.test(text)) {
+    size = [760, 240, 480];
+    shape = 'ellipsoid';
+    add({ name: 'head', role: 'head', shape: 'sphere', size: [170, 170, 170], pos: [300, 0, 100], material: 'fur', color: '#8a6a4f' });
+    add({ name: 'left_ear', role: 'ear', shape: 'ellipsoid', size: [55, 35, 85], pos: [310, -55, 210], material: 'fur', color: '#8a6a4f' });
+    add({ name: 'right_ear', role: 'ear', shape: 'ellipsoid', size: [55, 35, 85], pos: [310, 55, 210], material: 'fur', color: '#8a6a4f' });
+    for (const side of ['left', 'right']) {
+      const x = side === 'left' ? -190 : 190;
+      add({ name: `${side}_front_leg`, role: 'leg', shape: 'cyl', size: [48, 48, 220], pos: [x, -55, -150], material: 'fur', color: '#8a6a4f' });
+      add({ name: `${side}_back_leg`, role: 'leg', shape: 'cyl', size: [55, 55, 230], pos: [x, 55, -145], material: 'fur', color: '#8a6a4f' });
+    }
+    add({ name: 'tail', role: 'tail', shape: 'cyl', size: [35, 35, 260], pos: [-360, 0, 40], axis: 'x', material: 'fur', color: '#8a6a4f' });
+  } else if (/\b(tree|plant|flower|pohon|tanaman|bunga)\b/.test(text)) {
+    size = [400, 400, 800];
+    shape = 'cyl';
+    add({ name: 'foliage_low', role: 'foliage', shape: 'sphere', size: [300, 300, 300], pos: [0, 0, 180], material: 'foliage', color: '#3f7a45' });
+    add({ name: 'foliage_high', role: 'foliage', shape: 'sphere', size: [230, 230, 230], pos: [0, 0, 360], material: 'foliage', color: '#4f8f52' });
+  } else if (/\b(rocket|missile|roket)\b/.test(text)) {
+    size = [220, 220, 700];
+    shape = 'cyl';
+    add({ name: 'nose', role: 'nose', shape: 'cone', size: [180, 180, 180], pos: [0, 0, 350], material: 'painted metal', color: '#c8ccd2' });
+    add({ name: 'left_fin', role: 'fin', shape: 'box', size: [40, 180, 160], pos: [-100, 0, -260], material: 'painted metal', color: '#555b66' });
+    add({ name: 'right_fin', role: 'fin', shape: 'box', size: [40, 180, 160], pos: [100, 0, -260], material: 'painted metal', color: '#555b66' });
+  } else if (/\b(lamp|light|bulb|lampu)\b/.test(text)) {
+    size = [240, 240, 520];
+    shape = 'cyl';
+    add({ name: 'shade', role: 'shade', shape: 'cone', size: [240, 240, 180], pos: [0, 0, 150], material: 'fabric', color: '#d8c8a8' });
+    add({ name: 'base', role: 'base', shape: 'cyl', size: [180, 180, 30], pos: [0, 0, -245], material: 'steel', color: '#555b66' });
+  } else if (/\b(chair|table|desk|bench|stool|kursi|meja|bangku|lemari|rak)\b/.test(text)) {
+    size = [900, 600, 900];
+    shape = 'box';
+    bodyName = /\b(table|desk)\b/.test(text) ? 'tabletop' : 'seat';
+    bodyRole = 'seat';
+    bodyExtra = { size: [900, 600, 70], pos: [0, 0, 250] };
+    for (const side of ['left', 'right']) {
+      const x = side === 'left' ? -330 : 330;
+      add({ name: `${side}_front_leg`, role: 'leg', shape: 'cyl', size: [45, 45, 700], pos: [x, -220, -100], material: 'wood', color: '#8a6a4f' });
+      add({ name: `${side}_back_leg`, role: 'leg', shape: 'cyl', size: [45, 45, 700], pos: [x, 220, -100], material: 'wood', color: '#8a6a4f' });
+    }
+    if (!/\b(table|desk)\b/.test(text)) add({ name: 'backrest', role: 'back', shape: 'box', size: [900, 70, 450], pos: [0, 265, 450], material: 'wood', color: '#8a6a4f' });
   }
-  parts.unshift({ name: 'body', role: 'body', shape, size, pos: [0, 0, 0], material: 'painted metal', color: '#8a8f98' });
+  const body = { name: bodyName, role: bodyRole, shape, size, pos: [0, 0, 0], material: 'painted metal', color: '#8a8f98', ...bodyExtra };
+  parts.unshift(body);
   return { object: name, size, parts };
 }
 
 async function saveSpec(name, draft, input, onEvent, options = {}) {
-  let spec = { ...sanitizeDraft(draft, options), object: draft.object || name };
+  let spec = { ...deboxSpec(sanitizeDraft(draft, options), input), object: draft.object || name };
   let calls = 0;
   if (Number(options.minParts) > 0 && (spec.parts || []).length < Number(options.minParts)) {
     onEvent({ type: 'sculta:spec_expand', object: spec.object, parts: (spec.parts || []).length, target: options.minParts });
@@ -372,7 +452,7 @@ async function saveSpec(name, draft, input, onEvent, options = {}) {
       { role: 'user', content: `Current spec: ${JSON.stringify(spec)}\n\nAdd the missing structural parts until there are at least ${options.minParts} parts.` },
     ], { maxTokens: 4500, timeoutMs: 45000 });
     calls += 1;
-    spec = { ...sanitizeDraft(expanded, options), object: spec.object };
+    spec = { ...deboxSpec(sanitizeDraft(expanded, options), input), object: spec.object };
   }
   let missing = missingStructure(input, spec);
   for (let attempt = 0; attempt < 1 && missing.length; attempt += 1) {
@@ -382,7 +462,7 @@ async function saveSpec(name, draft, input, onEvent, options = {}) {
       { role: 'user', content: `Current spec: ${JSON.stringify(spec)}\n\nThe humanoid is missing these required structural groups: ${missing.join(', ')}. Add the missing parts with left/right pairs where appropriate. Do not return the unchanged spec.` },
     ], { maxTokens: 4500, timeoutMs: 45000 });
     calls += 1;
-    spec = { ...sanitizeDraft(expanded, options), object: spec.object };
+    spec = { ...deboxSpec(sanitizeDraft(expanded, options), input), object: spec.object };
     missing = missingStructure(input, spec);
   }
   if (missing.length) {
@@ -398,7 +478,7 @@ async function saveSpec(name, draft, input, onEvent, options = {}) {
       { role: 'system', content: `${REPAIR_PROMPT}\nThe validator rejected the spec: ${error.message}` },
       { role: 'user', content: JSON.stringify(spec) },
     ], { maxTokens: 4500, timeoutMs: 45000 });
-    return { spec: references.save({ object: name, spec: { ...sanitizeDraft(fixed, options), object: spec.object }, source: 'model' }).spec, calls: calls + 1 };
+    return { spec: references.save({ object: name, spec: { ...deboxSpec(sanitizeDraft(fixed, options), input), object: spec.object }, source: 'model' }).spec, calls: calls + 1 };
   }
 }
 
@@ -541,7 +621,7 @@ async function run(input, ctx = {}) {
     onEvent({ type: 'sculta:spec_saved', object: spec.object, size: spec.size, parts: (spec.parts || []).length });
   } else {
     if (heavy) {
-      const detailed = detailSpec(normalizeHumanScale(humanoidDetails(completeHumanoid(spec, input), input), input), input);
+      const detailed = detailSpec(deboxSpec(normalizeHumanScale(humanoidDetails(completeHumanoid(spec, input), input), input), input), input);
       if (detailed.parts.length !== spec.parts.length) {
         spec = detailed;
         try { spec = references.save({ object: spec.object, spec, source: 'model' }).spec; } catch {}
@@ -692,4 +772,4 @@ async function run(input, ctx = {}) {
   };
 }
 
-module.exports = { handles, run, objectName, SPEC_PROMPT, REPAIR_PROMPT, heavyRequest, partBudget, missingStructure, completeHumanoid, humanoidDetails, detailSpec, normalizeHumanScale, bootstrapObject, simplifySpec };
+module.exports = { handles, run, objectName, SPEC_PROMPT, REPAIR_PROMPT, heavyRequest, partBudget, missingStructure, completeHumanoid, humanoidDetails, detailSpec, deboxSpec, normalizeHumanScale, bootstrapObject, simplifySpec };

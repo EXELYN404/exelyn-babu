@@ -60,6 +60,16 @@ match the real form. A smooth, plausible-looking box is a failed build.
 - Prefer the curved shape vocabulary over boxes whenever the real silhouette is
   curved. A textured box is still a box.
 
+## Context-aware shape pass
+
+- Choose the form from the object, not from the word "model": organic bodies
+  use ellipsoid/loft, limbs and necks use cyl, heads/helmets use sphere/dome,
+  flat devices stay box with bevel.
+- Indonesian and English object names both matter: kucing, sepatu, vas, ponsel,
+  kursi, pohon must select the same context as cat, shoe, vase, phone, chair, tree.
+- If the spec model returns boxes for a curved object, convert them before the
+  build. A textured cube is still a cube.
+
 ## Non-negotiable rules
 
 - **Never box a curved body.** A helmet is `dome`, a bottle, cup or teapot is
