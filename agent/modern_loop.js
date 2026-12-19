@@ -45,7 +45,7 @@ const FAST_TOOLS = [
 // Fast turns still need the tools the request actually asks for. Restricting a
 // camera/Telegram/SMS turn to file tools made the model narrate an action it
 // could not call, so those domains keep the full registry.
-const ACTION_TOOL_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device|otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron|replay|undo|fork|budget|blackboard|benchmark|impact|memory doctor|memory|memori|ingat|remember|recall|long[- ]term|preferensi|konvensi|policy|plugin|acp|metrik|metrics|telemetry|observability)\b/i;
+const ACTION_TOOL_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device|otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron|replay|undo|fork|budget|blackboard|benchmark|impact|memory doctor|memory|memori|ingat|remember|recall|long[- ]term|preferensi|konvensi|policy|plugin|acp|metrik|metrics|telemetry|observability|3d|3 d|mesh|glb|stl|cad|mesh)\b/i;
 
 function needsActionTools(input) {
   return ACTION_TOOL_HINTS.test(String(input || ''));

@@ -3832,6 +3832,7 @@ async function meshModel(args, ctx = {}) {
     },
     size: result.size,
     parts: result.parts,
+    partList: (result.partList || []).map((part) => ({ name: part.name, size: part.size, bbox_min: part.bbox_min, bbox_max: part.bbox_max, watertight: part.watertight })),
     verts: result.verts,
     tris: result.tris,
     ms: result.totalMs,
@@ -3893,7 +3894,6 @@ async function meshModel(args, ctx = {}) {
     delete compact.stages;
     delete compact.files;
     delete compact.script;
-    delete compact.partList;
     return JSON.stringify(compact);
   }
   return JSON.stringify(payload);
