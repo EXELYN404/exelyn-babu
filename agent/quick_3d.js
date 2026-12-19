@@ -14,7 +14,7 @@
 const references = require('./model_reference');
 const verifyModule = require('./sculta_verify');
 
-const CREATION = /\b(buat|buatkan|bikin|bikinin|gambar|render|create|make|build|generate)\b/i;
+const CREATION = /\b(buat|buatkan|bikin|bikinin|gambar|render|create|make|build|generate|desain|rancang|design)\b/i;
 const THREE_D = /\b(3d|3 d|model|mesh|objek|object)\b/i;
 const CONTINUATION = /\b(ubah|edit|ganti|tambah|kurangi|perbesar|perkecil|perbaiki|resize|modify|change|add|remove|fix)\b/i;
 const PATHY = /[/\\]|\.(sculta|glb|stl|step|js|py)\b/i;
@@ -192,7 +192,7 @@ function bootstrapHumanoid(name) {
     { name: 'left_hand', role: 'hand', shape: 'box', size: [90, 40, 120], pos: [-210, 0, 430], material: 'aluminium', color: '#8a8f98' },
     { name: 'right_hand', role: 'hand', shape: 'box', size: [90, 40, 120], pos: [210, 0, 430], material: 'aluminium', color: '#8a8f98' },
   ];
-  return normalizeHumanScale(completeHumanoid({ object: name, size: [500, 250, 1700], parts }, 'humanoid'), 'humanoid');
+  return normalizeHumanScale(detailSpec(humanoidDetails(completeHumanoid({ object: name, size: [500, 250, 1700], parts }, 'humanoid'), 'humanoid'), 'humanoid'), 'humanoid');
 }
 
 function missingStructure(input, spec) {
@@ -207,6 +207,83 @@ function missingStructure(input, spec) {
   const missing = groups.filter((group) => !group.test.test(names)).map((group) => group.id);
   if (!/\bleft\b/.test(names) || !/\bright\b/.test(names)) missing.push('left/right pairs');
   return missing;
+}
+
+function humanoidDetails(spec, input) {
+  if (!/\b(humanoid|android|biped|bipedal)\b/i.test(String(input || ''))) return spec;
+  const parts = (spec.parts || []).slice();
+  const has = (pattern) => parts.some((part) => pattern.test(`${part.name} ${part.role || ''}`.toLowerCase()));
+  const body = parts.find((part) => /torso|chest|chassis/i.test(part.name)) || parts.find((part) => /pelvis|hip/i.test(part.name));
+  for (const side of ['left', 'right']) {
+    const sign = side === 'left' ? -1 : 1;
+    const hand = parts.find((part) => new RegExp(`^${side}_hand$`, 'i').test(part.name));
+    if (hand && !has(new RegExp(`^${side}_finger_`, 'i'))) {
+      const fingerSize = [Math.max(8, hand.size[0] * 0.13), Math.max(8, hand.size[1] * 0.65), Math.max(12, hand.size[2] * 0.72)];
+      for (let index = 0; index < 4; index += 1) {
+        const offset = (index - 1.5) * hand.size[0] * 0.2;
+        parts.push({
+          name: `${side}_finger_${index + 1}`, role: 'finger', shape: 'box', size: fingerSize,
+          pos: [hand.pos[0] + offset, hand.pos[1], hand.pos[2] - hand.size[2] * 0.36],
+          material: 'steel', color: '#555b66',
+        });
+      }
+    }
+    if (hand && !has(new RegExp(`^${side}_thumb`, 'i'))) {
+      parts.push({
+        name: `${side}_thumb`, role: 'thumb', shape: 'box',
+        size: [Math.max(8, hand.size[0] * 0.18), Math.max(8, hand.size[1] * 0.7), Math.max(12, hand.size[2] * 0.5)],
+        pos: [hand.pos[0] + sign * hand.size[0] * 0.45, hand.pos[1], hand.pos[2] + hand.size[2] * 0.08],
+        material: 'steel', color: '#555b66',
+      });
+    }
+    const thigh = parts.find((part) => new RegExp(`^${side}_thigh$`, 'i').test(part.name));
+    const shin = parts.find((part) => new RegExp(`^${side}_shin$`, 'i').test(part.name));
+    const foot = parts.find((part) => new RegExp(`^${side}_foot$`, 'i').test(part.name));
+    if (thigh && shin && !has(new RegExp(`^${side}_knee_joint`, 'i'))) {
+      parts.push({ name: `${side}_knee_joint`, role: 'joint', shape: 'sphere', size: [thigh.size[0] * 0.95, thigh.size[1] * 0.95, thigh.size[0] * 0.95], pos: [thigh.pos[0], thigh.pos[1], (thigh.pos[2] + shin.pos[2]) / 2], material: 'steel', color: '#555b66' });
+    }
+    if (shin && foot && !has(new RegExp(`^${side}_ankle_joint`, 'i'))) {
+      parts.push({ name: `${side}_ankle_joint`, role: 'joint', shape: 'sphere', size: [shin.size[0] * 0.8, shin.size[1] * 0.8, shin.size[0] * 0.8], pos: [shin.pos[0], shin.pos[1], (shin.pos[2] + foot.pos[2]) / 2], material: 'steel', color: '#555b66' });
+    }
+  }
+  if (body && !has(/\bchest_panel\b/i)) {
+    parts.push({ name: 'chest_panel', role: 'panel', shape: 'box', size: [body.size[0] * 0.72, 6, body.size[2] * 0.34], pos: [body.pos[0], body.pos[1] - body.size[1] / 2 + 2, body.pos[2] + body.size[2] * 0.08], material: 'steel', color: '#555b66' });
+  }
+  const head = parts.find((part) => /head|skull|helmet/i.test(part.name));
+  if (head && !has(/\b(head_visor|visor)\b/i)) {
+    parts.push({ name: 'head_visor', role: 'visor', shape: 'box', size: [head.size[0] * 0.7, 6, head.size[2] * 0.18], pos: [head.pos[0], head.pos[1] - head.size[1] / 2 + 2, head.pos[2] + head.size[2] * 0.06], material: 'glass', color: '#1b2a44' });
+  }
+  return { ...spec, parts };
+}
+
+function detailSpec(spec, input) {
+  const parts = (spec.parts || []).slice();
+  if (!parts.length || parts.length > 24) return spec;
+  const has = (pattern) => parts.some((part) => pattern.test(`${part.name} ${part.role || ''}`.toLowerCase()));
+  const body = parts.find((part) => /\b(body|shell|chassis|housing|frame|palm)\b/i.test(`${part.role || ''} ${part.name}`)) || parts.slice().sort((a, b) => (b.size[0] * b.size[1] * b.size[2]) - (a.size[0] * a.size[1] * a.size[2]))[0];
+  if (!body) return spec;
+  const shape = String(body.shape || 'box').toLowerCase();
+  const [w, d, h] = body.size.map(Number);
+  const [x, y, z] = body.pos.map(Number);
+  const front = y - d / 2;
+  const add = (part) => { if (!has(new RegExp(`\\b${part.name}\\b`, 'i'))) parts.push(part); };
+  if (shape === 'box' && w > 20 && d > 12 && h > 20) {
+    add({ name: 'body_panel', role: 'panel', shape: 'box', size: [w * 0.62, 5, h * 0.42], pos: [x, front + 2.5, z + h * 0.05], material: 'steel', color: '#555b66' });
+    for (let index = 0; index < 3; index += 1) {
+      add({ name: `body_vent_${index + 1}`, role: 'vent', shape: 'box', size: [w * 0.11, 3, h * 0.06], pos: [x + (index - 1) * w * 0.17, front + 5.5, z + h * 0.05], material: 'steel', color: '#1b1e24' });
+    }
+    for (let index = 0; index < 4; index += 1) {
+      const sx = index % 2 ? 1 : -1;
+      const sz = index < 2 ? 1 : -1;
+      add({ name: `body_fastener_${index + 1}`, role: 'fastener', shape: 'cyl', size: [6, 6, 4], pos: [x + sx * w * 0.34, front + 2.5, z + h * 0.05 + sz * h * 0.2], material: 'steel', color: '#8a8f98' });
+    }
+  } else if (['cyl', 'cone', 'dome', 'profile', 'sphere', 'ellipsoid'].includes(shape) && w > 20 && h > 20) {
+    add({ name: 'body_trim', role: 'trim', shape: 'loop', size: [w * 1.01, d * 1.01, Math.max(4, h * 0.05)], pos: [x, y, z], material: 'steel', color: '#555b66' });
+    add({ name: 'body_seam', role: 'seam', shape: 'box', size: [w * 0.8, 3, Math.max(2, h * 0.02)], pos: [x, front + 2, z], material: 'steel', color: '#1b1e24' });
+  } else if (shape === 'loft' && w > 20) {
+    add({ name: 'body_seam', role: 'seam', shape: 'box', size: [w * 0.8, 3, 3], pos: [x, front + 2, z], material: 'steel', color: '#1b1e24' });
+  }
+  return { ...spec, parts };
 }
 
 function normalizeHumanScale(spec, input) {
@@ -253,6 +330,38 @@ function completeHumanoid(spec, input) {
   return { ...spec, parts };
 }
 
+function bootstrapObject(name, input) {
+  const text = `${name} ${input}`.toLowerCase();
+  if (/\b(humanoid|android|biped|bipedal)\b/.test(text)) return bootstrapHumanoid(name);
+  let size = [100, 100, 100];
+  let shape = 'box';
+  const parts = [];
+  if (/\b(mug|cup|teapot|bottle|vase|glass|tumbler)\b/.test(text)) {
+    size = [85, 85, 100];
+    shape = 'cyl';
+    parts.push({ name: 'handle', role: 'handle', shape: 'loop', size: [28, 48, 68], pos: [size[0] / 2 + 18, 0, 0], material: 'ceramic', color: '#d8d2c8' });
+    parts.push({ name: 'rim', role: 'rim', shape: 'loop', size: [size[0], size[1], 5], pos: [0, 0, size[2] / 2 - 3], material: 'ceramic', color: '#d8d2c8' });
+  } else if (/\b(shoe|sneaker|boot|sandal)\b/.test(text)) {
+    size = [280, 105, 110];
+    parts.push({ name: 'sole', role: 'sole', shape: 'box', size: [280, 105, 18], pos: [0, 0, -46], material: 'rubber', color: '#202226' });
+    parts.push({ name: 'toe_cap', role: 'toe', shape: 'box', size: [100, 100, 45], pos: [85, 0, -10], material: 'rubber', color: '#2b2f36' });
+  } else if (/\b(phone|smartphone|tablet)\b/.test(text)) {
+    size = [76, 8, 151];
+    parts.push({ name: 'display', role: 'display', shape: 'box', size: [70, 1, 145], pos: [0, -4.5, 0], material: 'glass', color: '#10151f' });
+    parts.push({ name: 'camera', role: 'camera', shape: 'cyl', size: [22, 22, 2], pos: [-24, -4.5, 58], material: 'glass', color: '#10151f' });
+  } else if (/\b(helmet|cap|hat)\b/.test(text)) {
+    size = [270, 210, 160];
+    shape = 'dome';
+  } else if (/\b(ball|sphere|globe|orb)\b/.test(text)) {
+    size = [100, 100, 100];
+    shape = 'sphere';
+  } else if (/\b(chair|table|desk|shelf|box|crate|case|enclosure)\b/.test(text)) {
+    size = [450, 450, 900];
+  }
+  parts.unshift({ name: 'body', role: 'body', shape, size, pos: [0, 0, 0], material: 'painted metal', color: '#8a8f98' });
+  return { object: name, size, parts };
+}
+
 async function saveSpec(name, draft, input, onEvent, options = {}) {
   let spec = { ...sanitizeDraft(draft, options), object: draft.object || name };
   let calls = 0;
@@ -261,7 +370,7 @@ async function saveSpec(name, draft, input, onEvent, options = {}) {
     const expanded = await askJson([
       { role: 'system', content: `${specPrompt(input)}\nReturn the complete expanded spec only. Keep the same object and envelope.` },
       { role: 'user', content: `Current spec: ${JSON.stringify(spec)}\n\nAdd the missing structural parts until there are at least ${options.minParts} parts.` },
-    ], { maxTokens: 3500, timeoutMs: 45000 });
+    ], { maxTokens: 4500, timeoutMs: 45000 });
     calls += 1;
     spec = { ...sanitizeDraft(expanded, options), object: spec.object };
   }
@@ -271,16 +380,16 @@ async function saveSpec(name, draft, input, onEvent, options = {}) {
     const expanded = await askJson([
       { role: 'system', content: `${specPrompt(input)}\nReturn the complete corrected spec only. Keep the same object and envelope.` },
       { role: 'user', content: `Current spec: ${JSON.stringify(spec)}\n\nThe humanoid is missing these required structural groups: ${missing.join(', ')}. Add the missing parts with left/right pairs where appropriate. Do not return the unchanged spec.` },
-    ], { maxTokens: 3500, timeoutMs: 45000 });
+    ], { maxTokens: 4500, timeoutMs: 45000 });
     calls += 1;
     spec = { ...sanitizeDraft(expanded, options), object: spec.object };
     missing = missingStructure(input, spec);
   }
   if (missing.length) {
-    spec = completeHumanoid(spec, input);
+    spec = humanoidDetails(completeHumanoid(spec, input), input);
     onEvent({ type: 'sculta:structure_complete', object: spec.object, parts: spec.parts.length, missing });
   }
-  spec = normalizeHumanScale(spec, input);
+  spec = detailSpec(normalizeHumanScale(spec, input), input);
   try {
     return { spec: references.save({ object: name, spec, source: 'model' }).spec, calls };
   } catch (error) {
@@ -288,7 +397,7 @@ async function saveSpec(name, draft, input, onEvent, options = {}) {
     const fixed = await askJson([
       { role: 'system', content: `${REPAIR_PROMPT}\nThe validator rejected the spec: ${error.message}` },
       { role: 'user', content: JSON.stringify(spec) },
-    ], { maxTokens: 3500, timeoutMs: 45000 });
+    ], { maxTokens: 4500, timeoutMs: 45000 });
     return { spec: references.save({ object: name, spec: { ...sanitizeDraft(fixed, options), object: spec.object }, source: 'model' }).spec, calls: calls + 1 };
   }
 }
@@ -365,11 +474,14 @@ function measuredSize(payload) {
   return max.map((value, axis) => Math.round((value - min[axis]) * 1000) / 1000);
 }
 
-function simplifySpec(spec) {
+function simplifySpec(spec, aggressive = true) {
+  const targets = aggressive
+    ? ['sweep', 'profile', 'loft', 'dome', 'cone', 'ellipsoid', 'loop']
+    : ['sweep', 'loop'];
   return {
     ...spec,
     parts: (spec.parts || []).map((part) => {
-      if (!['sweep', 'profile', 'loft', 'dome', 'cone', 'ellipsoid'].includes(String(part.shape || '').toLowerCase())) return part;
+      if (!targets.includes(String(part.shape || '').toLowerCase())) return part;
       const [x, y] = part.size || [1, 1];
       const next = { ...part, shape: Math.abs(x - y) <= Math.max(1, Math.min(x, y) * 0.08) ? 'cyl' : 'box' };
       delete next.path;
@@ -405,7 +517,7 @@ async function run(input, ctx = {}) {
   const heavy = heavyRequest(input);
   const budget = partBudget(input);
   const state = { input, reference: null };
-  const toolCtx = { ...ctx, state, approvalMode: ctx.approvalMode || 'auto', fullAccess: true, skipVisual: !heavy, compactSculta: true };
+  const toolCtx = { ...ctx, state, approvalMode: ctx.approvalMode || 'auto', fullAccess: true, skipVisual: !heavy, compactSculta: true, maxToolResult: 100000 };
   onEvent({ type: 'sculta:pipeline', stage: 'understand', status: 'done', detail: `${name} · target ${budget.min}-${budget.max} parts` });
 
   let spec = findSaved(name);
@@ -417,11 +529,10 @@ async function run(input, ctx = {}) {
       draft = await askSpec([
         { role: 'system', content: specPrompt(input) },
         { role: 'user', content: `Object: ${name}. Give its real dimensions and the parts that define its shape. ${heavy ? 'Build a complete mechanical decomposition, not a silhouette.' : ''}` },
-      ], { maxTokens: heavy ? 3500 : 2600, timeoutMs: heavy ? 45000 : undefined }, onEvent);
+      ], { maxTokens: heavy ? 5000 : 4200, timeoutMs: heavy ? 45000 : undefined }, onEvent);
     } catch (error) {
       onEvent({ type: 'sculta:spec_fallback', object: name, error: String(error.message || error).slice(0, 220) });
-      if (!/\b(humanoid|android|biped|bipedal)\b/i.test(input)) throw error;
-      draft = bootstrapHumanoid(name);
+      draft = bootstrapObject(name, input);
     }
     calls += 1;
     const saved = await saveSpec(name, draft, input, onEvent, budget);
@@ -429,10 +540,13 @@ async function run(input, ctx = {}) {
     spec = saved.spec;
     onEvent({ type: 'sculta:spec_saved', object: spec.object, size: spec.size, parts: (spec.parts || []).length });
   } else {
-    if (heavy && missingStructure(input, spec).length) {
-      spec = normalizeHumanScale(completeHumanoid(spec, input), input);
-      try { spec = references.save({ object: spec.object, spec, source: 'model' }).spec; } catch {}
-      onEvent({ type: 'sculta:structure_complete', object: spec.object, parts: spec.parts.length, reused: true });
+    if (heavy) {
+      const detailed = detailSpec(normalizeHumanScale(humanoidDetails(completeHumanoid(spec, input), input), input), input);
+      if (detailed.parts.length !== spec.parts.length) {
+        spec = detailed;
+        try { spec = references.save({ object: spec.object, spec, source: 'model' }).spec; } catch {}
+        onEvent({ type: 'sculta:structure_complete', object: spec.object, parts: spec.parts.length, reused: true });
+      }
     }
     onEvent({ type: 'sculta:spec_saved', object: spec.object, size: spec.size, parts: (spec.parts || []).length, reused: true });
   }
@@ -464,8 +578,13 @@ async function run(input, ctx = {}) {
     payload = await buildOnce(spec);
   } catch (error) {
     onEvent({ type: 'sculta:build_fallback', object: spec.object, report: String(error.message || error).slice(0, 240) });
-    const safe = simplifySpec(spec);
-    payload = await buildOnce(safe);
+    let safe = simplifySpec(spec, false);
+    try {
+      payload = await buildOnce(safe);
+    } catch {
+      safe = simplifySpec(safe, true);
+      payload = await buildOnce(safe);
+    }
     spec = safe;
     state.reference = spec;
     try { references.save({ object: spec.object, spec, source: 'model' }); } catch {}
@@ -555,6 +674,7 @@ async function run(input, ctx = {}) {
   else if (verify && verifyModule.minor(verify)) lines.push('Verifikasi: selisih di bawah 5%, diterima sebagai toleransi.');
   else if (verify) lines.push(`Verifikasi: ${(verify.mismatches || []).join('; ')}`);
   if (payload.visualText) lines.push(payload.visualText);
+  if (payload.textures && payload.textures.ok) lines.push(`Tekstur PBR: ${payload.textures.textures} map · ${payload.textures.variants.length} varian material`);
   if (payload.png) lines.push(`Render: ${payload.png}`);
   if (payload.glb) lines.push(`Model: ${payload.glb}`);
 
@@ -572,4 +692,4 @@ async function run(input, ctx = {}) {
   };
 }
 
-module.exports = { handles, run, objectName, SPEC_PROMPT, REPAIR_PROMPT, heavyRequest, partBudget, missingStructure, completeHumanoid, normalizeHumanScale };
+module.exports = { handles, run, objectName, SPEC_PROMPT, REPAIR_PROMPT, heavyRequest, partBudget, missingStructure, completeHumanoid, humanoidDetails, detailSpec, normalizeHumanScale, bootstrapObject, simplifySpec };

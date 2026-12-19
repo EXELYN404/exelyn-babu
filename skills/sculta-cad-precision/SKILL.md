@@ -82,9 +82,10 @@ parts, every part has a unique simple name (`^[a-z][a-z0-9_]*$`), `source` is
   about 0.3 mm.
 - Export each part with its exact spec name; prefix helpers with `_` so they do
   not appear in the scene.
-- Materials are PBR scalars: `mat("name", color=(r,g,b), metallic=, roughness=)`
-  from the spec color. There are no image textures, so surface identity comes
-  from color, gloss and separate parts, not from maps.
+- Materials start as PBR scalars: `mat("name", color=(r,g,b), metallic=, roughness=)`.
+  End each exported part with `smooth(35) | unwrap(45, 0.01)`; the runtime then
+  adds a base-colour map, a roughness/metallic map and a normal map to the GLB.
+  Surface identity comes from the material plus those maps, not only from colour.
 
 ## Kernel facts that cost builds
 

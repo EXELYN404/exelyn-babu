@@ -50,6 +50,16 @@ match the real form. A smooth, plausible-looking box is a failed build.
 | `sweep` | ergonomic handle, strap, cable | size, pos, path [x,y,z], thickness |
 | `loft` | shoe, wing, guitar body | size, pos, sections [{z, points}] |
 
+## Surface realism (all objects)
+
+- Add form-appropriate detail, not one object's recipe: flat mechanical bodies
+  get panel lines, vents and fasteners; curved bodies get trim rings and seams;
+  soft goods get stitched seams. Keep every detail inside the envelope.
+- Finish every exported part with `smooth(35) | unwrap(45, 0.01)`. The runtime
+  adds PBR base-colour, roughness/metallic and normal maps after the build.
+- Prefer the curved shape vocabulary over boxes whenever the real silhouette is
+  curved. A textured box is still a box.
+
 ## Non-negotiable rules
 
 - **Never box a curved body.** A helmet is `dome`, a bottle, cup or teapot is

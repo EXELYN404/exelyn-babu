@@ -336,3 +336,38 @@ test('heavy 3D requests get a structural budget and humanoid completeness', () =
   }
   assert.equal(quick.missingStructure('robot humanoid realistis', completed).includes('legs'), false);
 });
+
+test('generic detail pass adds shape-appropriate surface parts to any object', () => {
+  const quick = require('../agent/quick_3d');
+  const boxSpec = {
+    object: 'control box',
+    size: [200, 120, 80],
+    parts: [
+      { name: 'body', role: 'body', shape: 'box', size: [200, 120, 80], pos: [0, 0, 0] },
+      { name: 'display', role: 'display', shape: 'box', size: [100, 4, 40], pos: [0, -58, 0] },
+    ],
+  };
+  const boxed = quick.detailSpec(boxSpec, 'buatkan 3D model control box realistis');
+  for (const name of ['body_panel', 'body_vent_1', 'body_fastener_1']) {
+    assert.ok(boxed.parts.some((part) => part.name === name), `box detail missing ${name}`);
+  }
+  const roundSpec = {
+    object: 'ceramic mug',
+    size: [85, 85, 100],
+    parts: [
+      { name: 'body', role: 'body', shape: 'cyl', size: [85, 85, 100], pos: [0, 0, 0] },
+      { name: 'handle', role: 'handle', shape: 'loop', size: [30, 50, 70], pos: [45, 0, 0] },
+    ],
+  };
+  const round = quick.detailSpec(roundSpec, 'buatkan 3D model mug keramik realistis');
+  assert.ok(round.parts.some((part) => part.name === 'body_trim'), 'curved object needs a trim');
+  assert.ok(round.parts.some((part) => part.name === 'body_seam'), 'curved object needs a seam');
+});
+
+test('generated CAD scripts carry smooth normals and UVs for PBR surfaces', () => {
+  const build = require('../agent/sculta_build');
+  const script = build.generate(IPHONE_11_SPEC);
+  assert.match(script, /smooth\(35\)/);
+  assert.match(script, /unwrap\(45, 0\.01\)/);
+  assert.match(script, /bevel\(all,/);
+});

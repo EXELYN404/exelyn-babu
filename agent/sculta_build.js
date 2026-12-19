@@ -384,11 +384,11 @@ function generate(spec) {
     : cutters.length === 1
       ? `cut(_body, ${cutters[0]})`
       : `cut(_body, union([${cutters.join(', ')}]))`;
-  lines.push(`${body.name} = ${bodySource} | mat("${body.name}", color=(${colorOf(body)}), metallic=${metalOf(body)}, roughness=${roughOf(body)})`);
+  lines.push(`${body.name} = ${bodySource} | smooth(35) | unwrap(45, 0.01) | mat("${body.name}", color=(${colorOf(body)}), metallic=${metalOf(body)}, roughness=${roughOf(body)})`);
   if (display) {
     const onTop = display.pos.every((value) => Math.abs(value) < 0.01);
     const displayPos = onTop ? [body.pos[0], body.pos[1], faceZ - display.size[2] / 2 + 0.1] : display.pos;
-    lines.push(`${display.name} = box(${round(display.size[0])}, ${round(display.size[1])}, ${round(display.size[2])}, at=(${displayPos.map(round).join(', ')})) | bevel(vertical, ${round(Math.max(1, radius - 2))}, segs=8) | mat("${display.name}", color=(${colorOf(display)}), metallic=0, roughness=0.08)`);
+    lines.push(`${display.name} = box(${round(display.size[0])}, ${round(display.size[1])}, ${round(display.size[2])}, at=(${displayPos.map(round).join(', ')})) | bevel(vertical, ${round(Math.max(1, radius - 2))}, segs=8) | smooth(35) | unwrap(45, 0.01) | mat("${display.name}", color=(${colorOf(display)}), metallic=0, roughness=0.08)`);
   }
 
   for (const part of placed) {
@@ -428,7 +428,11 @@ function generate(spec) {
         shape = emitShape(part, 'box', ctx);
       }
     }
-    lines.push(`${part.name} = ${shape} | mat("${part.name}", color=(${colorOf(part)}), metallic=${metalOf(part)}, roughness=${roughOf(part)})`);
+    if (/^box\(/.test(shape)) {
+      const bevel = Math.min(2, Math.max(0.5, Math.min(...part.size) * 0.08));
+      shape = `${shape} | bevel(all, ${round(bevel)}, segs=2)`;
+    }
+    lines.push(`${part.name} = ${shape} | smooth(35) | unwrap(45, 0.01) | mat("${part.name}", color=(${colorOf(part)}), metallic=${metalOf(part)}, roughness=${roughOf(part)})`);
   }
   return lines.join('\n');
 }

@@ -212,7 +212,7 @@ Sculta-Pipe rules (Z-up, default metre, one statement per line):
 - Placement: at=(x,y,z) is the centre, z0=Z the base; rot=(rx,ry,rz).
 - Ops: add, cut, intersect, mirror, array(n,step), radial(n), shell(t,open_top), bevel(vertical|top_rim|bottom_rim|outer_rim|sharp|all, w, segs=1..8), inset(faces,amt,depth), extrude(faces,d), move, rot, scale, smooth(angle), mat("name",color=,metallic=,roughness=).
 - bevel segs above 8 is clamped. bevel on an extrude2d polygon self-intersects: build rounded bodies as box(...) | bevel(vertical, R, segs=8).
-- Materials are PBR scalars only (no image textures): pick color/metallic/roughness per part from the reference.
+- Materials start as PBR scalars; finish every exported part with smooth(35) | unwrap(45, 0.01) so the runtime adds base-colour, roughness/metallic and normal maps.
 Report ok, parts, tris, size, verify and the generated .glb path.`;
 
 const CODEBASE_GRAPH = `# Codebase knowledge graph (EX-Graph)
