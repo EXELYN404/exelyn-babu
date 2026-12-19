@@ -34,7 +34,6 @@ tar -cf - -C "$ROOT" \
   --exclude='mcp.json' \
   --exclude='bin' \
   --exclude='test' \
-  --exclude='skills/packs' \
   --exclude='__pycache__' \
   --exclude='*.pyc' \
   --exclude='tests' \
