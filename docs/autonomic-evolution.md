@@ -135,7 +135,7 @@ Worktrees live in `.exelyn/worktrees/` and are removed after merge or rollback.
 
 ## Invariants
 
-- No manual start is required: `main.js`, `daemon.js`, and the remote server start the core.
+- No manual start is required: `main.js` and the remote server start the core.
 - No automatic change touches a dirty working tree.
 - No automatic change reaches a red-zone file.
 - No merge happens without a signed proof.

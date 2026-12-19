@@ -438,7 +438,7 @@ function exportArchive(scope, name) {
 import os, sys, zipfile
 root, out, wanted = sys.argv[1], sys.argv[2], sys.argv[3]
 skip_dirs = {'.git','node_modules','memory','logs','.exelyn','.openhands','dist','coverage','.cache','__pycache__','.venv','venv'}
-skip_files = {'.env','.env.local','.env.production','.token','daemon.pid','crew_daemon.pid'}
+skip_files = {'.env','.env.local','.env.production','.token','crew_daemon.pid'}
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
     for current, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d not in skip_dirs]

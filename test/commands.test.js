@@ -18,12 +18,6 @@ test('parses slash commands and arguments', () => {
   assert.equal(models.args, 'gpt-4o');
 });
 
-test('task queue commands are not exposed', () => {
-  for (const name of ['tasks', 'task', 'task-add', 'task-clear', 'daemon']) {
-    assert.equal(commands.resolve(name), null);
-  }
-});
-
 test('resolves aliases', () => {
   assert.equal(commands.resolve('pelajari').name, 'learn');
   assert.equal(commands.resolve('quit').name, 'exit');

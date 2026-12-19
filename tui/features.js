@@ -187,10 +187,6 @@ function pidRunning(pidFile) {
   }
 }
 
-function daemonStatus() {
-  return pidRunning(path.join(ROOT, 'daemon.pid'));
-}
-
 function crewDaemonStatus() {
   const status = pidRunning(path.join(ROOT, 'crew_daemon.pid'));
   const queue = loadJson(path.join(ROOT, 'memory', 'crew_queue.json'), []);
@@ -219,7 +215,6 @@ function getStatus(extra = {}) {
   }
   const memory = statusCache.memory;
   const tools = statusCache.tools;
-  const daemon = daemonStatus();
   const gateways = gatewayStatus();
   const ambient = (() => {
     try { return require('../core/ambient_engine').status(extra.workspace); } catch { return { active: false }; }
@@ -255,7 +250,6 @@ function getStatus(extra = {}) {
     skillCount: tools.skillCount,
     pluginCount: tools.plugins.length,
     termuxCount: tools.termux.length,
-    daemon: daemon.running,
     ambient,
     crewDaemon: crewDaemonStatus(),
     gateways,
@@ -432,22 +426,6 @@ function stats() {
   return { ...s, uptime: process.uptime(), memory: process.memoryUsage() };
 }
 
-function tasks() {
-  return require('../utils/task_queue').load();
-}
-
-function addTask(input) {
-  return require('../utils/task_queue').addTask({ input });
-}
-
-function clearDoneTasks() {
-  const queue = require('../utils/task_queue');
-  const before = queue.load().length;
-  queue.clearDone();
-  const after = queue.load().length;
-  return { removed: before - after, remaining: after };
-}
-
 function spawnDetached(script, logFile) {
   const out = fs.openSync(logFile, 'a');
   const child = spawn(process.execPath, [path.join(ROOT, script)], {
@@ -458,32 +436,6 @@ function spawnDetached(script, logFile) {
   });
   child.unref();
   return child;
-}
-
-function daemonStart() {
-  const current = daemonStatus();
-  if (current.running) return { ok: true, already: true, ...current };
-  try {
-    fs.mkdirSync(path.join(ROOT, 'logs'), { recursive: true });
-    const child = spawnDetached('daemon.js', path.join(ROOT, 'logs', 'daemon.log'));
-    return { ok: true, pid: child.pid };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-}
-
-function daemonStop() {
-  const current = daemonStatus();
-  if (!current.running) return { ok: false, error: 'Daemon is not running' };
-  try {
-    process.kill(current.pid, 'SIGTERM');
-    try {
-      fs.unlinkSync(path.join(ROOT, 'daemon.pid'));
-    } catch {}
-    return { ok: true, pid: current.pid };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
 }
 
 function crewDaemonStart() {
@@ -701,7 +653,6 @@ module.exports = {
   loadPluginsSilent,
   termuxTools,
   toolInfo,
-  daemonStatus,
   crewDaemonStatus,
   gatewayStatus,
   getStatus,
@@ -721,11 +672,6 @@ module.exports = {
   readFile,
   listDir,
   stats,
-  tasks,
-  addTask,
-  clearDoneTasks,
-  daemonStart,
-  daemonStop,
   crewDaemonStart,
   crewDaemonStop,
   crewDaemonAdd,

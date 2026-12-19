@@ -4134,7 +4134,6 @@ class App {
       `${c.faint('approval')} ${s.approvalMode === 'full' ? c.error('full access') : s.autoApprove ? c.warn('auto') : c.text('manual')}`,
       `${c.faint('memory')} ${c.text(`${s.memory?.short || 0} short · ${s.memory?.long || 0} long · ${s.memory?.skills || 0} skills`)}`,
       `${c.faint('tools')} ${c.text(String(s.toolCount || 0))} ${c.faint('· toolsets')} ${c.text(String(s.toolsetCount || 0))} ${c.faint('· capabilities')} ${c.text(String(s.capabilityCount || 0))}`,
-      `${c.faint('daemon')} ${s.daemon ? c.success('on') : c.faint('off')}`,
       `${c.faint('crew daemon')} ${s.crewDaemon?.running ? c.success(`on (PID ${s.crewDaemon.pid})`) : c.faint('off')}`,
       `${c.faint('autonomy')} ${autonomyKernel.status().started ? c.success('on') : c.faint('off')} ${c.faint('·')} ${c.text(String(autonomyKernel.status().missions.active))} active · ${c.text(String(autonomy.store.listJobs(1).length))} latest job`,
       `${c.faint('telegram')} ${gatewayLine(s.gateways?.telegram || {})}`,
@@ -4957,38 +4956,6 @@ class App {
       if (result.ok) this.addMessage({ role: 'tool', name, content: result.output });
       else this.addMessage({ role: 'error', content: result.error });
     });
-  }
-
-  runDaemon(args) {
-    const action = String(args || 'menu').split(/\s+/)[0].toLowerCase();
-    if (action === 'menu') {
-      return this.openActions('Daemon', [
-        { label: 'Status', description: 'lihat daemon dan queue', action: 'open-command', value: 'daemon', args: 'status' },
-        { label: 'Start', description: 'start the daemon', action: 'open-command', value: 'daemon', args: 'start' },
-        { label: 'Stop', description: 'hentikan daemon', action: 'open-command', value: 'daemon', args: 'stop' },
-      ]);
-    }
-    if (action === 'start') {
-      const result = features.daemonStart();
-      this.refreshStatus();
-      this.showToast(result.ok ? `Daemon on${result.pid ? ` (PID ${result.pid})` : ''}` : result.error, result.ok ? 'success' : 'error');
-      return;
-    }
-    if (action === 'stop') {
-      const result = features.daemonStop();
-      this.refreshStatus();
-      this.showToast(result.ok ? `Daemon dihentikan (PID ${result.pid})` : result.error, result.ok ? 'success' : 'error');
-      return;
-    }
-    const status = features.daemonStatus();
-    const tasks = features.tasks();
-    this.openBody('Daemon', [
-      `${c.faint('status')} ${status.running ? c.success(`on (PID ${status.pid})`) : c.faint('off')}`,
-      `${c.faint('queue')} ${c.text(`${tasks.length} task`)}`,
-      '',
-      `${c.faint('start')} ${c.key('/daemon start')}`,
-      `${c.faint('stop')} ${c.key('/daemon stop')}`,
-    ]);
   }
 
   runCrewDaemon(args) {
