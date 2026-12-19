@@ -738,7 +738,7 @@ function memorySearch(args) {
   const items = memory.retrieveRelevant(query, limit).map((item) => ({ ...item, score: item.score || 0 }));
   const durable = require('../utils/durable_memory');
   for (const target of ['memory', 'user']) {
-    let text = '';
+    let text;
     try { text = durable.read(target); } catch { continue; }
     for (const line of text.split('\n')) {
       const value = line.replace(/^-\s*/, '').trim();
