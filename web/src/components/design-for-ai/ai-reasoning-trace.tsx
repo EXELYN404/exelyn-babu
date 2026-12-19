@@ -44,8 +44,6 @@ export type ReasoningTraceProps = {
   storageKey?: string;
   /** Show the seconds in the header: live while thinking, frozen once done. Off keeps the bare label. */
   showTimer?: boolean;
-  /** Replace the Thinking/Thought verb, for a trace that summarizes a finished response. */
-  label?: string;
   theme?: "dark" | "light";
   className?: string;
 };
@@ -227,8 +225,7 @@ function storeChoice(key: string, open: boolean) {
 type OutgoingLabel = { thinking: boolean; timed: boolean; ms: number | null };
 
 /** The header label's words, as plain text, for a label that is not live. */
-function staticLabel(thinking: boolean, timed: boolean, ms: number | null, label?: string) {
-  if (label) return { verb: label, sep: false, digits: null };
+function staticLabel(thinking: boolean, timed: boolean, ms: number | null) {
   if (thinking) return timed && ms !== null ? { verb: "Thinking", sep: true, digits: seconds(ms) } : { verb: "Thinking", sep: false, digits: null };
   return timed && ms !== null ? { verb: "Thought for", sep: false, digits: seconds(ms) } : { verb: "Thought", sep: false, digits: null };
 }
@@ -382,7 +379,6 @@ export function ReasoningTrace({
   rememberChoice = true,
   storageKey,
   showTimer = true,
-  label: labelProp,
   theme = "dark",
   className = "",
 }: ReasoningTraceProps) {
@@ -445,7 +441,7 @@ export function ReasoningTrace({
   /* Header label: one unit (verb, separator and digits), so every part changes in the same frame. */
   const doneMs = thinking ? null : (thoughtForMs ?? frozenMs);
   const labelTimed = showTimer && (!thinking || startedAt !== undefined);
-  const labelKey = `${labelProp ?? (thinking ? "thinking" : "thought")}-${labelTimed ? "timed" : "bare"}`;
+  const labelKey = `${thinking ? "thinking" : "thought"}-${labelTimed ? "timed" : "bare"}`;
   /*
    * The label swaps as one unit. The outgoing label stays in the same grid cell, frozen, and fades out
    * while the incoming one fades in, so there is never an empty slot or a verb beside the wrong digits.
@@ -460,7 +456,7 @@ export function ReasoningTrace({
     setLabel({ ...label, ms: doneMs });
   }
   const outgoingMs = label.out ? (label.out.ms ?? doneMs) : null;
-  const thoughtText = labelProp ?? (doneMs === null || !showTimer ? "Thought" : `Thought for ${seconds(doneMs)}`);
+  const thoughtText = doneMs === null || !showTimer ? "Thought" : `Thought for ${seconds(doneMs)}`;
 
   /* Reader's choice. Set by a click when uncontrolled; the host's `open` wins when given. */
   const foldedByDefault = autoCollapse && !thinking;
@@ -572,7 +568,7 @@ export function ReasoningTrace({
             {label.out ? (
               <LabelText
                 key={`out-${label.swap}`}
-                {...staticLabel(label.out.thinking, label.out.timed, outgoingMs, labelProp)}
+                {...staticLabel(label.out.thinking, label.out.timed, outgoingMs)}
                 className="ai-rt-label-out"
                 hidden
                 onDone={() => setLabel((l) => (l.out ? { ...l, out: null } : l))}
@@ -580,7 +576,7 @@ export function ReasoningTrace({
             ) : null}
             <LabelText
               key={`in-${label.swap}`}
-              {...staticLabel(thinking, labelTimed, doneMs, labelProp)}
+              {...staticLabel(thinking, labelTimed, doneMs)}
               className={label.swap > 0 ? "ai-rt-label-in" : undefined}
               live={thinking && labelTimed && startedAt !== undefined ? <Elapsed startedAt={startedAt} /> : null}
             />

@@ -97,9 +97,7 @@ export function threadMessages(messages: ChatMessage[]): ThreadMessage[] {
           : blocksFromMarkdown(message.content),
         reasoning: message.steps?.length
           ? message.steps.map((step) => ({ summary: step.split(/[.:]/)[0].trim().slice(0, 90) || step.slice(0, 90), detail: step }))
-          : empty
-            ? undefined
-            : [{ summary: "Response ready", detail: "The answer was assembled and rendered in the workspace." }],
+          : undefined,
         time: clock(message.ts),
       });
     } else if (message.role === "tool") {

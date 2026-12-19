@@ -718,18 +718,23 @@ function AssistantMessage({
     meta: message.time ? `${name} · ${message.time}` : name,
   };
   const thoughtForMs = message.thoughtForMs ?? (reasoningStartedAt && reasoningFinishedAt ? reasoningFinishedAt - reasoningStartedAt : undefined);
+  const toolCount = message.blocks.filter((block) => block.type === "tool").length;
+  const resultCount = message.blocks.filter((block) => block.type !== "tool").length;
+  const durationLabel = thoughtForMs ? `${(thoughtForMs / 1000).toFixed(1)}s` : null;
 
   return (
-    <motion.article {...enter(play, delay, reduce)} aria-label={`${name} said`} aria-busy={!done} className="group/reply">
-      <header className="mb-3 flex items-center gap-2.5">
+    <motion.article {...enter(play, delay, reduce)} aria-label={`${name} agent run`} aria-busy={!done} className="group/reply relative pl-7">
+      <span aria-hidden="true" className={done ? "absolute -left-[4px] top-2 size-2 rounded-full border-2 border-[var(--ct-window)] bg-[var(--ct-faint)]" : "absolute -left-[4px] top-2 size-2 animate-pulse rounded-full border-2 border-[var(--ct-window)] bg-[var(--ct-ink)]"} />
+      <header className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
         <AssistantMark name={name} live={!done} reduce={reduce} />
         <span className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--ct-ink)]">{name}</span>
-        {message.time ? <time className="font-mono text-[11px] tabular-nums text-[var(--ct-faint)]">{message.time}</time> : null}
+        <span className="rounded-[4px] border border-[var(--ct-line)] px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-[0.14em] text-[var(--ct-muted)]">Agent</span>
+        {message.time ? <time className="font-mono text-[10px] tabular-nums text-[var(--ct-faint)]">{message.time}</time> : null}
         <span className="ml-auto">
           <AgentStatusPill
             state={!done ? "running" : stopped ? "error" : "done"}
             label={!done ? "Writing" : stopped ? "Stopped" : "Done"}
-            elapsed={Boolean(reasoningStartedAt)}
+            elapsed={Boolean(thoughtForMs && thoughtForMs >= 1000)}
             since={reasoningStartedAt}
             until={done ? reasoningFinishedAt : undefined}
             size="sm"
@@ -739,7 +744,7 @@ function AssistantMessage({
         </span>
       </header>
 
-      <div className="space-y-4 text-[15.5px] leading-[1.7] text-[var(--ct-body)] @xl:pl-[38px] @xl:text-[16px]">
+      <div className="mt-3 space-y-4 text-[15.5px] leading-[1.7] text-[var(--ct-body)] @xl:text-[16px]">
         {steps?.length ? (
           <motion.div {...enter(play, delay + MOTION.step, reduce, 6)}>
             <ReasoningTrace
@@ -749,13 +754,21 @@ function AssistantMessage({
               thoughtForMs={thoughtForMs}
               autoCollapse={false}
               showTimer
-              label={steps.length === 1 && steps[0].summary === "Response ready" ? "Response" : undefined}
               theme={theme}
               storageKey={`exelyn-reasoning-${message.id}`}
             />
           </motion.div>
         ) : null}
-        <Blocks blocks={message.blocks} budget={budget} cuts={cuts} done={done} reduce={reduce} theme={theme} accent={accent} />
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[var(--ct-faint)]">
+            <span className="text-[var(--ct-muted)]">Result</span>
+            <span aria-hidden="true" className="h-px flex-1 bg-[var(--ct-line)]" />
+            <span>{resultCount} {resultCount === 1 ? "block" : "blocks"}</span>
+            {toolCount ? <><span aria-hidden="true">·</span><span>{toolCount} {toolCount === 1 ? "tool" : "tools"}</span></> : null}
+            {durationLabel ? <><span aria-hidden="true">·</span><span>{durationLabel}</span></> : null}
+          </div>
+          <Blocks blocks={message.blocks} budget={budget} cuts={cuts} done={done} reduce={reduce} theme={theme} accent={accent} />
+        </div>
         {budget === 0 && !done && !steps?.length ? <AiThinkingStates variant="shimmer" label={thinkingLabel || `${name} is thinking…`} size="md" theme={theme} /> : null}
         {done && message.sources?.length ? <Sources sources={message.sources} reduce={reduce} /> : null}
         {done ? (
@@ -785,36 +798,33 @@ function UserMessage({ message, play, delay, sent, reduce }: { message: Extract<
   // A message you just sent springs up out of the composer; history rises with the thread.
   const motionProps = sent
     ? {
-        initial: reduce ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.96, filter: "blur(6px)" },
-        animate: { opacity: 1, y: 0, scale: 1, filter: "blur(0px)" },
+        initial: reduce ? { opacity: 0 } : { opacity: 0, y: 12, filter: "blur(5px)" },
+        animate: { opacity: 1, y: 0, filter: "blur(0px)" },
         transition: reduce ? { duration: MOTION.fade } : SPRING_SEND,
       }
     : enter(play, delay, reduce);
   return (
-    <motion.article {...motionProps} aria-label="You said" style={{ transformOrigin: "100% 100%" }} className="group/user flex flex-col items-end">
-      <div className="flex max-w-[min(86%,34rem)] items-start gap-2.5">
-        <div className="min-w-0 rounded-[18px] rounded-br-[6px] border border-[var(--ct-line)] bg-[var(--ct-bubble)] px-4 py-2.5 text-[15px] leading-[1.55] text-[var(--ct-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
-          {message.attachments?.length ? (
-            <div className="mb-2 flex flex-wrap gap-1.5">
-              {message.attachments.map((file) => (
-                <span key={file} className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-[var(--ct-hover)] px-2 font-mono text-[10.5px] text-[var(--ct-muted)]">
-                  <Paperclip className="size-3" aria-hidden="true" />
-                  {file}
-                </span>
-              ))}
-            </div>
-          ) : null}
-          <p className="whitespace-pre-wrap break-words">{message.text}</p>
-        </div>
-        <span aria-hidden="true" className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border border-[var(--ct-line)] bg-[var(--ct-raised)] font-mono text-[11px] font-semibold text-[var(--ct-muted)]">Y</span>
-      </div>
-      <div className="mr-10 mt-1.5 flex items-center gap-2">
-        {message.time ? <time className="font-mono text-[10.5px] tabular-nums text-[var(--ct-faint)]">{message.time}</time> : null}
-        <button type="button" onClick={() => copy(message.text)} aria-label={copied ? "Copied" : "Copy message"} className={`inline-flex h-7 items-center gap-1 rounded-[7px] px-1.5 font-mono text-[10.5px] text-[var(--ct-faint)] opacity-0 transition-[opacity,background-color,color] duration-150 hover:bg-[var(--ct-hover)] hover:text-[var(--ct-ink)] focus-visible:opacity-100 group-hover/user:opacity-100 ${focusRing}`}>
+    <motion.article {...motionProps} aria-label="Instruction" className="group/user relative pl-7">
+      <span aria-hidden="true" className="absolute -left-[4px] top-2 size-2 rounded-full border-2 border-[var(--ct-window)] bg-[var(--ct-muted)]" />
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[var(--ct-faint)]">Instruction</span>
+        {message.time ? <time className="font-mono text-[10px] tabular-nums text-[var(--ct-faint)]">{message.time}</time> : null}
+        <button type="button" onClick={() => copy(message.text)} aria-label={copied ? "Copied" : "Copy instruction"} className={`ml-auto inline-flex h-6 items-center gap-1 rounded-[6px] px-1.5 font-mono text-[10px] text-[var(--ct-faint)] opacity-0 transition-[opacity,background-color,color] duration-150 hover:bg-[var(--ct-hover)] hover:text-[var(--ct-ink)] focus-visible:opacity-100 group-hover/user:opacity-100 ${focusRing}`}>
           {copied ? <Check className="size-3" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
+      <p className="mt-1.5 max-w-[72ch] whitespace-pre-wrap break-words text-[15.5px] leading-[1.65] text-[var(--ct-ink)]">{message.text}</p>
+      {message.attachments?.length ? (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {message.attachments.map((file) => (
+            <span key={file} className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-[var(--ct-line)] bg-[var(--ct-chip)] px-2 font-mono text-[10.5px] text-[var(--ct-muted)]">
+              <Paperclip className="size-3" aria-hidden="true" />
+              {file}
+            </span>
+          ))}
+        </div>
+      ) : null}
     </motion.article>
   );
 }
@@ -822,15 +832,18 @@ function UserMessage({ message, play, delay, sent, reduce }: { message: Extract<
 function EmptyThread({ name, reduce }: { name: string; reduce: boolean }) {
   return (
     <div className="flex min-h-[40vh] flex-col items-center justify-center text-center">
-      <motion.p {...enter(true, 0, reduce)} className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-[var(--ct-faint)]">
-        New thread
+      <motion.p {...enter(true, 0, reduce)} className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--ct-faint)]">
+        Agent run
       </motion.p>
       <motion.p {...enter(true, MOTION.step * 2, reduce)} className="mt-3 font-display text-[clamp(1.5rem,1.1rem+2cqi,2rem)] font-semibold tracking-[-0.035em] text-[var(--ct-ink)]">
-        What are we working on?
+        Give the agent a task.
       </motion.p>
-      <motion.p {...enter(true, MOTION.step * 4, reduce)} className="mt-2 max-w-[40ch] text-[14px] leading-relaxed text-[var(--ct-muted)]">
-        {name} reads attachments, writes code and says when it isn’t sure.
+      <motion.p {...enter(true, MOTION.step * 4, reduce)} className="mt-2 max-w-[44ch] text-[14px] leading-relaxed text-[var(--ct-muted)]">
+        {name} inspects the workspace, runs tools, and returns the result with its reasoning and evidence.
       </motion.p>
+      <motion.div {...enter(true, MOTION.step * 6, reduce)} className="mt-5 flex flex-wrap justify-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--ct-faint)]">
+        {["Inspect", "Change", "Verify"].map((label) => <span key={label} className="rounded-full border border-[var(--ct-line)] px-2.5 py-1">{label}</span>)}
+      </motion.div>
     </div>
   );
 }
@@ -1126,7 +1139,8 @@ export function ChatThread({
 
         <div className="relative min-h-0 flex-1">
           <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto overscroll-contain">
-            <div role="log" aria-label={`Conversation with ${assistantName}`} className="mx-auto max-w-[720px] space-y-9 px-4 pb-10 pt-8 @xl:px-8 @xl:pt-10">
+            <div role="log" aria-label={`Agent transcript with ${assistantName}`} className="relative mx-auto max-w-[760px] space-y-8 px-4 pb-10 pt-8 @xl:px-8 @xl:pt-10">
+              <div aria-hidden="true" className="pointer-events-none absolute bottom-10 left-4 top-8 w-px bg-[var(--ct-line)] @xl:left-8" />
               {thread.length === 0 ? <EmptyThread name={assistantName} reduce={reduce} /> : null}
               {thread.map((m, i) =>
                 m.role === "user" ? (

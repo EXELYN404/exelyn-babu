@@ -193,7 +193,7 @@ export default function App() {
     const runStart = Date.now();
     setStartedAt(runStart);
     setFinishedAt(null);
-    setTrace([]);
+    setTrace([{ summary: "Reading the request", detail: "Interpreting the task and the workspace context.", atMs: 0 }]);
     setThinkingLabel("Reading the request…");
     setBusy(true);
     abortRef.current = new AbortController();
@@ -209,7 +209,12 @@ export default function App() {
             if (data.id) { setActiveSession(data.id); setSessions((items) => items.map((item) => item.id === data.id && data.title ? { ...item, title: data.title } : item)); }
           } else if (event.event === "token") {
             const data = event.data as { text?: string };
-            if (data.text) { sawToken = true; setThinkingLabel("Writing the reply…"); setMessages((items) => items.map((item) => item.id === assistantId ? { ...item, content: item.content + data.text, streaming: true } : item)); }
+            if (data.text) {
+              if (!sawToken) addTrace("Writing the reply", "Streaming the final answer.", Date.now() - runStart);
+              sawToken = true;
+              setThinkingLabel("Writing the reply…");
+              setMessages((items) => items.map((item) => item.id === assistantId ? { ...item, content: item.content + data.text, streaming: true } : item));
+            }
           } else if (event.event === "activity") {
             const data = event.data as ActivityEvent;
             if (data.tool) upsertTool(data);
@@ -232,6 +237,7 @@ export default function App() {
     } finally {
       setBusy(false);
       setFinishedAt(Date.now());
+      addTrace("Run complete", "The turn finished and the result is ready.", Date.now() - runStart);
       patch(assistantId, { streaming: false });
       abortRef.current = null;
       void api.sessions().then((data) => setSessions(data.sessions || [])).catch(() => undefined);
