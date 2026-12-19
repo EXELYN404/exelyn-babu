@@ -131,6 +131,12 @@ function sweepExpr(part, pos, size) {
   const points = (part.path || []).filter(triple).map((entry) => [Number(entry[0]), Number(entry[1]), Number(entry[2])]);
   if (points.length < 2) return '';
   const radius = Number(part.thickness) > 0 ? Number(part.thickness) : Math.min(...size) / 2;
+  // A sweep with a segment shorter than its tube diameter self-intersects in
+  // the engine. Fall back to a primitive; the part still exists and verifies.
+  for (let index = 1; index < points.length; index += 1) {
+    const distance = Math.hypot(...points[index].map((value, axis) => value - points[index - 1][axis]));
+    if (distance < Math.max(0.001, radius * 1.2)) return '';
+  }
   const normalized = isNormalized(points.flat());
   let scaled;
   if (normalized) {
@@ -216,12 +222,18 @@ function emitShape(part, shape, ctx) {
         ? `cyl(${round(rodAcross / 2)}, ${round(rodAlong)}, segs=48, axis=${rodAxis}, at=(${at})) | bevel(top_rim, ${round(Math.min(0.6, Math.max(0.15, rodAlong / 6)))}, segs=2)`
         : `box(${round(sx)}, ${round(sy)}, ${round(sz)}, at=(${at})) | bevel(vertical, ${round(Math.min(2, Math.min(sx, sy, sz) / 4))}, segs=6)`;
     }
-    case 'profile':
-      return profileExpr(part, at, part.pos, part.size);
-    case 'sweep':
-      return sweepExpr(part, part.pos, part.size);
-    case 'loft':
-      return loftExpr(part, part.pos, part.size);
+    case 'profile': {
+      const expr = profileExpr(part, at, part.pos, part.size);
+      return expr || `box(${round(sx)}, ${round(sy)}, ${round(sz)}, at=(${at})) | bevel(vertical, ${round(Math.min(3, Math.min(sx, sy) / 4))}, segs=8)`;
+    }
+    case 'sweep': {
+      const expr = sweepExpr(part, part.pos, part.size);
+      return expr || `box(${round(sx)}, ${round(sy)}, ${round(sz)}, at=(${at})) | bevel(vertical, ${round(Math.min(3, Math.min(sx, sy) / 4))}, segs=8)`;
+    }
+    case 'loft': {
+      const expr = loftExpr(part, part.pos, part.size);
+      return expr || `box(${round(sx)}, ${round(sy)}, ${round(sz)}, at=(${at})) | bevel(vertical, ${round(Math.min(3, Math.min(sx, sy) / 4))}, segs=8)`;
+    }
     case 'cyl': {
       const chamfer = round(Math.min(0.6, Math.max(0.15, along / 6)));
       return `cyl(${round(across / 2)}, ${round(along)}, segs=48, axis=${axis}, at=(${at})) | bevel(top_rim, ${chamfer}, segs=2)`;

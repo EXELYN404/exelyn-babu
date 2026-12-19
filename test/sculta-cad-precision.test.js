@@ -305,3 +305,27 @@ test('verifier treats a deviation under five percent as minor', () => {
 test('visual critic stops after two rounds', () => {
   assert.equal(require('../agent/universal_3d').MAX_VISUAL_ROUNDS, 2);
 });
+
+test('heavy 3D requests get a structural budget and humanoid completeness', () => {
+  const quick = require('../agent/quick_3d');
+  assert.equal(quick.heavyRequest('buatkan 3D model robot humanoid realistis'), true);
+  assert.equal(quick.heavyRequest('buatkan 3D model tangan robotik realistis'), false);
+  assert.deepEqual(quick.partBudget('buatkan 3D model robot humanoid realistis'), { min: 12, max: 20 });
+  const spec = {
+    object: 'humanoid',
+    size: [500, 250, 1500],
+    parts: [
+      { name: 'torso', role: 'body', size: [300, 200, 500], pos: [0, 0, 500] },
+      { name: 'head', role: 'head', size: [200, 200, 250], pos: [0, 0, 900] },
+      { name: 'left_arm', role: 'arm', size: [80, 80, 300], pos: [-200, 0, 600] },
+      { name: 'right_arm', role: 'arm', size: [80, 80, 300], pos: [200, 0, 600] },
+    ],
+  };
+  const missing = quick.missingStructure('robot humanoid realistis', spec);
+  assert.ok(missing.includes('legs'), 'a humanoid without legs must be incomplete');
+  const completed = quick.completeHumanoid(spec, 'robot humanoid realistis');
+  for (const name of ['left_thigh', 'right_thigh', 'left_shin', 'right_shin', 'left_foot', 'right_foot']) {
+    assert.ok(completed.parts.some((part) => part.name === name), `missing completed part ${name}`);
+  }
+  assert.equal(quick.missingStructure('robot humanoid realistis', completed).includes('legs'), false);
+});

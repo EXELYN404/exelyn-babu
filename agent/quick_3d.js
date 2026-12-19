@@ -18,6 +18,7 @@ const CREATION = /\b(buat|buatkan|bikin|bikinin|gambar|render|create|make|build|
 const THREE_D = /\b(3d|3 d|model|mesh|objek|object)\b/i;
 const CONTINUATION = /\b(ubah|edit|ganti|tambah|kurangi|perbesar|perkecil|perbaiki|resize|modify|change|add|remove|fix)\b/i;
 const PATHY = /[/\\]|\.(sculta|glb|stl|step|js|py)\b/i;
+const HEAVY = /\b(humanoid|android|cyborg|robot|mecha|mechanical|prosthetic|exoskeleton|drone|vehicle)\b/i;
 
 const SHAPES = [
   'box (slabs, panels, frames, screens)',
@@ -67,6 +68,22 @@ function objectName(input) {
   return text.slice(0, 60);
 }
 
+function heavyRequest(input) {
+  return HEAVY.test(String(input || '')) && THREE_D.test(String(input || ''));
+}
+
+function partBudget(input) {
+  return heavyRequest(input) ? { min: 12, max: 20 } : { min: 6, max: 16 };
+}
+
+function specPrompt(input) {
+  if (!heavyRequest(input)) return SPEC_PROMPT;
+  return [
+    SPEC_PROMPT.replace('- Use 6-12 parts: the body plus the parts that define its silhouette. Merge small details; do not list every bolt.', '- Use 12-18 parts: the primary shell, each upper/lower limb segment, the visible joints, the face/sensor cluster, and hands/feet.'),
+    'COMPLEX MECHANICAL OBJECT: a realistic humanoid robot is about 1600-1800 mm tall; use that order of magnitude unless the user asks for a miniature. Do not reduce a humanoid or robot to six boxes. A humanoid must include head/neck, torso/pelvis, left/right arms with upper/lower segments and joints, left/right hands, and left/right legs with thigh/shin/ankle/foot. Keep the parts connected and inside the overall envelope.',
+  ].join('\n');
+}
+
 function handles(input, ctx = {}) {
   const text = String(input || '').trim();
   if (!text || text.length > 140) return false;
@@ -90,13 +107,14 @@ function findSaved(name) {
   return hit ? references.get(hit.object) : null;
 }
 
-async function askJson(messages) {
+async function askJson(messages, options = {}) {
   const router = require('../provider/router');
   // The spec is one JSON answer: a fast planner model beats a heavy VL model
   // that can stall for over a minute on the same prompt.
   const model = process.env.MODEL_QUICK_3D || require('../provider/router').getModel('planner');
-  const timeoutMs = Math.max(10000, Number(process.env.EXELYN_QUICK_3D_TIMEOUT_MS) || 20000);
-  const result = await router.chat(messages, { model, maxTokens: 2600, temperature: 0.2, timeoutMs, deadlineMs: timeoutMs, retries: 1, fast: true });
+  const timeoutMs = Math.max(10000, Number(options.timeoutMs) || Number(process.env.EXELYN_QUICK_3D_TIMEOUT_MS) || 20000);
+  const maxTokens = Math.max(1200, Number(options.maxTokens) || 2600);
+  const result = await router.chat(messages, { model, maxTokens, temperature: 0.2, timeoutMs, deadlineMs: timeoutMs, retries: 1, fast: true });
   const text = String((result && (result.content || result.text)) || '').trim();
   const match = text.match(/\{[\s\S]*\}/);
   if (!match) throw new Error('model returned no JSON spec');
@@ -117,8 +135,9 @@ async function askJson(messages) {
 // call is cheaper and far more accurate than letting the agent loop rebuild it.
 // A declared loft/profile/sweep without enough geometry is downgraded to a
 // primitive: the part still exists in the build, just with a simple form.
-function sanitizeDraft(draft) {
-  const parts = (Array.isArray(draft.parts) ? draft.parts.slice(0, 16) : []).map((part) => {
+function sanitizeDraft(draft, options = {}) {
+  const limit = Math.max(5, Number(options.maxParts) || 16);
+  const parts = (Array.isArray(draft.parts) ? draft.parts.slice(0, limit) : []).map((part) => {
     const next = { ...part };
     const shape = String(next.shape || '').toLowerCase();
     const sections = Array.isArray(next.sections) ? next.sections.filter((section) => section && Array.isArray(section.points) && section.points.length >= 3) : [];
@@ -132,9 +151,15 @@ function sanitizeDraft(draft) {
       next.shape = 'dome';
       delete next.profile;
     }
-    if (shape === 'sweep' && !(Array.isArray(next.path) && next.path.length >= 2)) {
-      next.shape = 'rod';
-      delete next.path;
+    if (shape === 'sweep') {
+      const points = Array.isArray(next.path) ? next.path.filter((point) => Array.isArray(point) && point.length >= 3 && point.every((value) => Number.isFinite(Number(value)))) : [];
+      const distinct = points.length >= 2 && points.some((point) => Math.hypot(...point.map((value, axis) => Number(value) - Number(points[0][axis]))) > 0.01);
+      if (!distinct) {
+        next.shape = 'rod';
+        delete next.path;
+      } else {
+        next.path = points;
+      }
     }
     return next;
   });
@@ -143,17 +168,121 @@ function sanitizeDraft(draft) {
   return { ...draft, parts, features: [] };
 }
 
-async function saveSpec(name, draft, input, onEvent) {
-  const spec = { ...sanitizeDraft(draft), object: draft.object || name };
+function bootstrapHumanoid(name) {
+  const parts = [
+    { name: 'torso_chassis', role: 'body', shape: 'box', size: [380, 260, 500], pos: [0, 0, 900], material: 'aluminium', color: '#8a8f98' },
+    { name: 'pelvis_block', role: 'pelvis', shape: 'box', size: [300, 200, 150], pos: [0, 0, 550], material: 'aluminium', color: '#8a8f98' },
+    { name: 'head_shell', role: 'head', shape: 'ellipsoid', size: [200, 200, 250], pos: [0, 0, 1350], material: 'aluminium', color: '#8a8f98' },
+    { name: 'neck_column', role: 'neck', shape: 'cyl', size: [70, 70, 100], pos: [0, 0, 1175], material: 'steel', color: '#555b66' },
+    { name: 'left_shoulder_joint', role: 'joint', shape: 'sphere', size: [80, 80, 80], pos: [-210, 0, 1100], material: 'steel', color: '#555b66' },
+    { name: 'right_shoulder_joint', role: 'joint', shape: 'sphere', size: [80, 80, 80], pos: [210, 0, 1100], material: 'steel', color: '#555b66' },
+    { name: 'left_upper_arm', role: 'arm', shape: 'cyl', size: [80, 80, 300], pos: [-210, 0, 900], material: 'aluminium', color: '#8a8f98' },
+    { name: 'right_upper_arm', role: 'arm', shape: 'cyl', size: [80, 80, 300], pos: [210, 0, 900], material: 'aluminium', color: '#8a8f98' },
+    { name: 'left_elbow_joint', role: 'joint', shape: 'sphere', size: [72, 72, 72], pos: [-210, 0, 720], material: 'steel', color: '#555b66' },
+    { name: 'right_elbow_joint', role: 'joint', shape: 'sphere', size: [72, 72, 72], pos: [210, 0, 720], material: 'steel', color: '#555b66' },
+    { name: 'left_forearm', role: 'arm', shape: 'cyl', size: [70, 70, 260], pos: [-210, 0, 600], material: 'aluminium', color: '#8a8f98' },
+    { name: 'right_forearm', role: 'arm', shape: 'cyl', size: [70, 70, 260], pos: [210, 0, 600], material: 'aluminium', color: '#8a8f98' },
+    { name: 'left_hand', role: 'hand', shape: 'box', size: [90, 40, 120], pos: [-210, 0, 430], material: 'aluminium', color: '#8a8f98' },
+    { name: 'right_hand', role: 'hand', shape: 'box', size: [90, 40, 120], pos: [210, 0, 430], material: 'aluminium', color: '#8a8f98' },
+  ];
+  return normalizeHumanScale(completeHumanoid({ object: name, size: [500, 250, 1700], parts }, 'humanoid'), 'humanoid');
+}
+
+function missingStructure(input, spec) {
+  if (!/\b(humanoid|android|biped|bipedal)\b/i.test(String(input || ''))) return [];
+  const names = (spec.parts || []).map((part) => `${part.name} ${part.role || ''}`).join(' ').toLowerCase();
+  const groups = [
+    { id: 'head/neck', test: /head|neck|face|sensor|visor/ },
+    { id: 'torso/pelvis', test: /torso|chest|pelvis|waist|abdomen|body/ },
+    { id: 'arms', test: /arm|shoulder|elbow|forearm|hand|wrist/ },
+    { id: 'legs', test: /leg|thigh|knee|shin|calf|ankle|foot|feet/ },
+  ];
+  const missing = groups.filter((group) => !group.test.test(names)).map((group) => group.id);
+  if (!/\bleft\b/.test(names) || !/\bright\b/.test(names)) missing.push('left/right pairs');
+  return missing;
+}
+
+function normalizeHumanScale(spec, input) {
+  if (!/\b(humanoid|android|biped|bipedal)\b/i.test(String(input || ''))) return spec;
+  if (/\b(miniature|mini|toy|small|kecil|mungil)\b/i.test(String(input || ''))) return spec;
+  const height = Math.max(...(spec.size || [0, 0, 0]).map(Number));
+  if (!(height > 0) || height >= 1200) return spec;
+  const scale = 1700 / height;
+  return {
+    ...spec,
+    size: spec.size.map((value) => Math.round(Number(value) * scale * 1000) / 1000),
+    parts: (spec.parts || []).map((part) => ({
+      ...part,
+      size: part.size.map((value) => Math.round(Number(value) * scale * 1000) / 1000),
+      pos: (part.pos || [0, 0, 0]).map((value) => Math.round(Number(value) * scale * 1000) / 1000),
+    })),
+  };
+}
+
+function completeHumanoid(spec, input) {
+  if (!/\b(humanoid|android|biped|bipedal)\b/i.test(String(input || ''))) return spec;
+  const parts = (spec.parts || []).slice();
+  const has = (pattern) => parts.some((part) => pattern.test(`${part.name} ${part.role || ''}`.toLowerCase()));
+  const body = parts.find((part) => /pelvis|hip|waist/i.test(part.name)) || parts.find((part) => /torso|body|chassis/i.test(part.name)) || parts[0];
+  if (!body) return spec;
+  const width = Math.max(20, Math.round(Number(spec.size[0]) * 0.12));
+  const depth = Math.max(20, Math.round(Number(spec.size[1]) * 0.28));
+  const height = Math.max(40, Math.round(Number(spec.size[2]) * 0.32));
+  const footHeight = Math.max(10, Math.round(height * 0.18));
+  const top = Number(body.pos[2]) - Number(body.size[2]) / 2;
+  const offsetX = Math.max(width, Math.round(Number(body.size[0]) * 0.26));
+  const material = body.material || 'aluminium';
+  const color = body.color || '#8a8f98';
+  for (const side of ['left', 'right']) {
+    const sign = side === 'left' ? -1 : 1;
+    const x = sign * offsetX;
+    const thigh = `${side}_thigh`;
+    const shin = `${side}_shin`;
+    const foot = `${side}_foot`;
+    if (!has(new RegExp(`\\b${thigh}\\b`))) parts.push({ name: thigh, role: 'leg', shape: 'cyl', size: [width, depth, height], pos: [x, 0, Math.round(top - height / 2)], material, color });
+    if (!has(new RegExp(`\\b${shin}\\b`))) parts.push({ name: shin, role: 'leg', shape: 'cyl', size: [width * 0.85, depth * 0.85, height], pos: [x, 0, Math.round(top - height * 1.5)], material, color });
+    if (!has(new RegExp(`\\b${foot}\\b`))) parts.push({ name: foot, role: 'foot', shape: 'box', size: [width, depth * 1.6, footHeight], pos: [x, Math.round(depth * 0.3), Math.round(top - height * 2 - footHeight / 2)], material, color });
+  }
+  return { ...spec, parts };
+}
+
+async function saveSpec(name, draft, input, onEvent, options = {}) {
+  let spec = { ...sanitizeDraft(draft, options), object: draft.object || name };
+  let calls = 0;
+  if (Number(options.minParts) > 0 && (spec.parts || []).length < Number(options.minParts)) {
+    onEvent({ type: 'sculta:spec_expand', object: spec.object, parts: (spec.parts || []).length, target: options.minParts });
+    const expanded = await askJson([
+      { role: 'system', content: `${specPrompt(input)}\nReturn the complete expanded spec only. Keep the same object and envelope.` },
+      { role: 'user', content: `Current spec: ${JSON.stringify(spec)}\n\nAdd the missing structural parts until there are at least ${options.minParts} parts.` },
+    ], { maxTokens: 3500, timeoutMs: 45000 });
+    calls += 1;
+    spec = { ...sanitizeDraft(expanded, options), object: spec.object };
+  }
+  let missing = missingStructure(input, spec);
+  for (let attempt = 0; attempt < 1 && missing.length; attempt += 1) {
+    onEvent({ type: 'sculta:structure_expand', object: spec.object, missing, attempt: attempt + 1 });
+    const expanded = await askJson([
+      { role: 'system', content: `${specPrompt(input)}\nReturn the complete corrected spec only. Keep the same object and envelope.` },
+      { role: 'user', content: `Current spec: ${JSON.stringify(spec)}\n\nThe humanoid is missing these required structural groups: ${missing.join(', ')}. Add the missing parts with left/right pairs where appropriate. Do not return the unchanged spec.` },
+    ], { maxTokens: 3500, timeoutMs: 45000 });
+    calls += 1;
+    spec = { ...sanitizeDraft(expanded, options), object: spec.object };
+    missing = missingStructure(input, spec);
+  }
+  if (missing.length) {
+    spec = completeHumanoid(spec, input);
+    onEvent({ type: 'sculta:structure_complete', object: spec.object, parts: spec.parts.length, missing });
+  }
+  spec = normalizeHumanScale(spec, input);
   try {
-    return { spec: references.save({ object: name, spec, source: 'model' }).spec, calls: 0 };
+    return { spec: references.save({ object: name, spec, source: 'model' }).spec, calls };
   } catch (error) {
     onEvent({ type: 'sculta:spec_repair', object: spec.object, report: error.message });
     const fixed = await askJson([
       { role: 'system', content: `${REPAIR_PROMPT}\nThe validator rejected the spec: ${error.message}` },
       { role: 'user', content: JSON.stringify(spec) },
-    ]);
-    return { spec: references.save({ object: name, spec: { ...fixed, object: spec.object }, source: 'model' }).spec, calls: 1 };
+    ], { maxTokens: 3500, timeoutMs: 45000 });
+    return { spec: references.save({ object: name, spec: { ...sanitizeDraft(fixed, options), object: spec.object }, source: 'model' }).spec, calls: calls + 1 };
   }
 }
 
@@ -221,6 +350,34 @@ function adoptMeasured(spec, payload) {
   return references.save({ object: spec.object, spec: { ...spec, size: extents, parts }, source: 'model' }).spec;
 }
 
+function simplifySpec(spec) {
+  return {
+    ...spec,
+    parts: (spec.parts || []).map((part) => {
+      if (!['sweep', 'profile', 'loft', 'dome', 'cone', 'ellipsoid'].includes(String(part.shape || '').toLowerCase())) return part;
+      const [x, y] = part.size || [1, 1];
+      const next = { ...part, shape: Math.abs(x - y) <= Math.max(1, Math.min(x, y) * 0.08) ? 'cyl' : 'box' };
+      delete next.path;
+      delete next.profile;
+      delete next.sections;
+      return next;
+    }),
+  };
+}
+
+async function askSpec(messages, options, onEvent) {
+  let last;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await askJson(messages, options);
+    } catch (error) {
+      last = error;
+      if (onEvent) onEvent({ type: 'sculta:spec_retry', attempt: attempt + 1, error: String(error.message || error).slice(0, 180) });
+    }
+  }
+  throw last;
+}
+
 async function run(input, ctx = {}) {
   const emit = typeof ctx.onEvent === 'function' ? ctx.onEvent : () => {};
   let lastComplete = null;
@@ -230,35 +387,51 @@ async function run(input, ctx = {}) {
   };
   const started = Date.now();
   const name = objectName(input);
+  const heavy = heavyRequest(input);
+  const budget = partBudget(input);
   const state = { input, reference: null };
-  const toolCtx = { ...ctx, state, approvalMode: ctx.approvalMode || 'auto', fullAccess: true, skipVisual: true, compactSculta: true };
+  const toolCtx = { ...ctx, state, approvalMode: ctx.approvalMode || 'auto', fullAccess: true, skipVisual: !heavy, compactSculta: true };
+  onEvent({ type: 'sculta:pipeline', stage: 'understand', status: 'done', detail: `${name} · target ${budget.min}-${budget.max} parts` });
 
   let spec = findSaved(name);
   let calls = 0;
   if (!spec) {
-    onEvent({ type: 'sculta:spec_start', object: name });
-    const draft = await askJson([
-      { role: 'system', content: SPEC_PROMPT },
-      { role: 'user', content: `Object: ${name}. Give its real dimensions and the parts that define its shape.` },
-    ]);
+    onEvent({ type: 'sculta:spec_start', object: name, target: budget.min });
+    let draft;
+    try {
+      draft = await askSpec([
+        { role: 'system', content: specPrompt(input) },
+        { role: 'user', content: `Object: ${name}. Give its real dimensions and the parts that define its shape. ${heavy ? 'Build a complete mechanical decomposition, not a silhouette.' : ''}` },
+      ], { maxTokens: heavy ? 3500 : 2600, timeoutMs: heavy ? 45000 : undefined }, onEvent);
+    } catch (error) {
+      onEvent({ type: 'sculta:spec_fallback', object: name, error: String(error.message || error).slice(0, 220) });
+      if (!/\b(humanoid|android|biped|bipedal)\b/i.test(input)) throw error;
+      draft = bootstrapHumanoid(name);
+    }
     calls += 1;
-    const saved = await saveSpec(name, draft, input, onEvent);
+    const saved = await saveSpec(name, draft, input, onEvent, budget);
     calls += saved.calls;
     spec = saved.spec;
     onEvent({ type: 'sculta:spec_saved', object: spec.object, size: spec.size, parts: (spec.parts || []).length });
   } else {
+    if (heavy && missingStructure(input, spec).length) {
+      spec = normalizeHumanScale(completeHumanoid(spec, input), input);
+      try { spec = references.save({ object: spec.object, spec, source: 'model' }).spec; } catch {}
+      onEvent({ type: 'sculta:structure_complete', object: spec.object, parts: spec.parts.length, reused: true });
+    }
     onEvent({ type: 'sculta:spec_saved', object: spec.object, size: spec.size, parts: (spec.parts || []).length, reused: true });
   }
 
   state.reference = spec;
+  onEvent({ type: 'sculta:pipeline', stage: 'context', status: 'done', detail: `${(spec.parts || []).length} parts · ${spec.size.join(' × ')} mm` });
   const slug = String(spec.object || name).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'model';
   const tools = require('./modern_tools');
 
-  const build = async () => {
+  const buildOnce = async (candidate) => {
     // Build from the spec we hold, not from a name lookup: the store can hold
     // two files with the same object name and the wrong one would be used.
-    const script = require('./sculta_build').generate(spec);
-    toolCtx.state.reference = spec;
+    const script = require('./sculta_build').generate(candidate);
+    toolCtx.state.reference = candidate;
     lastComplete = null;
     const raw = await tools.execute('sculta_model', { script, name: slug }, toolCtx);
     try {
@@ -271,7 +444,17 @@ async function run(input, ctx = {}) {
     }
   };
 
-  let payload = await build();
+  let payload;
+  try {
+    payload = await buildOnce(spec);
+  } catch (error) {
+    onEvent({ type: 'sculta:build_fallback', object: spec.object, report: String(error.message || error).slice(0, 240) });
+    const safe = simplifySpec(spec);
+    payload = await buildOnce(safe);
+    spec = safe;
+    state.reference = spec;
+    try { references.save({ object: spec.object, spec, source: 'model' }); } catch {}
+  }
   let verify = payload.verify || verifyModule.compare(payload.partList, spec);
 
   if (verify && !verify.ok) {
@@ -288,6 +471,7 @@ async function run(input, ctx = {}) {
     }
   }
 
+  onEvent({ type: 'sculta:pipeline', stage: 'evaluate', status: verify && verify.ok ? 'done' : 'retry', detail: verify && verify.ok ? 'reference match' : (verify && (verify.mismatches || []).length) ? `${(verify.mismatches || []).length} mismatch(es)` : 'no verify' });
   let localRepaired = false;
   for (let round = 0; round < 3 && verify && !verify.ok && !verifyModule.minor(verify); round += 1) {
     if (!reconcile(spec, verify)) break;
@@ -296,7 +480,7 @@ async function run(input, ctx = {}) {
     try {
       spec = references.save({ object: spec.object, spec, source: 'model' }).spec;
       state.reference = spec;
-      payload = await build();
+      payload = await buildOnce(spec);
       verify = payload.verify || verifyModule.compare(payload.partList, spec);
       localRepaired = true;
     } catch (error) {
@@ -322,13 +506,26 @@ async function run(input, ctx = {}) {
       calls += saved.calls;
       spec = saved.spec;
       state.reference = spec;
-      payload = await build();
+      payload = await buildOnce(spec);
       verify = payload.verify || verifyModule.compare(payload.partList, spec);
     } catch (error) {
       onEvent({ type: 'sculta:repair_skipped', object: spec.object, error: String(error.message || error).slice(0, 300) });
     }
   }
 
+  if (heavy && verify && verify.ok && payload && payload.paths && payload.paths.png) {
+    try {
+      const critic = require('./visual_critic');
+      const report = await critic.review({ image: require('path').resolve(payload.paths.png), object: input, spec });
+      payload.visual = report;
+      payload.visualText = critic.text(report);
+      onEvent({ type: 'sculta:visual', ok: report.ok, skipped: report.skipped, score: report.score, issues: report.issues });
+    } catch (error) {
+      onEvent({ type: 'sculta:visual_skipped', error: String(error.message || error).slice(0, 200) });
+    }
+  }
+
+  onEvent({ type: 'sculta:pipeline', stage: 'deliver', status: 'done', detail: `${(spec.parts || []).length} parts` });
   const seconds = Math.round((Date.now() - started) / 1000);
   const lines = [];
   // A valid build is a deliverable even when the numeric reference is stricter
@@ -341,6 +538,7 @@ async function run(input, ctx = {}) {
   if (verify && verify.ok) lines.push('Verifikasi terhadap referensi: cocok.');
   else if (verify && verifyModule.minor(verify)) lines.push('Verifikasi: selisih di bawah 5%, diterima sebagai toleransi.');
   else if (verify) lines.push(`Verifikasi: ${(verify.mismatches || []).join('; ')}`);
+  if (payload.visualText) lines.push(payload.visualText);
   if (payload.png) lines.push(`Render: ${payload.png}`);
   if (payload.glb) lines.push(`Model: ${payload.glb}`);
 
@@ -358,4 +556,4 @@ async function run(input, ctx = {}) {
   };
 }
 
-module.exports = { handles, run, objectName, SPEC_PROMPT, REPAIR_PROMPT };
+module.exports = { handles, run, objectName, SPEC_PROMPT, REPAIR_PROMPT, heavyRequest, partBudget, missingStructure, completeHumanoid, normalizeHumanScale };
