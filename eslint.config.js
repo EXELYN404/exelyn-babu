@@ -58,25 +58,9 @@ module.exports = [
 
 
   {
-    files: ["web/**/*.cjs"],
-    languageOptions: {
-      ecmaVersion: 2022,
-      sourceType: "commonjs",
-      globals: {
-        require: "readonly",
-        module: "readonly",
-        __dirname: "readonly",
-        process: "readonly",
-      },
-    },
-  },
-
-  {
     ignores: [
       "node_modules/**",
       "dist/**",
-      "web/dist/**",
-      "web/node_modules/**",
       "output/**",
       "memory/**",
       ".agents/**",
