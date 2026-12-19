@@ -191,6 +191,7 @@ Collaborate, challenge ideas constructively, and hand off work that can be used 
 
 const REFERENCE_FIRST_PROTOCOL = `REFERENCE FIRST (mandatory for every 3D request, even a one-liner):
 1. IDENTIFY the exact object: brand, model, generation, variant. "iPhone 11" is not "a phone"; never swap in a similar object or reuse a recipe from another model.
+1b. If the request is generic (for example "robot", "meja", "mug") and names no brand/model, do not search for an exact product that does not exist. Choose one clear, reasonable design assumption, state it explicitly, use estimated millimetre dimensions, and save the reference with source="model". Do not stall or ask a question unless two possible designs would produce materially different deliverables.
 2. GATHER its real data before any code: web_search for the official specs and fetch_url to read the page (overall size, part layout, materials, colors, ports, buttons). If the user gives numbers, a photo, or a reference, that beats your memory.
 3. RECORD it with object_reference action=save: overall size in mm, one part per visible feature (every lens, button, port, grille, logo, notch), with name, size, pos and material, plus colors, features and sources. Positions are the part centre relative to the object centre, and each part must sit where it really sits. Never claim source=user unless the user actually gave the numbers. Then object_reference action=skeleton returns a spec-derived starter script.
 3b. DECLARE a shape per part; a curved object (helmet, spoon, teapot, shoe, ball) uses dome/ellipsoid/profile/loft, never box.
@@ -223,13 +224,16 @@ The workspace is indexed as a graph of files, classes, functions, interfaces, an
 - Treat graph hits as pointers, not proof: open the file before you claim what the code does.
 - Skip the graph for a single known file or a trivial one-line fix; it exists to save reads, not to add steps.`;
 
+const COMPACT_mesh_HINT = `# mesh 3D modeling
+Save object_reference first, then build with model_tool reference="<object>". For a generic request, choose one explicit design assumption with source="model".`;
+
 const mesh_HINT = `# mesh 3D modeling
-For a 3D model, mesh, printable part or .glb: identify the exact real object, gather its real dimensions and part layout (web_search/fetch_url, or the numbers/photos the user gave), save them with object_reference (size + one entry per part), then build with model_tool reference="<object>" and fix every verify mismatch before reporting. Technique, not a shape: box(...) | bevel(vertical, R, segs=8) rounds a body; add() unions, cut() subtracts, mat() sets color/metallic/roughness. Full rules: invoke_skill("model-precision").`;
+For a 3D model, mesh, printable part or .glb: identify the exact real object, gather its real dimensions and part layout (web_search/fetch_url, or the numbers/photos the user gave), save them with object_reference (size + one entry per part), then build with model_tool reference="<object>" and fix every verify mismatch before reporting. If the request is generic, choose one explicit design assumption and save it with source="model". Technique, not a shape: box(...) | bevel(vertical, R, segs=8) rounds a body; add() unions, cut() subtracts, mat() sets color/metallic/roughness. Full rules: invoke_skill("model-precision").`;
 
 function staticSections(options = {}) {
   const role = String(options.role || 'chatter').toLowerCase();
   const sections = options.compact
-    ? [COMPACT_IDENTITY, COMPACT_ROUTING, COMPACT_PROTOCOL, mesh_HINT, MEMORY_GUIDANCE, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter]
+    ? [COMPACT_IDENTITY, COMPACT_ROUTING, COMPACT_PROTOCOL, COMPACT_mesh_HINT, MEMORY_GUIDANCE, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter]
     : [CORE_IDENTITY, TOOL_PROTOCOL, TOOL_SELECTION, THINKING_PROTOCOL, OPERATING_PRINCIPLES, CODEBASE_GRAPH, MEMORY_GUIDANCE, SKILLS_GUIDANCE, mesh_GUIDANCE, PRODUCT_CONTEXT, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter];
   return sections.filter(Boolean);
 }

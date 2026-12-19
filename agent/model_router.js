@@ -32,6 +32,7 @@ function planModel(ctx = {}) {
 function buildModel(ctx = {}) {
   return ctx.buildModel
     || configured('EXELYN_BUILD_MODEL', 'EXELYN_BUILDER_MODEL', 'MODEL_BUILDER')
+    || configured('EXELYN_MODEL')
     || provider.getModel('builder');
 }
 
