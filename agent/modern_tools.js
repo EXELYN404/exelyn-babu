@@ -3776,6 +3776,12 @@ async function meshModel(args, ctx = {}) {
     throw new Error('script must be the mesh-Pipe source string, not an object.');
   }
   script = script.replace(/\b(cube|cuboid|box3d)\s*\(/gi, 'box(').replace(/\bcylinder\s*\(/gi, 'cyl(').replace(/\bsphere3d\s*\(/gi, 'sphere(');
+  // Every exported part needs a UV set for the PBR surface pass. Generated
+  // scripts already add it; custom scripts get it here before the build.
+  script = script.split('\n').map((line) => {
+    if (!/\|\s*mat\(/.test(line) || /\bunwrap\(/.test(line)) return line;
+    return line.replace(/\|\s*mat\(/, '| smooth(35) | unwrap(45, 0.01) | mat(');
+  }).join('\n');
   const stages = require('./mesh_stages');
   const bin = process.env.mesh_BIN || stages.DEFAULT_BIN;
   const safeName = String(args.name || 'model').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'model';
@@ -3855,6 +3861,13 @@ async function meshModel(args, ctx = {}) {
       mesh: stages.toWebPath(result.mesh),
     },
   };
+  try {
+    const textured = require('./glb_texture').applyPbrTextures(result.glb);
+    payload.textures = textured;
+    if (textured.ok) payload.textureText = `PBR textures: ${textured.textures} maps across ${textured.materials} materials (${textured.variants.join(', ')}).`;
+  } catch (error) {
+    payload.textures = { ok: false, reason: error.message };
+  }
   universal.synthesisDone(ctx.state, result);
   if (ctx.state && ctx.state.reference) {
     const verify = require('./mesh_verify').compare(result.partList, ctx.state.reference);
@@ -4694,7 +4707,7 @@ async function execute(name, args, ctx = {}) {
     runtimeOS.afterTool(name, normalized, `ERROR: ${error.message}`, ctx, runtimeGuard.prediction);
     throw error;
   }
-  const result = cap(redactSecrets(raw == null ? '' : String(raw)), 12000);
+  const result = cap(redactSecrets(raw == null ? '' : String(raw)), Number(ctx.maxToolResult) || 12000);
   hooks.postToolUse(name, normalized, result, ctx);
   try { require('./causal_memory').observeTool(name, normalized, result, ctx); } catch {}
   try { require('./repro').observeFailure(name, normalized, result, ctx); } catch {}
