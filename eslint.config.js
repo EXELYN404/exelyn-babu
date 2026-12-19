@@ -75,6 +75,8 @@ module.exports = [
     ignores: [
       "node_modules/**",
       "dist/**",
+      "web/dist/**",
+      "web/node_modules/**",
       "output/**",
       "memory/**",
       ".agents/**",

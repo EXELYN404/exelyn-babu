@@ -1,0 +1,134 @@
+{
+  "component": "Source File Dropzone",
+  "intent": "A document dropzone with local file selection, type and size validation, duplicate handling and a removable file list for knowledge and upload flows.",
+  "platform": "web",
+  "stack": {
+    "framework": "React 19",
+    "styling": "Tailwind CSS v4",
+    "motion": "motion/react"
+  },
+  "layout": {
+    "direction": "A focused document chooser with a dashed drop surface, restrained upload icon, 30px Instrument Serif invitation, explicit 44px browse button and compact removable file rows below. Keep neutral graphite surfaces, clear type hierarchy, 12px monospaced size/limit labels and a quiet selection or rejection status. Wrap long filenames without squeezing the remove target.",
+    "container": "Size to the parent with @container. Keep the root width at 100%, capped to the focused component, with 24px desktop and 16px narrow padding.",
+    "rhythm": "4/8px spacing; 1px edges; 44px minimum interactive targets."
+  },
+  "typography": {
+    "body": "font-sans, 14-16px, line-height 1.5",
+    "metadata": "12px monospaced file size, limit and selection metadata",
+    "heading": "font-display or font-serif, 24-36px, tracking -0.035em"
+  },
+  "color": {
+    "dark": {
+      "surface": "#111111",
+      "ink": "#f5f5f5",
+      "muted": "#a3a3a3",
+      "edge": "#333333"
+    },
+    "light": {
+      "surface": "#ffffff",
+      "ink": "#171717",
+      "muted": "#525252",
+      "edge": "#d4d4d4"
+    }
+  },
+  "motion": {
+    "entrance": "Enter the card once with opacity and an 8px rise over 320ms.",
+    "interaction": "New file rows enter with opacity and a 6px rise over 200ms; retain 220ms row layout and 150ms press feedback.",
+    "reduced": "Subscribe to live prefers-reduced-motion changes. Stop and settle owned card/row entrances immediately and remove layout/press transforms. No ambient loops."
+  },
+  "responsive": {
+    "widths": [
+      320,
+      390,
+      768,
+      1024,
+      1440,
+      1920
+    ],
+    "rules": "Wrap long copy; stack secondary details inside narrow containers; keep any horizontal scrolling local and keyboard accessible."
+  },
+  "accessibility": [
+    "Use native buttons and form controls with visible 2px focus rings.",
+    "Provide labels, meaningful states and polite feedback where actions update content.",
+    "Keep IDs instance-scoped with useId; support multiple instances and empty custom data.",
+    "Respect prefers-reduced-motion; no automatic action or navigation."
+  ],
+  "content": {
+    "defaults": "Use the realistic default content from the source; expose content and collection inputs as typed props.",
+    "props": [
+      {
+        "name": "title",
+        "type": "string",
+        "default": "\"Bring your source material.\"",
+        "description": "Dropzone heading."
+      },
+      {
+        "name": "hint",
+        "type": "string",
+        "default": "drop or choose guidance",
+        "description": "Instructions."
+      },
+      {
+        "name": "files",
+        "type": "File[]",
+        "default": "undefined",
+        "description": "Controlled local File objects. Without onChange, selection and removal are read-only. Uploading and persistence remain the host responsibility."
+      },
+      {
+        "name": "defaultFiles",
+        "type": "File[]",
+        "default": "[]",
+        "description": "Initial uncontrolled files. The component copies the array while retaining the File objects."
+      },
+      {
+        "name": "accept",
+        "type": "string",
+        "default": "\".pdf,.md,.txt\"",
+        "description": "Comma-separated extensions or MIME types, including image/* style wildcards. Client-side convenience; validate again on your server."
+      },
+      {
+        "name": "maxBytes",
+        "type": "number",
+        "default": "10485760",
+        "description": "Maximum bytes per file; finite values are clamped to zero or above. File sizes and limits use readable B, KB or MB units."
+      },
+      {
+        "name": "maxFiles",
+        "type": "number",
+        "default": "5",
+        "description": "Maximum accepted file count."
+      },
+      {
+        "name": "disabled",
+        "type": "boolean",
+        "default": "false",
+        "description": "Disables selecting, dropping and removing files."
+      },
+      {
+        "name": "onChange",
+        "type": "(files: File[]) => void",
+        "default": "undefined",
+        "description": "Synchronous notification containing a separate array of the full next selection, with the original File objects. The host acknowledges controlled changes and owns uploading."
+      },
+      {
+        "name": "theme",
+        "type": "\"dark\" | \"light\"",
+        "default": "\"dark\"",
+        "description": "Surface and ink palette; the demo stage follows the chosen theme."
+      }
+    ]
+  },
+  "avoid": [
+    "Remote images, fake network success or hidden external dependencies.",
+    "Decorative status badges, gradients as filler, low-contrast text.",
+    "Unlabelled controls, hover-only functionality, overflow at 320px."
+  ],
+  "contract": [
+    "Preserve FileDropzoneProps and the named FileDropzone export. Use real File objects and the native multiple file picker, plus file drag and drop. A non-file drag must not activate the drop highlight; nested file enters and leaves retain the correct highlight, and disabling or entering read-only mode clears it.",
+    "Copy the initial defaultFiles array and every onChange array without replacing the File objects. Keep local state for undefined files; controlled files require onChange for changes, otherwise disable chooser and removal and ignore drops. onChange is a synchronous notification, not an upload or persistence operation.",
+    "Validate comma-separated extensions, exact MIME types and type/* wildcards, case-insensitively. Reject files exceeding maxBytes, duplicate name/size/lastModified signatures and files beyond maxFiles. Mixed drops keep accepted files while writing specific rejection reasons. Empty drops do not clear existing errors.",
+    "Use finite, non-negative size limits and a non-negative integer count limit; non-finite settings fall back to defaults. Show byte sizes and limits using B, KB or MB, so a small non-empty file or budget is not rounded to zero.",
+    "Use stable signature and occurrence row keys so host reordering retains focus, including repeated supplied files. When the host accepts removal, move focus to the next available remove action, then the browse button, or the outlined section when choosing is unavailable. A refused or later acknowledged removal must not steal focus from another control.",
+    "Keep clear selection count feedback, independent instances, visible focus, written empty status and long-content wrapping at all specified widths. The host owns durable upload, server validation and storage; selecting a document does not claim an upload completed."
+  ]
+}
