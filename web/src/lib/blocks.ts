@@ -27,6 +27,15 @@ function pushText(blocks: ChatBlock[], raw: string) {
   const chunks = text.split(/\n{2,}/).map((chunk) => chunk.trim()).filter(Boolean);
   for (const chunk of chunks) {
     const lines = chunk.split("\n");
+    const heading = lines.length === 1 ? chunk.match(/^(#{1,3})\s+(.+)$/) : null;
+    if (heading) {
+      blocks.push({ type: "heading", level: heading[1].length as 1 | 2 | 3, text: heading[2] });
+      continue;
+    }
+    if (lines.every((line) => /^\s*>\s?/.test(line))) {
+      blocks.push({ type: "quote", text: lines.map((line) => line.replace(/^\s*>\s?/, "")).join(" ") });
+      continue;
+    }
     if (lines.every((line) => /^\s*[-*]\s+/.test(line))) {
       blocks.push({ type: "list", items: lines.map((line) => line.replace(/^\s*[-*]\s+/, "")) });
       continue;
@@ -53,6 +62,16 @@ export function threadMessages(messages: ChatMessage[]): ThreadMessage[] {
         blocks: blocksFromMarkdown(message.content.trim() ? message.content : fallback),
         time: clock(message.ts),
       });
+    } else if (message.role === "tool") {
+      const toolBlock: ChatBlock = {
+        type: "tool",
+        name: message.toolName || message.name || "tool",
+        status: message.toolStatus ?? "done",
+        detail: message.toolError || message.toolResult || (message.toolArgs ? JSON.stringify(message.toolArgs, null, 2) : undefined),
+      };
+      const previous = out[out.length - 1];
+      if (previous && previous.role === "assistant") previous.blocks.push(toolBlock);
+      else out.push({ id: message.id, role: "assistant", blocks: [toolBlock], time: clock(message.ts) });
     }
   }
   return out;

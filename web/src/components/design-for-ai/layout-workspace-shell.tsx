@@ -125,7 +125,7 @@ const STYLE = {
   ),
   grid: cx(
     "grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)]",
-    "@3xl/ws:grid-cols-[212px_minmax(0,1fr)] @3xl/ws:grid-rows-1",
+    "@3xl/ws:grid-cols-[var(--ws-rail-width,228px)_minmax(0,1fr)] @3xl/ws:grid-rows-1",
   ),
   rail: cx(
     "flex min-w-0 flex-col rounded-t-[19px] border-b border-[var(--ws-line)]",
@@ -223,13 +223,14 @@ type NavProps = {
   links: WorkspaceLink[];
   current?: string;
   compact: boolean;
+  drawer?: boolean;
   indicatorId: string;
   reduce: boolean;
   tabs: boolean;
   onSelect: (id: string) => void;
 };
 
-function WorkspaceNav({ links, current, compact, indicatorId, reduce, tabs, onSelect }: NavProps) {
+function WorkspaceNav({ links, current, compact, drawer = false, indicatorId, reduce, tabs, onSelect }: NavProps) {
   const onKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
     const next = nextTabIndex(event.key, index, links.length);
     if (next === null) return;
@@ -246,7 +247,9 @@ function WorkspaceNav({ links, current, compact, indicatorId, reduce, tabs, onSe
       className={
         compact
           ? "flex gap-1 overflow-x-auto px-3 [scrollbar-width:none] @3xl/ws:hidden"
-          : "hidden flex-col gap-0.5 px-3 @3xl/ws:flex"
+          : drawer
+            ? "flex flex-col gap-0.5 px-1"
+            : "hidden flex-col gap-0.5 px-3 @3xl/ws:flex"
       }
     >
       {links.map((link, index) => (
@@ -372,6 +375,16 @@ function BrandMark({ brand }: { brand: string }) {
 /* Header                                                               */
 /* ------------------------------------------------------------------ */
 
+function SplitIcon({ open }: { open: boolean }) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" className="size-[17px]" aria-hidden="true">
+      <rect x="2.5" y="3.5" width="15" height="13" rx="3" />
+      <path d="M8 3.5v13" opacity={open ? "0.9" : "0.45"} />
+      {open ? <path d="m11.5 8 2 2-2 2" /> : <path d="m13.5 8-2 2 2 2" />}
+    </svg>
+  );
+}
+
 function WorkspaceHeader({
   eyebrow,
   title,
@@ -462,6 +475,8 @@ export function WorkspaceShell({
   const reduce = useLiveReducedMotion();
   const uid = useId();
   const [active, setActive] = useState<string | null>(null);
+  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const focused = useRef<HTMLElement | null>(null);
   const tabs = Boolean(onNavigate);
@@ -502,15 +517,17 @@ export function WorkspaceShell({
 
   const navigate = (id: string) => {
     setActive(id);
+    setDrawerOpen(false);
     onNavigate?.(id);
   };
 
-  const nav = (compact: boolean) => (
+  const nav = (compact: boolean, drawer = false) => (
     <WorkspaceNav
       links={links}
       current={current}
       compact={compact}
-      indicatorId={`${uid}-${compact ? "strip" : "rail"}`}
+      drawer={drawer}
+      indicatorId={`${uid}-${compact ? "strip" : drawer ? "drawer" : "rail"}`}
       reduce={reduce}
       tabs={tabs}
       onSelect={navigate}
@@ -532,11 +549,20 @@ export function WorkspaceShell({
       style={paletteStyle(theme, accent)}
       className={cx(STYLE.frame, className)}
     >
-      <div className={STYLE.grid}>
-        <aside className={STYLE.rail}>
+      <div className={STYLE.grid} style={{ "--ws-rail-width": railCollapsed ? "0px" : "228px" } as CSSProperties}>
+        <aside className={cx(STYLE.rail, "hidden @3xl/ws:flex", railCollapsed && "@3xl/ws:hidden")}>
           <div className="flex min-h-16 items-center gap-3 px-5 @3xl/ws:min-h-[76px] @3xl/ws:px-6">
             <BrandMark brand={brand} />
-            <span className="min-w-0 truncate text-[13px] font-semibold uppercase tracking-[0.08em]">{brand}</span>
+            <span className="min-w-0 flex-1 truncate text-[12px] font-semibold uppercase tracking-[0.06em]">{brand}</span>
+            <button
+              type="button"
+              onClick={() => setRailCollapsed(true)}
+              aria-label="Hide sidebar"
+              title="Hide sidebar"
+              className={cx("grid size-8 shrink-0 place-items-center rounded-[8px] border border-[var(--ws-line)] text-[var(--ws-muted)] transition-colors hover:bg-[var(--ws-wash)] hover:text-[var(--ws-ink)]", FOCUS_RING)}
+            >
+              <SplitIcon open />
+            </button>
           </div>
           {links.length > 0 && (
             <>
@@ -550,14 +576,56 @@ export function WorkspaceShell({
             </div>
           )}
         </aside>
-        <div className="flex min-h-0 min-w-0 flex-col">
-          {links.length > 0 && (
-            <div className="border-b border-[var(--ws-line)] bg-[var(--ws-surface)] @3xl/ws:hidden">{nav(true)}</div>
+        <div className="flex min-h-0 min-w-0 flex-col @3xl/ws:col-start-2">
+          <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--ws-line)] bg-[var(--ws-surface)] px-4 @3xl/ws:hidden">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <BrandMark brand={brand} />
+              <span className="truncate text-[12px] font-semibold uppercase tracking-[0.08em]">{brand}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open navigation"
+              aria-expanded={drawerOpen}
+              title="Open navigation"
+              className={cx("grid size-9 shrink-0 place-items-center rounded-[9px] border border-[var(--ws-line)] text-[var(--ws-muted)] transition-colors hover:bg-[var(--ws-wash)] hover:text-[var(--ws-ink)]", FOCUS_RING)}
+            >
+              <SplitIcon open={drawerOpen} />
+            </button>
+          </div>
+          {railCollapsed && (
+            <div className="hidden h-11 shrink-0 items-center border-b border-[var(--ws-line)] bg-[var(--ws-surface)] px-4 @3xl/ws:flex">
+              <button
+                type="button"
+                onClick={() => setRailCollapsed(false)}
+                aria-label="Show sidebar"
+                title="Show sidebar"
+                className={cx("flex h-8 items-center gap-2 rounded-[8px] px-2 text-[12px] font-medium text-[var(--ws-muted)] transition-colors hover:bg-[var(--ws-wash)] hover:text-[var(--ws-ink)]", FOCUS_RING)}
+              >
+                <SplitIcon open={false} />
+                Show sidebar
+              </button>
+            </div>
           )}
           {showHeader ? <WorkspaceHeader eyebrow={eyebrow} title={title} subtitle={subtitle} actions={actions} reduce={reduce} /> : null}
           <div className={cx(STYLE.content, contentClassName)}>{children}</div>
           {footer && <footer className={STYLE.footer}>{footer}</footer>}
         </div>
+        {drawerOpen && (
+          <div className="fixed inset-0 z-50 @3xl/ws:hidden">
+            <button type="button" aria-label="Close navigation" onClick={() => setDrawerOpen(false)} className="absolute inset-0 bg-black/45 backdrop-blur-[2px]" />
+            <aside className="relative flex h-full w-[min(82vw,300px)] flex-col border-r border-[var(--ws-line)] bg-[var(--ws-surface)] p-4 shadow-[var(--ws-shadow)]">
+              <div className="flex items-center gap-3 pb-4">
+                <BrandMark brand={brand} />
+                <span className="min-w-0 flex-1 truncate text-[12px] font-semibold uppercase tracking-[0.08em]">{brand}</span>
+                <button type="button" onClick={() => setDrawerOpen(false)} aria-label="Close navigation" className={cx("grid size-8 place-items-center rounded-[8px] text-[var(--ws-muted)] hover:bg-[var(--ws-wash)] hover:text-[var(--ws-ink)]", FOCUS_RING)}>
+                  <SplitIcon open={false} />
+                </button>
+              </div>
+              {links.length > 0 && nav(false, true)}
+            </aside>
+          </div>
+        )}
       </div>
     </div>
   );

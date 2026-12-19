@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Cpu, FolderTree, MessageSquare, Settings as SettingsIcon, Terminal } from "lucide-react";
+import { Activity, Cpu, FolderTree, Info, MessageSquare, Settings as SettingsIcon, Terminal } from "lucide-react";
 import { WorkspaceShell } from "./components/design-for-ai/layout-workspace-shell";
 import { CommandPalette, type CommandGroup, type CommandItem } from "./components/design-for-ai/command-palette";
 import { ThemeToggle } from "./components/design-for-ai/button-theme-toggle";
@@ -12,12 +12,13 @@ import { RunSurface } from "./components/RunSurface";
 import { FilesSurface } from "./components/FilesSurface";
 import { RuntimeSurface } from "./components/RuntimeSurface";
 import { SettingsSurface } from "./components/SettingsSurface";
+import { AboutPage } from "./components/AboutPage";
 import { TokenGate } from "./components/TokenGate";
 import { api, streamMessage } from "./lib/api";
 import type { ActivityEvent, ChatMessage, CommandInfo, GraphStatus, Provider, SessionSummary, Telemetry } from "./lib/types";
 import type { ReasoningStep } from "./components/design-for-ai/ai-reasoning-trace";
 
-type View = "thread" | "run" | "files" | "runtime" | "settings";
+type View = "thread" | "run" | "files" | "runtime" | "settings" | "about";
 type Theme = "dark" | "light";
 const makeId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 const normalizeMessage = (message: ChatMessage): ChatMessage => ({ ...message, id: message.id || makeId(), ts: message.ts || Date.now(), content: String(message.content || "") });
@@ -252,7 +253,7 @@ export default function App() {
 
   const sessionTitle = sessions.find((session) => session.id === activeSession)?.title || "Thread";
   const tools = useMemo(() => messages.filter((message) => message.role === "tool"), [messages]);
-  const title = view === "thread" ? sessionTitle : view === "run" ? "Run rail" : view === "files" ? "Workspace files" : view === "runtime" ? "Runtime" : "Settings";
+  const title = view === "thread" ? sessionTitle : view === "run" ? "Run rail" : view === "files" ? "Workspace files" : view === "runtime" ? "Runtime" : view === "about" ? "About" : "Settings";
   const subtitle = `${messages.length} messages · ${tools.length} tool calls · ${activeProvider} / ${activeModel}`;
   const openPalette = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
 
@@ -300,6 +301,7 @@ export default function App() {
           { id: "files", label: "Files", href: "#files", icon: <FolderTree className="size-4" />, badge: workspaceFiles.length || undefined },
           { id: "runtime", label: "Runtime", href: "#runtime", icon: <Cpu className="size-4" /> },
           { id: "settings", label: "Settings", href: "#settings", icon: <SettingsIcon className="size-4" /> },
+          { id: "about", label: "About", href: "#about", icon: <Info className="size-4" /> },
         ]}
         activeId={view}
         onNavigate={(id) => setView(id as View)}
@@ -333,6 +335,8 @@ export default function App() {
           <FilesSurface theme={theme} />
         ) : view === "runtime" ? (
           <RuntimeSurface telemetry={telemetry} status={status} graph={graph} theme={theme} accent={accent} onRefresh={() => void refreshAux()} />
+        ) : view === "about" ? (
+          <AboutPage provider={activeProvider} model={activeModel} theme={theme} />
         ) : (
           <SettingsSurface providers={providers} activeProvider={activeProvider} activeModel={activeModel} theme={theme} accent={accent} onRefresh={async () => { await refreshProviders(); await refreshAux(); }} onTheme={setTheme} />
         )}

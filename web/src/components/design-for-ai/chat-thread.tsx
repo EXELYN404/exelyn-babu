@@ -22,7 +22,10 @@ import { ArrowUp, Check, Copy, Paperclip, Square, SquarePen, X } from "lucide-re
 
 export type ChatBlock =
   | { type: "p"; text: string }
+  | { type: "heading"; level: 1 | 2 | 3; text: string }
+  | { type: "quote"; text: string }
   | { type: "list"; items: string[]; ordered?: boolean }
+  | { type: "tool"; name: string; status: "pending" | "running" | "done" | "failed"; detail?: string }
   | { type: "code"; lang: string; filename?: string; code: string };
 
 export type ChatSource = { title: string; domain: string; href: string };
@@ -296,14 +299,15 @@ function parseInline(src: string): Seg[] {
 const visibleLength = (src: string) => parseInline(src).reduce((n, s) => n + s.text.length, 0);
 
 function blockLength(b: ChatBlock) {
-  if (b.type === "p") return visibleLength(b.text);
+  if (b.type === "p" || b.type === "heading" || b.type === "quote") return visibleLength(b.text);
   if (b.type === "list") return b.items.reduce((n, i) => n + visibleLength(i), 0);
+  if (b.type === "tool") return 0;
   return b.code.length;
 }
 
 const plainText = (blocks: ChatBlock[]) =>
   blocks
-    .map((b) => (b.type === "p" ? b.text : b.type === "list" ? b.items.map((i) => `• ${i}`).join("\n") : b.code))
+    .map((b) => (b.type === "p" || b.type === "heading" || b.type === "quote" ? b.text : b.type === "list" ? b.items.map((i) => `• ${i}`).join("\n") : b.type === "tool" ? `[${b.name}] ${b.detail ?? ""}` : b.code))
     .join("\n\n")
     .replace(/\*\*|`/g, "");
 
@@ -564,12 +568,48 @@ function CodeBlock({ block, start, limit, cuts, done }: { block: Extract<ChatBlo
 }
 
 /** The assistant’s blocks, cut off at `budget` characters, with a caret on the live edge. */
-function Blocks({ blocks, budget, cuts, done }: { blocks: ChatBlock[]; budget: number; cuts: number[]; done: boolean }) {
+function BlockReveal({ children, index, reduce }: { children: ReactNode; index: number; reduce: boolean }) {
+  return (
+    <motion.div
+      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 7, filter: "blur(4px)" }}
+      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+      transition={reduce ? { duration: MOTION.fade } : { duration: 0.34, delay: index * 0.045, ease: EASE_OUT }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+function ToolBlock({ block, index, reduce }: { block: Extract<ChatBlock, { type: "tool" }>; index: number; reduce: boolean }) {
+  const [open, setOpen] = useState(false);
+  const tone = block.status === "failed" ? "text-[var(--ct-faint)]" : block.status === "running" ? "text-[var(--ct-ink)]" : "text-[var(--ct-muted)]";
+  return (
+    <BlockReveal index={index} reduce={reduce}>
+      <div className="max-w-[64ch] overflow-hidden rounded-[12px] border border-[var(--ct-line)] bg-[var(--ct-chip)]">
+        <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className={`flex min-h-11 w-full items-center gap-2.5 px-3 text-left ${focusRing}`}>
+          <span aria-hidden="true" className="grid size-5 place-items-center rounded-[5px] border border-[var(--ct-line)] font-mono text-[10px] text-[var(--ct-muted)]">{block.status === "done" ? "✓" : block.status === "failed" ? "!" : "•"}</span>
+          <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-[var(--ct-ink)]">{block.name}</span>
+          <span className={`font-mono text-[10px] uppercase tracking-[0.1em] ${tone}`}>{block.status}</span>
+        </button>
+        <AnimatePresence initial={false}>
+          {open && block.detail ? (
+            <motion.pre initial={reduce ? { opacity: 0 } : { height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2, ease: EASE_OUT }} className="overflow-hidden border-t border-[var(--ct-line)] px-3 py-2.5 font-mono text-[11px] leading-relaxed text-[var(--ct-muted)]">
+              {block.detail}
+            </motion.pre>
+          ) : null}
+        </AnimatePresence>
+      </div>
+    </BlockReveal>
+  );
+}
+
+function Blocks({ blocks, budget, cuts, done, reduce }: { blocks: ChatBlock[]; budget: number; cuts: number[]; done: boolean; reduce: boolean }) {
   let left = budget;
   let at = 0;
   return (
     <>
       {blocks.map((b, i) => {
+        if (b.type === "tool") return <ToolBlock key={i} block={b} index={i} reduce={reduce} />;
         if (left <= 0) return null;
         const start = at;
         const len = blockLength(b);
@@ -579,35 +619,69 @@ function Blocks({ blocks, budget, cuts, done }: { blocks: ChatBlock[]; budget: n
         const live = !done && left <= 0;
         if (b.type === "p")
           return (
-            <p key={i} className="max-w-[64ch] text-pretty">
-              <Inline text={b.text} start={start} limit={lim} cuts={cuts} />
-              {live ? <Caret /> : null}
-            </p>
+            <BlockReveal key={i} index={i} reduce={reduce}>
+              <p className="max-w-[64ch] text-pretty">
+                <Inline text={b.text} start={start} limit={lim} cuts={cuts} />
+                {live ? <Caret /> : null}
+              </p>
+            </BlockReveal>
+          );
+        if (b.type === "heading") {
+          const Tag = b.level === 1 ? "h3" : b.level === 2 ? "h4" : "h5";
+          return (
+            <BlockReveal key={i} index={i} reduce={reduce}>
+              <Tag className="max-w-[64ch] font-display font-semibold tracking-[-0.025em] text-[var(--ct-ink)]">
+                <Inline text={b.text} start={start} limit={lim} cuts={cuts} />
+                {live ? <Caret /> : null}
+              </Tag>
+            </BlockReveal>
+          );
+        }
+        if (b.type === "quote")
+          return (
+            <BlockReveal key={i} index={i} reduce={reduce}>
+              <blockquote className="max-w-[64ch] border-l-2 border-[var(--ct-line)] pl-4 text-[var(--ct-muted)]">
+                <Inline text={b.text} start={start} limit={lim} cuts={cuts} />
+                {live ? <Caret /> : null}
+              </blockquote>
+            </BlockReveal>
           );
         if (b.type === "list") {
           const Tag = b.ordered ? "ol" : "ul";
           let itemLeft = lim;
           let itemAt = start;
           return (
-            <Tag key={i} className="max-w-[62ch] space-y-2">
-              {b.items.map((it, j) => {
-                if (itemLeft <= 0) return null;
-                const from = itemAt;
-                const n = Math.min(itemLeft, visibleLength(it));
-                itemLeft -= n;
-                itemAt += visibleLength(it);
-                return (
-                  <li key={j} className="relative pl-6">
-                    <span aria-hidden="true" className="absolute left-1 top-[0.72em] h-[2px] w-2.5 rounded-full bg-[var(--ct-faint)]" />
-                    <Inline text={it} start={from} limit={n} cuts={cuts} />
-                    {live && itemLeft <= 0 ? <Caret /> : null}
-                  </li>
-                );
-              })}
-            </Tag>
+            <BlockReveal key={i} index={i} reduce={reduce}>
+              <Tag className="max-w-[62ch] space-y-2">
+                {b.items.map((it, j) => {
+                  if (itemLeft <= 0) return null;
+                  const from = itemAt;
+                  const n = Math.min(itemLeft, visibleLength(it));
+                  itemLeft -= n;
+                  itemAt += visibleLength(it);
+                  return (
+                    <motion.li
+                      key={j}
+                      initial={reduce ? { opacity: 0 } : { opacity: 0, x: -5 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={reduce ? { duration: MOTION.fade } : { duration: 0.28, delay: j * 0.05, ease: EASE_OUT }}
+                      className="relative pl-6"
+                    >
+                      <span aria-hidden="true" className="absolute left-1 top-[0.72em] h-[2px] w-2.5 rounded-full bg-[var(--ct-faint)]" />
+                      <Inline text={it} start={from} limit={n} cuts={cuts} />
+                      {live && itemLeft <= 0 ? <Caret /> : null}
+                    </motion.li>
+                  );
+                })}
+              </Tag>
+            </BlockReveal>
           );
         }
-        return <CodeBlock key={i} block={b} start={start} limit={lim} cuts={cuts} done={done} />;
+        return (
+          <BlockReveal key={i} index={i} reduce={reduce}>
+            <CodeBlock block={b} start={start} limit={lim} cuts={cuts} done={done} />
+          </BlockReveal>
+        );
       })}
     </>
   );
@@ -695,7 +769,7 @@ function AssistantMessage({
       </header>
 
       <div className="space-y-4 text-[15.5px] leading-[1.7] text-[var(--ct-body)] @xl:pl-[38px] @xl:text-[16px]">
-        <Blocks blocks={message.blocks} budget={budget} cuts={cuts} done={done} />
+        <Blocks blocks={message.blocks} budget={budget} cuts={cuts} done={done} reduce={reduce} />
         {budget === 0 && !done ? <ThinkingDots label={`${name} is thinking`} /> : null}
         {done && message.sources?.length ? <Sources sources={message.sources} reduce={reduce} /> : null}
         {done ? (
