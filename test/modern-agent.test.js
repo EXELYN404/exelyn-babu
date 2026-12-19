@@ -636,11 +636,6 @@ test('tool args normalize common model aliases before execution', async () => {
   assert.equal(tools.normalizeToolArgs('edit_file', { file: 'a.py', search: 'x', replacement: 'y' }).old, 'x');
   assert.equal(tools.normalizeToolArgs('read_file', { filename: 'a.py' }).path, 'a.py');
 
-  const reference = tools.normalizeToolArgs('model_reference', { action: 'save', name: 'helm', spec: { size: [1, 2, 3], parts: [{ name: 'shell' }] } });
-  assert.equal(reference.object, 'helm');
-  assert.deepEqual(reference.parts, [{ name: 'shell' }]);
-  assert.equal(tools.normalizeToolArgs('sculta_model', { object: 'helm' }).reference, 'helm');
-
   const workspace = tempWorkspace();
   try {
     const result = await tools.execute('run_command', { cmd: 'printf ok' }, { workspace, fullAccess: true });

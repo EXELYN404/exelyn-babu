@@ -281,21 +281,6 @@ function assertDesignSkill(file, ctx = {}, action = 'write') {
   throw new Error(`DESIGN SKILL GATE: ${action} ${rel(file, ctx)} is a UI file, but the required design skill has not been loaded. Call skill_view("frontend-design") first, follow its house rules, then retry. Do not write UI from general knowledge.`);
 }
 
-async function buildScultaSource(source, name, ctx = {}) {
-  try {
-    const report = JSON.parse(await scultaModel({ script: source, name }));
-    if (ctx.state) ctx.state.scultaUsed = true;
-    const quality = report.quality || {};
-    return [
-      `SCULTA BUILD ok: parts=${report.parts} tris=${report.tris} size=${(report.size || []).join('x')} glb=${report.glb}`,
-      quality.findings && quality.findings.length ? `findings: ${quality.findings.join(' | ')}` : '',
-      quality.advice && quality.advice.length ? `advice: ${quality.advice.join(' | ')}` : '',
-    ].filter(Boolean).join('\n');
-  } catch (err) {
-    return `SCULTA BUILD failed: ${String(err.message || err).slice(0, 800)}`;
-  }
-}
-
 async function writeFile(args, ctx) {
   const file = safePath(args.path, ctx);
   assertSkillWritable(file);
@@ -328,9 +313,6 @@ async function writeFile(args, ctx) {
   try { require('./repo_map').updateFile(file, ctx); } catch {}
   const emptyNote = review.content.length ? '' : ' File is still empty (0 bytes); fill it with write_file/edit_file if this is a code file.';
   const base = `File written: ${rel(file, ctx)} (${review.content.length} characters) · checkpoint ${checkpoint.id}.${emptyNote}`;
-  if (path.extname(file).toLowerCase() === '.sculta' && review.content.trim()) {
-    return `${base}\n${await buildScultaSource(review.content, path.basename(file, '.sculta'), ctx)}`;
-  }
   return base;
 }
 
@@ -912,7 +894,6 @@ function skillView(args, ctx = {}) {
       return [
         `${key} is a tool, not a skill: call it directly instead of loading it as a skill.`,
         `Call: ${tool.name} with args ${tool.args}`,
-        tool.name === 'sculta_model' ? 'Decompose the object into 6-12 named parts first (units("mm"), bevel, shell, ports), then send the whole script in one call.' : '',
       ].filter(Boolean).join('\n');
     }
     return `skill not found: ${key}`;
@@ -3669,273 +3650,7 @@ function selfModelTool(args = {}, ctx = {}) {
   return require('./self_model').tool({ ...args, workspace: args.workspace || ctx.workspace });
 }
 
-async function scultaLint(bin, file) {
-  try {
-    const { stdout } = await execFileAsync(bin, ['lint', '--json', file], { timeout: 20000, maxBuffer: 4 * 1024 * 1024 });
-    const line = String(stdout || '').split('\n').reverse().find((row) => row.trim().startsWith('{'));
-    return line ? JSON.parse(line) : null;
-  } catch {
-    return null;
-  }
-}
-
-function cadQuality({ parts, tris, lint }) {
-  const findings = ((lint && lint.findings) || []).map((entry) => `${entry.code}: ${entry.message}`.slice(0, 180));
-  const blocking = ((lint && lint.findings) || []).filter((entry) => entry.severity === 'error');
-  const advice = [];
-  if (Number(parts) < 2) advice.push('one solid is not a deliverable: decompose into 6-12 named parts (shell, screen, camera, buttons, ports)');
-  if (Number(tris) < 1500) advice.push('tris is low for a curved product: raise segs to 48-64 and add bevel/detail');
-  if (blocking.length) advice.push('fix the blocking lint findings, then call sculta_model again');
-  else if (findings.length) advice.push('review the findings: separate glass/lens parts may float, a floating or intersecting frame may not');
-  return { ok: blocking.length === 0, parts: Number(parts) || 0, tris: Number(tris) || 0, findings, advice };
-}
-
-function modelReference(args = {}, ctx = {}) {
-  const references = require('./model_reference');
-  const action = String(args.action || 'get').toLowerCase();
-  if (action === 'list') {
-    const items = references.list();
-    if (!items.length) return 'No saved references yet. Research the object, then save it with model_reference action=save.';
-    return items.map((item) => `- ${item.object} [${item.source}] ${item.size.join(' x ')} mm, ${item.parts} parts, updated ${item.updated}`).join('\n');
-  }
-  const object = String(args.object || '').trim();
-  if (!object) throw new Error('object is required, e.g. "iPhone 11".');
-  if (action === 'get') {
-    const spec = references.get(object);
-    if (!spec) {
-      return `No reference saved for "${object}". Get the real object data first (web_search + fetch_url, or the numbers the user gave), then save it with model_reference action=save before building.`;
-    }
-    if (ctx.state) ctx.state.reference = spec;
-    return references.summarize(spec);
-  }
-  if (action === 'save') {
-    const source = String(args.source || '').toLowerCase();
-    const input = String((ctx.state && (ctx.state.input || ctx.state.request)) || '');
-    const userGaveNumbers = /\d+(?:[.,]\d+)?\s*(?:mm|cm|m\b|in\b|inch|")/i.test(input) || /\d+(?:[.,]\d+)?\s*[x\u00d7]\s*\d+/i.test(input);
-    if (source === 'user' && !userGaveNumbers && !references.get(object)) {
-      throw new Error('source "user" needs the user to have given dimensions or a reference. Research the object with web_search/fetch_url and save with source "web", or save with source "model" and mark the numbers as estimates.');
-    }
-    const result = references.save({ object, spec: args.spec, source: args.source, sources: args.sources });
-    if (ctx.state) {
-      ctx.state.reference = result.spec;
-      ctx.state.referenceInput = ctx.state.input;
-    }
-    const universal = require('./universal_3d');
-    if (ctx.state && !(ctx.state.pipeline && ctx.state.pipeline.research)) universal.researchStart(ctx.state);
-    universal.researchDone(ctx.state, result.spec);
-    const warnings = universal.specWarnings(result.spec);
-    return [`Saved ${result.file}`, references.summarize(result.spec), ...warnings.map((line) => `warning: ${line}`), 'Next: sculta_model with reference="<object>" to build every part from this spec.'].join('\n');
-  }
-  if (action === 'skeleton') {
-    const spec = references.get(object) || (ctx.state && ctx.state.reference);
-    if (!spec) throw new Error(`No reference saved for "${object}". Save one first.`);
-    const code = references.skeleton(spec);
-    if (ctx.state) ctx.state.skeleton = code;
-    return `Spec-derived starter script for ${spec.object}. Keep the part names and sizes, then refine the shape (round the body, cut openings, add detail) before building. Do not submit it unchanged.\n${code}`;
-  }
-  throw new Error('action must be get, save, skeleton, or list.');
-}
-
-async function scultaModel(args, ctx = {}) {
-  const universal = require('./universal_3d');
-  let script = String(firstText(args.script, args.code, args.pipe) || '').trim();
-  const scriptFile = String(firstText(args.script_file, args.file, args.path) || '').trim();
-  if (!script && scriptFile) {
-    const root = path.resolve(process.cwd());
-    const target = path.resolve(root, scriptFile);
-    if (!target.startsWith(root)) throw new Error('script_file must stay inside the workspace.');
-    script = fs.readFileSync(target, 'utf8').trim();
-  }
-  const referenceName = String(firstText(args.reference, args.reference_name, args.object) || '').trim();
-  if (!script && referenceName) {
-    const references = require('./model_reference');
-    // Never inherit the previous object's spec: a mug is not an iPhone.
-    const sameObject = (candidate) => {
-      if (!candidate || !candidate.object) return false;
-      const norm = (value) => String(value).toLowerCase().replace(/[^a-z0-9]+/g, '');
-      const wanted = norm(referenceName);
-      const saved = norm(candidate.object);
-      return Boolean(wanted) && (wanted === saved || wanted.includes(saved) || saved.includes(wanted));
-    };
-    const inherited = ctx.state && ctx.state.reference;
-    const spec = references.get(referenceName) || (sameObject(inherited) ? inherited : null);
-    if (!spec) {
-      const saved = references.list().map((entry) => entry.object).join(', ') || 'none';
-      throw new Error(`No reference saved for "${referenceName}". Saved references: ${saved}. Pass the object name (not a file path) or save the spec with model_reference action=save first.`);
-    }
-    script = require('./sculta_build').generate(spec);
-    if (ctx.state) {
-      ctx.state.reference = spec;
-      ctx.state.referenceInput = ctx.state.input;
-    }
-  }
-  if (!script) {
-    throw new Error('script or reference is required. Pass reference="<object>" to build straight from the saved spec, or script="<Sculta-Pipe source>".');
-  }
-  if (typeof args.script === 'object' && args.script !== null && !Array.isArray(args.script)) {
-    throw new Error('script must be the Sculta-Pipe source string, not an object.');
-  }
-  script = script.replace(/\b(cube|cuboid|box3d)\s*\(/gi, 'box(').replace(/\bcylinder\s*\(/gi, 'cyl(').replace(/\bsphere3d\s*\(/gi, 'sphere(');
-  // Every exported part needs a UV set for the PBR surface pass. Generated
-  // scripts already add it; custom scripts get it here before the build.
-  script = script.split('\n').map((line) => {
-    if (!/\|\s*mat\(/.test(line) || /\bunwrap\(/.test(line)) return line;
-    return line.replace(/\|\s*mat\(/, '| smooth(35) | unwrap(45, 0.01) | mat(');
-  }).join('\n');
-  const stages = require('./sculta_stages');
-  const bin = process.env.SCULTA_BIN || stages.DEFAULT_BIN;
-  const safeName = String(args.name || 'model').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'model';
-  const outDir = path.join(__dirname, '..', 'memory', 'sculta');
-  fs.mkdirSync(outDir, { recursive: true });
-
-  const report = (stage) => stages.emitScultaEvent({
-    type: 'sculta:build_step',
-    index: stage.index,
-    total: stage.total,
-    label: stage.label,
-    kind: stage.kind,
-    line: stage.line,
-    ok: stage.ok,
-    error: stage.error || '',
-    ms: stage.ms,
-    size: stage.size,
-    verts: stage.verts,
-    tris: stage.tris,
-    glb: stages.toWebPath(stage.glb),
-    png: stages.toWebPath(stage.png),
-    script,
-  });
-
-  universal.synthesisStart(ctx.state, ctx.state && ctx.state.reference);
-  const result = await stages
-    .buildProgressive({ script, name: safeName, outDir, bin, onStage: report })
-    .catch((err) => ({ ok: false, error: err.message, stages: [] }));
-
-  if (!result.ok) {
-    stages.emitScultaEvent({ type: 'sculta:failed', error: result.error || 'build failed', stages: result.stages || [] });
-    const detail = result.error === 'script kosong'
-      ? 'the script had no Sculta-Pipe statements. Send real lines, for example: units("mm") then frame = box(W, H, T, z0=0) | bevel(vertical, R, segs=8)'
-      : String(result.error || 'unknown error').slice(0, 600);
-    throw new Error(`sculta failed: ${detail}\n${SCULTA_REMINDER}`);
-  }
-
-  const rel = (target) => path.relative(path.join(__dirname, '..'), target).split(path.sep).join('/');
-  const payload = {
-    ok: true,
-    name: result.id,
-    // web paths so the browser viewer can load the files directly
-    glb: stages.toWebPath(result.glb),
-    png: stages.toWebPath(result.png),
-    stl: result.stl ? stages.toWebPath(result.stl) : '',
-    step: result.step ? stages.toWebPath(result.step) : '',
-    script: stages.toWebPath(result.sculta),
-    paths: {
-      glb: rel(result.glb),
-      png: rel(result.png),
-      stl: result.stl ? rel(result.stl) : '',
-      step: result.step ? rel(result.step) : '',
-      sculta: rel(result.sculta),
-    },
-    size: result.size,
-    parts: result.parts,
-    partList: (result.partList || []).map((part) => ({ name: part.name, size: part.size, bbox_min: part.bbox_min, bbox_max: part.bbox_max, watertight: part.watertight })),
-    verts: result.verts,
-    tris: result.tris,
-    ms: result.totalMs,
-    quality: cadQuality({ parts: result.parts, tris: result.tris, lint: await scultaLint(bin, result.sculta) }),
-    stages: result.stages.map((stage) => ({
-      index: stage.index,
-      total: stage.total,
-      label: stage.label,
-      kind: stage.kind,
-      ok: stage.ok,
-      ms: stage.ms,
-      glb: stages.toWebPath(stage.glb),
-      png: stages.toWebPath(stage.png),
-    })),
-    files: {
-      glb: stages.toWebPath(result.glb),
-      png: stages.toWebPath(result.png),
-      stl: stages.toWebPath(result.stl),
-      step: stages.toWebPath(result.step),
-      sculta: stages.toWebPath(result.sculta),
-    },
-  };
-  try {
-    const textured = require('./glb_texture').applyPbrTextures(result.glb);
-    payload.textures = textured;
-    if (textured.ok) payload.textureText = `PBR textures: ${textured.textures} maps across ${textured.materials} materials (${textured.variants.join(', ')}).`;
-  } catch (error) {
-    payload.textures = { ok: false, reason: error.message };
-  }
-  universal.synthesisDone(ctx.state, result);
-  if (ctx.state && ctx.state.reference) {
-    const verify = require('./sculta_verify').compare(result.partList, ctx.state.reference);
-    payload.verify = verify;
-    payload.verifyText = require('./sculta_verify').text(verify);
-    if (!verify.ok) ctx.state.verifyRounds = Number(ctx.state.verifyRounds || 0) + 1;
-    else ctx.state.verifyRounds = 0;
-    ctx.state.scultaVerify = verify;
-    if (verify.ok && result.png && !ctx.skipVisual) {
-      universal.nextVisualRound(ctx.state);
-      universal.visualStart(ctx.state);
-      const critic = require('./visual_critic');
-      // Judge the render against what the user asked for, not against the
-      // reference name: a copied template would otherwise pass itself.
-      const asked = String((ctx.state && ctx.state.input) || '').trim();
-      const report = await critic.review({
-        image: result.png,
-        object: asked ? `${asked} (saved reference: ${ctx.state.reference.object})` : ctx.state.reference.object,
-        spec: ctx.state.reference,
-        previous: (ctx.state.visualCritic && ctx.state.visualCritic.issues) || [],
-      });
-      report.round = universal.visualRounds(ctx.state);
-      ctx.state.visualCritic = report;
-      universal.visualDone(ctx.state, report);
-      payload.visual = report;
-      payload.visualText = critic.text(report);
-    }
-  }
-  if (ctx.state) {
-    ctx.state.scultaUsed = true;
-    ctx.state.scultaParts = payload.parts;
-    ctx.state.scultaTris = payload.tris;
-  }
-  stages.emitScultaEvent({ type: 'sculta:complete', ...payload });
-  if (ctx.compactSculta) {
-    const compact = { ...payload };
-    delete compact.stages;
-    delete compact.files;
-    delete compact.script;
-    return JSON.stringify(compact);
-  }
-  return JSON.stringify(payload);
-}
-
-const SCULTA_REMINDER = [
-  'Sculta-Pipe syntax, copy it exactly:',
-  '- units("mm") first; one statement per line; `name = expr`.',
-  '- Primitives: box(sx, sy, sz), cyl(r, h, segs=48), sphere(r), cone(r0, r1, h), torus(R, r). There is no cube() or cylinder().',
-  '- Booleans: add(a, b) unions, cut(a, b) removes b from a, union([a, b, c]) unions a list. The first argument is the mesh you keep. Never use + or -.',
-  '- Placement: at=(x, y, z) is the centre, z0=Z is the base.',
-  '- Detail: box(...) | bevel(vertical, R, segs=8) rounds it, shell(t) hollows it, mat("name", color=(r, g, b), metallic=, roughness=) colours it.',
-  '- Export: a plain name is a scene part, a _name is a helper.',
-].join('\n');
-
-const SCULTA_ARGS_EXAMPLE = JSON.stringify({
-  script: [
-    'units("mm")',
-    'frame = box(W, H, T, at=(0, 0, 0)) | bevel(vertical, R, segs=8)',
-    'screen_glass = box(W - 5.7, H - 5.7, 0.9, at=(0, 0, T / 2 - 0.5)) | bevel(vertical, R - 2, segs=8)',
-  ].join('\n'),
-  reference: 'iPhone 11',
-  name: 'object',
-  script_file: 'optional/path.sculta',
-});
-
 const EXTRA_TOOLS = [
-  tool('model_reference', 'media', 'Save, read, or turn into a starter script the verified specification of the real object (overall size, one entry per part with its size/position/shape/material, colors, features, sources) before any 3D build. pos is the part centre relative to the object centre (0,0,0); every part must fit inside the overall envelope and the body must equal it. Declare the shape of every part from its real function and form: box (slabs, panels, frames), cyl (round body or detail, axis picks the direction), rod (bar or handle that is straight), loop (handle or ring that is a closed loop), sphere (ball), ellipsoid (bowl, spoon head, head), dome (helmet, cap, half sphere), cone (spout, lampshade, taper; radius_bottom/radius_top), profile (revolve a side silhouette for vases, bottles, cups, teapots; profile is [r,z] points, hollow plus wall makes it a vessel), sweep (tube along a curved path for ergonomic handles, straps, cables; path is [x,y,z] points and thickness the radius), loft (sections of closed outlines for shoes, wings, guitar bodies; sections are {z, points}). Profile, path and section numbers may be fractions of the part size (0..1) or millimetres. Never store geometry code, only facts and the shape type.', '{"action":"save|get|skeleton|list","object":"iPhone 11","source":"web|user|model","sources":["https://..."],"spec":{"size":[75.7,150.9,8.3],"parts":[{"name":"frame","role":"body","shape":"box","size":[75.7,150.9,8.3],"pos":[0,0,4.15],"material":"aluminium"},{"name":"teapot_body","role":"body","shape":"profile","hollow":true,"wall":4,"profile":[[0,0],[1,0.1],[0.95,0.55],[0.7,1],[0,1]],"size":[120,120,110],"pos":[0,0,0],"material":"ceramic"}],"colors":[{"name":"black","hex":"#1c1c1e"}],"features":["notch","dual camera"]}}', 'read', modelReference, { cache: false }),
-  tool('sculta_model', 'media', 'Build a watertight multi-part 3D model from Sculta-Pipe code and export .glb/.stl/.step + .png. Build one exported part per reference part, using the exact reference names and sizes, in real mm. Round edges with bevel(vertical, R, segs=8), hollow with shell(t), cut only openings, add() everything that protrudes, and start with units("mm"). Returns parts, tris, size, quality.findings, and a verify block that compares the build with the saved reference; fix every mismatch before reporting.', SCULTA_ARGS_EXAMPLE, 'write', scultaModel, { cache: false, approval: true }),
   tool('ex_graph_search', 'search', 'Search the project knowledge graph (EX-Graph) for symbols and files before reading them one by one. Returns node_id, file_path and line range.', '{"query":"execute","node_type":"all|file|function|class|interface","limit":15}', 'read', (args, ctx) => require('./ex_graph/tools').search(args, ctx), { cache: false }),
   tool('ex_graph_neighbors', 'search', 'Callers and dependencies of a graph node (blast radius) before editing it.', '{"node_id":"path#function:name","direction":"both|incoming|outgoing","depth":1}', 'read', (args, ctx) => require('./ex_graph/tools').neighbors(args, ctx), { cache: false }),
   tool('ex_graph_trace_path', 'search', 'Shortest relation path between two symbols or files in the codebase graph.', '{"source_query_or_id":"a","target_query_or_id":"b"}', 'read', (args, ctx) => require('./ex_graph/tools').tracePath(args, ctx), { cache: false }),
@@ -4241,7 +3956,6 @@ const REQUIRED_ARGS = {
   todo_write: ['todos'],
   skill_view: ['name'],
   invoke_skill: ['name'],
-  model_reference: ['action', 'object'],
   skill_run: ['name', 'script'],
   tool_call: ['calls'],
   delegate_task: ['task'],
@@ -4543,18 +4257,6 @@ function normalizeToolArgs(name, args) {
   } else if (name === 'tool_forge') {
     next.name = firstText(next.name, next.tool, next.id);
     next.implementation = firstText(next.implementation, next.code, next.body);
-  } else if (name === 'model_reference') {
-    next.object = firstText(next.object, next.name, next.reference, next.reference_name, next.object_name, next.title);
-    next.action = firstText(next.action, next.mode, next.op, 'list');
-    const nested = next.spec || next.data || next.payload || next.reference_data;
-    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
-      for (const key of ['size', 'parts', 'colors', 'features', 'sources', 'object']) {
-        if (next[key] === undefined && nested[key] !== undefined) next[key] = nested[key];
-      }
-    }
-  } else if (name === 'sculta_model') {
-    next.reference = firstText(next.reference, next.object, next.name, next.reference_name);
-    if (!next.script) next.script = firstText(next.code, next.source);
   } else if (name === 'plugin_manage') {
     next.action = firstText(next.action, next.command, next.mode, 'list');
     next.name = firstText(next.name, next.plugin, next.id);
@@ -4593,11 +4295,6 @@ async function execute(name, args, ctx = {}) {
   if (!intent.ok) {
     if (ctx.audit) ctx.audit({ type: 'intent_firewall', tool: name, ok: false, reason: intent.reason });
     throw new Error(intent.reason);
-  }
-  const gateBlock = require('./tool_intent_gate').check(ctx.state || {}, ctx, name);
-  if (gateBlock) {
-    if (ctx.audit) ctx.audit({ type: 'intent_gate', tool: name, ok: false, reason: gateBlock });
-    throw new Error(gateBlock);
   }
   const runtimeOS = require('./runtime_os');
   const runtimeGuard = runtimeOS.beforeTool(name, normalized, ctx);
@@ -4723,7 +4420,6 @@ async function execute(name, args, ctx = {}) {
 }
 
 module.exports = { commandTimeoutMs, validateSchema, parseJsonOutput, schemaFor, finishTask,
-  cadQuality, scultaLint,
   TOOLS,
   registerExtension,
   unregisterExtension,

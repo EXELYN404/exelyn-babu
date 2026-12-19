@@ -8,7 +8,6 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 const { execFile, spawn } = require('child_process');
 const sessions = require('../tui/sessions');
-const scultaStages = require('../agent/sculta_stages');
 const exGraph = require('../agent/ex_graph');
 const { stripReasoning, friendlyError } = require('./sanitize');
 const tuiBridge = require('./tui_bridge');
@@ -17,7 +16,6 @@ const ROOT = path.join(__dirname, '..');
 try { require('dotenv').config({ path: path.join(ROOT, '.env'), quiet: true }); } catch {}
 try { require('../provider/vault').hydrate(); } catch {}
 const MEMORY = path.join(ROOT, 'memory');
-const MODELS = path.join(MEMORY, 'sculta');
 const EXPORTS = path.join(MEMORY, 'exports');
 const TTS_DIR = path.join(__dirname, 'tts');
 const TOKEN_FILE = process.env.EXELYN_WEB_TOKEN_FILE || path.join(__dirname, '.token');
@@ -25,7 +23,6 @@ const PORT = Number(process.env.EXELYN_WEB_PORT || process.env.PORT || 12001);
 const HOST = process.env.WEB_HOST || '::';
 const PYTHON = process.env.PYTHON || 'python3';
 const VOICE = process.env.EXELYN_TTS_VOICE || 'id-ID-GadisNeural';
-const SCULTA = process.env.SCULTA_BIN || path.join(ROOT, 'tools', 'sculta', process.platform === 'win32' ? 'sculta.exe' : 'sculta');
 
 const PUBLIC_API = new Set(['/api/config', '/api/telemetry']);
 const SECRET_PATTERNS = [/^\.env/i, /\.(pem|key|p12|pfx|crt)$/i, /^id_(rsa|ed25519|ecdsa)/i, /^\.token$/];
@@ -55,7 +52,6 @@ function stopServer() {
 }
 
 fs.mkdirSync(TTS_DIR, { recursive: true });
-fs.mkdirSync(MODELS, { recursive: true });
 fs.mkdirSync(EXPORTS, { recursive: true });
 
 const AUTH_OFF = process.env.EXELYN_WEB_AUTH === 'off';
@@ -72,9 +68,7 @@ const MIME = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
-  '.glb': 'model/gltf-binary',
   '.zip': 'application/zip',
-  '.gltf': 'model/gltf+json',
   '.mp3': 'audio/mpeg',
   '.woff2': 'font/woff2',
   '.ico': 'image/x-icon',
@@ -226,7 +220,6 @@ function telemetry() {
     uptimeSec: Math.round(os.uptime()),
     platform: `${os.platform()} ${os.arch()}`,
     node: process.version,
-    sculta: fs.existsSync(SCULTA),
     model: process.env.EXELYN_MODEL || 'auto',
     voice: VOICE,
     version: require('../package.json').version,
@@ -431,22 +424,6 @@ function listDir(rel) {
   return { path: path.relative(ROOT, dir).split(path.sep).join('/') || '.', entries };
 }
 
-function listModels() {
-  try {
-    return fs.readdirSync(MODELS).filter((f) => f.endsWith('.glb')).map((f) => {
-      const full = path.join(MODELS, f);
-      const png = full.replace(/\.glb$/, '.png');
-      return {
-        name: f,
-        glb: `/models/${f}`,
-        png: fs.existsSync(png) ? `/models/${path.basename(png)}` : '',
-        size: fs.statSync(full).size,
-        createdAt: fs.statSync(full).mtimeMs,
-      };
-    }).sort((a, b) => b.createdAt - a.createdAt);
-  } catch { return []; }
-}
-
 function safeExportName(value, fallback = 'exelyn-export') {
   return String(value || fallback).replace(/[^a-zA-Z0-9._-]/g, '-').replace(/-+/g, '-').slice(0, 80) || fallback;
 }
@@ -454,26 +431,14 @@ function safeExportName(value, fallback = 'exelyn-export') {
 function exportArchive(scope, name) {
   return new Promise((resolve) => {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const safeScope = scope === 'model' ? 'model' : 'project';
+    const safeScope = 'project';
     const base = safeExportName(name || safeScope, safeScope);
     const file = path.join(EXPORTS, `${base}-${stamp}.zip`);
     const python = String.raw`
 import os, sys, zipfile
-root, out, scope, wanted = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+root, out, wanted = sys.argv[1], sys.argv[2], sys.argv[3]
 skip_dirs = {'.git','node_modules','memory','logs','.exelyn','.openhands','dist','coverage','.cache','__pycache__','.venv','venv'}
 skip_files = {'.env','.env.local','.env.production','.token','daemon.pid','crew_daemon.pid'}
-if scope == 'model':
-    model_dir = os.path.join(root, 'memory', 'sculta')
-    names = []
-    for entry in os.listdir(model_dir):
-        if wanted and wanted not in entry:
-            continue
-        if entry.endswith(('.glb','.png','.stl','.step','.sculta')):
-            names.append(os.path.join(model_dir, entry))
-    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
-        for full in names:
-            z.write(full, os.path.basename(full))
-    sys.exit(0)
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
     for current, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d not in skip_dirs]
@@ -492,7 +457,7 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
             except Exception:
                 pass
 `;
-    execFile(PYTHON, ['-c', python, ROOT, file, safeScope, String(name || '')], { timeout: 120000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile(PYTHON, ['-c', python, ROOT, file, String(name || '')], { timeout: 120000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err || !fs.existsSync(file)) {
         resolve({ ok: false, error: String(stderr || stdout || err?.message || 'export failed').slice(0, 500) });
         return;
@@ -500,81 +465,6 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
       resolve({ ok: true, scope: safeScope, name: path.basename(file), url: `/exports/${encodeURIComponent(path.basename(file))}`, bytes: fs.statSync(file).size });
     });
   });
-}
-
-function runSculta(script, name) {
-  return new Promise((resolve) => {
-    if (!fs.existsSync(SCULTA)) {
-      resolve({ ok: false, error: `Binary tidak ditemukan: ${SCULTA}. Jalankan node scripts/install-sculta.js` });
-      return;
-    }
-    const safeName = String(name || 'model').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'model';
-    const id = `${Date.now().toString(36)}-${safeName}`;
-    const glb = path.join(MODELS, `${id}.glb`);
-    const png = path.join(MODELS, `${id}.png`);
-    const child = execFile(SCULTA, ['eval', '--scene', '--out', glb, '--render', png, '--size', '768', '-'],
-      { timeout: 120000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
-        if (err) { resolve({ ok: false, error: String(stderr || stdout || err.message).slice(0, 800) }); return; }
-        resolve({
-          ok: true,
-          name: id,
-          glb: `/models/${path.basename(glb)}`,
-          png: fs.existsSync(png) ? `/models/${path.basename(png)}` : '',
-          log: String(stdout || '').slice(-600),
-        });
-      });
-    child.stdin.end(script);
-  });
-}
-
-
-async function streamModel(req, res, script, name) {
-  const send = sse(res);
-  const result = await scultaStages.buildProgressive({
-    script,
-    name: name || 'model',
-    outDir: MODELS,
-    bin: SCULTA,
-    onStage: (stage) => {
-      send('step', {
-        index: stage.index,
-        total: stage.total,
-        ok: stage.ok,
-        label: stage.label,
-        kind: stage.kind,
-        line: stage.line,
-        ms: stage.ms,
-        size: stage.size,
-        verts: stage.verts,
-        tris: stage.tris,
-        glb: stage.ok ? scultaStages.toWebPath(stage.glb) : '',
-        png: stage.ok ? scultaStages.toWebPath(stage.png) : '',
-        error: stage.error || '',
-        script,
-      });
-    },
-  });
-  if (!result.ok) {
-    send('final', { ok: false, error: result.error || 'build failed', stages: result.stages || [] });
-    res.end();
-    return;
-  }
-  send('final', {
-    ok: true,
-    name: result.id,
-    glb: scultaStages.toWebPath(result.glb),
-    png: scultaStages.toWebPath(result.png),
-    stl: scultaStages.toWebPath(result.stl),
-    step: scultaStages.toWebPath(result.step),
-    sculta: scultaStages.toWebPath(result.sculta),
-    size: result.size,
-    verts: result.verts,
-    tris: result.tris,
-    ms: result.totalMs,
-    steps: result.totalStages,
-    stages: result.stages,
-  });
-  res.end();
 }
 
 // EX-Graph is a headless engine: load the saved index at boot and refresh it
@@ -721,11 +611,6 @@ async function streamMessage(req, res, text, sessionId, options = {}) {
         if (data.type === 'final') {
           const spoken = [data.output, data.text].find((value) => typeof value === 'string' && value.trim());
           if (spoken) answer = spoken.trim();
-        }
-        if (data.type && data.type.startsWith('sculta:')) {
-          send(data.type, data);
-          send('log', { line: trimmed.slice(0, 4000) });
-          continue;
         }
         if (data.type && data.type !== 'start' && data.type !== 'token') {
           const activity = {
@@ -919,7 +804,6 @@ const server = http.createServer(async (req, res) => {
       json(res, result.ok ? 200 : 500, result);
       return;
     }
-    if (route === '/api/models') { json(res, 200, { models: listModels() }); return; }
     if (route === '/api/sessions' && method === 'GET') { json(res, 200, { sessions: listSessions() }); return; }
     if (route === '/api/session') { json(res, 200, readSession(url.searchParams.get('id') || '')); return; }
     if (route === '/api/files') { const data = listDir(url.searchParams.get('path') || '.'); json(res, data ? 200 : 404, data || { error: 'not found' }); return; }
@@ -1076,68 +960,14 @@ const server = http.createServer(async (req, res) => {
       json(res, 200, { ok: true, path: path.relative(ROOT, file) });
       return;
     }
-    if (route === '/api/model/stream' && method === 'POST') {
-      const body = JSON.parse((await readBody(req)) || '{}');
-      const script = String(body.script || '').trim();
-      if (!script) { json(res, 400, { error: 'script is required' }); return; }
-      await streamModel(req, res, script, String(body.name || 'model'));
-      return;
-    }
-    if ((route === '/api/model' || route === '/api/sculta') && method === 'POST') {
-      const body = JSON.parse((await readBody(req)) || '{}');
-      const script = String(body.script || '').trim();
-      if (!script) { json(res, 400, { error: 'script is required' }); return; }
-      const result = await runSculta(script, body.name);
-      broadcast('sculta', result);
-      json(res, result.ok ? 200 : 502, result);
-      return;
-    }
     if (route === '/api/tts' && method === 'POST') { tts(req, res); return; }
 
-    if (route === '/' || route === '/index.html') {
-      const dist = path.join(ROOT, 'web', 'dist', 'index.html');
-      if (fs.existsSync(dist)) {
-        res.setHeader('Set-Cookie', `exelyn_web=${TOKEN}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800`);
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(fs.readFileSync(dist));
-        return;
-      }
-      json(res, 200, { ok: true, service: 'exelyn-web-api', ui: 'run npm run web:dev' });
+    if (route === '/') {
+      json(res, 200, { ok: true, service: 'exelyn-web-api' });
       return;
     }
-    if (route.startsWith('/assets/')) {
-      const distFile = safeJoin(path.join(ROOT, 'web', 'dist'), route.slice(1));
-      if (distFile && fs.existsSync(distFile)) { serveFile(req, res, distFile); return; }
-    }
-    if (route.startsWith('/assets/')) { serveFile(req, res, safeJoin(path.join(__dirname, 'assets'), route.slice(8))); return; }
-    if (route === '/favicon.svg') {
-      const icon = path.join(ROOT, 'web', 'dist', 'favicon.svg');
-      if (fs.existsSync(icon)) { serveFile(req, res, icon, 'image/svg+xml'); return; }
-    }
-    if (route.startsWith('/models/')) { serveFile(req, res, safeJoin(MODELS, route.slice(8))); return; }
     if (route.startsWith('/exports/')) { serveFile(req, res, safeJoin(EXPORTS, route.slice(9))); return; }
     if (route.startsWith('/tts/')) { serveFile(req, res, safeJoin(TTS_DIR, route.slice(5)), 'audio/mpeg'); return; }
-
-    const statics = {
-      '/ui.css': ['ui.css', 'text/css; charset=utf-8'],
-      '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
-      '/workbench.js': ['workbench.js', 'text/javascript; charset=utf-8'],
-      '/fileicons.js': ['fileicons.js', 'text/javascript; charset=utf-8'],
-      '/pixel.js': ['pixel.js', 'text/javascript; charset=utf-8'],
-      '/axo.js': ['axo.js', 'text/javascript; charset=utf-8'],
-      '/icons.js': ['icons.js', 'text/javascript; charset=utf-8'],
-      '/model_intent.js': ['model_intent.js', 'text/javascript; charset=utf-8'],
-      '/model_live.js': ['model_live.js', 'text/javascript; charset=utf-8'],
-      '/markdown.js': ['markdown.js', 'text/javascript; charset=utf-8'],
-      '/vendor/model-viewer.min.js': ['vendor/model-viewer.min.js', 'text/javascript; charset=utf-8'],
-      '/vendor/three.module.js': ['vendor/three.module.js', 'text/javascript; charset=utf-8'],
-      '/vendor/prism.js': ['vendor/prism.js', 'text/javascript; charset=utf-8'],
-      '/vendor/prism.css': ['vendor/prism.css', 'text/css; charset=utf-8'],
-      '/exelyn-logo.png': ['exelyn-logo.png', 'image/png'],
-      '/favicon.png': ['favicon.png', 'image/png'],
-    };
-    if (statics[route]) { serveFile(req, res, path.join(__dirname, statics[route][0]), statics[route][1]); return; }
-
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('not found');
   } catch (err) {

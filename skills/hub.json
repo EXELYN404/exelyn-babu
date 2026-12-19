@@ -2,20 +2,6 @@
   "name": "Exelyn Skills Hub",
   "entries": [
     {
-      "id": "sculta-cad-precision",
-      "name": "Sculta CAD Precision",
-      "description": "Ubah permintaan 3D singkat menjadi model multi-bagian dengan dimensi mm, bevel, dan verifikasi lint.",
-      "tags": [
-        "3d",
-        "cad",
-        "sculta",
-        "engineering",
-        "precision"
-      ],
-      "source": "skills/sculta-cad-precision/SKILL.md",
-      "github": "https://github.com/wrong-nebula/sculta"
-    },
-    {
       "id": "systematic-debugging",
       "name": "Systematic Debugging (Superpowers)",
       "description": "Debug kegagalan dengan root cause, reproduksi, dan verifikasi. Diimpor dari obra/superpowers.",

@@ -82,9 +82,6 @@ function route(input, ctx = {}) {
   const actionTools = /\b(kamera|camera|foto|photo|gambar|image|capture|telegram)\b/i.test(String(input || ''))
     ? ['take_photo', 'photo_to_telegram', 'telegram_photo']
     : [];
-  if (/\b(3d|glb|stl|mesh|printable|cetak 3d|roda gigi|spur gear|gear)\b/i.test(String(input || ''))) {
-    actionTools.push('sculta_model');
-  }
   const tools = explicit
     ? [...new Set([...explicit, ...actionTools, 'tool_search'])]
     : [...new Set([...selected.tools, ...actionTools])];

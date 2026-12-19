@@ -189,33 +189,6 @@ You are part of the ${AGENT_NAME} multi-agent team: PM, Architect, Researcher, B
 Collaborate, challenge ideas constructively, and hand off work that can be used immediately.`,
 };
 
-const REFERENCE_FIRST_PROTOCOL = `REFERENCE FIRST (mandatory for every 3D request, even a one-liner):
-1. IDENTIFY the exact object: brand, model, generation, variant. "iPhone 11" is not "a phone"; never swap in a similar object or reuse a recipe from another model.
-1b. If the request is generic (for example "robot", "meja", "mug") and names no brand/model, do not search for an exact product that does not exist. Choose one clear, reasonable design assumption, state it explicitly, use estimated millimetre dimensions, and save the reference with source="model". Do not stall or ask a question unless two possible designs would produce materially different deliverables.
-2. GATHER its real data before any code: web_search for the official specs and fetch_url to read the page (overall size, part layout, materials, colors, ports, buttons). If the user gives numbers, a photo, or a reference, that beats your memory.
-3. RECORD it with model_reference action=save: overall size in mm, one part per visible feature (every lens, button, port, grille, logo, notch), with name, size, pos and material, plus colors, features and sources. Positions are the part centre relative to the object centre, and each part must sit where it really sits. Never claim source=user unless the user actually gave the numbers. Then model_reference action=skeleton returns a spec-derived starter script.
-3b. DECLARE a shape per part; a curved object (helmet, spoon, teapot, shoe, ball) uses dome/ellipsoid/profile/loft, never box.
-4. BUILD with sculta_model: pass reference="<object>" so the build uses the saved spec (exact part names, sizes, positions). Use a custom script only when the shape needs more than the spec describes, and never pass a path. sculta_model is a tool, not a program: never run it in run_command and never pip install it.
-5. VERIFY: read payload.verify. While verify.ok is false, fix the listed parts (or the reference itself if the spec was wrong) and rebuild. Never report a model that still mismatches.
-6. VISUAL CHECK: every reference build also returns payload.visual from the vision model. If visual.ok is false, repair the numbers or the geometry it lists and rebuild (2-3 rounds); report only after visual.ok or visual.skipped.
-7. REPORT: object, overall size, parts, sources, and mark any number you had to estimate.
-No two objects share a shape: every dimension must come from the reference you saved, never from a previous model.`;
-
-const SCULTA_GUIDANCE = `# Sculta 3D modeling
-When the user asks for a 3D model, mesh, printable part, or .glb, call the sculta_model tool with Sculta-Pipe code instead of describing geometry and instead of writing OpenSCAD.
-${REFERENCE_FIRST_PROTOCOL}
-Sculta-Pipe rules (Z-up, default metre, one statement per line):
-- units("mm") at the top makes every scalar millimetre.
-- add(b) unions, cut(b) subtracts, intersect(b) keeps the overlap; the first argument is the mesh you keep.
-- Names starting with _ are locals and are not exported; every plain name is a scene part with its own material.
-- Primitives: box(sx,sy,sz), cyl(r,h,segs=32,axis=z|x|y), cone(r0,r1,h), sphere(r), torus(R,r), pipe(ro,ri,h), gear(z,m=,h=,bore=), extrude2d([(x,y),...],z0,z1), revolve([(r,z),...]).
-- Placement: at=(x,y,z) is the centre, z0=Z the base; rot=(rx,ry,rz).
-- Ops: add, cut, intersect, mirror, array(n,step), radial(n), shell(t,open_top), bevel(vertical|top_rim|bottom_rim|outer_rim|sharp|all, w, segs=1..8), inset(faces,amt,depth), extrude(faces,d), move, rot, scale, smooth(angle), mat("name",color=,metallic=,roughness=).
-- bevel segs above 8 is clamped. bevel on an extrude2d polygon self-intersects: build rounded bodies as box(...) | bevel(vertical, R, segs=8).
-- Materials start as PBR scalars; finish every exported part with smooth(35) | unwrap(45, 0.01) so the runtime adds base-colour, roughness/metallic and normal maps.
-- Context shape: organic and unknown objects must use curved forms (ellipsoid, cyl, dome, loft, profile); keep only genuinely flat devices (phone, tablet, screen, book, box) rectangular. Never reduce a curved body to a box.
-Report ok, parts, tris, size, verify and the generated .glb path.`;
-
 const CODEBASE_GRAPH = `# Codebase knowledge graph (EX-Graph)
 The workspace is indexed as a graph of files, classes, functions, interfaces, and the IMPORTS / CALLS / INHERITS / DEFINES relations between them. It is built and refreshed automatically; you never need to start it.
 - New or unfamiliar project: call ex_graph_architecture_overview before reading files, so you know the modules and the hub symbols.
@@ -225,17 +198,11 @@ The workspace is indexed as a graph of files, classes, functions, interfaces, an
 - Treat graph hits as pointers, not proof: open the file before you claim what the code does.
 - Skip the graph for a single known file or a trivial one-line fix; it exists to save reads, not to add steps.`;
 
-const COMPACT_SCULTA_HINT = `# Sculta 3D modeling
-Save model_reference first, then build with sculta_model reference="<object>". For a generic request, choose one explicit design assumption with source="model".`;
-
-const SCULTA_HINT = `# Sculta 3D modeling
-For a 3D model, mesh, printable part or .glb: identify the exact real object, gather its real dimensions and part layout (web_search/fetch_url, or the numbers/photos the user gave), save them with model_reference (size + one entry per part), then build with sculta_model reference="<object>" and fix every verify mismatch before reporting. If the request is generic, choose one explicit design assumption and save it with source="model". Technique, not a shape: box(...) | bevel(vertical, R, segs=8) rounds a body; add() unions, cut() subtracts, mat() sets color/metallic/roughness. Full rules: invoke_skill("sculta-cad-precision").`;
-
 function staticSections(options = {}) {
   const role = String(options.role || 'chatter').toLowerCase();
   const sections = options.compact
-    ? [COMPACT_IDENTITY, COMPACT_ROUTING, COMPACT_PROTOCOL, COMPACT_SCULTA_HINT, MEMORY_GUIDANCE, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter]
-    : [CORE_IDENTITY, TOOL_PROTOCOL, TOOL_SELECTION, THINKING_PROTOCOL, OPERATING_PRINCIPLES, CODEBASE_GRAPH, MEMORY_GUIDANCE, SKILLS_GUIDANCE, SCULTA_GUIDANCE, PRODUCT_CONTEXT, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter];
+    ? [COMPACT_IDENTITY, COMPACT_ROUTING, COMPACT_PROTOCOL, MEMORY_GUIDANCE, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter]
+    : [CORE_IDENTITY, TOOL_PROTOCOL, TOOL_SELECTION, THINKING_PROTOCOL, OPERATING_PRINCIPLES, CODEBASE_GRAPH, MEMORY_GUIDANCE, SKILLS_GUIDANCE, PRODUCT_CONTEXT, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter];
   return sections.filter(Boolean);
 }
 
@@ -281,4 +248,4 @@ function withIdentity(prompt, options = {}) {
   return `${buildSystemPrompt({ ...options, role: options.role || 'builder' })}\n\n${prompt}`;
 }
 
-module.exports = { CREATOR, AGENT_NAME, AGENT_ALIAS, IDENTITY, SKILLS_GUIDANCE, WEB_ENGINEERING, CODEBASE_GRAPH, ROLE_PROMPTS, REFERENCE_FIRST_PROTOCOL, staticPrompt, dynamicPrompt, buildSystemPrompt, cacheTiers, withIdentity };
+module.exports = { CREATOR, AGENT_NAME, AGENT_ALIAS, IDENTITY, SKILLS_GUIDANCE, WEB_ENGINEERING, CODEBASE_GRAPH, ROLE_PROMPTS, staticPrompt, dynamicPrompt, buildSystemPrompt, cacheTiers, withIdentity };
