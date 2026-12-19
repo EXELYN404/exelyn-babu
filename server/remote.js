@@ -2,11 +2,32 @@
 
 const http = require('http');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const trace = require('../agent/trace');
 const sessionService = require('./session_service');
 const a2a = require('../agent/a2a');
 const agui = require('../agent/agui');
 const mcpServer = require('../agent/mcp_server');
+
+const WEB_DIST = path.join(__dirname, '..', 'web', 'dist');
+const WEB_INDEX = path.join(WEB_DIST, 'index.html');
+
+function serveWeb(res, pathname) {
+  if (!fs.existsSync(WEB_INDEX)) return false;
+  const rel = pathname.replace(/^\/+/, '');
+  const asset = rel && rel !== 'share' && !rel.startsWith('share/') ? path.resolve(WEB_DIST, rel) : '';
+  if (asset && asset.startsWith(`${WEB_DIST}${path.sep}`) && fs.existsSync(asset) && fs.statSync(asset).isFile()) {
+    const ext = path.extname(asset);
+    const types = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json; charset=utf-8' };
+    res.writeHead(200, { 'Content-Type': types[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=31536000, immutable' });
+    fs.createReadStream(asset).pipe(res);
+    return true;
+  }
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  fs.createReadStream(WEB_INDEX).pipe(res);
+  return true;
+}
 
 function token() {
   return process.env.EXELYN_SERVER_TOKEN || '';
@@ -97,14 +118,21 @@ function createServer(options = {}) {
         });
         return res.end();
       }
+      if (url.pathname.startsWith('/api/share/')) {
+        const id = decodeURIComponent(url.pathname.slice('/api/share/'.length));
+        const events = trace.read(id, 5000);
+        if (!events.length) return json(res, 404, { error: 'trace not found' });
+        return json(res, 200, { id, events });
+      }
       if (url.pathname.startsWith('/share/')) {
+        if (serveWeb(res, url.pathname)) return;
         const html = sharePage(url.pathname.split('/').pop());
-        if (!html) {
-          res.writeHead(404);
-          return res.end('Not found');
-        }
+        if (!html) { res.writeHead(404); return res.end('Not found'); }
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         return res.end(html);
+      }
+      if (url.pathname === '/' || url.pathname.startsWith('/assets/') || url.pathname === '/favicon.ico') {
+        if (serveWeb(res, url.pathname)) return;
       }
       if (url.pathname === '/api/channels/slack' && req.method === 'POST') {
         const raw = await readBody(req);

@@ -19,6 +19,8 @@ const MEMORY = path.join(ROOT, 'memory');
 const EXPORTS = path.join(MEMORY, 'exports');
 const TTS_DIR = path.join(__dirname, 'tts');
 const TOKEN_FILE = process.env.EXELYN_WEB_TOKEN_FILE || path.join(__dirname, '.token');
+const WEB_DIST = path.join(ROOT, 'web', 'dist');
+const WEB_INDEX = path.join(WEB_DIST, 'index.html');
 const PORT = Number(process.env.EXELYN_WEB_PORT || process.env.PORT || 12001);
 const HOST = process.env.WEB_HOST || '::';
 const PYTHON = process.env.PYTHON || 'python3';
@@ -697,6 +699,13 @@ const server = http.createServer(async (req, res) => {
   const method = req.method;
 
   try {
+    if (route.startsWith('/api/share/')) {
+      const id = decodeURIComponent(route.slice('/api/share/'.length));
+      const events = require('../agent/trace').read(id, 5000);
+      if (!events.length) { json(res, 404, { error: 'trace not found' }); return; }
+      json(res, 200, { id, events });
+      return;
+    }
     if (route.startsWith('/api/') && !PUBLIC_API.has(route) && !authorized(req, url)) {
       json(res, 401, { error: 'token diperlukan' });
       return;
@@ -962,12 +971,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === '/api/tts' && method === 'POST') { tts(req, res); return; }
 
-    if (route === '/') {
-      json(res, 200, { ok: true, service: 'exelyn-web-api' });
-      return;
-    }
     if (route.startsWith('/exports/')) { serveFile(req, res, safeJoin(EXPORTS, route.slice(9))); return; }
     if (route.startsWith('/tts/')) { serveFile(req, res, safeJoin(TTS_DIR, route.slice(5)), 'audio/mpeg'); return; }
+    const isSpa = route === '/' || route.startsWith('/share/') || (!route.startsWith('/api/') && !route.startsWith('/tts/') && !route.startsWith('/exports/') && !path.extname(route));
+    if (fs.existsSync(WEB_INDEX) && isSpa) { serveFile(req, res, WEB_INDEX); return; }
+    if (fs.existsSync(WEB_DIST)) {
+      const asset = safeJoin(WEB_DIST, route.replace(/^\/+/, ''));
+      if (asset && fs.existsSync(asset) && fs.statSync(asset).isFile()) { serveFile(req, res, asset); return; }
+    }
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('not found');
   } catch (err) {
