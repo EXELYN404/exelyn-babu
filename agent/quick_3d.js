@@ -44,7 +44,7 @@ const SPEC_PROMPT = [
   '- Declare the shape from the real form. NEVER box a curved body: a helmet is dome, a bottle/cup/teapot is profile, a shoe is loft, a handle is sweep or loop, a ball is sphere.',
   `- Shapes: ${SHAPES}.`,
   '- profile, path and section numbers may be fractions of the part size (0..1).',
-  'Sanity anchors: a bicycle helmet is about 270 x 210 x 160 mm, a size-M helmet about 250 x 200 x 155 mm, a smartphone about 151 x 76 x 8 mm, a mug about 85 x 85 x 100 mm, a sneaker about 280 x 105 x 110 mm, a spoon about 200 x 40 x 15 mm. Scale the object you were asked for to that order of magnitude.',
+  'Sanity anchors: a bicycle helmet is about 270 x 210 x 160 mm, a size-M helmet about 250 x 200 x 155 mm, a smartphone about 151 x 76 x 8 mm, a mug about 85 x 85 x 100 mm, a sneaker about 280 x 105 x 110 mm, a spoon about 200 x 40 x 15 mm, a realistic adult hand about 190 x 85 x 30 mm. Scale the object you were asked for to that order of magnitude.',
   'If the object is curved or organic, at least one part must use dome, profile, ellipsoid, sweep or loft.',
 ].join('\n');
 
@@ -197,6 +197,28 @@ function reconcile(spec, verify) {
   return changed;
 }
 
+function adoptMeasured(spec, payload) {
+  if (!payload || !Array.isArray(payload.partList) || !payload.partList.length) return null;
+  const parts = (spec.parts || []).map((part) => {
+    const found = payload.partList.find((entry) => String(entry.name) === String(part.name));
+    if (!found || !Array.isArray(found.bbox_min) || !Array.isArray(found.bbox_max)) return part;
+    const min = found.bbox_min.map(Number);
+    const max = found.bbox_max.map(Number);
+    return {
+      ...part,
+      size: max.map((value, axis) => Math.round((value - min[axis]) * 1000) / 1000),
+      pos: max.map((value, axis) => Math.round(((value + min[axis]) / 2) * 1000) / 1000),
+    };
+  });
+  const extents = [0, 1, 2].map((axis) => {
+    const min = Math.min(...parts.map((part) => Number(part.pos[axis]) - Number(part.size[axis]) / 2));
+    const max = Math.max(...parts.map((part) => Number(part.pos[axis]) + Number(part.size[axis]) / 2));
+    return Math.round((max - min) * 1000) / 1000;
+  });
+  if (!extents.every((value) => value > 0)) return null;
+  return references.save({ object: spec.object, spec: { ...spec, size: extents, parts }, source: 'model' }).spec;
+}
+
 async function run(input, ctx = {}) {
   const emit = typeof ctx.onEvent === 'function' ? ctx.onEvent : () => {};
   let lastComplete = null;
@@ -249,6 +271,20 @@ async function run(input, ctx = {}) {
 
   let payload = await build();
   let verify = payload.verify || verifyModule.compare(payload.partList, spec);
+
+  if (verify && !verify.ok) {
+    try {
+      const adopted = adoptMeasured(spec, payload);
+      if (adopted) {
+        spec = adopted;
+        state.reference = spec;
+        verify = verifyModule.compare(payload.partList, spec);
+        onEvent({ type: 'sculta:reconcile', object: spec.object, size: spec.size, parts: spec.parts.length });
+      }
+    } catch (error) {
+      onEvent({ type: 'sculta:reconcile_skipped', object: spec.object, error: String(error.message || error).slice(0, 200) });
+    }
+  }
 
   let localRepaired = false;
   for (let round = 0; round < 3 && verify && !verify.ok && !verifyModule.minor(verify); round += 1) {

@@ -53,6 +53,16 @@ function points2(value, label, min) {
   });
 }
 
+function points2Signed(value, label, min) {
+  if (!Array.isArray(value) || value.length < min) throw new Error(`${label} needs at least ${min} [x, y] points.`);
+  return value.map((entry) => {
+    if (!Array.isArray(entry) || entry.length < 2) throw new Error(`${label} points must be [x, y] pairs.`);
+    const pair = [Number(entry[0]), Number(entry[1])];
+    if (pair.some((number) => !Number.isFinite(number))) throw new Error(`${label} points must be numbers.`);
+    return pair.map((number) => Math.round(number * 1000) / 1000);
+  });
+}
+
 function points3(value, label, min) {
   if (!Array.isArray(value) || value.length < min) throw new Error(`${label} needs at least ${min} [x, y, z] points.`);
   return value.map((entry) => {
@@ -69,7 +79,7 @@ function sectionsOf(value, label) {
     if (!section || typeof section !== 'object') throw new Error(`${label}[${index}] must be { z, points }.`);
     const z = Number(section.z);
     if (!Number.isFinite(z)) throw new Error(`${label}[${index}].z must be a number.`);
-    return { z: Math.round(z * 1000) / 1000, points: points2(section.points, `${label}[${index}].points`, 3) };
+    return { z: Math.round(z * 1000) / 1000, points: points2Signed(section.points, `${label}[${index}].points`, 3) };
   });
 }
 

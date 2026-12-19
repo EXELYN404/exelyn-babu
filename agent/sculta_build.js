@@ -130,12 +130,24 @@ function profileExpr(part, at, pos, size) {
 function sweepExpr(part, pos, size) {
   const points = (part.path || []).filter(triple).map((entry) => [Number(entry[0]), Number(entry[1]), Number(entry[2])]);
   if (points.length < 2) return '';
-  const normalized = isNormalized(points.flat());
-  const scaled = normalized
-    ? points.map((point) => point.map((value, index) => round(value * size[index])))
-    : points.map((point) => point.map(round));
-  const list = scaled.map((point) => `(${point.join(', ')})`).join(', ');
   const radius = Number(part.thickness) > 0 ? Number(part.thickness) : Math.min(...size) / 2;
+  const normalized = isNormalized(points.flat());
+  let scaled;
+  if (normalized) {
+    // A fractional path describes the route, not an absolute offset. Fit its
+    // bounds inside the part size (minus the tube diameter) so the swept solid
+    // cannot grow past the reference envelope.
+    scaled = points.map((point) => point.map((value, axis) => {
+      const min = Math.min(...points.map((entry) => entry[axis]));
+      const max = Math.max(...points.map((entry) => entry[axis]));
+      const span = Math.max(0.0001, max - min);
+      const usable = Math.max(0.1, size[axis] - radius * 2);
+      return round(((value - min) / span) * usable - usable / 2);
+    }));
+  } else {
+    scaled = points.map((point) => point.map(round));
+  }
+  const list = scaled.map((point) => `(${point.join(', ')})`).join(', ');
   return `tube([${list}], r=${round(Math.max(0.5, radius))}) | move(${round(pos[0])}, ${round(pos[1])}, ${round(pos[2])})`;
 }
 
@@ -344,6 +356,11 @@ function generate(spec) {
   const embedded = placed.filter((part) => overlapsBody(part, body)
     && !(part.shape ? false : COATING_NAME.test(`${part.name} ${part.role}`.toLowerCase())));
   embedded.forEach((part, index) => {
+    // A pocket must not span the shell on two axes: a palm or sensor wider and
+    // taller than the wrist would cut every voxel and fail the build. A long,
+    // narrow stem is still a valid bore, so count the covered axes.
+    const covered = [0, 1, 2].filter((axis) => Math.abs(part.pos[axis] - body.pos[axis]) + part.size[axis] / 2 >= body.size[axis] / 2 - 0.5).length;
+    if (covered >= 2) return;
     const clearance = 0.6;
     const seat = `_seat${index}`;
     const size = part.size.map((value) => round(value + clearance));
