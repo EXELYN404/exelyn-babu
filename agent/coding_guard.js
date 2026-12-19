@@ -234,6 +234,126 @@ function projectFacts(ctx = {}) {
   return { workspace, manifests, verifyCommands: unique(verify).slice(0, 6) };
 }
 
+const REQUESTED_FILE = /(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:md|markdown|txt|js|mjs|cjs|jsx|ts|tsx|json|ya?ml|py|sh|bash|zsh|toml|lock|html|css|scss|svg|png|jpe?g|gif|pdf|docx|xlsx|pptx|go|rs|java|rb|php|c|h|cpp|cs|swift|sql|env|ini|cfg|conf)\b|\b(?:LICENSE|LICENCE|README|Makefile|Dockerfile|Procfile|Gemfile|Rakefile|CHANGELOG|CONTRIBUTING|CODE_OF_CONDUCT)\b|\.gitignore\b|\.env\.example\b/g;
+const CREATE_TASK = /\b(?:create|buat|buatkan|bikin|tulis|tuliskan|add|tambahkan|include|sertakan|must have|required|harus ada|wajib ada)\b/i;
+const DELETE_TASK = /\b(?:delete|remove|hapus)\b/i;
+
+function requestedFiles(input) {
+  const text = String(input || '');
+  if (!CREATE_TASK.test(text)) return [];
+  const cleaned = text.replace(/https?:\/\/\S+/g, ' ');
+  const files = [];
+  for (const match of cleaned.matchAll(REQUESTED_FILE)) {
+    const file = String(match[0] || '').replace(/^[`'"(]+|[`'").,;:]+$/g, '');
+    if (!file || file.includes('..') || file === '.env' || file.startsWith('node_modules/')) continue;
+    if (/^(?:node|next|nuxt|vue|react|express|three|d3|ember|backbone|angular|electron|chart)\.js$/i.test(file)) continue;
+    const before = cleaned.slice(Math.max(0, match.index - 100), match.index);
+    if (DELETE_TASK.test(before) && !CREATE_TASK.test(before)) continue;
+    if (!files.includes(file)) files.push(file);
+  }
+  return files.slice(0, 12);
+}
+
+function missingRequestedFiles(files, ctx = {}) {
+  const workspace = workspaceOf(ctx);
+  const missing = [];
+  for (const file of files) {
+    const absolute = path.resolve(workspace, file);
+    if (absolute !== workspace && !absolute.startsWith(workspace + path.sep)) continue;
+    let stat = null;
+    try { stat = fs.statSync(absolute); } catch {}
+    if (!stat || !stat.isFile() || stat.size === 0) missing.push(file);
+  }
+  return missing;
+}
+
+function docsGate(input, ctx = {}) {
+  const text = String(input || '');
+  if (!/\bREADME(?:\.md)?\b/i.test(text)) return { ok: true };
+  const substantial = /\b(?:substantial|detailed|install|installation|usage|example|examples|structure|project structure|lengkap|detail|instalasi|penggunaan|contoh|struktur)\b/i.test(text);
+  if (!substantial) return { ok: true };
+  const workspace = workspaceOf(ctx);
+  const candidates = [path.join(workspace, 'README.md'), path.join(workspace, 'README')];
+  const file = candidates.find((item) => fs.existsSync(item));
+  if (!file) {
+    return {
+      ok: false,
+      kind: 'deliverable',
+      message: 'README.md IS REQUIRED BY THIS TASK BUT DOES NOT EXIST. Create it with install, usage, examples, and project structure before finishing.',
+    };
+  }
+  const content = fs.readFileSync(file, 'utf8');
+  if (content.trim().length < 400) {
+    return {
+      ok: false,
+      kind: 'deliverable',
+      message: `README IS TOO SHORT (${content.trim().length} characters). The task asks for a substantial README; write install, usage, examples, and project structure with real content.`,
+    };
+  }
+  const headings = (content.match(/^#{1,3}\s+/gm) || []).length;
+  if (headings < 2) {
+    return {
+      ok: false,
+      kind: 'deliverable',
+      message: 'README NEEDS REAL SECTIONS. Add at least two headings such as Install, Usage, Examples, or Project structure.',
+    };
+  }
+  return { ok: true };
+}
+
+const DEPENDENCY_ONLY = /\b(?:only|hanya|tanpa|no|without)\b[^.\n]{0,80}\b(?:node\.?\s*built-?ins?|built-?ins?|dependencies|dependency|dependensi|paket eksternal|external packages?)\b/i;
+const BUILTINS_ONLY = /\b(?:node\.?\s*built-?ins?|built-?ins?)\s+only\b/i;
+
+function dependencyGate(input, ctx = {}) {
+  const text = String(input || '');
+  if (!DEPENDENCY_ONLY.test(text) && !BUILTINS_ONLY.test(text)) return { ok: true };
+  const file = path.join(workspaceOf(ctx), 'package.json');
+  if (!fs.existsSync(file)) return { ok: true };
+  let pkg;
+  try { pkg = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {
+    return { ok: false, kind: 'deliverable', message: 'package.json IS NOT VALID JSON. Fix it before finishing.' };
+  }
+  const names = Object.keys({
+    ...(pkg.dependencies || {}),
+    ...(pkg.devDependencies || {}),
+    ...(pkg.peerDependencies || {}),
+    ...(pkg.optionalDependencies || {}),
+  });
+  if (names.length) {
+    return {
+      ok: false,
+      kind: 'deliverable',
+      message: [
+        `DEPENDENCY CONSTRAINT VIOLATED: package.json declares ${names.join(', ')}.`,
+        'This task requires Node built-ins only. Remove external packages and use node:test / node:assert instead.',
+      ].join('\n'),
+    };
+  }
+  return { ok: true };
+}
+
+function deliverableGate(state = {}, ctx = {}, request = '') {
+  const input = String(request || state.input || '');
+  const files = requestedFiles(input);
+  const missing = missingRequestedFiles(files, ctx);
+  if (missing.length) {
+    return {
+      ok: false,
+      kind: 'deliverable',
+      message: [
+        `REQUESTED FILE MISSING OR EMPTY: ${missing.join(', ')}.`,
+        'The task explicitly asked for these files. Create each one with real content before finishing.',
+        'Do not rename a requested file. If the task asks for LICENSE, the file must be LICENSE.',
+      ].join('\n'),
+    };
+  }
+  const docs = docsGate(input, ctx);
+  if (!docs.ok) return docs;
+  const dependency = dependencyGate(input, ctx);
+  if (!dependency.ok) return dependency;
+  return { ok: true };
+}
+
 function repairHint(result) {
   const text = String(result || '');
   const fileLine = text.match(/File ["']([^"']+)["'], line (\d+)/)
@@ -342,6 +462,8 @@ function codingGate(state, ctx, request) {
   if (pre.done) return pre.result;
   const syntax = syntaxCheck(pre.files, ctx);
   if (!syntax.ok) return syntaxFailure(syntax);
+  const deliverable = deliverableGate(state, ctx, request);
+  if (!deliverable.ok) return deliverable;
   return { ok: true, files: pre.files };
 }
 
@@ -350,6 +472,8 @@ async function codingGateAsync(state, ctx, request) {
   if (pre.done) return pre.result;
   const syntax = await syntaxCheckAsync(pre.files, ctx);
   if (!syntax.ok) return syntaxFailure(syntax);
+  const deliverable = deliverableGate(state, ctx, request);
+  if (!deliverable.ok) return deliverable;
   return { ok: true, files: pre.files };
 }
 
@@ -383,6 +507,11 @@ module.exports = {
   repairText,
   codingGate,
   codingGateAsync,
+  requestedFiles,
+  missingRequestedFiles,
+  docsGate,
+  dependencyGate,
+  deliverableGate,
   buildPromptBlock,
   VERIFY_WORDS,
 };

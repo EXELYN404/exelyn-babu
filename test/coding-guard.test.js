@@ -213,3 +213,148 @@ test('project facts detect package scripts and pytest', () => {
     fs.rmSync(workspace, { recursive: true, force: true });
   }
 });
+
+test('a requested file must exist with the exact name', () => {
+  const workspace = tempWorkspace();
+  try {
+    fs.writeFileSync(path.join(workspace, 'app.js'), "console.log('ok')\n");
+    fs.writeFileSync(path.join(workspace, 'README.md'), '# App\n\nTiny.\n');
+    const state = {
+      input: 'Create app.js and README.md and a LICENSE file. Include install and usage in README.md.',
+      history: [],
+      savedFiles: ['app.js', 'README.md'],
+      steps: [
+        { role: 'write_file', status: 'done' },
+        { role: 'run_command', status: 'done' },
+      ],
+      observations: [],
+    };
+    const gate = coding.codingGate(state, { workspace }, state.input);
+    assert.equal(gate.ok, false);
+    assert.match(gate.message, /REQUESTED FILE MISSING OR EMPTY: LICENSE/);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('a substantial README requirement blocks a thin README', () => {
+  const workspace = tempWorkspace();
+  try {
+    fs.writeFileSync(path.join(workspace, 'app.js'), "console.log('ok')\n");
+    fs.writeFileSync(path.join(workspace, 'README.md'), '# App\n\nTiny.\n');
+    const state = {
+      input: 'Create app.js and a substantial README.md with install, usage, examples, and project structure.',
+      history: [],
+      savedFiles: ['app.js', 'README.md'],
+      steps: [
+        { role: 'write_file', status: 'done' },
+        { role: 'run_command', status: 'done' },
+      ],
+      observations: [],
+    };
+    const gate = coding.codingGate(state, { workspace }, state.input);
+    assert.equal(gate.ok, false);
+    assert.match(gate.message, /README IS TOO SHORT/);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('a Node built-ins only task rejects external dependencies', () => {
+  const workspace = tempWorkspace();
+  try {
+    fs.writeFileSync(path.join(workspace, 'app.js'), "console.log('ok')\n");
+    fs.writeFileSync(path.join(workspace, 'package.json'), JSON.stringify({
+      name: 'demo',
+      version: '1.0.0',
+      scripts: { test: 'jest' },
+      devDependencies: { jest: '^30.0.0' },
+    }, null, 2));
+    const state = {
+      input: 'Create app.js and package.json using only Node built-ins. Run node:test.',
+      history: [],
+      savedFiles: ['app.js', 'package.json'],
+      steps: [
+        { role: 'write_file', status: 'done' },
+        { role: 'run_command', status: 'done' },
+      ],
+      observations: [],
+    };
+    const gate = coding.codingGate(state, { workspace }, state.input);
+    assert.equal(gate.ok, false);
+    assert.match(gate.message, /DEPENDENCY CONSTRAINT VIOLATED: package\.json declares jest/);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('a deliverable with exact files and no dependencies passes', () => {
+  const workspace = tempWorkspace();
+  try {
+    const readme = [
+      '# Demo',
+      '',
+      '## Install',
+      '',
+      'Run `npm install` and then `npm test`. This project has no runtime dependencies and uses only Node built-ins.',
+      '',
+      '## Usage',
+      '',
+      'Run `node app.js` to print the demo output. The CLI accepts one optional argument.',
+      '',
+      '## Examples',
+      '',
+      '```bash',
+      'node app.js',
+      'npm test',
+      '```',
+      '',
+      '## Project structure',
+      '',
+      '- `app.js` — entry point',
+      '- `test/app.test.js` — tests',
+      '',
+      '## License',
+      '',
+      'MIT. This demo is intentionally small so the documented commands stay reproducible.',
+      '',
+      '## Verification',
+      '',
+      'Run `npm test` before publishing. The test command uses the built-in Node test runner and exits non-zero on failure.',
+    ].join('\n');
+    fs.writeFileSync(path.join(workspace, 'app.js'), "console.log('ok')\n");
+    fs.writeFileSync(path.join(workspace, 'README.md'), readme);
+    fs.writeFileSync(path.join(workspace, 'package.json'), JSON.stringify({
+      name: 'demo',
+      version: '1.0.0',
+      type: 'module',
+      scripts: { test: 'node --test' },
+    }, null, 2));
+    const state = {
+      input: 'Create app.js, README.md, and package.json using only Node built-ins. README.md must include install, usage, examples, and project structure.',
+      history: [],
+      savedFiles: ['app.js', 'README.md', 'package.json'],
+      steps: [
+        { role: 'write_file', status: 'done' },
+        { role: 'run_command', status: 'done' },
+      ],
+      observations: [],
+    };
+    const gate = coding.codingGate(state, { workspace }, state.input);
+    assert.equal(gate.ok, true);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('framework names are not treated as requested files', () => {
+  const input = 'Create a Node.js CLI with package.json, src/cli.js, README.md, LICENSE, .gitignore, and .github/workflows/ci.yml.';
+  assert.deepEqual(coding.requestedFiles(input), [
+    'package.json',
+    'src/cli.js',
+    'README.md',
+    'LICENSE',
+    '.gitignore',
+    '.github/workflows/ci.yml',
+  ]);
+});
