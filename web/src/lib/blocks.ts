@@ -24,28 +24,62 @@ export function blocksFromMarkdown(content: string): ChatBlock[] {
 function pushText(blocks: ChatBlock[], raw: string) {
   const text = raw.trim();
   if (!text) return;
-  const chunks = text.split(/\n{2,}/).map((chunk) => chunk.trim()).filter(Boolean);
-  for (const chunk of chunks) {
-    const lines = chunk.split("\n");
-    const heading = lines.length === 1 ? chunk.match(/^(#{1,3})\s+(.+)$/) : null;
+  const lines = text.split("\n");
+  let paragraph: string[] = [];
+  const flush = () => {
+    if (!paragraph.length) return;
+    blocks.push({ type: "p", text: paragraph.join(" ") });
+    paragraph = [];
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) {
+      flush();
+      continue;
+    }
+    const heading = line.match(/^(#{1,3})\s+(.+)$/);
     if (heading) {
+      flush();
       blocks.push({ type: "heading", level: heading[1].length as 1 | 2 | 3, text: heading[2] });
       continue;
     }
-    if (lines.every((line) => /^\s*>\s?/.test(line))) {
-      blocks.push({ type: "quote", text: lines.map((line) => line.replace(/^\s*>\s?/, "")).join(" ") });
+    if (/^>\s?/.test(line)) {
+      flush();
+      const quote: string[] = [];
+      while (i < lines.length && /^>\s?/.test(lines[i].trim())) {
+        quote.push(lines[i].trim().replace(/^>\s?/, ""));
+        i += 1;
+      }
+      i -= 1;
+      blocks.push({ type: "quote", text: quote.join(" ") });
       continue;
     }
-    if (lines.every((line) => /^\s*[-*]\s+/.test(line))) {
-      blocks.push({ type: "list", items: lines.map((line) => line.replace(/^\s*[-*]\s+/, "")) });
+    if (/^[-*]\s+/.test(line)) {
+      flush();
+      const items: string[] = [];
+      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^[-*]\s+/, ""));
+        i += 1;
+      }
+      i -= 1;
+      blocks.push({ type: "list", items });
       continue;
     }
-    if (lines.every((line) => /^\s*\d+[.)]\s+/.test(line))) {
-      blocks.push({ type: "list", ordered: true, items: lines.map((line) => line.replace(/^\s*\d+[.)]\s+/, "")) });
+    if (/^\d+[.)]\s+/.test(line)) {
+      flush();
+      const items: string[] = [];
+      while (i < lines.length && /^\d+[.)]\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^\d+[.)]\s+/, ""));
+        i += 1;
+      }
+      i -= 1;
+      blocks.push({ type: "list", ordered: true, items });
       continue;
     }
-    blocks.push({ type: "p", text: chunk.replace(/\n/g, " ") });
+    paragraph.push(line);
   }
+  flush();
 }
 
 export function threadMessages(messages: ChatMessage[]): ThreadMessage[] {
@@ -55,11 +89,13 @@ export function threadMessages(messages: ChatMessage[]): ThreadMessage[] {
       const suffix = message.attachments?.length ? `\n\nAttached: ${message.attachments.join(", ")}` : "";
       out.push({ id: message.id, role: "user", text: `${message.content}${suffix}`, time: clock(message.ts) });
     } else if (message.role === "assistant" || message.role === "error") {
-      const fallback = message.role === "error" ? "The turn failed." : "No response returned.";
+      const empty = !message.content.trim();
       out.push({
         id: message.id,
         role: "assistant",
-        blocks: blocksFromMarkdown(message.content.trim() ? message.content : fallback),
+        blocks: empty
+          ? [{ type: "notice", text: message.role === "error" ? "The turn failed before it returned an answer." : "No response returned.", tone: message.role === "error" ? "error" : "empty" }]
+          : blocksFromMarkdown(message.content),
         time: clock(message.ts),
       });
     } else if (message.role === "tool") {

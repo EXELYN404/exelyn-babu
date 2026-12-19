@@ -26,6 +26,7 @@ export type ChatBlock =
   | { type: "quote"; text: string }
   | { type: "list"; items: string[]; ordered?: boolean }
   | { type: "tool"; name: string; status: "pending" | "running" | "done" | "failed"; detail?: string }
+  | { type: "notice"; text: string; tone: "empty" | "error" }
   | { type: "code"; lang: string; filename?: string; code: string };
 
 export type ChatSource = { title: string; domain: string; href: string };
@@ -299,7 +300,7 @@ function parseInline(src: string): Seg[] {
 const visibleLength = (src: string) => parseInline(src).reduce((n, s) => n + s.text.length, 0);
 
 function blockLength(b: ChatBlock) {
-  if (b.type === "p" || b.type === "heading" || b.type === "quote") return visibleLength(b.text);
+  if (b.type === "p" || b.type === "heading" || b.type === "quote" || b.type === "notice") return visibleLength(b.text);
   if (b.type === "list") return b.items.reduce((n, i) => n + visibleLength(i), 0);
   if (b.type === "tool") return 0;
   return b.code.length;
@@ -307,7 +308,7 @@ function blockLength(b: ChatBlock) {
 
 const plainText = (blocks: ChatBlock[]) =>
   blocks
-    .map((b) => (b.type === "p" || b.type === "heading" || b.type === "quote" ? b.text : b.type === "list" ? b.items.map((i) => `• ${i}`).join("\n") : b.type === "tool" ? `[${b.name}] ${b.detail ?? ""}` : b.code))
+    .map((b) => (b.type === "p" || b.type === "heading" || b.type === "quote" || b.type === "notice" ? b.text : b.type === "list" ? b.items.map((i) => `• ${i}`).join("\n") : b.type === "tool" ? `[${b.name}] ${b.detail ?? ""}` : b.code))
     .join("\n\n")
     .replace(/\*\*|`/g, "");
 
@@ -637,6 +638,15 @@ function Blocks({ blocks, budget, cuts, done, reduce }: { blocks: ChatBlock[]; b
             </BlockReveal>
           );
         }
+        if (b.type === "notice")
+          return (
+            <BlockReveal key={i} index={i} reduce={reduce}>
+              <div className="flex max-w-[64ch] items-start gap-2.5 rounded-[10px] border border-[var(--ct-line)] bg-[var(--ct-chip)] px-3 py-2.5 text-[13px] leading-relaxed text-[var(--ct-muted)]">
+                <span aria-hidden="true" className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border border-[var(--ct-line)] font-mono text-[9px]">{b.tone === "error" ? "!" : "·"}</span>
+                <span>{b.text}</span>
+              </div>
+            </BlockReveal>
+          );
         if (b.type === "quote")
           return (
             <BlockReveal key={i} index={i} reduce={reduce}>
