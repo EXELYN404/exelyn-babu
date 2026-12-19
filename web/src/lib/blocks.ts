@@ -86,8 +86,7 @@ export function threadMessages(messages: ChatMessage[]): ThreadMessage[] {
   const out: ThreadMessage[] = [];
   for (const message of messages) {
     if (message.role === "user") {
-      const suffix = message.attachments?.length ? `\n\nAttached: ${message.attachments.join(", ")}` : "";
-      out.push({ id: message.id, role: "user", text: `${message.content}${suffix}`, time: clock(message.ts) });
+      out.push({ id: message.id, role: "user", text: message.content, attachments: message.attachments, time: clock(message.ts) });
     } else if (message.role === "assistant" || message.role === "error") {
       const empty = !message.content.trim();
       out.push({
@@ -96,6 +95,11 @@ export function threadMessages(messages: ChatMessage[]): ThreadMessage[] {
         blocks: empty
           ? [{ type: "notice", text: message.role === "error" ? "The turn failed before it returned an answer." : "No response returned.", tone: message.role === "error" ? "error" : "empty" }]
           : blocksFromMarkdown(message.content),
+        reasoning: message.steps?.length
+          ? message.steps.map((step) => ({ summary: step.split(/[.:]/)[0].trim().slice(0, 90) || step.slice(0, 90), detail: step }))
+          : empty
+            ? undefined
+            : [{ summary: "Response ready", detail: "The answer was assembled and rendered in the workspace." }],
         time: clock(message.ts),
       });
     } else if (message.role === "tool") {
@@ -104,6 +108,10 @@ export function threadMessages(messages: ChatMessage[]): ThreadMessage[] {
         name: message.toolName || message.name || "tool",
         status: message.toolStatus ?? "done",
         detail: message.toolError || message.toolResult || (message.toolArgs ? JSON.stringify(message.toolArgs, null, 2) : undefined),
+        args: message.toolArgs ? flatArgs(message.toolArgs) : undefined,
+        result: message.toolResult,
+        error: message.toolError,
+        durationMs: message.durationMs,
       };
       const previous = out[out.length - 1];
       if (previous && previous.role === "assistant") previous.blocks.push(toolBlock);
@@ -127,6 +135,15 @@ export function sourcesFromMessages(messages: ChatMessage[]): ChatSource[] {
     } catch { /* non-JSON tool output is not a citation */ }
   }
   return sources;
+}
+
+function flatArgs(args: Record<string, unknown>): Record<string, string | number | boolean> {
+  return Object.fromEntries(
+    Object.entries(args).map(([key, value]) => [
+      key,
+      typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? value : JSON.stringify(value),
+    ]),
+  );
 }
 
 function clock(ts?: number) {

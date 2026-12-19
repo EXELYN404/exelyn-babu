@@ -549,64 +549,55 @@ export function WorkspaceShell({
       style={paletteStyle(theme, accent)}
       className={cx(STYLE.frame, className)}
     >
-      <div className={STYLE.grid} style={{ "--ws-rail-width": railCollapsed ? "0px" : "228px" } as CSSProperties}>
-        <aside className={cx(STYLE.rail, "hidden @3xl/ws:flex", railCollapsed && "@3xl/ws:hidden")}>
-          <div className="flex min-h-16 items-center gap-3 px-5 @3xl/ws:min-h-[76px] @3xl/ws:px-6">
-            <BrandMark brand={brand} />
-            <span className="min-w-0 flex-1 truncate text-[12px] font-semibold uppercase tracking-[0.06em]">{brand}</span>
+      <div className={STYLE.grid} style={{ "--ws-rail-width": railCollapsed ? "52px" : "228px" } as CSSProperties}>
+        <aside className={cx(STYLE.rail, "hidden overflow-hidden @3xl/ws:flex")}>
+          <div className="flex min-h-16 items-center gap-2 px-2 @3xl/ws:min-h-[76px]">
             <button
               type="button"
-              onClick={() => setRailCollapsed(true)}
-              aria-label="Hide sidebar"
-              title="Hide sidebar"
-              className={cx("grid size-8 shrink-0 place-items-center rounded-[8px] border border-[var(--ws-line)] text-[var(--ws-muted)] transition-colors hover:bg-[var(--ws-wash)] hover:text-[var(--ws-ink)]", FOCUS_RING)}
+              onClick={() => setRailCollapsed((value) => !value)}
+              aria-label={railCollapsed ? "Open sidebar" : "Close sidebar"}
+              aria-expanded={!railCollapsed}
+              title={railCollapsed ? "Open sidebar" : "Close sidebar"}
+              className={cx("grid size-9 shrink-0 place-items-center rounded-[10px] border border-[var(--ws-line)] bg-[var(--ws-surface)] text-[var(--ws-muted)] transition-[background-color,color,transform] duration-150 hover:bg-[var(--ws-wash)] hover:text-[var(--ws-ink)] active:scale-95", FOCUS_RING)}
             >
-              <SplitIcon open />
+              <SplitIcon open={!railCollapsed} />
             </button>
+            {!railCollapsed && (
+              <>
+                <BrandMark brand={brand} />
+                <span className="min-w-0 flex-1 truncate text-[12px] font-semibold uppercase tracking-[0.06em]">{brand}</span>
+              </>
+            )}
           </div>
-          {links.length > 0 && (
+          {!railCollapsed && links.length > 0 && (
             <>
               {navLabel && <p className={STYLE.railLabel}>{navLabel}</p>}
               {nav(false)}
             </>
           )}
-          {railFooter && (
+          {!railCollapsed && railFooter && (
             <div className="mt-auto hidden border-t border-[var(--ws-line)] px-6 py-5 text-sm @3xl/ws:block">
               {railFooter}
             </div>
           )}
         </aside>
         <div className="flex min-h-0 min-w-0 flex-col @3xl/ws:col-start-2">
-          <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--ws-line)] bg-[var(--ws-surface)] px-4 @3xl/ws:hidden">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <BrandMark brand={brand} />
-              <span className="truncate text-[12px] font-semibold uppercase tracking-[0.08em]">{brand}</span>
-            </div>
+          <div className="flex h-14 shrink-0 items-center gap-3 border-b border-[var(--ws-line)] bg-[var(--ws-surface)] px-3 @3xl/ws:hidden">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label="Open navigation"
               aria-expanded={drawerOpen}
               title="Open navigation"
-              className={cx("grid size-9 shrink-0 place-items-center rounded-[9px] border border-[var(--ws-line)] text-[var(--ws-muted)] transition-colors hover:bg-[var(--ws-wash)] hover:text-[var(--ws-ink)]", FOCUS_RING)}
+              className={cx("grid size-10 shrink-0 place-items-center rounded-[11px] border border-[var(--ws-line)] bg-[var(--ws-bg)] text-[var(--ws-muted)] transition-[background-color,color,transform] duration-150 hover:bg-[var(--ws-wash)] hover:text-[var(--ws-ink)] active:scale-95", FOCUS_RING)}
             >
               <SplitIcon open={drawerOpen} />
             </button>
-          </div>
-          {railCollapsed && (
-            <div className="hidden h-11 shrink-0 items-center border-b border-[var(--ws-line)] bg-[var(--ws-surface)] px-4 @3xl/ws:flex">
-              <button
-                type="button"
-                onClick={() => setRailCollapsed(false)}
-                aria-label="Show sidebar"
-                title="Show sidebar"
-                className={cx("flex h-8 items-center gap-2 rounded-[8px] px-2 text-[12px] font-medium text-[var(--ws-muted)] transition-colors hover:bg-[var(--ws-wash)] hover:text-[var(--ws-ink)]", FOCUS_RING)}
-              >
-                <SplitIcon open={false} />
-                Show sidebar
-              </button>
+            <div className="flex min-w-0 items-center gap-2.5">
+              <BrandMark brand={brand} />
+              <span className="truncate text-[12px] font-semibold uppercase tracking-[0.08em]">{brand}</span>
             </div>
-          )}
+          </div>
           {showHeader ? <WorkspaceHeader eyebrow={eyebrow} title={title} subtitle={subtitle} actions={actions} reduce={reduce} /> : null}
           <div className={cx(STYLE.content, contentClassName)}>{children}</div>
           {footer && <footer className={STYLE.footer}>{footer}</footer>}
@@ -616,11 +607,11 @@ export function WorkspaceShell({
             <button type="button" aria-label="Close navigation" onClick={() => setDrawerOpen(false)} className="absolute inset-0 bg-black/45 backdrop-blur-[2px]" />
             <aside className="relative flex h-full w-[min(82vw,300px)] flex-col border-r border-[var(--ws-line)] bg-[var(--ws-surface)] p-4 shadow-[var(--ws-shadow)]">
               <div className="flex items-center gap-3 pb-4">
-                <BrandMark brand={brand} />
-                <span className="min-w-0 flex-1 truncate text-[12px] font-semibold uppercase tracking-[0.08em]">{brand}</span>
-                <button type="button" onClick={() => setDrawerOpen(false)} aria-label="Close navigation" className={cx("grid size-8 place-items-center rounded-[8px] text-[var(--ws-muted)] hover:bg-[var(--ws-wash)] hover:text-[var(--ws-ink)]", FOCUS_RING)}>
+                <button type="button" onClick={() => setDrawerOpen(false)} aria-label="Close navigation" className={cx("grid size-10 shrink-0 place-items-center rounded-[11px] border border-[var(--ws-line)] text-[var(--ws-muted)] hover:bg-[var(--ws-wash)] hover:text-[var(--ws-ink)]", FOCUS_RING)}>
                   <SplitIcon open={false} />
                 </button>
+                <BrandMark brand={brand} />
+                <span className="min-w-0 flex-1 truncate text-[12px] font-semibold uppercase tracking-[0.08em]">{brand}</span>
               </div>
               {links.length > 0 && nav(false, true)}
             </aside>

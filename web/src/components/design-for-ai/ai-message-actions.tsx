@@ -64,6 +64,10 @@ export type AiMessageActionsProps = {
   accent?: string;
   theme?: "dark" | "light";
   className?: string;
+  /** Hide the author row when the host already renders the message header. */
+  showHeader?: boolean;
+  /** Hide the reply body when only the action row is wanted. */
+  showBody?: boolean;
 };
 
 /* ------------------------------------------------------------------ */
@@ -530,6 +534,8 @@ export function AiMessageActions({
   accent = DEFAULT_ACCENT,
   theme = "dark",
   className = "",
+  showHeader = true,
+  showBody = true,
 }: AiMessageActionsProps) {
   const reduce = useReducedMotion() ?? false;
   const p = PALETTE[theme];
@@ -726,19 +732,22 @@ export function AiMessageActions({
         }
       `}</style>
 
-      <motion.header
-        initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8, filter: "blur(6px)" }}
-        animate={seen ? { opacity: 1, y: 0, filter: "blur(0px)" } : undefined}
-        transition={{ duration: reduce ? 0.15 : 0.5, ease: EASE_OUT }}
-        className="mb-2.5 flex items-center gap-2"
-      >
-        <span aria-hidden="true" className="grid size-5 place-items-center rounded-[6px] bg-[var(--ma-ink)] font-mono text-[10.5px] font-semibold text-[var(--ma-pop)]">
-          {author.slice(0, 1)}
-        </span>
-        <span className="text-[13px] font-medium tracking-[-0.01em] text-[var(--ma-ink)]">{author}</span>
-      </motion.header>
+      {showHeader ? (
+        <motion.header
+          initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8, filter: "blur(6px)" }}
+          animate={seen ? { opacity: 1, y: 0, filter: "blur(0px)" } : undefined}
+          transition={{ duration: reduce ? 0.15 : 0.5, ease: EASE_OUT }}
+          className="mb-2.5 flex items-center gap-2"
+        >
+          <span aria-hidden="true" className="grid size-5 place-items-center rounded-[6px] bg-[var(--ma-ink)] font-mono text-[10.5px] font-semibold text-[var(--ma-pop)]">
+            {author.slice(0, 1)}
+          </span>
+          <span className="text-[13px] font-medium tracking-[-0.01em] text-[var(--ma-ink)]">{author}</span>
+        </motion.header>
+      ) : null}
 
       {/* Height tweens between versions of different lengths instead of snapping. */}
+      {showBody ? (
       <motion.div animate={{ height: bodyHeight }} transition={reduce ? { duration: 0 } : { duration: 0.34, ease: EASE_OUT }} className="relative overflow-hidden">
         <div ref={bodyRef}>
           <AnimatePresence mode="wait" initial={false} custom={dir}>
@@ -781,12 +790,13 @@ export function AiMessageActions({
           </AnimatePresence>
         </div>
       </motion.div>
+      ) : null}
 
       <motion.div
         initial={{ opacity: 0 }}
         animate={seen ? { opacity: 1 } : undefined}
         transition={{ duration: reduce ? 0.15 : 0.4, ease: EASE_OUT, delay: reduce ? 0 : 0.28 }}
-        className="relative mt-3"
+        className={showBody ? "relative mt-3" : "relative"}
       >
         <div role="toolbar" aria-label="Message actions" onKeyDown={onToolbarKey} className={`-ml-1.5 flex min-h-8 flex-wrap items-center gap-y-1 ${s.gap} [@media(pointer:coarse)]:min-h-11`}>
           <AnimatePresence initial={false}>

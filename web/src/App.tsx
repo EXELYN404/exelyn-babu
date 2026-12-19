@@ -328,7 +328,7 @@ export default function App() {
         }
       >
         {view === "thread" ? (
-          <ThreadSurface messages={messages} busy={busy} title={sessionTitle} subtitle={subtitle} model={`${activeProvider} · ${activeModel}`} theme={theme} accent={accent} onSend={(text, files) => void send(files?.length ? `${text}\n\nAttached: ${files.join(", ")}` : text)} onStop={stop} onNewThread={() => void newSession()} />
+          <ThreadSurface messages={messages} busy={busy} title={sessionTitle} subtitle={subtitle} model={`${activeProvider} · ${activeModel}`} theme={theme} accent={accent} onSend={(text, files) => void send(files?.length ? `${text}\n\nAttached: ${files.join(", ")}` : text)} onStop={stop} onNewThread={() => void newSession()} reasoning={trace} reasoningStartedAt={startedAt || undefined} reasoningFinishedAt={finishedAt || undefined} reasoningBusy={busy} thinkingLabel={thinkingLabel} onRegenerate={regenerate} onFeedback={(value) => { if (value) toast.success(value === "up" ? "Marked as useful." : "Feedback noted."); }} />
         ) : view === "run" ? (
           <RunSurface messages={messages} busy={busy} theme={theme} accent={accent} startedAt={startedAt} finishedAt={finishedAt} trace={trace} thinkingLabel={thinkingLabel} onRegenerate={regenerate} onStop={stop} onNewThread={() => void newSession()} onFeedback={(value) => { if (value) toast.success(value === "up" ? "Marked as useful." : "Feedback noted."); }} />
         ) : view === "files" ? (

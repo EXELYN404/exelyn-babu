@@ -15,6 +15,12 @@ import {
 } from "react";
 import { AnimatePresence, motion, useInView, useReducedMotion } from "motion/react";
 import { ArrowUp, Check, Copy, Paperclip, Square, SquarePen, X } from "lucide-react";
+import { ReasoningTrace, type ReasoningStep } from "./ai-reasoning-trace";
+import { AiThinkingStates } from "./ai-thinking-states";
+import { AgentToolCall } from "./agent-tool-call";
+import { CodeBlock as DevCodeBlock } from "./devtools-code-block";
+import { AiMessageActions, type MessageFeedback } from "./ai-message-actions";
+import { AgentStatusPill } from "./agent-status-pill";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                                */
@@ -25,15 +31,15 @@ export type ChatBlock =
   | { type: "heading"; level: 1 | 2 | 3; text: string }
   | { type: "quote"; text: string }
   | { type: "list"; items: string[]; ordered?: boolean }
-  | { type: "tool"; name: string; status: "pending" | "running" | "done" | "failed"; detail?: string }
+  | { type: "tool"; name: string; status: "pending" | "running" | "done" | "failed"; detail?: string; args?: Record<string, string | number | boolean>; result?: string; error?: string; durationMs?: number }
   | { type: "notice"; text: string; tone: "empty" | "error" }
   | { type: "code"; lang: string; filename?: string; code: string };
 
 export type ChatSource = { title: string; domain: string; href: string };
 
 export type ChatMessage =
-  | { id: string; role: "user"; text: string; time?: string }
-  | { id: string; role: "assistant"; blocks: ChatBlock[]; sources?: ChatSource[]; time?: string };
+  | { id: string; role: "user"; text: string; time?: string; attachments?: string[] }
+  | { id: string; role: "assistant"; blocks: ChatBlock[]; sources?: ChatSource[]; time?: string; reasoning?: ReasoningStep[]; thoughtForMs?: number };
 
 export type ChatThreadProps = {
   /** Thread title shown in the header. */
@@ -71,6 +77,15 @@ export type ChatThreadProps = {
   accent?: string;
   theme?: "dark" | "light";
   className?: string;
+  /** Live reasoning steps for the latest turn. */
+  reasoning?: ReasoningStep[];
+  reasoningStartedAt?: number;
+  reasoningFinishedAt?: number;
+  reasoningBusy?: boolean;
+  thinkingLabel?: string;
+  /** Regenerate the last answer from the host. */
+  onRegenerate?: () => void;
+  onFeedback?: (value: "up" | "down" | null) => void;
 };
 
 /* ------------------------------------------------------------------ */
@@ -365,37 +380,6 @@ function Inline({ text, start, limit, cuts }: { text: string; start: number; lim
 }
 
 /* ------------------------------------------------------------------ */
-/* A deliberately small highlighter, in greys                           */
-/* ------------------------------------------------------------------ */
-
-const KEYWORDS = new Set(["export", "function", "const", "let", "return", "import", "from", "if", "else", "await", "async", "new", "type", "interface", "for", "of", "in", "true", "false", "null", "undefined"]);
-
-type Tone = "base" | "key" | "type" | "str" | "num" | "com";
-const TONE: Record<Tone, string> = {
-  base: "",
-  key: "text-[var(--ct-synKey)] font-medium",
-  type: "text-[var(--ct-synType)]",
-  str: "text-[var(--ct-synStr)]",
-  num: "text-[var(--ct-synNum)]",
-  com: "italic text-[var(--ct-synCom)]",
-};
-
-function tokenizeCode(code: string): { text: string; tone: Tone }[] {
-  const re = /(\/\/.*$)|("[^"]*"|'[^']*'|`[^`]*`)|\b(\d+)\b|\b([A-Za-z_]\w*)\b/gm;
-  const out: { text: string; tone: Tone }[] = [];
-  let last = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(code))) {
-    if (m.index > last) out.push({ text: code.slice(last, m.index), tone: "base" });
-    const tone: Tone = m[1] ? "com" : m[2] ? "str" : m[3] ? "num" : KEYWORDS.has(m[4]) ? "key" : /^[A-Z]/.test(m[4]) ? "type" : "base";
-    out.push({ text: m[0], tone });
-    last = m.index + m[0].length;
-  }
-  if (last < code.length) out.push({ text: code.slice(last), tone: "base" });
-  return out;
-}
-
-/* ------------------------------------------------------------------ */
 /* Hooks                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -502,69 +486,15 @@ function Caret() {
   );
 }
 
-function ThinkingDots({ label }: { label: string }) {
+function CodeBlock({ block, theme, accent }: { block: Extract<ChatBlock, { type: "code" }>; theme: "dark" | "light"; accent: string }) {
+  const name = block.filename || `snippet.${block.lang}`;
   return (
-    <p className="flex h-[1.7em] items-center gap-1" aria-label={label}>
-      {[0, 1, 2].map((d) => (
-        <motion.span
-          key={d}
-          className="size-1.5 rounded-full bg-[var(--ct-faint)]"
-          animate={{ opacity: [0.3, 1, 0.3] }}
-          transition={{ duration: 1, repeat: Infinity, delay: d * 0.15 }}
-        />
-      ))}
-    </p>
-  );
-}
-
-function CopyButton({ text, label, disabled }: { text: string; label: string; disabled?: boolean }) {
-  const { copied, copy } = useCopy();
-  return (
-    <button
-      type="button"
-      onClick={() => copy(text)}
-      disabled={disabled}
-      aria-label={copied ? "Copied" : label}
-      className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] px-2.5 font-mono text-[11.5px] text-[var(--ct-muted)] transition-[background-color,color,transform] duration-150 hover:bg-[var(--ct-hover)] hover:text-[var(--ct-ink)] active:scale-95 disabled:pointer-events-none disabled:opacity-40 ${focusRing}`}
-    >
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.span
-          key={copied ? "copied" : "copy"}
-          initial={{ opacity: 0, y: 4, filter: "blur(2px)" }}
-          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-          exit={{ opacity: 0, y: -4, transition: { duration: 0.1 } }}
-          transition={{ duration: 0.16, ease: EASE_OUT }}
-          className="inline-flex items-center gap-1.5"
-        >
-          {copied ? <Check className="size-3.5 text-[var(--ct-ink)]" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
-          {copied ? "Copied" : "Copy"}
-        </motion.span>
-      </AnimatePresence>
-    </button>
-  );
-}
-
-function CodeBlock({ block, start, limit, cuts, done }: { block: Extract<ChatBlock, { type: "code" }>; start: number; limit: number; cuts: number[]; done: boolean }) {
-  let at = start;
-  return (
-    <figure className="overflow-hidden rounded-[14px] border border-[var(--ct-line)] bg-[var(--ct-code)]">
-      <figcaption className="flex h-11 items-center justify-between gap-3 border-b border-[var(--ct-rule)] pl-4 pr-1.5">
-        <span className="flex min-w-0 items-center gap-2.5 font-mono text-[11.5px]">
-          <span className="rounded-[4px] bg-[var(--ct-hover)] px-1.5 py-0.5 uppercase tracking-[0.08em] text-[var(--ct-ink)]">{block.lang}</span>
-          {block.filename ? <span className="truncate text-[var(--ct-faint)]">{block.filename}</span> : null}
-        </span>
-        <CopyButton text={block.code} label="Copy code" disabled={!done} />
-      </figcaption>
-      <pre className="overflow-x-auto px-4 py-4 font-mono text-[12.5px] leading-[1.75] text-[var(--ct-synBase)] @xl:text-[13px]">
-        <code>
-          {tokenizeCode(block.code.slice(0, limit)).map((t) => {
-            const from = at;
-            at += t.text.length;
-            return <Ink key={from} text={t.text} start={from} cuts={cuts} className={TONE[t.tone]} />;
-          })}
-        </code>
-      </pre>
-    </figure>
+    <DevCodeBlock
+      files={[{ id: name, name, lines: block.code.split("\n") }]}
+      file={name}
+      theme={theme}
+      accent={accent}
+    />
   );
 }
 
@@ -581,36 +511,32 @@ function BlockReveal({ children, index, reduce }: { children: ReactNode; index: 
   );
 }
 
-function ToolBlock({ block, index, reduce }: { block: Extract<ChatBlock, { type: "tool" }>; index: number; reduce: boolean }) {
-  const [open, setOpen] = useState(false);
-  const tone = block.status === "failed" ? "text-[var(--ct-faint)]" : block.status === "running" ? "text-[var(--ct-ink)]" : "text-[var(--ct-muted)]";
+function ToolBlock({ block, index, reduce, theme, accent }: { block: Extract<ChatBlock, { type: "tool" }>; index: number; reduce: boolean; theme: "dark" | "light"; accent: string }) {
   return (
     <BlockReveal index={index} reduce={reduce}>
-      <div className="max-w-[64ch] overflow-hidden rounded-[12px] border border-[var(--ct-line)] bg-[var(--ct-chip)]">
-        <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className={`flex min-h-11 w-full items-center gap-2.5 px-3 text-left ${focusRing}`}>
-          <span aria-hidden="true" className="grid size-5 place-items-center rounded-[5px] border border-[var(--ct-line)] font-mono text-[10px] text-[var(--ct-muted)]">{block.status === "done" ? "✓" : block.status === "failed" ? "!" : "•"}</span>
-          <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-[var(--ct-ink)]">{block.name}</span>
-          <span className={`font-mono text-[10px] uppercase tracking-[0.1em] ${tone}`}>{block.status}</span>
-        </button>
-        <AnimatePresence initial={false}>
-          {open && block.detail ? (
-            <motion.pre initial={reduce ? { opacity: 0 } : { height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2, ease: EASE_OUT }} className="overflow-hidden border-t border-[var(--ct-line)] px-3 py-2.5 font-mono text-[11px] leading-relaxed text-[var(--ct-muted)]">
-              {block.detail}
-            </motion.pre>
-          ) : null}
-        </AnimatePresence>
-      </div>
+      <AgentToolCall
+        seq={index + 1}
+        tool={block.name}
+        args={block.args ?? {}}
+        status={block.status}
+        durationMs={block.durationMs}
+        result={block.result ?? block.detail ?? ""}
+        stderr={block.error ?? ""}
+        density="compact"
+        theme={theme}
+        accent={accent}
+      />
     </BlockReveal>
   );
 }
 
-function Blocks({ blocks, budget, cuts, done, reduce }: { blocks: ChatBlock[]; budget: number; cuts: number[]; done: boolean; reduce: boolean }) {
+function Blocks({ blocks, budget, cuts, done, reduce, theme, accent }: { blocks: ChatBlock[]; budget: number; cuts: number[]; done: boolean; reduce: boolean; theme: "dark" | "light"; accent: string }) {
   let left = budget;
   let at = 0;
   return (
     <>
       {blocks.map((b, i) => {
-        if (b.type === "tool") return <ToolBlock key={i} block={b} index={i} reduce={reduce} />;
+        if (b.type === "tool") return <ToolBlock key={i} block={b} index={i} reduce={reduce} theme={theme} accent={accent} />;
         if (left <= 0) return null;
         const start = at;
         const len = blockLength(b);
@@ -689,7 +615,7 @@ function Blocks({ blocks, budget, cuts, done, reduce }: { blocks: ChatBlock[]; b
         }
         return (
           <BlockReveal key={i} index={i} reduce={reduce}>
-            <CodeBlock block={b} start={start} limit={lim} cuts={cuts} done={done} />
+            <CodeBlock block={b} theme={theme} accent={accent} />
           </BlockReveal>
         );
       })}
@@ -752,6 +678,15 @@ function AssistantMessage({
   delay,
   onDone,
   reduce,
+  theme,
+  accent,
+  reasoning,
+  reasoningStartedAt,
+  reasoningFinishedAt,
+  reasoningBusy,
+  thinkingLabel,
+  onRegenerate,
+  onFeedback,
 }: {
   message: Extract<ChatMessage, { role: "assistant" }>;
   name: string;
@@ -761,30 +696,83 @@ function AssistantMessage({
   delay: number;
   onDone: () => void;
   reduce: boolean;
+  theme: "dark" | "light";
+  accent: string;
+  reasoning?: ReasoningStep[];
+  reasoningStartedAt?: number;
+  reasoningFinishedAt?: number;
+  reasoningBusy?: boolean;
+  thinkingLabel?: string;
+  onRegenerate?: () => void;
+  onFeedback?: (value: "up" | "down" | null) => void;
 }) {
   const total = message.blocks.reduce((n, b) => n + blockLength(b), 0);
   const { budget, cuts } = useCharStream(total, { streaming, play, delay: delay + MOTION.block * 0.6, reduce, onDone });
   // Finished when every character is out, or when the stream was stopped early.
   const done = budget >= total || !streaming;
   const stopped = !streaming && budget < total;
+  const steps = reasoning?.length ? reasoning : message.reasoning;
+  const version = {
+    id: message.id,
+    paragraphs: plainText(message.blocks).split(/\n{2,}/).filter(Boolean),
+    meta: message.time ? `${name} · ${message.time}` : name,
+  };
+  const thoughtForMs = message.thoughtForMs ?? (reasoningStartedAt && reasoningFinishedAt ? reasoningFinishedAt - reasoningStartedAt : undefined);
 
   return (
-    <motion.article {...enter(play, delay, reduce)} aria-label={`${name} said`} aria-busy={!done}>
+    <motion.article {...enter(play, delay, reduce)} aria-label={`${name} said`} aria-busy={!done} className="group/reply">
       <header className="mb-3 flex items-center gap-2.5">
         <AssistantMark name={name} live={!done} reduce={reduce} />
         <span className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--ct-ink)]">{name}</span>
         {message.time ? <time className="font-mono text-[11px] tabular-nums text-[var(--ct-faint)]">{message.time}</time> : null}
-        {!done ? <span className="font-mono text-[11px] text-[var(--ct-muted)]">writing…</span> : null}
-        {stopped ? <span className="font-mono text-[11px] text-[var(--ct-faint)]">stopped</span> : null}
+        <span className="ml-auto">
+          <AgentStatusPill
+            state={!done ? "running" : stopped ? "error" : "done"}
+            label={!done ? "Writing" : stopped ? "Stopped" : "Done"}
+            elapsed={Boolean(reasoningStartedAt)}
+            since={reasoningStartedAt}
+            until={done ? reasoningFinishedAt : undefined}
+            size="sm"
+            theme={theme}
+            agent={name}
+          />
+        </span>
       </header>
 
       <div className="space-y-4 text-[15.5px] leading-[1.7] text-[var(--ct-body)] @xl:pl-[38px] @xl:text-[16px]">
-        <Blocks blocks={message.blocks} budget={budget} cuts={cuts} done={done} reduce={reduce} />
-        {budget === 0 && !done ? <ThinkingDots label={`${name} is thinking`} /> : null}
+        {steps?.length ? (
+          <motion.div {...enter(play, delay + MOTION.step, reduce, 6)}>
+            <ReasoningTrace
+              state={reasoningBusy ? "thinking" : "done"}
+              trace={steps}
+              startedAt={reasoningStartedAt}
+              thoughtForMs={thoughtForMs}
+              autoCollapse={false}
+              showTimer
+              label={steps.length === 1 && steps[0].summary === "Response ready" ? "Response" : undefined}
+              theme={theme}
+              storageKey={`exelyn-reasoning-${message.id}`}
+            />
+          </motion.div>
+        ) : null}
+        <Blocks blocks={message.blocks} budget={budget} cuts={cuts} done={done} reduce={reduce} theme={theme} accent={accent} />
+        {budget === 0 && !done && !steps?.length ? <AiThinkingStates variant="shimmer" label={thinkingLabel || `${name} is thinking…`} size="md" theme={theme} /> : null}
         {done && message.sources?.length ? <Sources sources={message.sources} reduce={reduce} /> : null}
         {done ? (
-          <motion.div {...enter(true, 0.12, reduce, 4)} className="-ml-2.5 flex items-center">
-            <CopyButton text={plainText(message.blocks)} label="Copy reply" />
+          <motion.div {...enter(true, 0.12, reduce, 4)} className="-ml-1.5">
+            <AiMessageActions
+              versions={[version]}
+              author={name}
+              showHeader={false}
+              showBody={false}
+              alwaysVisible
+              size="sm"
+              theme={theme}
+              accent={accent}
+              feedback={Boolean(onFeedback)}
+              onFeedback={(feedback: MessageFeedback) => onFeedback?.(feedback.value)}
+              onRegenerate={onRegenerate ? async () => { onRegenerate(); return version; } : undefined}
+            />
           </motion.div>
         ) : null}
       </div>
@@ -793,6 +781,7 @@ function AssistantMessage({
 }
 
 function UserMessage({ message, play, delay, sent, reduce }: { message: Extract<ChatMessage, { role: "user" }>; play: boolean; delay: number; sent: boolean; reduce: boolean }) {
+  const { copied, copy } = useCopy();
   // A message you just sent springs up out of the composer; history rises with the thread.
   const motionProps = sent
     ? {
@@ -802,11 +791,30 @@ function UserMessage({ message, play, delay, sent, reduce }: { message: Extract<
       }
     : enter(play, delay, reduce);
   return (
-    <motion.article {...motionProps} aria-label="You said" style={{ transformOrigin: "100% 100%" }} className="flex flex-col items-end">
-      <p className="max-w-[min(82%,30rem)] whitespace-pre-wrap break-words rounded-[18px] rounded-br-[6px] bg-[var(--ct-bubble)] px-4 py-2.5 text-[15px] leading-[1.55] text-[var(--ct-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
-        {message.text}
-      </p>
-      {message.time ? <time className="mr-1 mt-1.5 font-mono text-[10.5px] tabular-nums text-[var(--ct-faint)]">{message.time}</time> : null}
+    <motion.article {...motionProps} aria-label="You said" style={{ transformOrigin: "100% 100%" }} className="group/user flex flex-col items-end">
+      <div className="flex max-w-[min(86%,34rem)] items-start gap-2.5">
+        <div className="min-w-0 rounded-[18px] rounded-br-[6px] border border-[var(--ct-line)] bg-[var(--ct-bubble)] px-4 py-2.5 text-[15px] leading-[1.55] text-[var(--ct-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+          {message.attachments?.length ? (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {message.attachments.map((file) => (
+                <span key={file} className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-[var(--ct-hover)] px-2 font-mono text-[10.5px] text-[var(--ct-muted)]">
+                  <Paperclip className="size-3" aria-hidden="true" />
+                  {file}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <p className="whitespace-pre-wrap break-words">{message.text}</p>
+        </div>
+        <span aria-hidden="true" className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border border-[var(--ct-line)] bg-[var(--ct-raised)] font-mono text-[11px] font-semibold text-[var(--ct-muted)]">Y</span>
+      </div>
+      <div className="mr-10 mt-1.5 flex items-center gap-2">
+        {message.time ? <time className="font-mono text-[10.5px] tabular-nums text-[var(--ct-faint)]">{message.time}</time> : null}
+        <button type="button" onClick={() => copy(message.text)} aria-label={copied ? "Copied" : "Copy message"} className={`inline-flex h-7 items-center gap-1 rounded-[7px] px-1.5 font-mono text-[10.5px] text-[var(--ct-faint)] opacity-0 transition-[opacity,background-color,color] duration-150 hover:bg-[var(--ct-hover)] hover:text-[var(--ct-ink)] focus-visible:opacity-100 group-hover/user:opacity-100 ${focusRing}`}>
+          {copied ? <Check className="size-3" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
     </motion.article>
   );
 }
@@ -1029,6 +1037,13 @@ export function ChatThread({
   hideHeader = false,
   theme = "dark",
   className = "",
+  reasoning,
+  reasoningStartedAt,
+  reasoningFinishedAt,
+  reasoningBusy,
+  thinkingLabel,
+  onRegenerate,
+  onFeedback,
 }: ChatThreadProps) {
   const reduce = useReducedMotion() ?? false;
   const root = useRef<HTMLElement>(null);
@@ -1048,6 +1063,7 @@ export function ChatThread({
   }, [external, messages, pin]);
   const messageDelay = (i: number) => MOTION.messagesAt + i * MOTION.messageStep;
   const composerAt = messageDelay(messages.length) + MOTION.composerGap;
+  const lastAssistantId = [...thread].reverse().find((message) => message.role === "assistant")?.id;
 
   const finish = useCallback((id: string) => setStreamingId((s) => (s === id ? null : s)), []);
 
@@ -1125,6 +1141,15 @@ export function ChatThread({
                     delay={m.local ? MOTION.step * 2 : messageDelay(i)}
                     streaming={m.id === streamingId}
                     onDone={() => finish(m.id)}
+                    theme={theme}
+                    accent={accent}
+                    reasoning={m.id === lastAssistantId ? reasoning : undefined}
+                    reasoningStartedAt={m.id === lastAssistantId ? reasoningStartedAt : undefined}
+                    reasoningFinishedAt={m.id === lastAssistantId ? reasoningFinishedAt : undefined}
+                    reasoningBusy={m.id === lastAssistantId ? reasoningBusy : false}
+                    thinkingLabel={thinkingLabel}
+                    onRegenerate={m.id === lastAssistantId ? onRegenerate : undefined}
+                    onFeedback={onFeedback}
                   />
                 ),
               )}

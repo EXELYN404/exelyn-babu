@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { ChatThread } from "./design-for-ai/chat-thread";
 import { threadMessages } from "../lib/blocks";
 import type { ChatMessage } from "../lib/types";
+import type { ReasoningStep } from "./design-for-ai/ai-reasoning-trace";
 
 type Props = {
   messages: ChatMessage[];
@@ -14,9 +15,16 @@ type Props = {
   onSend: (text: string, files?: string[]) => void;
   onStop: () => void;
   onNewThread: () => void;
+  reasoning?: ReasoningStep[];
+  reasoningStartedAt?: number;
+  reasoningFinishedAt?: number;
+  reasoningBusy?: boolean;
+  thinkingLabel?: string;
+  onRegenerate?: () => void;
+  onFeedback?: (value: "up" | "down" | null) => void;
 };
 
-export function ThreadSurface({ messages, busy, title, subtitle, model, theme, accent, onSend, onStop, onNewThread }: Props) {
+export function ThreadSurface({ messages, busy, title, subtitle, model, theme, accent, onSend, onStop, onNewThread, reasoning, reasoningStartedAt, reasoningFinishedAt, reasoningBusy, thinkingLabel, onRegenerate, onFeedback }: Props) {
   const thread = useMemo(() => threadMessages(messages), [messages]);
   return (
     <div className="h-full min-h-0">
@@ -35,6 +43,13 @@ export function ThreadSurface({ messages, busy, title, subtitle, model, theme, a
         onSend={onSend}
         onStop={onStop}
         onNewThread={onNewThread}
+        reasoning={reasoning}
+        reasoningStartedAt={reasoningStartedAt}
+        reasoningFinishedAt={reasoningFinishedAt}
+        reasoningBusy={reasoningBusy}
+        thinkingLabel={thinkingLabel}
+        onRegenerate={onRegenerate}
+        onFeedback={onFeedback}
         hideHeader
         className="h-full"
       />
