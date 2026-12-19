@@ -803,26 +803,30 @@ function UserMessage({ message, play, delay, sent, reduce }: { message: Extract<
       }
     : enter(play, delay, reduce);
   return (
-    <motion.article {...motionProps} aria-label="Instruction" className="group/user relative ml-auto w-fit max-w-[min(88%,34rem)]">
-      <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1">
-        <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[var(--ct-faint)]">Instruction</span>
-        {message.time ? <time className="font-mono text-[10px] tabular-nums text-[var(--ct-faint)]">{message.time}</time> : null}
-        <button type="button" onClick={() => copy(message.text)} aria-label={copied ? "Copied" : "Copy instruction"} className={`inline-flex h-6 items-center gap-1 rounded-[6px] px-1.5 font-mono text-[10px] text-[var(--ct-faint)] opacity-0 transition-[opacity,background-color,color] duration-150 hover:bg-[var(--ct-hover)] hover:text-[var(--ct-ink)] focus-visible:opacity-100 group-hover/user:opacity-100 ${focusRing}`}>
+    <motion.article {...motionProps} aria-label="You said" style={{ transformOrigin: "100% 100%" }} className="group/user flex flex-col items-end">
+      <div className="flex max-w-[min(86%,34rem)] items-start gap-2.5">
+        <div className="min-w-0 rounded-[18px] rounded-br-[6px] border border-[var(--ct-line)] bg-[var(--ct-bubble)] px-4 py-2.5 text-[15px] leading-[1.55] text-[var(--ct-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+          {message.attachments?.length ? (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {message.attachments.map((file) => (
+                <span key={file} className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-[var(--ct-hover)] px-2 font-mono text-[10.5px] text-[var(--ct-muted)]">
+                  <Paperclip className="size-3" aria-hidden="true" />
+                  {file}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <p className="whitespace-pre-wrap break-words">{message.text}</p>
+        </div>
+        <span aria-hidden="true" className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border border-[var(--ct-line)] bg-[var(--ct-raised)] font-mono text-[11px] font-semibold text-[var(--ct-muted)]">Y</span>
+      </div>
+      <div className="mr-10 mt-1.5 flex items-center gap-2">
+        {message.time ? <time className="font-mono text-[10.5px] tabular-nums text-[var(--ct-faint)]">{message.time}</time> : null}
+        <button type="button" onClick={() => copy(message.text)} aria-label={copied ? "Copied" : "Copy message"} className={`inline-flex h-7 items-center gap-1 rounded-[7px] px-1.5 font-mono text-[10.5px] text-[var(--ct-faint)] opacity-0 transition-[opacity,background-color,color] duration-150 hover:bg-[var(--ct-hover)] hover:text-[var(--ct-ink)] focus-visible:opacity-100 group-hover/user:opacity-100 ${focusRing}`}>
           {copied ? <Check className="size-3" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
-      <p className="mt-1.5 whitespace-pre-wrap break-words text-[15.5px] leading-[1.65] text-[var(--ct-ink)]">{message.text}</p>
-      {message.attachments?.length ? (
-        <div className="mt-2 flex flex-wrap justify-end gap-1.5">
-          {message.attachments.map((file) => (
-            <span key={file} className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-[var(--ct-line)] bg-[var(--ct-chip)] px-2 font-mono text-[10.5px] text-[var(--ct-muted)]">
-              <Paperclip className="size-3" aria-hidden="true" />
-              {file}
-            </span>
-          ))}
-        </div>
-      ) : null}
     </motion.article>
   );
 }
