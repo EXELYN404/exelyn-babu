@@ -1,8 +1,9 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   server: {
     port: 12000,
     host: "0.0.0.0",
@@ -21,7 +22,8 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes("node_modules/lucide-react")) return "icons";
           if (id.includes("node_modules/react") || id.includes("node_modules/scheduler")) return "react";
-          if (id.includes("/src/affectui/")) return "affectui";
+          if (id.includes("node_modules/motion")) return "motion";
+          if (id.includes("/src/components/design-for-ai/")) return "design-for-ai";
         }
       }
     }
