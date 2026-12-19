@@ -1093,6 +1093,7 @@ async function completionGate(state, ctx, step, answer = '') {
         message: [
           'NO OBJECT REFERENCE: this is a 3D request and no verified spec was saved yet.',
           'Identify the exact object, get its real dimensions and part layout (web_search/fetch_url, or the numbers the user gave), then call model_reference action=save.',
+          'If the request is generic and has no exact product, choose one clear design assumption, use estimated mm dimensions, and save it with source="model"; do not loop on research.',
           'Declare a shape for every part: a curved object (helmet, spoon, teapot, bottle, shoe, ball) must use dome, ellipsoid, profile or loft for its main body, never box.',
           'A model built from memory without a reference is not an acceptable answer.',
         ].join('\n'),
@@ -2979,7 +2980,7 @@ async function runNative(input, ctx = {}) {
     try {
       const requestOptions = {
         tools: nativeTools,
-        toolChoice: ctx.planOnly ? 'none' : 'auto',
+        toolChoice: ctx.planOnly ? 'none' : (state.forceToolName ? { type: 'function', function: { name: state.forceToolName } } : (state.forceTool ? 'required' : 'auto')),
         maxTokens: nativeMaxTokens(ctx),
         temperature: 0.2,
         model: ctx.model,
@@ -3075,6 +3076,21 @@ async function runNative(input, ctx = {}) {
         resetStream();
         recordGate(state, ctx, step, gate);
         messages.push({ role: 'user', content: gate.message });
+        state.noToolResponses = (state.noToolResponses || 0) + 1;
+        if (state.noToolResponses >= 2) {
+          const intentGate = require('./tool_intent_gate');
+          const stage = intentGate.is3DModelRequest(state) ? intentGate.stageOf(state) : '';
+          state.forceToolName = stage === 'reference' ? 'model_reference' : stage ? 'sculta_model' : '';
+          state.forceTool = true;
+          state.mustAct = true;
+          const note = state.forceToolName
+            ? `NO TOOL CALL: the answer was rejected. Call ${state.forceToolName} now with the required arguments; do not explain or search again.`
+            : 'NO TOOL CALL: the answer was rejected. Call one concrete tool now; do not explain or repeat the same reasoning.';
+          messages.push({ role: 'user', content: note });
+          state.observations.push({ step, tool: 'protocol', args: {}, result: note, ok: false });
+          if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'force_action', message: note, step });
+        }
+        if (state.noToolResponses >= 5) return finishBlocked(state, ctx, 'The model did not call a tool after repeated rejections.');
         const stuckAfterGate = recoverIfStuck(state, ctx, step, messages);
         if (stuckAfterGate.stuck) {
           if (!stuckAfterGate.recovered) return finishBlocked(state, ctx, stuckAfterGate.stuck.reason);
@@ -3083,6 +3099,9 @@ async function runNative(input, ctx = {}) {
         }
         continue;
       }
+      state.noToolResponses = 0;
+      state.forceTool = false;
+      state.forceToolName = '';
       const result = await finalAnswer(state, ctx, content, { skipToken: streamedThisStep });
       if (result) return result;
       resetStream();
@@ -3099,6 +3118,9 @@ async function runNative(input, ctx = {}) {
     // A tool call means the streamed text was only preamble; clear it so the
     // final answer does not concatenate with narration from earlier steps.
     resetStream();
+    state.noToolResponses = 0;
+    state.forceTool = false;
+    state.forceToolName = '';
 
     const ollamaNative = provider.currentProvider() === 'ollama';
     messages.push({

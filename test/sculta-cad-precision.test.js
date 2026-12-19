@@ -114,6 +114,25 @@ test('reference store validates and round-trips a spec', () => {
   }
 });
 
+test('a model-written envelope follows the parts it describes', () => {
+  const references = require('../agent/model_reference');
+  const object = 'Envelope Fixture';
+  const file = path.join(references.DIR, 'envelope-fixture.json');
+  try {
+    const spec = { ...IPHONE_11_SPEC, size: [400, 400, 400] };
+    const saved = references.save({ object, spec, source: 'model' });
+    const extents = [0, 1, 2].map((axis) => {
+      const min = Math.min(...saved.spec.parts.map((part) => (part.pos || [0, 0, 0])[axis] - part.size[axis] / 2));
+      const max = Math.max(...saved.spec.parts.map((part) => (part.pos || [0, 0, 0])[axis] + part.size[axis] / 2));
+      return Math.round((max - min) * 1000) / 1000;
+    });
+    assert.deepEqual(saved.spec.size, extents);
+    assert.ok(saved.spec.size.some((value) => value < 400), 'nominal envelope must not survive');
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});
+
 test('skeleton turns a spec into a named starter script', () => {
   const references = require('../agent/model_reference');
   const code = references.skeleton({ object: 'iPhone 11', ...IPHONE_11_SPEC });

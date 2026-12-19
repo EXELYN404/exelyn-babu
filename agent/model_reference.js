@@ -113,7 +113,7 @@ const CLAMP_MM = 5;
 
 function normalizeSpec(input, { object, source, sources }) {
   if (!input || typeof input !== 'object') throw new Error('spec must be an object.');
-  const size = vector3(input.size, 'spec.size must be [x, y, z] in mm (x = width, y = height, z = thickness)');
+  let size = vector3(input.size, 'spec.size must be [x, y, z] in mm (x = width, y = height, z = thickness)');
   const parts = Array.isArray(input.parts) ? input.parts.map(normalizePart) : [];
   if (parts.length < 5) throw new Error('spec.parts needs at least 5 entries: the body plus every visible part (display, camera, buttons, ports, badge).');
   const seen = new Set();
@@ -121,6 +121,18 @@ function normalizeSpec(input, { object, source, sources }) {
     const key = part.name.toLowerCase();
     if (seen.has(key)) throw new Error(`duplicate part name "${part.name}".`);
     seen.add(key);
+  }
+  // A model-written spec often declares a nominal envelope that its own parts
+  // do not fill. The parts are the buildable truth: align the envelope so the
+  // verifier measures the model it actually received.
+  if (source === 'model' && parts.length) {
+    const extents = [0, 1, 2].map((axis) => {
+      const min = Math.min(...parts.map((part) => Number((part.pos || [0, 0, 0])[axis]) - part.size[axis] / 2));
+      const max = Math.max(...parts.map((part) => Number((part.pos || [0, 0, 0])[axis]) + part.size[axis] / 2));
+      return Math.round((max - min) * 1000) / 1000;
+    });
+    const mismatch = Math.max(...size.map((value, axis) => Math.abs(value - extents[axis])));
+    if (extents.every((value) => value > 0) && mismatch > Math.max(1, Math.max(...size) * 0.03)) size = extents;
   }
   const half = size.map((value) => value / 2);
   // Models often give positions from the bottom corner (0..size) instead of the

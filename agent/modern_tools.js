@@ -3862,7 +3862,7 @@ async function scultaModel(args, ctx = {}) {
     if (!verify.ok) ctx.state.verifyRounds = Number(ctx.state.verifyRounds || 0) + 1;
     else ctx.state.verifyRounds = 0;
     ctx.state.scultaVerify = verify;
-    if (verify.ok && result.png) {
+    if (verify.ok && result.png && !ctx.skipVisual) {
       universal.nextVisualRound(ctx.state);
       universal.visualStart(ctx.state);
       const critic = require('./visual_critic');
@@ -3888,6 +3888,14 @@ async function scultaModel(args, ctx = {}) {
     ctx.state.scultaTris = payload.tris;
   }
   stages.emitScultaEvent({ type: 'sculta:complete', ...payload });
+  if (ctx.compactSculta) {
+    const compact = { ...payload };
+    delete compact.stages;
+    delete compact.files;
+    delete compact.script;
+    delete compact.partList;
+    return JSON.stringify(compact);
+  }
   return JSON.stringify(payload);
 }
 

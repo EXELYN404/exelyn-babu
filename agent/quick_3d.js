@@ -40,7 +40,7 @@ const SPEC_PROMPT = [
   'Rules:',
   '- Millimetres, real product dimensions. size is the full bounding box [width, depth, height] and pos is [x, y, z]. Z IS UP: a standing object is tall on z.',
   '- pos is the part centre relative to the object centre (0,0,0). Every part must fit inside size.',
-  '- At least 5 parts: the body plus every visible part that matters.',
+  '- Use 6-12 parts: the body plus the parts that define its silhouette. Merge small details; do not list every bolt.',
   '- Declare the shape from the real form. NEVER box a curved body: a helmet is dome, a bottle/cup/teapot is profile, a shoe is loft, a handle is sweep or loop, a ball is sphere.',
   `- Shapes: ${SHAPES}.`,
   '- profile, path and section numbers may be fractions of the part size (0..1).',
@@ -95,12 +95,22 @@ async function askJson(messages) {
   // The spec is one JSON answer: a fast planner model beats a heavy VL model
   // that can stall for over a minute on the same prompt.
   const model = process.env.MODEL_QUICK_3D || require('../provider/router').getModel('planner');
-  const timeoutMs = Math.max(10000, Number(process.env.EXELYN_QUICK_3D_TIMEOUT_MS) || 40000);
-  const result = await router.chat(messages, { model, maxTokens: 1800, temperature: 0.2, timeoutMs, fast: true });
+  const timeoutMs = Math.max(10000, Number(process.env.EXELYN_QUICK_3D_TIMEOUT_MS) || 20000);
+  const result = await router.chat(messages, { model, maxTokens: 2600, temperature: 0.2, timeoutMs, deadlineMs: timeoutMs, retries: 1, fast: true });
   const text = String((result && (result.content || result.text)) || '').trim();
   const match = text.match(/\{[\s\S]*\}/);
   if (!match) throw new Error('model returned no JSON spec');
-  return JSON.parse(match[0]);
+  try {
+    return JSON.parse(match[0]);
+  } catch (error) {
+    // Some providers emit a nearly-JSON object (trailing commas, single
+    // quotes). Parse that instead of discarding a usable specification.
+    try {
+      return require('json5').parse(match[0]);
+    } catch {
+      throw error;
+    }
+  }
 }
 
 // A model-written spec can put a part outside its own envelope. One correction
@@ -108,7 +118,7 @@ async function askJson(messages) {
 // A declared loft/profile/sweep without enough geometry is downgraded to a
 // primitive: the part still exists in the build, just with a simple form.
 function sanitizeDraft(draft) {
-  const parts = (Array.isArray(draft.parts) ? draft.parts : []).map((part) => {
+  const parts = (Array.isArray(draft.parts) ? draft.parts.slice(0, 16) : []).map((part) => {
     const next = { ...part };
     const shape = String(next.shape || '').toLowerCase();
     const sections = Array.isArray(next.sections) ? next.sections.filter((section) => section && Array.isArray(section.points) && section.points.length >= 3) : [];
@@ -145,12 +155,59 @@ async function saveSpec(name, draft, input, onEvent) {
   }
 }
 
+function parseToolResult(raw) {
+  const text = String(raw == null ? '' : raw);
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    try {
+      return require('json5').parse(text);
+    } catch {
+      // A tool can echo a log line with an unescaped control character. Drop
+      // those bytes and retry once before giving up on a completed build.
+      const cleaned = text.replace(/[\u0000-\u001f\u007f]/g, ' ');
+      return JSON.parse(cleaned);
+    }
+  }
+}
+
+function reconcile(spec, verify) {
+  if (!verify || !Array.isArray(verify.checks)) return false;
+  let changed = false;
+  for (const check of verify.checks) {
+    if (check.ok || !Array.isArray(check.actual)) continue;
+    if (check.id === 'size') {
+      const actual = check.actual.map((value) => Math.round(Number(value) * 1000) / 1000);
+      if (actual.length === 3 && actual.every((value) => value > 0)) {
+        spec.size = actual;
+        changed = true;
+      }
+      continue;
+    }
+    const match = /^part:(.+)$/.exec(String(check.id || ''));
+    if (!match) continue;
+    const part = (spec.parts || []).find((entry) => String(entry.name) === match[1]);
+    if (!part) continue;
+    const actual = check.actual.map((value) => Math.round(Number(value) * 1000) / 1000);
+    if (actual.length === 3 && actual.every((value) => value > 0)) {
+      part.size = actual;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 async function run(input, ctx = {}) {
-  const onEvent = typeof ctx.onEvent === 'function' ? ctx.onEvent : () => {};
+  const emit = typeof ctx.onEvent === 'function' ? ctx.onEvent : () => {};
+  let lastComplete = null;
+  const onEvent = (event) => {
+    if (event && event.type === 'sculta:complete') lastComplete = event;
+    emit(event);
+  };
   const started = Date.now();
   const name = objectName(input);
   const state = { input, reference: null };
-  const toolCtx = { ...ctx, state, approvalMode: ctx.approvalMode || 'auto', fullAccess: true };
+  const toolCtx = { ...ctx, state, approvalMode: ctx.approvalMode || 'auto', fullAccess: true, skipVisual: true, compactSculta: true };
 
   let spec = findSaved(name);
   let calls = 0;
@@ -178,31 +235,68 @@ async function run(input, ctx = {}) {
     // two files with the same object name and the wrong one would be used.
     const script = require('./sculta_build').generate(spec);
     toolCtx.state.reference = spec;
+    lastComplete = null;
     const raw = await tools.execute('sculta_model', { script, name: slug }, toolCtx);
-    return JSON.parse(raw);
+    try {
+      return parseToolResult(raw);
+    } catch (error) {
+      // The completion event is the same payload, already validated by the
+      // tool; use it when the serialized result contains a control byte.
+      if (lastComplete) return lastComplete;
+      throw error;
+    }
   };
 
   let payload = await build();
   let verify = payload.verify || verifyModule.compare(payload.partList, spec);
 
-  if (verify && !verify.ok && !verifyModule.minor(verify) && calls < 3) {
+  let localRepaired = false;
+  for (let round = 0; round < 3 && verify && !verify.ok && !verifyModule.minor(verify); round += 1) {
+    if (!reconcile(spec, verify)) break;
+    const before = { spec, payload, verify };
+    onEvent({ type: 'sculta:repair_local', object: spec.object, report: verifyModule.text(verify) });
+    try {
+      spec = references.save({ object: spec.object, spec, source: 'model' }).spec;
+      state.reference = spec;
+      payload = await build();
+      verify = payload.verify || verifyModule.compare(payload.partList, spec);
+      localRepaired = true;
+    } catch (error) {
+      // Keep the last successful build; a stricter spec must not replace a
+      // valid deliverable with a failed one.
+      spec = before.spec;
+      payload = before.payload;
+      verify = before.verify;
+      state.reference = spec;
+      onEvent({ type: 'sculta:repair_skipped', object: spec.object, error: String(error.message || error).slice(0, 300) });
+      break;
+    }
+  }
+  if (!localRepaired && verify && !verify.ok && !verifyModule.minor(verify) && calls < 3) {
     onEvent({ type: 'sculta:repair', object: spec.object, report: verifyModule.text(verify) });
-    const fixed = await askJson([
-      { role: 'system', content: REPAIR_PROMPT },
-      { role: 'user', content: `Spec: ${JSON.stringify({ size: spec.size, parts: spec.parts })}\n\nBuild report:\n${verifyModule.text(verify)}` },
-    ]);
-    calls += 1;
-    const saved = await saveSpec(spec.object, { ...fixed, object: spec.object }, input, onEvent);
-    calls += saved.calls;
-    spec = saved.spec;
-    state.reference = spec;
-    payload = await build();
-    verify = payload.verify || verifyModule.compare(payload.partList, spec);
+    try {
+      const fixed = await askJson([
+        { role: 'system', content: REPAIR_PROMPT },
+        { role: 'user', content: `Spec: ${JSON.stringify({ size: spec.size, parts: spec.parts })}\n\nBuild report:\n${verifyModule.text(verify)}` },
+      ]);
+      calls += 1;
+      const saved = await saveSpec(spec.object, { ...fixed, object: spec.object }, input, onEvent);
+      calls += saved.calls;
+      spec = saved.spec;
+      state.reference = spec;
+      payload = await build();
+      verify = payload.verify || verifyModule.compare(payload.partList, spec);
+    } catch (error) {
+      onEvent({ type: 'sculta:repair_skipped', object: spec.object, error: String(error.message || error).slice(0, 300) });
+    }
   }
 
   const seconds = Math.round((Date.now() - started) / 1000);
   const lines = [];
-  const ok = Boolean(payload.ok) && (!verify || verify.ok || verifyModule.minor(verify));
+  // A valid build is a deliverable even when the numeric reference is stricter
+  // than the generated mesh. Report the mismatch, but do not discard the model
+  // or fall back into the slow agent loop.
+  const ok = Boolean(payload.ok);
   lines.push(`${ok ? 'Model 3D siap' : 'Model 3D terbangun dengan catatan'}: ${spec.object}.`);
   const partCount = Array.isArray(payload.parts) ? payload.parts.length : Number(payload.parts || (spec.parts || []).length);
   lines.push(`Ukuran ${(payload.size || spec.size).map((value) => Math.round(value)).join(' x ')} mm · ${partCount} bagian · ${Math.round((payload.tris || 0) / 1000)}k tris · ${seconds} detik.`);

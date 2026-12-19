@@ -77,6 +77,7 @@ function message(stage, name) {
     return [
       `3D MODEL REQUEST: ${name} is blocked until the object reference exists.`,
       'Identify the exact object (brand, model, generation), then get its real data: web_search for official specs, fetch_url to read the page, or the numbers/photos the user gave.',
+      'If the request is generic and names no exact product, do not search for one: choose one clear design assumption, use estimated mm dimensions, and save it with source="model".',
       `Save it with ${REFERENCE_TOOL} action=save: overall size in mm, one entry per part (name, size, pos, material), colors, features, sources.`,
       'Do not write files, run shell commands, or start modeling before that spec exists.',
     ].join('\n');
