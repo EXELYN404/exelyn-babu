@@ -1023,3 +1023,34 @@ test('modern loop retries a transient model error instead of stopping', async ()
   assert.match(result.output, /model pulih/);
   assert.equal(calls, 2);
 });
+
+test('a write allows one fresh re-read but blocks an unchanged read loop', async () => {
+  const workspace = tempWorkspace();
+  const events = [];
+  const result = await loop.run('Tulis lalu baca berulang.', {
+    workspace,
+    maxSteps: 8,
+    autoApprove: true,
+    judge: false,
+    actionGate: false,
+    failureGate: false,
+    evidenceGate: false,
+    todoGate: false,
+    tools: ['write_file', 'read_file', 'finish'],
+    onEvent: (event) => events.push(event),
+    callModel: fakeModel([
+      '{"action":"write_file","args":{"path":"loop.txt","content":"isi\\n"}}',
+      '{"action":"read_file","args":{"path":"loop.txt"}}',
+      '{"action":"read_file","args":{"path":"loop.txt"}}',
+      '{"action":"read_file","args":{"path":"loop.txt"}}',
+      '{"action":"read_file","args":{"path":"loop.txt"}}',
+      '{"action":"final","answer":"Selesai."}',
+    ]),
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.output, 'Selesai.');
+  const reads = events.filter((event) => event.type === 'tool_start' && event.tool === 'read_file');
+  assert.equal(reads.length, 2, 'only the first read and one fresh re-read may run');
+  assert.ok(events.some((event) => event.type === 'guardrail' && event.kind === 'repeat'));
+  fs.rmSync(workspace, { recursive: true, force: true });
+});

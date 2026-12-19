@@ -652,8 +652,9 @@ async function browserClickAt(args) {
   return require('./browser').clickAt(args);
 }
 
-async function browserUpload(args) {
-  return require('./browser').upload(args);
+async function browserUpload(args, ctx = {}) {
+  const files = Array.isArray(args.files) ? args.files.map((file) => safePath(file, ctx)) : args.files;
+  return require('./browser').upload({ ...args, files });
 }
 
 async function browserNavigate(args) {
@@ -664,8 +665,9 @@ async function browserWait(args) {
   return require('./browser').wait(args);
 }
 
-async function browserScreenshot(args) {
-  return require('./browser').screenshot(args);
+async function browserScreenshot(args, ctx = {}) {
+  const target = safePath(String(args.path || `memory/screenshots/browser-${Date.now()}.png`), ctx);
+  return require('./browser').screenshot({ ...args, path: target });
 }
 
 async function browserConsole(args) {
@@ -750,9 +752,30 @@ function memoryRead(args = {}) {
 function memorySearch(args) {
   const query = String(args.query || '').trim();
   if (!query) throw new Error('query is required.');
-  const items = memory.retrieveRelevant(query, Math.min(10, Number(args.limit) || 5));
-  if (!items.length) return 'No matching memory.';
-  return items.map((item, index) => `[${index + 1}] ${item.type} · ${item.content}`).join('\n');
+  const limit = Math.min(10, Number(args.limit) || 5);
+  const items = memory.retrieveRelevant(query, limit).map((item) => ({ ...item, score: item.score || 0 }));
+  const durable = require('../utils/durable_memory');
+  for (const target of ['memory', 'user']) {
+    let text = '';
+    try { text = durable.read(target); } catch { continue; }
+    for (const line of text.split('\n')) {
+      const value = line.replace(/^-\s*/, '').trim();
+      if (value.length < 8 || value.startsWith('<!--') || value.startsWith('#')) continue;
+      const score = memory.similarity(query, value);
+      if (score > 0.1) items.push({ type: target, content: value, score });
+    }
+  }
+  const unique = [];
+  const seen = new Set();
+  for (const item of items.sort((a, b) => b.score - a.score)) {
+    const key = String(item.content || '').toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    unique.push(item);
+    if (unique.length >= limit) break;
+  }
+  if (!unique.length) return 'No matching memory.';
+  return unique.map((item, index) => `[${index + 1}] ${item.type} · ${item.content}`).join('\n');
 }
 
 function sessionSearch(args) {
@@ -882,16 +905,19 @@ function normalizeTodos(value) {
   }).filter((item) => item.content);
 }
 
+let fallbackTodos = [];
+
 function todoWrite(args, ctx) {
   const todos = normalizeTodos(args.todos || args.items);
   if (ctx.state) ctx.state.todos = todos;
+  else fallbackTodos = todos;
   if (ctx.onEvent) ctx.onEvent({ type: 'todo', todos });
   if (!todos.length) return 'todo list is empty.';
   return todos.map((todo) => `[${todo.status === 'done' ? 'x' : todo.status === 'in_progress' ? '>' : ' '}] ${todo.id}. ${todo.content}`).join('\n');
 }
 
 function todoRead(args, ctx) {
-  const todos = ctx.state?.todos || [];
+  const todos = ctx.state?.todos || fallbackTodos;
   if (!todos.length) return 'todo list is empty.';
   return todos.map((todo) => `[${todo.status === 'done' ? 'x' : todo.status === 'in_progress' ? '>' : ' '}] ${todo.id}. ${todo.content}`).join('\n');
 }

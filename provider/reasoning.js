@@ -31,6 +31,27 @@ function looksLikeThinking(text) {
   return markers.size >= 3 && value.length > 300;
 }
 
+function repeatedReasoning(text, options = {}) {
+  const value = String(text || '').replace(/\s+/g, ' ').trim();
+  if (value.length < (options.minChars || 400)) return false;
+  const tail = value.slice(-(options.window || 1600));
+  const sentences = tail.split(/(?<=[.!?])\s+/).filter((item) => item.length >= 20);
+  if (sentences.length >= 4) {
+    const last = sentences.at(-1);
+    if (sentences.filter((item) => item === last).length >= 4) return true;
+  }
+  for (const size of [80, 120]) {
+    const counts = new Map();
+    for (let index = 0; index + size <= tail.length; index += 20) {
+      const key = tail.slice(index, index + size);
+      const count = (counts.get(key) || 0) + 1;
+      if (count >= 4) return true;
+      counts.set(key, count);
+    }
+  }
+  return false;
+}
+
 function reasoningOnlyError(label, finish) {
   const error = new Error(`${label}: model only returned its thinking (finish_reason=${finish || 'unknown'})`);
   error.code = 'REASONING_ONLY';
@@ -75,4 +96,4 @@ function createThinkingGuard(onDelta, hold = 200) {
   };
 }
 
-module.exports = { contentOf, reasoningOf, looksLikeThinking, reasoningOnlyError, createThinkingGuard };
+module.exports = { contentOf, reasoningOf, looksLikeThinking, repeatedReasoning, reasoningOnlyError, createThinkingGuard };

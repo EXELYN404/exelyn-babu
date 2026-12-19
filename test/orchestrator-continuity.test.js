@@ -321,7 +321,10 @@ test('stagnation ignores a growing cumulative step count', async () => {
 test('heavy design tasks route to the strong model only when no model is forced', () => {
   const orchestrator = require('../orchestrator');
   const previous = process.env.AI_PROVIDER;
+  const pinned = ['EXELYN_MODEL', 'MODEL_DEFAULT', 'MODEL_AGENT', 'NIM_MODEL', 'NVIDIA_MODEL'];
+  const saved = Object.fromEntries(pinned.map((key) => [key, process.env[key]]));
   process.env.AI_PROVIDER = 'nvidia';
+  for (const key of pinned) delete process.env[key];
   try {
     assert.equal(orchestrator.heavyModelFor('Redesign the dashboard and remove generic UI', {}), 'nvidia/nemotron-3.5-super-vl-120b-a12b');
     assert.equal(orchestrator.heavyModelFor('fix a typo', {}), null);
@@ -329,6 +332,10 @@ test('heavy design tasks route to the strong model only when no model is forced'
   } finally {
     if (previous == null) delete process.env.AI_PROVIDER;
     else process.env.AI_PROVIDER = previous;
+    for (const key of pinned) {
+      if (saved[key] == null) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
   }
 });
 

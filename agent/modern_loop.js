@@ -647,9 +647,10 @@ function failureRecoveryHint(tool, result) {
 
 function allowFreshRead(state, name, args, repeat) {
   if (!repeat.steer || !guardrails.isReadOnly(name)) return false;
-  // A write invalidates cached reads for the whole workspace, not just the
-  // written path. Let the agent re-read evidence instead of hard-stopping on a
-  // stale observation; the repeat counter still limits a no-write loop.
+  if (repeat.blocked || repeat.hardStop) return false;
+  // A write invalidates cached reads, so allow one fresh re-read. After that
+  // the repeat counter wins: an unchanged read loop is not progress.
+  if (repeat.repeated > 1) return false;
   return Boolean(state.workspaceTouched || (state.savedFiles || []).length);
 }
 
@@ -2221,9 +2222,11 @@ async function runJson(input, ctx = {}) {
     ? 1
     : maxStepsFor(state.input, ctx);
   const project = resolveProject(ctx);
+  const buildTask = require('./intent_gate').isModelRequest({ input: state.input });
   const systemPrompt = buildSystemPrompt({
     role: 'agent',
     compact: compactBasePrompt(ctx),
+    build: buildTask,
     tone: ctx.tone || 'santai',
     mode: ctx.forceIntent || ctx.mode || 'chat',
     memoryRelevant: ctx.memoryRelevant || [],
@@ -2589,6 +2592,7 @@ function nativeSystemPrompt(ctx) {
   return capPreserveTail(buildSystemPrompt({
     role: 'agent',
     compact: compactBasePrompt(ctx),
+    build: require('./intent_gate').isModelRequest({ input: ctx.input || '' }),
     tone: ctx.tone || 'santai',
     mode: ctx.forceIntent || ctx.mode || 'chat',
     memoryRelevant: relevant,
@@ -3041,7 +3045,7 @@ async function runNative(input, ctx = {}) {
 
     if (response.finish_reason === 'length') {
       state.outputTruncations = (state.outputTruncations || 0) + 1;
-      const note = 'The model response hit the output token limit and may be incomplete. Do not send a partial tool call. For large files, write a smaller complete file first, then use append_file for the next chunk. Keep each tool call complete and valid.';
+      const note = 'The model response hit the output token limit and was cut off. Do not retry the same large payload. Call write_file now with a complete first chunk of at most 120 lines, then append_file the remaining chunks. Keep every tool call complete and valid.';
       messages.push({ role: 'user', content: note });
       state.observations.push({ step, tool: 'protocol', args: {}, result: note, ok: false });
       state.lastFailure = { tool: 'protocol', args: {}, result: note, step };

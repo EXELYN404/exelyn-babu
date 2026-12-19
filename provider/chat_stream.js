@@ -3,7 +3,7 @@
 const http = require('http');
 const https = require('https');
 const timeouts = require('../utils/timeouts');
-const { looksLikeThinking, reasoningOnlyError, createThinkingGuard } = require('./reasoning');
+const { looksLikeThinking, repeatedReasoning, reasoningOnlyError, createThinkingGuard } = require('./reasoning');
 
 function mergeToolCalls(target, deltas) {
   for (const delta of deltas || []) {
@@ -36,6 +36,8 @@ function createAccumulator(onDelta, onActivity, onReasoning) {
   let reasoning = '';
   let finishReason = null;
   let usage = null;
+  let looped = false;
+  let lastReasoningCheck = 0;
   const toolCalls = [];
 
   const handleChoice = (choice) => {
@@ -59,6 +61,10 @@ function createAccumulator(onDelta, onActivity, onReasoning) {
         try {
           onReasoning(reasoningDelta);
         } catch {}
+      }
+      if (!looped && reasoning.length - lastReasoningCheck >= 400) {
+        lastReasoningCheck = reasoning.length;
+        looped = repeatedReasoning(reasoning);
       }
     }
     if (delta.tool_calls) {
@@ -88,6 +94,9 @@ function createAccumulator(onDelta, onActivity, onReasoning) {
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop() || '';
       for (const line of lines) handleLine(line);
+    },
+    get looped() {
+      return looped;
     },
     finish() {
       if (buffer) {
@@ -195,6 +204,9 @@ function chatStream(options = {}) {
           raw += value;
           if (!ok) return;
           acc.push(value);
+          if (acc.looped) {
+            req.destroy(reasoningOnlyError('Stream', 'reasoning-loop'));
+          }
         });
 
         res.on('end', () => {

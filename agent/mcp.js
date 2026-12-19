@@ -8,13 +8,17 @@ const { spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_CONFIG = path.join(ROOT, 'mcp.json');
+const BUNDLED_CONFIG = path.join(ROOT, '.agents', 'mcp_config.json');
 const clients = new Map();
 const healthCache = new Map();
 const EXTRA_SERVERS = new Map();
 let revision = 0;
 
 function configPath() {
-  return process.env.EXELYN_MCP_CONFIG || DEFAULT_CONFIG;
+  if (process.env.EXELYN_MCP_CONFIG) return process.env.EXELYN_MCP_CONFIG;
+  if (fs.existsSync(DEFAULT_CONFIG)) return DEFAULT_CONFIG;
+  if (fs.existsSync(BUNDLED_CONFIG)) return BUNDLED_CONFIG;
+  return DEFAULT_CONFIG;
 }
 
 function registerServers(owner, servers = {}) {

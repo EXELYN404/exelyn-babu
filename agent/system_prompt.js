@@ -30,6 +30,9 @@ If a tool, install, or network call fails and blocks the real path, say so direc
 A runtime error is not a final answer. If a command returns EOFError, SyntaxError, a Traceback, a non-zero exit, or a missing dependency, edit the file or command and rerun it. For interactive programs, detect non-TTY stdin, accept flags/default values, or provide a test mode. Do not stop after the first failed run.
 Never paste raw tool output, stack traces, judge feedback, or a blocker report into the final chat message. The final message must contain the verified result, or one concrete question that unblocks the next action.
 
+# Large file writes
+Write one file per tool call. For a file longer than about 150 lines, call write_file with the first complete chunk, then append_file with the next chunk, until the file is complete. Never emit a partial tool call or a truncated JSON argument. If the response hits the output limit, the next step must be a smaller complete write, not the same large payload.
+
 # Parallel tool calls
 When you need several pieces of information that don't depend on each other, request them together in a single response instead of one tool call per turn. Independent reads, searches, web fetches, and read-only commands should be batched into the same assistant turn — the runtime executes independent calls concurrently, and batching avoids resending the whole conversation on every extra round-trip.
 Only serialize calls when a later call genuinely depends on an earlier call's result (e.g. you must read a file before you can patch it). When in doubt and the calls are independent, batch them.`;
@@ -132,8 +135,15 @@ const COMPACT_ROUTING = `# routing
 git: git_status/git_diff/git_branch (no shell); search: search_files; ingat: memory_save; web: web_search/fetch_url; long jobs: background=true + command_status.
 Deliverable: presentation->.pptx (pptx), spreadsheet->.xlsx (xlsx), Word->.docx (docx), PDF->.pdf (pdf). No HTML/CSV/Markdown substitutes; load the skill first.`;
 
+const COMPACT_MEMORY = `# memory
+WORKING MEMORY is the source of truth for the active task. A follow-up ("make it...", "change", "add") continues the same artifact; read it before editing and preserve behavior the user did not ask to change. Start a new project only when the user asks for one. Save durable facts with memory_save (target="memory" or "user"); never claim a save that did not return success.`;
+
+const COMPACT_mesh_HINT = `# 3D
+For a 3D request: identify the exact object, save real dimensions and parts with object_reference, build with model_tool, then fix every verify mismatch before reporting.`;
+
 const COMPACT_PROTOCOL = `# tool use
-Use tools for real actions. Do not describe an action without doing it. If a tool fails, change approach or report the blocker. Do not repeat the same call. For long builds use a longer timeout. When the result is verified, call finish with a short answer grounded in tool output.`;
+Use tools for real actions. Do not describe an action without doing it. If a tool fails, change approach or report the blocker. Do not repeat the same call. For long builds use a longer timeout. When the result is verified, call finish with a short answer grounded in tool output.
+Write one file per tool call. If a file is large, write the first complete chunk with write_file (about 100-150 lines), then append the rest with append_file. Never send a truncated or partial tool call.`;
 
 const PRODUCT_CONTEXT = `## Runtime Exelyn Babu
 - You run in the same full-screen TUI and plain CLI on Android/Termux, Linux, ChromeOS, and desktop.
@@ -229,7 +239,7 @@ For a 3D model, mesh, printable part or .glb: identify the exact real object, ga
 function staticSections(options = {}) {
   const role = String(options.role || 'chatter').toLowerCase();
   const sections = options.compact
-    ? [COMPACT_IDENTITY, COMPACT_ROUTING, COMPACT_PROTOCOL, mesh_HINT, MEMORY_GUIDANCE, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter]
+    ? [COMPACT_IDENTITY, COMPACT_ROUTING, COMPACT_PROTOCOL, options.build ? mesh_HINT : COMPACT_mesh_HINT, COMPACT_MEMORY, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter]
     : [CORE_IDENTITY, TOOL_PROTOCOL, TOOL_SELECTION, THINKING_PROTOCOL, OPERATING_PRINCIPLES, CODEBASE_GRAPH, MEMORY_GUIDANCE, SKILLS_GUIDANCE, mesh_GUIDANCE, PRODUCT_CONTEXT, ROLE_PROMPTS[role] || ROLE_PROMPTS.chatter];
   return sections.filter(Boolean);
 }

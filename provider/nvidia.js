@@ -14,7 +14,7 @@ const MAX_TOKENS = 2048;
 const REASONING_TOKENS = 4096;
 
 function needsReasoningBudget(model) {
-  return /reasoning|omni|(?:^|[-/])vl(?:$|[-/])|super-vl/i.test(String(model || ''));
+  return /reasoning|thinking|omni|nemotron|deepseek-r1|qwen3|(?:^|[-/])vl(?:$|[-/])|super-vl|a3b|a12b|a55b/i.test(String(model || ''));
 }
 
 function tokenBudget(model, requested) {
@@ -23,7 +23,7 @@ function tokenBudget(model, requested) {
 }
 
 function shouldFallbackModel(err) {
-  return /empty response stream|Respons stream kosong|reasoning kehabisan token|finish_reason=length|HTTP (?:400|404|422)|model.*(?:not found|unsupported|invalid)|(?:stream|request|first token|provider) timeout|timed out|timeout setelah|deadline/i.test(
+  return /empty response stream|Respons stream kosong|reasoning kehabisan token|reasoning-loop|only returned its thinking|finish_reason=length|HTTP (?:400|404|422)|model.*(?:not found|unsupported|invalid)|(?:stream|request|first token|provider) timeout|timed out|timeout setelah|deadline/i.test(
     String(err && err.message ? err.message : err)
   );
 }
@@ -149,17 +149,23 @@ async function callOnce(prompt, options = {}) {
 
 async function call(prompt, options = {}) {
   let lastErr;
+  let attemptOptions = options;
   const maxRetry = retryCount(options);
   for (let i = 1; i <= maxRetry; i++) {
     try {
-      return await callOnce(prompt, options);
+      return await callOnce(prompt, attemptOptions);
     } catch (err) {
       lastErr = err;
-      const isRetryable =
+      const reasoningOnly = err && err.code === 'REASONING_ONLY';
+      const isRetryable = reasoningOnly ||
         /ECONNRESET|ECONNREFUSED|socket hang up|empty response|Respons stream kosong|rate.limit|429|503/i.test(
           err.message
         );
       if (!isRetryable || i === maxRetry) break;
+      if (reasoningOnly) {
+        const requested = Number(attemptOptions.maxTokens) || 0;
+        attemptOptions = { ...attemptOptions, maxTokens: Math.max(2048, requested * 4, REASONING_TOKENS) };
+      }
       if (debugEnabled()) {
         console.log(
           `[nvidia] Attempt ${i}/${maxRetry} failed: ${err.message}, retry inside ${(RETRY_DELAY * i) / 1000}s...`
@@ -174,7 +180,7 @@ async function call(prompt, options = {}) {
   throw new Error(`NVIDIA failed: ${safeErrorMessage(lastErr) || 'no response'}`);
 }
 
-async function chat(messages, options = {}) {
+async function chatOnce(messages, options = {}) {
   const apiKey = endpoint.apiKey();
   if (!apiKey && !endpoint.isLocal()) throw new Error(endpoint.missingKeyMessage());
   const target = endpoint.chat();
@@ -248,7 +254,19 @@ async function chat(messages, options = {}) {
   });
 }
 
-async function stream(prompt, options = {}, onToken) {
+async function chat(messages, options = {}) {
+  try {
+    return await chatOnce(messages, options);
+  } catch (err) {
+    if (err && err.code === 'REASONING_ONLY') {
+      const requested = Number(options.maxTokens) || 0;
+      return chatOnce(messages, { ...options, maxTokens: Math.max(2048, requested * 4, REASONING_TOKENS) });
+    }
+    throw err;
+  }
+}
+
+async function streamOnce(prompt, options = {}, onToken) {
   const apiKey = endpoint.apiKey();
   if (!apiKey && !endpoint.isLocal()) throw new Error(endpoint.missingKeyMessage());
   const target = endpoint.chat();
@@ -338,6 +356,20 @@ async function stream(prompt, options = {}, onToken) {
     req.write(body);
     req.end();
   });
+}
+
+async function stream(prompt, options = {}, onToken) {
+  let emitted = false;
+  const wrapped = (token) => { emitted = true; if (typeof onToken === 'function') onToken(token); };
+  try {
+    return await streamOnce(prompt, options, wrapped);
+  } catch (err) {
+    if (err && err.code === 'REASONING_ONLY' && !emitted) {
+      const requested = Number(options.maxTokens) || 0;
+      return streamOnce(prompt, { ...options, maxTokens: Math.max(2048, requested * 4, REASONING_TOKENS) }, wrapped);
+    }
+    throw err;
+  }
 }
 
 async function chatStream(messages, options = {}, onDelta, onReset) {

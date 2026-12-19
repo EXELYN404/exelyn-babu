@@ -97,3 +97,20 @@ test('stream accumulator captures NVIDIA reasoning-only chunks', () => {
   assert.equal(result.reasoning_content, 'langkah satu langkah dua');
   assert.equal(result.content, null);
 });
+
+test('stream accumulator flags a degenerate reasoning loop', () => {
+  const sentence = 'The user is asking me to continue with the task. The todo list still has one item. ';
+  const acc = createAccumulator();
+  for (let index = 0; index < 12; index += 1) {
+    acc.push(sse({ choices: [{ delta: { reasoning_content: sentence } }] }));
+  }
+  assert.equal(acc.looped, true);
+});
+
+test('stream accumulator does not flag varied reasoning', () => {
+  const acc = createAccumulator();
+  for (let index = 0; index < 12; index += 1) {
+    acc.push(sse({ choices: [{ delta: { reasoning_content: `Step ${index}: inspect file ${index}, then run check ${index}. ` } }] }));
+  }
+  assert.equal(acc.looped, false);
+});
