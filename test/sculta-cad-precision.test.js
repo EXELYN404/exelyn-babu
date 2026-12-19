@@ -306,6 +306,13 @@ test('visual critic stops after two rounds', () => {
   assert.equal(require('../agent/universal_3d').MAX_VISUAL_ROUNDS, 2);
 });
 
+test('active-file UI context does not disable the 3D fast path', () => {
+  const quick = require('../agent/quick_3d');
+  const input = 'buatkan 3D model robot humanoid realistic\n\nActive file: examples/generator_mesh.py';
+  assert.equal(quick.handles(input), true);
+  assert.equal(quick.objectName(input), 'robot humanoid realistic');
+});
+
 test('heavy 3D requests get a structural budget and humanoid completeness', () => {
   const quick = require('../agent/quick_3d');
   assert.equal(quick.heavyRequest('buatkan 3D model robot humanoid realistis'), true);

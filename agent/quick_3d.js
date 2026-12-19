@@ -55,8 +55,15 @@ const REPAIR_PROMPT = [
   'Every part must fit inside size; the body must equal the main shell.',
 ].join('\n');
 
+function requestText(input) {
+  return String(input || '')
+    .replace(/\n+\s*(?:active|current|open)\s+file\s*:[^\n]*/gi, '')
+    .replace(/\n+\s*context\s*:[^\n]*/gi, '')
+    .trim();
+}
+
 function objectName(input) {
-  const text = String(input || '')
+  const text = requestText(input)
     .replace(/^\s*(tolong|please|bisa|coba)\s+/i, '')
     .replace(/\b(buatkan|bikin|buat|gambar|render|create|make|build|generate)\b/gi, ' ')
     .replace(/\b(model|mesh|objek|object)\s*(3d|3 d)\b/gi, ' ')
@@ -85,7 +92,7 @@ function specPrompt(input) {
 }
 
 function handles(input, ctx = {}) {
-  const text = String(input || '').trim();
+  const text = requestText(input);
   if (!text || text.length > 140) return false;
   if (PATHY.test(text)) return false;
   if (ctx.callModel || ctx.isSubagent) return false;
