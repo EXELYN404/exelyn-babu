@@ -134,4 +134,4 @@ export type ActivityEvent = {
   result?: string;
 };
 
-export type AppView = "chat" | "crew" | "mission" | "telemetry";
+export type AppView = "chat" | "crew" | "telemetry";

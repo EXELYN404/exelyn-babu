@@ -1,42 +1,27 @@
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Loader2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppView, ChatMessage, CommandInfo, GraphStatus, Provider, SessionSummary, Telemetry } from "./lib/types";
 import { api, streamMessage } from "./lib/api";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
-import { MessageStream } from "./components/MessageStream";
-import { ComposerDock } from "./components/ComposerDock";
-import { Inspector } from "./components/Inspector";
-import { TelemetryView, MissionView } from "./components/Views";
-import { SettingsDrawer } from "./components/SettingsDrawer";
-import { ShareView } from "./components/ShareView";
-import { TokenGate } from "./components/TokenGate";
-import { CommandPalette, type CommandGroup } from "./components/design-for-ai/command-palette";
+import { ChatView } from "./components/ChatView";
+const Inspector = lazy(() => import("./components/Inspector").then((module) => ({ default: module.Inspector })));
+const TelemetryView = lazy(() => import("./components/Views").then((module) => ({ default: module.TelemetryView })));
+const CrewView = lazy(() => import("./components/Views").then((module) => ({ default: module.CrewView })));
+const SettingsDialog = lazy(() => import("./components/SettingsDialog").then((module) => ({ default: module.SettingsDialog })));
+const ShareView = lazy(() => import("./components/ShareView").then((module) => ({ default: module.ShareView })));
+const TokenGate = lazy(() => import("./components/TokenGate").then((module) => ({ default: module.TokenGate })));
+const CommandDialog = lazy(() => import("./components/CommandDialog").then((module) => ({ default: module.CommandDialog })));
+import { NotificationStack, type Notice } from "./affectui/notification-stack";
 
-type Toast = { text: string; kind: "info" | "success" | "error" } | null;
+type Toast = { id: string; text: string; kind: "info" | "success" | "error" } | null;
 const makeId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 const normalizeMessage = (message: ChatMessage): ChatMessage => ({ ...message, id: message.id || makeId(), ts: message.ts || Date.now(), content: String(message.content || "") });
 
-function commandGroups(commands: CommandInfo[]): CommandGroup[] {
-  const groups = new Map<string, CommandInfo[]>();
-  for (const command of commands) {
-    const list = groups.get(command.group) || [];
-    list.push(command);
-    groups.set(command.group, list);
-  }
-  return [...groups.entries()].map(([label, items]) => ({
-    id: label.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-    label,
-    items: items.map((command) => ({ id: command.name, label: `/${command.name}`, hint: command.group, keywords: [command.description, command.usage] })),
-  }));
-}
-
 function App() {
   const shareMatch = window.location.pathname.match(/^\/share\/([^/]+)\/?$/);
-  if (shareMatch) return <ShareView id={decodeURIComponent(shareMatch[1])} />;
+  if (shareMatch) return <Suspense fallback={null}><ShareView id={decodeURIComponent(shareMatch[1])} /></Suspense>;
 
-  const reduce = useReducedMotion();
   const [view, setView] = useState<AppView>("chat");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebar, setMobileSidebar] = useState(false);
@@ -69,8 +54,9 @@ function App() {
   const pendingCommands = useRef(new Map<string, { name: string; args: string }>());
 
   const showToast = useCallback((text: string, kind: "info" | "success" | "error" = "info") => {
-    setToast({ text, kind });
-    window.setTimeout(() => setToast((current) => current?.text === text ? null : current), 4200);
+    const next = { id: makeId(), text, kind };
+    setToast(next);
+    window.setTimeout(() => setToast((current) => current?.id === next.id ? null : current), 4200);
   }, []);
 
   const refreshProviders = useCallback(async () => {
@@ -79,19 +65,6 @@ function App() {
     setActiveProvider(data.active?.provider || "nvidia");
     setActiveModel(data.active?.model || "auto");
   }, []);
-
-  const refreshSessions = useCallback(async (select?: string) => {
-    const data = await api.sessions();
-    const next = data.sessions || [];
-    setSessions(next);
-    const target = select || activeSession || next[0]?.id;
-    if (target) {
-      const session = await api.session(target);
-      setActiveSession(session.id || target);
-      setMessages((session.messages || []).map(normalizeMessage));
-    }
-    return next;
-  }, [activeSession]);
 
   const refreshAux = useCallback(async () => {
     const [telemetryResult, statusResult, graphResult] = await Promise.allSettled([api.telemetry(), api.status(), api.graphStatus()]);
@@ -256,17 +229,18 @@ function App() {
         },
       });
       if (finalText && !sawToken) patch(assistantId, { content: finalText, streaming: false });
-      patch(thinkingId, { streaming: false, durationMs: Date.now() - thinkingStarted });
+      setMessages((items) => items.filter((item) => item.id !== thinkingId));
     } catch (error) {
       const message = error instanceof Error ? error.message : "Stream failed";
       if (/401|token|unauthorized/i.test(message)) setNeedsToken(true);
-      patch(assistantId, { role: "error", content: message, streaming: false });
+      showToast(message || "The turn failed.", "error");
+      setMessages((items) => items.filter((item) => item.id !== thinkingId));
+      patch(assistantId, { role: "error", content: message || "The turn failed.", streaming: false });
     } finally {
       setBusy(false);
       patch(assistantId, { streaming: false });
-      patch(thinkingId, { streaming: false, durationMs: Date.now() - thinkingStarted });
       abortRef.current = null;
-      void refreshSessions(activeSession);
+      void api.sessions().then((data) => setSessions(data.sessions || [])).catch(() => undefined);
       void refreshAux();
     }
   };
@@ -298,7 +272,6 @@ function App() {
     try { await api.activateProvider({ id: provider, model }); setActiveProvider(provider); setActiveModel(model); await refreshProviders(); showToast(`Model: ${model}`, "success"); }
     catch (error) { showToast(error instanceof Error ? error.message : "Could not switch model", "error"); }
   };
-
   const share = async () => {
     if (!activeSession) { showToast("Start a chat first.", "info"); return; }
     const url = `${window.location.origin}/share/${activeSession}`;
@@ -306,32 +279,29 @@ function App() {
     catch { showToast(url, "info"); }
   };
 
-  const groups = useMemo(() => commandGroups(commands), [commands]);
-  const activeProviderInfo = providers.find((provider) => provider.id === activeProvider);
-  const online = Boolean(status?.online) || Boolean(activeProviderInfo?.hasKey || activeProviderInfo?.set || activeProvider === "ollama" || activeProvider === "local");
+  const online = Boolean(status?.online) || Boolean(providers.find((provider) => provider.id === activeProvider)?.hasKey || providers.find((provider) => provider.id === activeProvider)?.set || activeProvider === "ollama" || activeProvider === "local");
+  const notices = useMemo<Notice[]>(() => toast ? [{ id: toast.id, badge: toast.kind === "error" ? "error" : toast.kind === "success" ? "done" : "notice", title: toast.kind === "error" ? "Something went wrong" : toast.kind === "success" ? "Done" : "Workspace", text: toast.text, pattern: "grid" }] : [], [toast]);
+
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-[var(--canvas)] text-[var(--ink)]">
-      <Sidebar open={sidebarOpen} mobileOpen={mobileSidebar} onMobileClose={() => setMobileSidebar(false)} sessions={sessions} activeSessionId={activeSession} query={sessionQuery} onQuery={setSessionQuery} onSelectSession={selectSession} onNewSession={() => void newSession()} view={view} onView={(next) => { setView(next); setMobileSidebar(false); }} onSettings={() => setSettingsOpen(true)} loading={sessionsLoading} online={online} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar sidebarOpen={sidebarOpen} inspectorOpen={inspectorOpen} onMenu={() => { if (window.innerWidth < 1024) setMobileSidebar(true); else setSidebarOpen((value) => !value); }} onInspector={() => setInspectorOpen((value) => !value)} onShare={() => void share()} />
-        <div className="flex min-h-0 flex-1">
-          <main className="flex min-w-0 flex-1 flex-col">
-            {view === "telemetry" ? <TelemetryView telemetry={telemetry} status={status} graph={graph} onRefresh={() => void refreshAux()} /> : view === "mission" ? <MissionView onRefresh={() => void refreshAux()} /> : (
-              <>
-                <MessageStream messages={messages} busy={busy} onOpenFile={openFile} onTts={(text) => void onTts(text)} onApproval={(message, decision) => void onApproval(message, decision)} onSuggestion={(text) => void send(text, [])} />
-                <ComposerDock busy={busy} files={workspaceFiles} providers={providers} activeProvider={activeProvider} activeModel={activeModel} onSend={send} onStop={() => { abortRef.current?.abort(); setBusy(false); }} onCommands={() => setPaletteOpen(true)} onOpenFile={openFile} onSelectModel={onSelectModel} />
-              </>
+    <div className="app-shell">
+      {mobileSidebar ? <button type="button" className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setMobileSidebar(false)} /> : null}
+      <Sidebar sessions={sessions} activeSessionId={activeSession} query={sessionQuery} onQuery={setSessionQuery} onSelectSession={(id) => void selectSession(id)} onNewSession={() => void newSession()} view={view} onView={(next) => { setView(next); setMobileSidebar(false); }} onSettings={() => setSettingsOpen(true)} onToggle={() => setSidebarOpen((value) => !value)} loading={sessionsLoading} online={online} open={sidebarOpen} mobileOpen={mobileSidebar} onMobileClose={() => setMobileSidebar(false)} />
+      <div className="app-main">
+        <TopBar view={view} online={online} inspectorOpen={inspectorOpen} onMenu={() => { if (window.innerWidth < 900) setMobileSidebar(true); else setSidebarOpen((value) => !value); }} onInspector={() => setInspectorOpen((value) => !value)} onShare={() => void share()} onSettings={() => setSettingsOpen(true)} onCommands={() => setPaletteOpen(true)} />
+        <div className="app-content">
+          <main className="app-canvas">
+            {view === "telemetry" ? <Suspense fallback={null}><TelemetryView telemetry={telemetry} status={status} graph={graph} onRefresh={() => void refreshAux()} /></Suspense> : view === "crew" ? <Suspense fallback={null}><CrewView status={status} /></Suspense> : (
+              <ChatView messages={messages} busy={busy} files={workspaceFiles} providers={providers} activeProvider={activeProvider} activeModel={activeModel} onSend={send} onStop={() => { abortRef.current?.abort(); setBusy(false); }} onCommands={() => setPaletteOpen(true)} onOpenFile={openFile} onTts={(text) => void onTts(text)} onApproval={(message, decision) => void onApproval(message, decision)} onSuggestion={(text) => void send(text, [])} onSelectModel={onSelectModel} />
             )}
           </main>
-          <Inspector open={inspectorOpen} onClose={() => setInspectorOpen(false)} activePath={activeFile} onOpenFile={openFile} messages={messages} />
+          <Suspense fallback={null}><Inspector open={inspectorOpen} onClose={() => setInspectorOpen(false)} activePath={activeFile} onOpenFile={openFile} messages={messages} /></Suspense>
         </div>
       </div>
-
-      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} providers={providers} activeProvider={activeProvider} activeModel={activeModel} onRefresh={refreshProviders} />
-      <AnimatePresence>{paletteOpen ? <div className="fixed inset-0 z-[70] bg-[#09090b]"><CommandPalette groups={groups} defaultOpen autoFocus placeholder="Search commands…" onSelect={(item) => { setPaletteOpen(false); void runSlash(`/${item.id}`); }} theme="dark" accent="#f4f4f5" className="h-full [&>div:first-child]:hidden" /></div> : null}</AnimatePresence>
-      <AnimatePresence>{toast ? <motion.div initial={reduce ? false : { opacity: 0, y: 8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8 }} className={`fixed bottom-4 right-4 z-[90] flex max-w-[360px] items-center gap-2 rounded-xl px-3.5 py-2.5 text-[12px] shadow-2xl ${toast.kind === "error" ? "bg-[#2a1114] text-[#fca5a5]" : toast.kind === "success" ? "bg-[#10231d] text-[#a7f3d0]" : "bg-[#1a1a1e] text-[var(--ink)]"}`}><span className="size-1.5 rounded-full bg-current" />{toast.text}<button type="button" onClick={() => setToast(null)} className="ml-1 text-current/60 hover:text-current"><X size={12} /></button></motion.div> : null}</AnimatePresence>
-      {needsToken ? <TokenGate error={bootError} onUnlock={async () => { await boot(); }} /> : null}
-      {!needsToken && booting ? <div className="fixed inset-0 z-[75] grid place-items-center bg-[var(--canvas)]"><div className="flex items-center gap-2 text-[12px] text-[var(--faint)]"><Loader2 size={14} className="animate-spin" /> Opening workspace</div></div> : null}
+      <Suspense fallback={null}><SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} providers={providers} activeProvider={activeProvider} activeModel={activeModel} onRefresh={refreshProviders} /></Suspense>
+      <Suspense fallback={null}><CommandDialog open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} onSelect={(name) => { setPaletteOpen(false); void runSlash(`/${name}`); }} /></Suspense>
+      <div className="toast-layer"><NotificationStack notices={notices} onDismiss={() => setToast(null)} /></div>
+      {needsToken ? <Suspense fallback={null}><TokenGate error={bootError} onUnlock={async () => { await boot(); }} /></Suspense> : null}
+      {!needsToken && booting ? <div className="boot"><div className="boot-inner"><Loader2 size={14} className="ex-live-dot" /> Opening workspace</div></div> : null}
     </div>
   );
 }

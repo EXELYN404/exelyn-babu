@@ -1,25 +1,27 @@
-import { motion, useReducedMotion } from "motion/react";
-import { Cpu, Database, HardDrive, RefreshCw, Search, TerminalSquare, Timer, Workflow } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Activity, Cpu, Database, HardDrive, RefreshCw, Search, Timer, Workflow } from "lucide-react";
+import { useMemo, useState } from "react";
 import type { GraphStatus, Telemetry } from "../lib/types";
 import { api } from "../lib/api";
-import { ChartChannelBreakdown, type BreakdownPeriod } from "./design-for-ai/chart-channel-breakdown";
-import { BulletTargets, type BulletPeriod } from "./design-for-ai/chart-bullet-targets";
-import { cx } from "./ui";
+import { uptime } from "../lib/format";
+import { Avatar } from "../affectui/avatar";
+import { Badge } from "../affectui/badge";
+import { Button } from "../affectui/button";
+import { Card, CardContent, CardHeader } from "../affectui/card";
+import { ChangeSummary } from "../affectui/change-summary";
+import { EmptyState } from "../affectui/empty-state";
+import { IconButton } from "../affectui/icon-button";
+import { NumberTicker } from "../affectui/number-ticker";
+import { ProgressTracker } from "../affectui/progress-tracker";
+import { TextField } from "../affectui/text-field";
+import { TextReveal } from "../affectui/text-reveal";
 
-function uptime(seconds = 0) {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  return h ? `${h}h ${m}m` : `${m}m`;
-}
-
-function Metric({ label, value, detail, icon: Icon, tone = "neutral" }: { label: string; value: string; detail?: string; icon: typeof Cpu; tone?: "neutral" | "accent" | "success" | "warning" }) {
+function Metric({ label, icon, value, suffix, detail }: { label: string; icon: React.ReactNode; value: number; suffix?: string; detail: string }) {
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
-      <div className="flex items-center gap-2 text-[11.5px] text-[var(--faint)]"><Icon size={13} className={tone === "accent" ? "text-[var(--ink)]" : tone === "success" ? "text-[var(--success)]" : tone === "warning" ? "text-[#fbbf24]" : ""} />{label}</div>
-      <div className="mt-2 text-[28px] font-medium leading-none tracking-[-0.05em] text-[var(--ink)]">{value}</div>
-      {detail ? <div className="mt-1.5 text-[11.5px] text-[var(--faint)]">{detail}</div> : null}
-    </motion.div>
+    <div className="metric">
+      <div className="metric-label">{icon}{label}</div>
+      <div className="metric-value"><NumberTicker value={value} format={{ maximumFractionDigits: 0 }} />{suffix}</div>
+      <div className="metric-detail">{detail}</div>
+    </div>
   );
 }
 
@@ -27,139 +29,103 @@ export function TelemetryView({ telemetry, status, graph, onRefresh }: { telemet
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<unknown[]>([]);
   const [searching, setSearching] = useState(false);
-  const health = useMemo<BulletPeriod[]>(() => {
-    const cpu = telemetry?.cpuPct ?? 0;
-    const mem = telemetry?.memPct ?? 0;
-    const disk = telemetry?.diskFreeGB ?? 0;
-    return [
-      { id: "now", label: "Now", metrics: [
-        { id: "cpu", label: "CPU load", actual: cpu, target: 80, ceiling: 100, unit: "%" },
-        { id: "memory", label: "Memory", actual: mem, target: 80, ceiling: 100, unit: "%" },
-        { id: "disk", label: "Disk free", actual: disk, target: 20, ceiling: 50, unit: "GB" },
-      ] },
-      { id: "headroom", label: "Headroom", metrics: [
-        { id: "cpu", label: "CPU headroom", actual: Math.max(0, 100 - cpu), target: 20, ceiling: 100, unit: "%" },
-        { id: "memory", label: "Memory headroom", actual: Math.max(0, 100 - mem), target: 20, ceiling: 100, unit: "%" },
-        { id: "disk", label: "Disk free", actual: disk, target: 20, ceiling: 50, unit: "GB" },
-      ] },
-    ];
-  }, [telemetry]);
-
-  const breakdown = useMemo<BreakdownPeriod[]>(() => {
-    const files = graph?.files ?? 0;
-    const nodes = graph?.nodes ?? 0;
-    const edges = graph?.edges ?? 0;
-    return [
-      { key: "graph", label: "Graph", caption: "Files, symbols and references in the local index", channels: [
-        { name: "Edges", value: edges },
-        { name: "Nodes", value: nodes },
-        { name: "Files", value: files },
-      ] },
-    ];
-  }, [graph]);
-
+  const cpu = telemetry?.cpuPct ?? 0;
+  const mem = telemetry?.memPct ?? 0;
+  const disk = telemetry?.diskFreeGB ?? 0;
+  const steps = useMemo(() => [
+    { id: "cpu", label: "CPU under 80%", done: cpu < 80 },
+    { id: "mem", label: "Memory under 80%", done: mem < 80 },
+    { id: "disk", label: "Disk free above 20 GB", done: disk > 20 },
+    { id: "graph", label: "Knowledge graph fresh", done: Boolean(graph?.ok && !graph?.stale) },
+  ], [cpu, mem, disk, graph]);
   const search = async () => {
     if (!query.trim()) return;
     setSearching(true);
-    try { const result = await api.graphSearch(query.trim()); setResults(result.results || []); } catch { setResults([]); }
-    finally { setSearching(false); }
+    try { const result = await api.graphSearch(query.trim()); setResults(result.results || []); } catch { setResults([]); } finally { setSearching(false); }
   };
-
   return (
-    <div className="ex-scroll min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8 lg:px-10">
-      <div className="mx-auto w-full max-w-[1080px]">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="view-scroll ex-scroll">
+      <div className="view">
+        <div className="view-head">
           <div>
-            <h1 className="text-[clamp(1.8rem,4vw,2.6rem)] font-medium leading-[1.02] tracking-[-0.055em] text-[var(--ink)]">Runtime</h1>
-            <p className="mt-2 max-w-[52ch] text-[13px] leading-relaxed text-[var(--muted)]">Machine health, provider state, and the local graph in one quiet surface.</p>
+            <div className="view-kicker">runtime / local</div>
+            <TextReveal as="h1" className="view-title" text="Runtime" by="word" stagger={45} />
+            <p className="view-copy">Machine health, provider state, and the local graph in one quiet surface.</p>
           </div>
-          <button type="button" aria-label="Refresh telemetry" onClick={onRefresh} className="grid size-9 place-items-center rounded-xl text-[var(--faint)] transition-colors hover:bg-white/[0.055] hover:text-[var(--ink)]"><RefreshCw size={15} className={searching ? "animate-spin" : ""} /></button>
+          <div className="view-actions"><Badge tone={status?.online ? "success" : "neutral"} dot>{status?.online ? "online" : "local"}</Badge><IconButton label="Refresh telemetry" icon={<RefreshCw size={15} />} onClick={onRefresh} /></div>
         </div>
 
-        <div className="mt-9 grid grid-cols-2 gap-x-6 gap-y-8 lg:grid-cols-4">
-          <Metric label="CPU load" value={telemetry ? `${telemetry.cpuPct ?? 0}%` : "—"} detail={telemetry ? `${telemetry.cpuLoad ?? 0} / ${telemetry.cpuCores ?? 0} cores` : "loading"} icon={Cpu} tone="accent" />
-          <Metric label="Memory" value={telemetry ? `${telemetry.memPct ?? 0}%` : "—"} detail={telemetry ? `${telemetry.memUsedGB ?? 0} / ${telemetry.memTotalGB ?? 0} GB` : "loading"} icon={Database} />
-          <Metric label="Disk free" value={telemetry?.diskFreeGB != null ? `${telemetry.diskFreeGB} GB` : "—"} detail={telemetry?.platform || "workspace"} icon={HardDrive} />
-          <Metric label="Uptime" value={telemetry ? uptime(telemetry.uptimeSec) : "—"} detail={telemetry?.node || "node"} icon={Timer} tone="success" />
+        <div className="metric-grid">
+          <Metric label="CPU load" icon={<Cpu size={13} />} value={cpu} suffix="%" detail={`${telemetry?.cpuLoad ?? 0} / ${telemetry?.cpuCores ?? 0} cores`} />
+          <Metric label="Memory" icon={<Database size={13} />} value={mem} suffix="%" detail={`${telemetry?.memUsedGB ?? 0} / ${telemetry?.memTotalGB ?? 0} GB`} />
+          <Metric label="Disk free" icon={<HardDrive size={13} />} value={disk} suffix=" GB" detail={telemetry?.platform || "workspace"} />
+          <div className="metric"><div className="metric-label"><Timer size={13} />Uptime</div><div className="metric-value">{telemetry ? uptime(telemetry.uptimeSec) : "—"}</div><div className="metric-detail">{telemetry?.node || "node"}</div></div>
         </div>
 
-        <div className="mt-10 grid gap-8 xl:grid-cols-[1.2fr_0.8fr]">
-          <section className="min-w-0">
-            <h2 className="mb-3 text-[13px] font-medium text-[var(--ink)]">Against targets</h2>
-            <div className="rounded-2xl bg-[#0d0d10] p-5">
-              <BulletTargets title="Machine headroom" periods={health} defaultPeriod="now" theme="dark" />
+        <div className="view-grid">
+          <section className="panel">
+            <h2 className="panel-title"><Activity size={14} /> Health</h2>
+            <div className="panel-body"><ProgressTracker title="Machine headroom" steps={steps} /></div>
+          </section>
+          <section className="panel">
+            <h2 className="panel-title"><Workflow size={14} /> Graph</h2>
+            <div className="panel-body">
+              <ChangeSummary title="Index" period={graph?.stale ? "stale" : "fresh"} changes={[
+                { label: "Files", change: String(graph?.files ?? 0), tone: "neutral" },
+                { label: "Nodes", change: String(graph?.nodes ?? 0), tone: "neutral" },
+                { label: "Edges", change: String(graph?.edges ?? 0), tone: "good" },
+              ]} />
             </div>
           </section>
-          <section className="min-w-0">
-            <h2 className="mb-3 text-[13px] font-medium text-[var(--ink)]">Graph composition</h2>
-            <div className="rounded-2xl bg-[#0d0d10] p-3">
-              <ChartChannelBreakdown title="Index size" periods={breakdown} defaultPeriod="graph" format="number" accent="#f4f4f5" theme="dark" />
-            </div>
-          </section>
         </div>
 
-        <section className="mt-10">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="text-[13px] font-medium text-[var(--ink)]">Knowledge graph</h2>
-              <p className="mt-1 text-[11.5px] text-[var(--faint)]">{graph?.files != null ? `${graph.files} files · ${graph.edges ?? 0} edges` : "Local symbol index"}</p>
-            </div>
-            <span className={cx("text-[11px]", graph?.stale ? "text-[#fbbf24]" : "text-[var(--success)]")}>{graph?.stale ? "Stale" : "Fresh"}</span>
+        <section className="panel" style={{ marginTop: 16 }}>
+          <h2 className="panel-title"><Search size={14} /> Search the graph</h2>
+          <p className="panel-sub">{graph?.files != null ? `${graph.files} files · ${graph.edges ?? 0} edges` : "Local symbol index"}</p>
+          <div style={{ display: "flex", gap: 6 }}>
+            <TextField value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void search(); }} placeholder="Search symbols, files, or endpoints" prefix={<Search size={13} />} aria-label="Search graph" />
+            <Button variant="secondary" size="sm" loading={searching} onClick={() => void search()}>Search</Button>
           </div>
-          <div className="mt-3 flex items-center gap-2">
-            <label className="relative min-w-0 flex-1">
-              <Search size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--faint)]" />
-              <input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void search(); }} placeholder="Search symbols, files, or endpoints" className="h-9 w-full rounded-xl bg-white/[0.045] pl-9 pr-3 text-[12px] text-[var(--ink)] outline-none placeholder:text-[var(--faint)] focus:bg-white/[0.065]" />
-            </label>
-            <button type="button" aria-label="Search graph" onClick={() => void search()} className="grid size-9 place-items-center rounded-xl bg-white/[0.045] text-[var(--faint)] hover:bg-white/[0.075] hover:text-[var(--ink)]">{searching ? <RefreshCw size={14} className="animate-spin" /> : <Search size={14} />}</button>
-          </div>
-          {results.length ? <div className="mt-4 grid gap-1.5 sm:grid-cols-2">{results.slice(0, 8).map((item, index) => <div key={index} className="rounded-xl bg-white/[0.03] p-3 font-mono text-[10px] text-[var(--muted)]"><pre className="whitespace-pre-wrap break-words">{JSON.stringify(item).slice(0, 240)}</pre></div>)}</div> : <p className="mt-3 text-[11.5px] text-[var(--faint)]">Search the index to inspect symbols and references.</p>}
+          {results.length ? <div className="graph-results">{results.slice(0, 8).map((item, index) => <div key={index} className="graph-result"><pre>{JSON.stringify(item).slice(0, 260)}</pre></div>)}</div> : <p className="panel-sub" style={{ marginTop: 10 }}>Search the index to inspect symbols and references.</p>}
         </section>
       </div>
     </div>
   );
 }
 
-export function MissionView({ onRefresh }: { onRefresh: () => void }) {
-  const reduce = useReducedMotion();
-  const [loading, setLoading] = useState(true);
-  const [text, setText] = useState("");
-  const [error, setError] = useState("");
-  const load = async () => {
-    setLoading(true); setError("");
-    try { const result = await api.command("kanban", "list", true); setText(String(result.text || result.output || "No tasks yet.")); }
-    catch (err) { setError(err instanceof Error ? err.message : "Kanban unavailable"); }
-    finally { setLoading(false); }
-  };
-  useEffect(() => { void load(); }, []);
-  const lines = text.split("\n").filter(Boolean);
+
+const CREW = [
+  { name: "Lead", role: "Plans the work, keeps the thread", color: "#d4d4d8", caps: ["Plan", "Route", "Summarize"] },
+  { name: "Builder", role: "Writes and verifies changes", color: "#93c5fd", caps: ["Write", "Test", "Verify"] },
+  { name: "Reviewer", role: "Checks the diff before merge", color: "#c4b5fd", caps: ["Diff", "Lint", "Report"] },
+];
+
+export function CrewView({ status }: { status?: Record<string, unknown> }) {
+  const crew = (status?.crewDaemon || {}) as { running?: boolean; pid?: number | null; counts?: Record<string, number> };
+  const counts = crew.counts || {};
+  const running = Boolean(crew.running);
+  const total = (counts.pending || 0) + (counts.running || 0) + (counts.done || 0) + (counts.failed || 0);
   return (
-    <div className="ex-scroll min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8 lg:px-10">
-      <div className="mx-auto w-full max-w-[1000px]">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="view-scroll ex-scroll">
+      <div className="view">
+        <div className="view-head">
           <div>
-            <h1 className="text-[clamp(1.8rem,4vw,2.6rem)] font-medium leading-[1.02] tracking-[-0.055em] text-[var(--ink)]">Mission Control</h1>
-            <p className="mt-2 max-w-[52ch] text-[13px] leading-relaxed text-[var(--muted)]">Local tasks and agent jobs. Changes still run through the composer.</p>
+            <div className="view-kicker">agent roster / local</div>
+            <TextReveal as="h1" className="view-title" text="Agents" by="word" stagger={45} />
+            <p className="view-copy">The roles Exelyn can hand work to. Open a session to watch them collaborate.</p>
           </div>
-          <button type="button" aria-label="Refresh mission control" onClick={() => { void load(); onRefresh(); }} className="grid size-9 place-items-center rounded-xl text-[var(--faint)] hover:bg-white/[0.055] hover:text-[var(--ink)]"><RefreshCw size={15} /></button>
+          <Badge tone={running ? "success" : "neutral"} dot live={running}>{running ? "running" : "idle"}</Badge>
         </div>
-
-        <div className="mt-9 grid gap-8 lg:grid-cols-[1.4fr_0.6fr]">
-          <section>
-            <h2 className="mb-3 flex items-center gap-2 text-[13px] font-medium text-[var(--ink)]"><Workflow size={14} /> Board</h2>
-            <div className="rounded-2xl bg-[#0d0d10] p-3">
-              {loading ? <div className="space-y-1.5">{[0, 1, 2, 3, 4].map((item) => <div key={item} className="h-9 animate-pulse rounded-xl bg-white/[0.035]" />)}</div> : error ? <p className="px-2 py-4 text-[12px] text-[#f87171]">{error}</p> : lines.length ? <div className="space-y-1">{lines.map((line, index) => <motion.div key={index} initial={reduce ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.025 }} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-[12.5px] text-[var(--muted)] hover:bg-white/[0.035]"><span className="size-1.5 shrink-0 rounded-full bg-[var(--faint)]" />{line}</motion.div>)}</div> : <p className="px-2 py-4 text-[12px] text-[var(--faint)]">No tasks yet. Use /kanban add in the composer.</p>}
-            </div>
-          </section>
-
-          <section>
-            <h2 className="mb-3 flex items-center gap-2 text-[13px] font-medium text-[var(--ink)]"><TerminalSquare size={14} /> Shortcuts</h2>
-            <div className="space-y-1">
-              {["/jobs", "/autonomy status", "/kanban list", "/delegate list"].map((command) => (
-                <button key={command} type="button" onClick={() => { const [name, ...rest] = command.slice(1).split(" "); void api.command(name, rest.join(" ")).then((result) => setText(String(result.text || result.output || ""))); }} className="flex h-9 w-full items-center justify-between rounded-xl bg-white/[0.03] px-3 text-[11.5px] text-[var(--muted)] transition-colors hover:bg-white/[0.06] hover:text-[var(--ink)]"><span>{command}</span><span className="text-[var(--faint)]">→</span></button>
-              ))}
-            </div>
-          </section>
+        <div className="view-grid">
+          {CREW.map((member) => (
+            <Card key={member.name}>
+              <CardHeader icon={<Avatar name={member.name} kind="agent" size={32} shape="square" color={member.color} />} title={member.name} description={member.role} />
+              <CardContent>
+                <div className="crew-caps">{member.caps.map((cap) => <span key={cap} className="crew-cap">{cap}</span>)}</div>
+                <div className="crew-foot">{running ? `Daemon running · pid ${crew.pid ?? "—"}` : total ? `${total} jobs recorded` : "Daemon idle"}</div>
+              </CardContent>
+            </Card>
+          ))}
         </div>
       </div>
     </div>
