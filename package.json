@@ -74,24 +74,12 @@
     "ambient:bench": "node scripts/ambient-benchmark.js",
     "mcp:serve": "node agent/mcp_server.js",
     "benchmark:swe-local": "node scripts/swe-local-bench.js",
-    "web:dev": "vite --config web/vite.config.mjs",
-    "web:build": "vite build --config web/vite.config.mjs",
     "web:api": "node server/web_api.js"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
-    "@codemirror/commands": "^6.11.2",
-    "@codemirror/lang-javascript": "^6.2.5",
-    "@codemirror/lang-json": "^6.0.2",
-    "@codemirror/lang-markdown": "^6.5.3",
-    "@codemirror/lang-python": "^6.2.1",
-    "@codemirror/language": "^6.13.1",
-    "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.3",
-    "@lezer/highlight": "^1.2.5",
-    "@mediapipe/tasks-vision": "^1.5.0",
     "axios": "^1.16.0",
     "cheerio": "^1.0.0",
     "dotenv": "^17.4.2",
@@ -101,10 +89,8 @@
     "node-html-parser": "^7.1.0",
     "pdf-parse": "^1.1.1",
     "playwright-core": "^1.52.0",
-    "preact": "^11.3.0",
     "sql.js": "^1.14.1",
     "telegraf": "^4.16.3",
-    "three": "^0.187.0",
     "uuid": "^9.0.1",
     "web-tree-sitter": "^0.25.10",
     "ws": "^8.23.3"
@@ -153,12 +139,10 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@preact/preset-vite": "^2.10.6",
     "@yao-pkg/pkg": "^6.26.3",
     "eslint": "^10.3.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.5",
-    "prettier": "^3.8.3",
-    "vite": "^8.4.4"
+    "prettier": "^3.8.3"
   }
 }

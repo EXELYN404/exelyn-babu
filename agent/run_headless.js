@@ -121,9 +121,6 @@ async function run(argv = [], io = {}) {
   };
   emit({ type: 'start', input, approval: args.approval, maxSteps: args.maxSteps, model: args.model || null });
 
-  // Live 3D build progress is emitted by the mesh tool mid-turn; surface it
-  // on the same NDJSON channel so web/CLI consumers can stream stages.
-  const stopmeshEvents = require('./mesh_stages').onmeshEvent((event) => emit(event));
 
   const orchestrator = require('../orchestrator');
   let result;
@@ -156,7 +153,6 @@ async function run(argv = [], io = {}) {
   } catch (err) {
     result = { success: false, error: err.message, output: null, steps: [] };
   }
-  stopmeshEvents();
   const output = result?.output || '';
   if (output) budget.add(output);
   const ok = Boolean(result?.success) && result?.blocked !== true;

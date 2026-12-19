@@ -45,7 +45,7 @@ const FAST_TOOLS = [
 // Fast turns still need the tools the request actually asks for. Restricting a
 // camera/Telegram/SMS turn to file tools made the model narrate an action it
 // could not call, so those domains keep the full registry.
-const ACTION_TOOL_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device|otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron|replay|undo|fork|budget|blackboard|benchmark|impact|memory doctor|memory|memori|ingat|remember|recall|long[- ]term|preferensi|konvensi|policy|plugin|acp|metrik|metrics|telemetry|observability|3d|3 d|mesh|glb|stl|cad|mesh)\b/i;
+const ACTION_TOOL_HINTS = /\b(kamera|camera|foto|photo|gambar|image|capture|potret|selfie|telegram|whatsapp|sms|notifikasi|notification|clipboard|baterai|battery|lokasi|location|gps|tts|suara|getar|vibrate|jadwal|schedule|browser|screenshot|kirim|send|upload|download|device|otonom|autonomy|job|kanban|batch|delegate|subagent|trajectory|cron|replay|undo|fork|budget|blackboard|benchmark|impact|memory doctor|memory|memori|ingat|remember|recall|long[- ]term|preferensi|konvensi|policy|plugin|acp|metrik|metrics|telemetry|observability)\b/i;
 
 function needsActionTools(input) {
   return ACTION_TOOL_HINTS.test(String(input || ''));
@@ -467,7 +467,7 @@ async function runVerification(state, ctx, step) {
 
 const NON_PROGRESS_TOOLS = new Set(['todo_write', 'todo_read', 'todo_update', 'todo_clear', 'clarify', 'plan', 'reflection', 'protocol', 'judge', 'finish', 'lsp', 'tool_search', 'skill_list', 'capability_list', 'todo_gate', 'action_gate', 'evidence_gate', 'web_gate', 'coding_gate', 'failure_gate', 'stop_gate', 'verify']);
 const FOLLOW_UP = /^(ya|iya|yup|lanjut|terus|teruskan|gimana|bagaimana|mana|hasilnya|udah|sudah|selesai|kok|kenapa|masih|bisa|bisakah|dapat|boleh|tolong|mohon|ubah|ubahkan|ganti|gantikan|tambah|tambahkan|kurangi|hapus|hapuskan|jadikan|sekarang|tadi|yang tadi|itu|ini|file|program|game|aplikasi|kode|script|versi|animasi|interaktif|tampilan|ui)\b/i;
-const FOLLOW_UP_BUAT = /^buat(?:kan)?\b.*\b(jadi|menjadi|versi|animasi|interaktif|3d|ulang|lagi|tambahan|modifikasi)\b/i;
+const FOLLOW_UP_BUAT = /^buat(?:kan)?\b.*\b(jadi|menjadi|versi|animasi|interaktif|ulang|lagi|tambahan|modifikasi)\b/i;
 
 function isFollowUpText(text) {
   const value = String(text || '').trim();
@@ -1083,62 +1083,6 @@ async function completionGate(state, ctx, step, answer = '') {
       }
     } catch {}
   }
-  const intentGate = require('./intent_gate');
-  if (intentGate.isModelRequest(state)) {
-    if (!state.reference && intentGate.resolveReference) state.reference = intentGate.resolveReference(state) || state.reference;
-    if (!state.reference) {
-      return {
-        ok: false,
-        kind: 'reference',
-        message: [
-          'NO OBJECT REFERENCE: this is a 3D request and no verified spec was saved yet.',
-          'Identify the exact object, get its real dimensions and part layout (web_search/fetch_url, or the numbers the user gave), then call object_reference action=save.',
-          'If the request is generic and has no exact product, choose one clear design assumption, use estimated mm dimensions, and save it with source="model"; do not loop on research.',
-          'Declare a shape for every part: a curved object (helmet, spoon, teapot, bottle, shoe, ball) must use dome, ellipsoid, profile or loft for its main body, never box.',
-          'A model built from memory without a reference is not an acceptable answer.',
-        ].join('\n'),
-      };
-    }
-    if (!state.meshUsed) {
-      return {
-        ok: false,
-        kind: 'mesh',
-        message: [
-          'NO 3D MODEL BUILT: the reference exists but model_tool has not produced a model in this turn.',
-          `Build every reference part with model_tool using these names: ${(state.reference.parts || []).map((part) => part.name).join(', ')}.`,
-          'Never claim a model exists without a model_tool result.',
-        ].join('\n'),
-      };
-    }
-    const visualGate = require('./universal_mesh').gate(state);
-    if (!visualGate.ok) return visualGate;
-    if (state.meshVerify && !state.meshVerify.ok) {
-      const verify = require('./mesh_verify');
-      if (Number(state.verifyRounds || 0) < 2) {
-        return {
-          ok: false,
-          kind: 'mesh_verify',
-          message: [
-            verify.text(state.meshVerify),
-            'Rebuild with the corrected parts, or fix the reference first if the spec itself was wrong.',
-          ].join('\n'),
-        };
-      }
-      if (!state.verifyAccepted) {
-        state.verifyAccepted = true;
-        if (ctx.onEvent) {
-          ctx.onEvent({
-            type: 'guardrail',
-            kind: 'verify_tolerance',
-            message: verify.minor(state.meshVerify)
-              ? `VERIFY accepted with a deviation under ${Math.round(verify.MINOR_RATIO * 100)}%: ${state.meshVerify.object}.`
-              : `VERIFY accepted after 2 repair rounds: ${state.meshVerify.object} still reports ${(state.meshVerify.mismatches || []).length} mismatch(es).`,
-            step,
-          });
-        }
-      }
-    }
-  }
   await flushDiagnostics(state, ctx, step);
   const pending = pendingTodos(state);
   if (pending.length && ctx.todoGate !== false) {
@@ -1292,16 +1236,10 @@ function recommendSkillsText(ctx = {}, limit = 8, descriptionLimit = 220) {
 function preloadSkills(query, ctx = {}) {
   const picked = visibleSkills(skills.recommend(query, 4), ctx).slice(0, 2);
   const verify = skills.find('verification-before-completion');
-  let model3d = [];
-  try {
-    if (require('./intent_gate').isModelRequest({ input: query })) {
-      model3d = [skills.find('universal-3d-architect'), skills.find('model-precision')].filter(Boolean);
-    }
-  } catch {}
   const debugging = /\b(?:bug|error|debug|failure|gagal|traceback|exception)\b/i.test(String(query || ''))
     ? skills.find('systematic-debugging')
     : null;
-  const ordered = [...model3d];
+  const ordered = [];
   if (debugging) ordered.push(debugging);
   if (verify) ordered.push(verify);
   for (const skill of picked) if (!ordered.some((item) => item.slug === skill.slug)) ordered.push(skill);
@@ -1370,7 +1308,7 @@ PROTOCOL
 
 TOOLS AVAILABLE
 ${tools.describe(allowed, ctx)}
-${researchLocked ? 'RESEARCH DISABLED: the search budget for this turn is spent. Call object_reference action=save with the size and parts you have, then build with model_tool.' : ''}
+${researchLocked ? 'RESEARCH DISABLED: the search budget for this turn is spent. Use what you have and continue the task.' : ''}
 
 PROJECT
 ${project ? `${project.id} · ${project.name}\n${(project.folders || []).map((folder) => `@${folder.name} → ${folder.path}`).join('\n')}` : '(default)'}
@@ -1506,22 +1444,22 @@ const RESEARCH_TOOLS = new Set(['web_search', 'fetch_url']);
 
 // The agent loop only pays off a skill or a search when the model then acts on
 // it. Without a closing instruction a small model keeps re-loading skills and
-// re-searching, which is the main source of slow 3D turns.
+// re-searching, which is the main source of slow turns.
 const RESEARCH_CAP = 4;
 const ORACLE_CAP = 1;
 
-// Research is the step that eats a 3D turn: the model keeps searching instead
+// Research is the step that eats a turn: the model keeps searching instead
 // of building. The cap is enforced on the tool, not asked for in the prompt.
 function researchBudget(state, name) {
   if (name === 'ask_oracle') {
     state.oracleCalls = (state.oracleCalls || 0) + 1;
-    if (state.oracleCalls > ORACLE_CAP) return 'ORACLE BUDGET EXHAUSTED: decide from what you already know and continue with object_reference or model_tool.';
+    if (state.oracleCalls > ORACLE_CAP) return 'ORACLE BUDGET EXHAUSTED: decide from what you already know and continue the task.';
     return '';
   }
   if (!RESEARCH_TOOLS.has(name)) return '';
   state.researchCalls = (state.researchCalls || 0) + 1;
   if (state.researchCalls > RESEARCH_CAP) {
-    return 'RESEARCH BUDGET EXHAUSTED: stop searching. Call object_reference action=save with the size and parts you already have, then build with model_tool.';
+    return 'RESEARCH BUDGET EXHAUSTED: stop searching. Use the information you already have and continue the task.';
   }
   return '';
 }
@@ -1957,16 +1895,7 @@ function redirectGitTool(name, args, ctx) {
   return { name: target, args: next, reason: `${command} -> ${target}` };
 }
 
-const MUTATING_TOOLS = new Set(['write_file', 'edit_file', 'append_file', 'prepend_file', 'delete_file', 'move_file', 'apply_patch', 'model_tool', 'run_command']);
-
-// A rebuild with the same arguments is legitimate when the saved reference
-// changed, so the repeat signature carries the reference revision.
-function repeatArgs(name, args, state) {
-  if (name !== 'model_tool' || !state || !state.reference) return args;
-  const ref = state.reference;
-  const stamp = `${ref.updated || ref.created || ''}:${Array.isArray(ref.size) ? ref.size.join('x') : ''}`;
-  return { ...(args || {}), _reference: stamp };
-}
+const MUTATING_TOOLS = new Set(['write_file', 'edit_file', 'append_file', 'prepend_file', 'delete_file', 'move_file', 'apply_patch', 'run_command']);
 
 async function executeWithTimeout(name, args, ctx) {
   const redirected = redirectGitTool(name, args, ctx);
@@ -1975,13 +1904,6 @@ async function executeWithTimeout(name, args, ctx) {
     name = redirected.name;
     args = redirected.args;
   }
-  const intentGate = require('./intent_gate');
-  const blocked = intentGate.check(ctx.state, ctx, name);
-  if (blocked) {
-    if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'intent_gate', message: blocked.split('\n')[0], tool: name, step: ctx.step });
-    throw new Error(blocked);
-  }
-  intentGate.note(ctx.state, name);
   const critique = await require('./action_critic').review(ctx.state, name, args, ctx);
   if (!critique.ok) {
     if (ctx.onEvent) ctx.onEvent({ type: 'guardrail', kind: 'action_critic', message: critique.reason, tool: name, step: ctx.step });
@@ -2207,12 +2129,6 @@ async function runJson(input, ctx = {}) {
     if (resume.reflection) state.reflection = resume.reflection;
     if (resume.observationSummary) state.observationSummary = resume.observationSummary;
     if (typeof resume.evidenceCursor === 'number') state.evidenceCursor = resume.evidenceCursor;
-    if (resume.reference && typeof resume.reference === 'object') state.reference = resume.reference;
-    if (resume.meshUsed) state.meshUsed = true;
-    if (resume.meshVerify && typeof resume.meshVerify === 'object') state.meshVerify = resume.meshVerify;
-    if (typeof resume.referenceInput === 'string') state.referenceInput = resume.referenceInput;
-    if (resume.visualCritic && typeof resume.visualCritic === 'object') state.visualCritic = resume.visualCritic;
-    if (Number.isFinite(resume.visualRounds)) state.visualRounds = resume.visualRounds;
   }
   ctx = freeContext(state.input, fastContext(state.input, ctx));
   await refreshMcpQuickly();
@@ -2233,7 +2149,6 @@ async function runJson(input, ctx = {}) {
       'You are in the agent loop. Use tools only when needed, and never show the JSON protocol to the user.',
       'Follow the guardrails: do not repeat a tool with the same arguments. If a tool fails, read the error and try another approach or arguments; do not give up after one failure.',
       ctx.forceIntent && ctx.forceIntent !== 'chat' ? `The user selected intent "${ctx.forceIntent}". Prioritize that flow, but still verify with tools.` : '',
-      require('./intent_gate').isModelRequest({ input: state.input }) ? require('./system_prompt').REFERENCE_FIRST_PROTOCOL : '',
       ctx.isSubagent ? 'You are a subagent: focus on the subtask, summarize the result, and do not change the main objective.' : '',
       ctx.agentPrompt ? `INSTRUKSI agent custom:\n${ctx.agentPrompt}` : '',
       ctx.autonomicReflections || '',
@@ -2410,7 +2325,7 @@ async function runJson(input, ctx = {}) {
       continue;
     }
     const args = checkedArgs.args;
-    const repeat = guardrails.checkRepeat(state.guard, spec.name, repeatArgs(spec.name, args, state));
+    const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
     if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
       const previous = guardrails.previous(state.guard, spec.name, args);
       const previousSucceeded = previous != null && !/^(ERROR|DITOLAK):/i.test(String(previous));
@@ -2465,7 +2380,7 @@ async function runJson(input, ctx = {}) {
     const durationMs = Date.now() - toolStarted;
     if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(result);
     state.callResults.set(signature, result);
-    const failure = guardrails.recordResult(state.guard, spec.name, repeatArgs(spec.name, args, state), ok, result);
+    const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
     if (ok) await recordMutation(state, ctx, spec.name, args, result);
     state.steps.push({
       role: spec.name,
@@ -2574,7 +2489,6 @@ function nativeSystemPrompt(ctx) {
     ctx.ambientContext || '',
     ctx.taskFrame?.web ? require('./system_prompt').WEB_ENGINEERING : '',
     ctx.tradingMode ? require('../extensions/trading_agent/prompt').TRADING_ENGINE : '',
-    require('./intent_gate').isModelRequest(ctx) ? require('./system_prompt').REFERENCE_FIRST_PROTOCOL : '',
     ctx.thinkingBlock || '',
     compact ? '' : (loadContextFiles(project ? projects.primary(project) : ROOT) || ''),
     `available SKILLS (progressive disclosure; MUST call skill_view/invoke_skill when relevant):\n${skills.promptBlock(ctx.input || '', { ...skillVisibilityContext(ctx), limit: compact ? 8 : (ctx.autoContext ? 6 : 12), descriptionLimit: compact ? 100 : 90 })}`,
@@ -2714,12 +2628,6 @@ function persistCheckpoint(state, ctx, step, messages) {
     taskContract: state.taskContract || null,
     createdFiles: state.createdFiles || [],
     evidenceCursor: state.evidenceCursor || 0,
-    reference: state.reference || null,
-    referenceInput: state.referenceInput || '',
-    meshUsed: state.meshUsed || false,
-    meshVerify: state.meshVerify || null,
-    visualCritic: state.visualCritic || null,
-    visualRounds: state.visualRounds || 0,
     reflection: state.reflection || '',
     observationSummary: state.observationSummary || '',
     summary: state.observations.at(-1)?.result?.slice(0, 500) || '',
@@ -3078,9 +2986,6 @@ async function runNative(input, ctx = {}) {
         messages.push({ role: 'user', content: gate.message });
         state.noToolResponses = (state.noToolResponses || 0) + 1;
         if (state.noToolResponses >= 2) {
-          const intentGate = require('./intent_gate');
-          const stage = intentGate.isModelRequest(state) ? intentGate.stageOf(state) : '';
-          state.forceToolName = stage === 'reference' ? 'object_reference' : stage ? 'model_tool' : '';
           state.forceTool = true;
           state.mustAct = true;
           const note = state.forceToolName
@@ -3241,7 +3146,7 @@ async function runNative(input, ctx = {}) {
           messages.push({ role: 'tool', tool_call_id: call.id, name: spec.name, tool_name: spec.name, content: 'Not executed because the agent switched to another approach.' });
           continue;
         }
-        const repeat = guardrails.checkRepeat(state.guard, spec.name, repeatArgs(spec.name, args, state));
+        const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
         if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
           const previous = guardrails.previous(state.guard, spec.name, args);
           const previousSucceeded = previous != null && !/^(ERROR|DITOLAK):/i.test(String(previous));
@@ -3301,7 +3206,7 @@ async function runNative(input, ctx = {}) {
         const signature = `${item.spec.name}:${JSON.stringify(item.args)}`;
         if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(item.result);
         state.callResults.set(signature, item.result);
-        const failure = guardrails.recordResult(state.guard, item.spec.name, repeatArgs(item.spec.name, item.args, state), item.ok, item.result);
+        const failure = guardrails.recordResult(state.guard, item.spec.name, item.args, item.ok, item.result);
         const recovery = item.ok ? '' : `\n\n${failureRecoveryHint(item.spec.name, item.result)}`;
         state.steps.push({ role: item.spec.name, status: item.ok ? 'done' : 'failed', ok: item.ok, summary: cap(item.result, 160), durationMs: item.durationMs });
         state.observations.push({ step, tool: item.spec.name, args: item.args, result: `${cap(item.result, 5000)}${recovery}`, ok: item.ok });
@@ -3380,7 +3285,7 @@ async function runNative(input, ctx = {}) {
         }
         continue;
       }
-      const repeat = guardrails.checkRepeat(state.guard, spec.name, repeatArgs(spec.name, args, state));
+      const repeat = guardrails.checkRepeat(state.guard, spec.name, args);
       if (repeat.steer && !allowFreshRead(state, spec.name, args, repeat)) {
         const previous = guardrails.previous(state.guard, spec.name, args);
         const previousSucceeded = previous != null && !/^(ERROR|DITOLAK):/i.test(String(previous));
@@ -3425,7 +3330,7 @@ async function runNative(input, ctx = {}) {
       const durationMs = Date.now() - toolStarted;
       if (ctx.budget && typeof ctx.budget.add === 'function') ctx.budget.add(result);
       state.callResults.set(signature, result);
-      const failure = guardrails.recordResult(state.guard, spec.name, repeatArgs(spec.name, args, state), ok, result);
+      const failure = guardrails.recordResult(state.guard, spec.name, args, ok, result);
       const recovery = ok ? '' : `\n\n${failureRecoveryHint(spec.name, result)}`;
       state.steps.push({ role: spec.name, status: ok ? 'done' : 'failed', ok, summary: cap(result, 160), durationMs });
       state.observations.push({ step, tool: spec.name, args, result: `${cap(result, 5000)}${recovery}`, ok });
