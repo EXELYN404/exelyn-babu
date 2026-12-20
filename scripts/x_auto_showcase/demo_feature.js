@@ -62,7 +62,7 @@ function durableAutonomy() {
 function multiAgentCrew() {
   const agents = safe('agents', () => require('../../agent/agents').list(), []);
   const crew = safe('crew', () => require('../../agent/crew').createCrew, null);
-  const roles = safe('roles', () => require('../../agent/roles/builder'), {});
+  const roles = safe('roles', () => require('../../agent/crew/BuilderAgent'), {});
   row('agent profiles', agents.length);
   row('profile names', list(agents));
   row('crew factory', typeof crew === 'function' ? 'available' : 'missing');

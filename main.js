@@ -29,8 +29,7 @@ const c = {
 const AGENT_NAME = process.env.AGENT_NAME || 'Exelyn Babu';
 let USER_NAME = os.userInfo().username || 'user';
 try {
-  const mind = require('./core/babu_mind');
-  const profile = mind.getUserProfile ? mind.getUserProfile() : {};
+  const profile = require('./utils/memory_engine').getUserProfile();
   if (profile.name) USER_NAME = profile.name;
 } catch {}
 
@@ -167,6 +166,36 @@ function stopLoader() {
 
 async function handleCommand(input) {
   const cmd = input.toLowerCase().trim();
+  if (cmd === '/kernel' || cmd.startsWith('/kernel ')) {
+    const kernel = require('./agent/kernel_bridge');
+    const sub = cmd.split(/\s+/)[1] || 'status';
+    if (sub === 'start') {
+      const ok = await kernel.start();
+      agentSay(ok ? 'Kernel started.' : 'Kernel unavailable.');
+      return true;
+    }
+    if (sub === 'stop') {
+      await kernel.stop();
+      agentSay('Kernel stopped.');
+      return true;
+    }
+    if (sub === 'verify') {
+      agentSay(JSON.stringify(await kernel.verifyLedger()));
+      return true;
+    }
+    if (sub === 'mission') {
+      const goal = input.trim().split(/\s+/).slice(2).join(' ');
+      if (!goal) {
+        agentSay('Usage: /kernel mission <goal>');
+        return true;
+      }
+      const queued = await kernel.enqueueMission({ kind: 'cli', goal, workspace: process.cwd() });
+      agentSay(queued && queued.ok ? `Mission queued: ${queued.data.id}` : `Enqueue failed: ${(queued && (queued.error || queued.reason)) || 'unknown'}`);
+      return true;
+    }
+    agentSay(JSON.stringify(await kernel.status(), null, 2));
+    return true;
+  }
   if (cmd === '/mode coding') {
     process.env.ENABLE_TRADING_AGENT = 'false';
     try { require('./extensions/trading_agent').unload(); } catch {}
@@ -609,6 +638,13 @@ async function bootstrap() {
   const args = process.argv.slice(2);
   try { require('./agent/autonomic/core').start({ workspace: process.cwd() }); } catch {}
   try { require('./agent/hyper_autonomy/core').start({ workspace: process.cwd() }); } catch {}
+  try {
+    if (!/^(0|false|no|off)$/i.test(String(process.env.EXELYN_KERNEL || ''))) {
+      const kernel = require('./agent/kernel_bridge');
+      kernel.start({ silent: true }).catch(() => {});
+      process.once('exit', () => { try { kernel.stop(); } catch {} });
+    }
+  } catch {}
   const agentArg = (() => {
     const index = args.findIndex((arg) => arg === '--agent' || arg === '--mode');
     return index >= 0 ? String(args[index + 1] || '').toLowerCase() : '';
@@ -621,6 +657,21 @@ async function bootstrap() {
   if (args[0] === 'run') {
     const code = await require('./agent/run_headless').run(args.slice(1));
     process.exit(code);
+  }
+  if (args[0] === 'kernel-worker') {
+    const kernel = require('./agent/kernel_bridge');
+    if (!(await kernel.start())) {
+      console.error('[kernel-worker] kernel unavailable');
+      process.exit(1);
+    }
+    const worker = require('./agent/kernel_worker').start({
+      workspace: process.cwd(),
+      onResult: (result) => { if (!result.idle) console.log(`[kernel-worker] ${JSON.stringify(result)}`); },
+      onError: (error) => console.error(`[kernel-worker] ${error.message}`),
+    });
+    console.log(`[kernel-worker] ${worker.worker} polling`);
+    process.once('exit', () => { worker.stop(); try { kernel.stop(); } catch {} });
+    await new Promise(() => {});
   }
   if (args[0] === 'acp') {
     await startAmbient(process.cwd());

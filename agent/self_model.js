@@ -146,8 +146,8 @@ function providerInfo() {
 
 function memoryInfo(root) {
   const files = [
-    ['SQLite', 'memory/babu_mind.db'],
-    ['JSON', 'memory/babu_mind.json'],
+    ['JSON', 'memory/user_profile.json'],
+    ['markdown', 'memory/MEMORY.md'],
     ['filesystem', 'memory'],
   ];
   const found = files.find(([, name]) => exists(path.join(root, name)));
@@ -339,7 +339,7 @@ function featureInfo(root) {
     ['task-framing', 'Task frame, contracts, and working memory', ['agent/task_frame.js', 'agent/task_contract.js', 'utils/working_memory.js']],
     ['evidence', 'Evidence, verification, judge, and coding guard', ['agent/evidence.js', 'agent/judge.js', 'agent/coding_guard.js']],
     ['autonomy', 'Jobs, Kanban, cron, batches, and delegation', ['agent/autonomy', 'agent/job_store.js', 'agent/kanban.js', 'agent/cron.js', 'agent/batch.js', 'agent/delegation.js']],
-    ['memory', 'Durable, semantic, and session memory', ['agent/AgentMemory.js', 'agent/semantic_index.js', 'agent/session_index.js', 'core/babu_mind.js']],
+    ['memory', 'Durable, semantic, and session memory', ['utils/memory_engine.js', 'agent/semantic_index.js', 'agent/session_index.js', 'core/lyn_kernel_client.js']],
     ['web-browser', 'Web research, browser automation, and quality audits', ['agent/browser.js', 'agent/web_quality.js']],
     ['channels', 'Telegram and WhatsApp gateways', ['gateway/telegram.js', 'gateway/whatsapp.js']],
     ['providers', 'Provider routing and fallback', ['provider/router.js', 'provider/registry.js']],

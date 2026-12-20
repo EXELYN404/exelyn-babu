@@ -192,9 +192,8 @@ bot.command('mode', async (ctx) => {
 // ─── Command: /status ─────────────────────────────────────────────
 bot.command('status', async (ctx) => {
   try {
-    const mind    = require('../core/babu_mind');
-    const profile = mind.getUserProfile ? mind.getUserProfile() : {};
-    const memType = require('../core/babu_sadar').getMemoryType();
+    const profile = require('../utils/memory_engine').getUserProfile();
+    const memType = 'json+ledger';
     const provider = process.env.AI_PROVIDER || 'nvidia';
 
     await ctx.reply(

@@ -258,13 +258,9 @@ async function setupIdentity(env) {
 
   const userName = await ask(`  ${c.cyan}Your name${c.reset} ${c.dim}(so the agent can address you by name)${c.reset}: `);
   if (userName) {
-    // Simpan ke SQLite
     try {
-      const mind = require('./core/babu_mind');
-      if (mind.saveUserProfile) {
-        mind.saveUserProfile({ name: userName, setupAt: new Date().toISOString() });
-        ok(`name user "${userName}" saved to SQLite`);
-      }
+      require('./utils/memory_engine').saveProfile({ name: userName, setupAt: new Date().toISOString() });
+      ok(`name user "${userName}" saved to memory`);
     } catch {
       env.USER_NAME = userName;
       ok(`name user "${userName}" saved to .env`);

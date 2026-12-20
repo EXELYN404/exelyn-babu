@@ -1,0 +1,174 @@
+// Durable memory ledger.
+//
+// Each entry stores the hash of the previous entry. Appends are serialised by
+// the filesystem lock so the chain has one writer at a time. Verification walks
+// the entries in sequence order and recomputes every hash.
+import std.json
+import std.db
+import std.crypto
+import std.time
+import util
+
+fn canonical(kind: str, workspace: str, session_id: str, ts: int, payload: str) -> str {
+    return kind + "|" + workspace + "|" + session_id + "|" + str(ts) + "|" + payload
+}
+
+fn chain_hash(prev: str, body: str) -> str
+    requires body != ""
+    ensures result != ""
+{
+    return crypto.sha256(prev + "|" + body)
+}
+
+struct AppendResult {
+    id: str
+    entry_hash: str
+    prev_hash: str
+    height: int
+    duplicate: bool
+    invariant height >= 0
+}
+
+fn existing_result(doc: Json) -> AppendResult {
+    return AppendResult {
+        id: jstr(doc, "id", ""),
+        entry_hash: jstr(doc, "entry_hash", ""),
+        prev_hash: jstr(doc, "prev_hash", GENESIS),
+        height: jint(doc, "seq", 0),
+        duplicate: true
+    }
+}
+
+fn ledger_head(db: Db) -> str {
+    match db.find(db, "meta", "key", "ledger_head") {
+        some(doc) => {
+            return jstr(doc, "hash", GENESIS)
+        }
+        none => {
+            return GENESIS
+        }
+    }
+}
+
+fn ledger_append(db: Db, data_dir: str, kind: str, workspace: str, session_id: str, payload: str, idem: str) -> AppendResult {
+    let ticket = lock_acquire(data_dir)
+    if !idem.is_empty() {
+        match db.find(db, "ledger", "idem_key", idem) {
+            some(doc) => {
+                let prior = existing_result(doc)
+                let rel = lock_release(ticket)
+                return prior
+            }
+            none => { }
+        }
+    }
+    let prev = ledger_head(db)
+    let height = db.count(db, "ledger")
+    let ts = time.now_ms()
+    let body = canonical(kind, workspace, session_id, ts, payload)
+    let hash = chain_hash(prev, body)
+    let doc = json.object()
+    json.set_str(doc, "kind", kind)
+    json.set_str(doc, "workspace", workspace)
+    json.set_str(doc, "session_id", session_id)
+    json.set_int(doc, "ts", ts)
+    json.set_int(doc, "seq", height + 1)
+    json.set_str(doc, "payload", payload)
+    json.set_str(doc, "prev_hash", prev)
+    json.set_str(doc, "entry_hash", hash)
+    json.set_str(doc, "idem_key", idem)
+    let id = db.insert(db, "ledger", doc)
+    match db.find(db, "meta", "key", "ledger_head") {
+        some(old) => {
+            let hid = jstr(old, "id", "")
+            json.set_str(old, "hash", hash)
+            json.set_int(old, "seq", height + 1)
+            json.set_int(old, "ts", ts)
+            let up = db.update(db, "meta", hid, old)
+        }
+        none => {
+            let head = json.object()
+            json.set_str(head, "key", "ledger_head")
+            json.set_str(head, "hash", hash)
+            json.set_int(head, "seq", height + 1)
+            json.set_int(head, "ts", ts)
+            let hid = db.insert(db, "meta", head)
+        }
+    }
+    let rel = lock_release(ticket)
+    return AppendResult {
+        id: id,
+        entry_hash: hash,
+        prev_hash: prev,
+        height: height + 1,
+        duplicate: false
+    }
+}
+
+struct VerifyResult {
+    ok: bool
+    height: int
+    root: str
+    broken_at: int
+    invariant height >= 0
+    invariant broken_at >= 0
+}
+
+fn ledger_verify(db: Db) -> VerifyResult {
+    let all = db.all(db, "ledger")
+    let sorted = sort_by(all, |e: Json| json.get_int(e, "seq").unwrap_or(0))
+    let mut prev = GENESIS
+    let mut broken = 0
+    let mut i = 0
+    let mut i0 = 0
+    while i0 < len(sorted) {
+        let e = sorted[i0]
+        i = i + 1
+        let body = canonical(jstr(e, "kind", ""), jstr(e, "workspace", ""), jstr(e, "session_id", ""), jint(e, "ts", 0), jstr(e, "payload", ""))
+        let expected = chain_hash(prev, body)
+        if broken == 0 {
+            if jstr(e, "prev_hash", "") != prev || jstr(e, "entry_hash", "") != expected {
+                broken = i
+            }
+        }
+        prev = jstr(e, "entry_hash", "")
+        i0 = i0 + 1
+    }
+    return VerifyResult {
+        ok: broken == 0,
+        height: len(sorted),
+        root: prev,
+        broken_at: broken
+    }
+}
+
+fn ledger_query(db: Db, workspace: str, session_id: str, q: str, limit: int) -> List<Json> {
+    let all = db.all(db, "ledger")
+    let mut out: List<Json> = []
+    let mut i0 = 0
+    while i0 < len(all) {
+        let e = all[i0]
+        let mut keep = true
+        if workspace != "" && jstr(e, "workspace", "") != workspace {
+            keep = false
+        }
+        if session_id != "" && jstr(e, "session_id", "") != session_id {
+            keep = false
+        }
+        if q != "" && !jstr(e, "payload", "").contains(q) && !jstr(e, "kind", "").contains(q) {
+            keep = false
+        }
+        if keep {
+            out.push(e)
+        }
+        i0 = i0 + 1
+    }
+    let desc = sort_by(out, |e: Json| 0 - json.get_int(e, "seq").unwrap_or(0))
+    let n = if limit <= 0 { 20 } else { limit }
+    let total = len(desc)
+    if total <= n {
+        return desc
+    }
+    let sliced = desc.slice(0, n)
+    return sliced
+}

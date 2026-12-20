@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const tools = require('../agent/roles/tool_caller');
+const tools = require('../tools/termux_tool_caller');
 
 test('calculator plugin executes through the tool router', async () => {
   assert.equal(await tools.execute('calculator', '2+2*3'), '2+2*3 = 8');

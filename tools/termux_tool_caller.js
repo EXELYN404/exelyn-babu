@@ -4,9 +4,9 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env'
 
 const fs           = require('fs');
 const path         = require('path');
-const provider     = require('../../provider/router');
-const { loadPlugins } = require('../../tools/plugin_loader');
-const { buildSystemPrompt } = require('../system_prompt');
+const provider     = require('../provider/router');
+const { loadPlugins } = require('./plugin_loader');
+const { buildSystemPrompt } = require('../agent/system_prompt');
 
 const TOOLS = [
   {
@@ -112,7 +112,7 @@ async function execute(toolName, params = {}) {
     return output == null ? null : String(output);
   }
 
-  const api = require('../../tools/termux_api');
+  const api = require('./termux_api');
 
   switch (toolName) {
     case 'baca_sms': {
@@ -146,7 +146,7 @@ async function execute(toolName, params = {}) {
 
     case 'ambil_foto': {
       const depan  = params.kamera === 'depan';
-      const outputDir = path.resolve(__dirname, '../../output');
+      const outputDir = path.resolve(__dirname, '../output');
       fs.mkdirSync(outputDir, { recursive: true });
       const output = path.join(outputDir, `foto_${Date.now()}.jpg`);
       const ok     = api.takePicture(output, depan ? 1 : 0);

@@ -141,3 +141,6 @@ memory/autonomous/
 
 # soak test logs
 memory/soak/
+
+# Exelyn Kernel runtime state
+memory/kernel/

@@ -1,0 +1,10 @@
+[package]
+name = "exelyn-kernel"
+version = "1.0.0"
+authors = ["Exelyn-Research"]
+license = "Apache-2.0"
+edition = "2026"
+
+[build]
+opt = "O2"
+cc = "cc"
