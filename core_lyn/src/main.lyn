@@ -15,15 +15,16 @@ import missions
 import evidence
 import forge
 
-let data_dir: str = io.env("EXELYN_KERNEL_DATA").unwrap_or("data")
-let kernel_token: str = io.env("EXELYN_KERNEL_TOKEN").unwrap_or("")
 let boot_ms: int = time.now_ms()
-let dirs_ready: bool = ensure_dir(data_dir)
-let lock_ready: bool = ensure_dir(data_dir + "/kernel.lock")
-let cleaned_locks: int = lock_cleanup(data_dir)
-let mut appdb: Db = db.open(data_dir + "/exelyn_ledger.db").unwrap()
 
-fn h_health(req: HttpRequest) -> HttpResponse {
+fn data_root() -> str {
+    return io.env("EXELYN_KERNEL_DATA").unwrap_or("data")
+}
+
+fn auth_token() -> str {
+    return io.env("EXELYN_KERNEL_TOKEN").unwrap_or("")
+}
+fn h_health(req: HttpRequest, db: Db) -> HttpResponse {
     let o = json.object()
     json.set_bool(o, "ok", true)
     json.set_str(o, "service", "exelyn-kernel")
@@ -31,15 +32,15 @@ fn h_health(req: HttpRequest) -> HttpResponse {
     json.set_int(o, "uptime_ms", time.now_ms() - boot_ms)
     json.set_int(o, "rss_kb", proc_rss_kb())
     json.set_int(o, "pid", proc_pid())
-    json.set_int(o, "ledger_height", db.count(appdb, "ledger"))
-    json.set_int(o, "evidence_events", db.count(appdb, "evidence"))
-    json.set_int(o, "forged_tools", db.count(appdb, "forge_catalog"))
-    json.set(o, "missions", mission_stats(appdb))
+    json.set_int(o, "ledger_height", db.count(db, "ledger"))
+    json.set_int(o, "evidence_events", db.count(db, "evidence"))
+    json.set_int(o, "forged_tools", db.count(db, "forge_catalog"))
+    json.set(o, "missions", mission_stats(db))
     return http.json(200, json.encode(o))
 }
 
-fn h_policy(req: HttpRequest) -> HttpResponse {
-    if !authorized(req, kernel_token) {
+fn h_policy(req: HttpRequest, token: str) -> HttpResponse {
+    if !authorized(req, token) {
         return resp_err(401, "unauthorized")
     }
     let body = json.parse_or(req.body, json.object())
@@ -60,8 +61,8 @@ fn h_policy(req: HttpRequest) -> HttpResponse {
     return resp_flat(d.decision, d.reason, "policy.v1")
 }
 
-fn h_evidence_record(req: HttpRequest) -> HttpResponse {
-    if !authorized(req, kernel_token) {
+fn h_evidence_record(req: HttpRequest, db: Db, token: str) -> HttpResponse {
+    if !authorized(req, token) {
         return resp_err(401, "unauthorized")
     }
     let body = json.parse_or(req.body, json.object())
@@ -70,7 +71,7 @@ fn h_evidence_record(req: HttpRequest) -> HttpResponse {
         return resp_err(400, "turn_id required")
     }
     let s = evidence_record(
-        appdb,
+        db,
         turn_id,
         jstr(body, "kind", "observation"),
         jstr(body, "tool", ""),
@@ -89,8 +90,8 @@ fn h_evidence_record(req: HttpRequest) -> HttpResponse {
     return http.json(200, json.encode(o))
 }
 
-fn h_evidence_verify(req: HttpRequest) -> HttpResponse {
-    if !authorized(req, kernel_token) {
+fn h_evidence_verify(req: HttpRequest, db: Db, token: str) -> HttpResponse {
+    if !authorized(req, token) {
         return resp_err(401, "unauthorized")
     }
     let body = json.parse_or(req.body, json.object())
@@ -98,7 +99,7 @@ fn h_evidence_verify(req: HttpRequest) -> HttpResponse {
     if turn_id.is_empty() {
         return resp_err(400, "turn_id required")
     }
-    let s = evidence_verify(appdb, turn_id, jbool(body, "claim_success", false))
+    let s = evidence_verify(db, turn_id, jbool(body, "claim_success", false))
     let o = json.object()
     json.set_bool(o, "ok", true)
     json.set_int(o, "mutations", s.mutations)
@@ -109,8 +110,8 @@ fn h_evidence_verify(req: HttpRequest) -> HttpResponse {
     return http.json(200, json.encode(o))
 }
 
-fn h_memory_append(req: HttpRequest) -> HttpResponse {
-    if !authorized(req, kernel_token) {
+fn h_memory_append(req: HttpRequest, db: Db, token: str, data_dir: str) -> HttpResponse {
+    if !authorized(req, token) {
         return resp_err(401, "unauthorized")
     }
     let body = json.parse_or(req.body, json.object())
@@ -122,7 +123,7 @@ fn h_memory_append(req: HttpRequest) -> HttpResponse {
         return resp_err(413, "payload too large")
     }
     let r = ledger_append(
-        appdb,
+        db,
         data_dir,
         jstr(body, "kind", "note"),
         jstr(body, "workspace", ""),
@@ -139,12 +140,12 @@ fn h_memory_append(req: HttpRequest) -> HttpResponse {
     return resp_ok(o)
 }
 
-fn h_memory_query(req: HttpRequest) -> HttpResponse {
-    if !authorized(req, kernel_token) {
+fn h_memory_query(req: HttpRequest, db: Db, token: str) -> HttpResponse {
+    if !authorized(req, token) {
         return resp_err(401, "unauthorized")
     }
     let rows = ledger_query(
-        appdb,
+        db,
         req.query("workspace").unwrap_or(""),
         req.query("session_id").unwrap_or(""),
         req.query("q").unwrap_or(""),
@@ -160,11 +161,11 @@ fn h_memory_query(req: HttpRequest) -> HttpResponse {
     return resp_ok(data)
 }
 
-fn h_ledger_verify(req: HttpRequest) -> HttpResponse {
-    if !authorized(req, kernel_token) {
+fn h_ledger_verify(req: HttpRequest, db: Db, token: str) -> HttpResponse {
+    if !authorized(req, token) {
         return resp_err(401, "unauthorized")
     }
-    let v = ledger_verify(appdb)
+    let v = ledger_verify(db)
     let o = json.object()
     json.set_bool(o, "ok", v.ok)
     json.set_int(o, "height", v.height)
@@ -173,8 +174,8 @@ fn h_ledger_verify(req: HttpRequest) -> HttpResponse {
     return resp_ok(o)
 }
 
-fn h_mission_enqueue(req: HttpRequest) -> HttpResponse {
-    if !authorized(req, kernel_token) {
+fn h_mission_enqueue(req: HttpRequest, db: Db, token: str, data_dir: str) -> HttpResponse {
+    if !authorized(req, token) {
         return resp_err(401, "unauthorized")
     }
     let body = json.parse_or(req.body, json.object())
@@ -183,7 +184,7 @@ fn h_mission_enqueue(req: HttpRequest) -> HttpResponse {
         return resp_err(400, "goal required")
     }
     let r = mission_enqueue(
-        appdb,
+        db,
         data_dir,
         jstr(body, "kind", "task"),
         goal,
@@ -199,14 +200,14 @@ fn h_mission_enqueue(req: HttpRequest) -> HttpResponse {
     return resp_ok(o)
 }
 
-fn h_mission_claim(req: HttpRequest) -> HttpResponse {
-    if !authorized(req, kernel_token) {
+fn h_mission_claim(req: HttpRequest, db: Db, token: str, data_dir: str) -> HttpResponse {
+    if !authorized(req, token) {
         return resp_err(401, "unauthorized")
     }
     let body = json.parse_or(req.body, json.object())
     let worker = jstr(body, "worker", "worker")
     let lease = jint(body, "lease_ms", 60000)
-    let m = mission_claim(appdb, data_dir, worker, lease)
+    let m = mission_claim(db, data_dir, worker, lease)
     let data = json.object()
     match m {
         some(doc) => {
@@ -220,8 +221,8 @@ fn h_mission_claim(req: HttpRequest) -> HttpResponse {
     return resp_ok(data)
 }
 
-fn h_mission_complete(req: HttpRequest) -> HttpResponse {
-    if !authorized(req, kernel_token) {
+fn h_mission_complete(req: HttpRequest, db: Db, token: str, data_dir: str) -> HttpResponse {
+    if !authorized(req, token) {
         return resp_err(401, "unauthorized")
     }
     let body = json.parse_or(req.body, json.object())
@@ -230,7 +231,7 @@ fn h_mission_complete(req: HttpRequest) -> HttpResponse {
         return resp_err(400, "id required")
     }
     let r = mission_complete(
-        appdb,
+        db,
         data_dir,
         id,
         jstr(body, "status", "completed"),
@@ -245,20 +246,20 @@ fn h_mission_complete(req: HttpRequest) -> HttpResponse {
     return http.json(200, json.encode(o))
 }
 
-fn h_mission_stats(req: HttpRequest) -> HttpResponse {
-    if !authorized(req, kernel_token) {
+fn h_mission_stats(req: HttpRequest, db: Db, token: str) -> HttpResponse {
+    if !authorized(req, token) {
         return resp_err(401, "unauthorized")
     }
-    return resp_ok(mission_stats(appdb))
+    return resp_ok(mission_stats(db))
 }
 
-fn h_forge_build(req: HttpRequest) -> HttpResponse {
-    if !authorized(req, kernel_token) {
+fn h_forge_build(req: HttpRequest, db: Db, token: str, data_dir: str) -> HttpResponse {
+    if !authorized(req, token) {
         return resp_err(401, "unauthorized")
     }
     let body = json.parse_or(req.body, json.object())
     let r = forge_stage(
-        appdb,
+        db,
         data_dir,
         jstr(body, "name", ""),
         jstr(body, "source", "")
@@ -276,20 +277,23 @@ fn h_forge_build(req: HttpRequest) -> HttpResponse {
     return http.json(code, json.encode(o))
 }
 
-fn h_forge_complete(req: HttpRequest) -> HttpResponse {
-    if !authorized(req, kernel_token) {
+fn h_forge_complete(req: HttpRequest, db: Db, token: str, data_dir: str) -> HttpResponse {
+    if !authorized(req, token) {
         return resp_err(401, "unauthorized")
     }
     let body = json.parse_or(req.body, json.object())
     let r = forge_complete(
-        appdb,
+        db,
         data_dir,
         jstr(body, "job_id", ""),
         jbool(body, "verified", false),
         jstr(body, "diagnostics", ""),
         jstr(body, "binary_path", ""),
         jstr(body, "binary_hash", ""),
-        jint(body, "binary_size", 0)
+        jint(body, "binary_size", 0),
+        jstr(body, "wasm_path", ""),
+        jstr(body, "wasm_hash", ""),
+        jint(body, "wasm_size", 0)
     )
     let o = json.object()
     json.set_bool(o, "ok", r.ok)
@@ -299,11 +303,11 @@ fn h_forge_complete(req: HttpRequest) -> HttpResponse {
     return http.json(code, json.encode(o))
 }
 
-fn h_forge_list(req: HttpRequest) -> HttpResponse {
-    if !authorized(req, kernel_token) {
+fn h_forge_list(req: HttpRequest, db: Db, token: str) -> HttpResponse {
+    if !authorized(req, token) {
         return resp_err(401, "unauthorized")
     }
-    let rows = db.all(appdb, "forge_catalog")
+    let rows = db.all(db, "forge_catalog")
     let arr = json.list()
     for row in rows {
         json.push(arr, row)
@@ -314,15 +318,15 @@ fn h_forge_list(req: HttpRequest) -> HttpResponse {
     return resp_ok(data)
 }
 
-fn h_forge_job(req: HttpRequest) -> HttpResponse {
-    if !authorized(req, kernel_token) {
+fn h_forge_job(req: HttpRequest, db: Db, token: str) -> HttpResponse {
+    if !authorized(req, token) {
         return resp_err(401, "unauthorized")
     }
     let id = req.query("id").unwrap_or("")
     if id.is_empty() {
         return resp_err(400, "id required")
     }
-    match db.get(appdb, "forge_jobs", id) {
+    match db.get(db, "forge_jobs", id) {
         some(job) => {
             return resp_ok(job)
         }
@@ -333,25 +337,31 @@ fn h_forge_job(req: HttpRequest) -> HttpResponse {
 }
 
 fn main() -> int {
+    let data_dir = data_root()
+    let token = auth_token()
+    let dirs_ready = ensure_dir(data_dir)
+    let lock_ready = ensure_dir(data_dir + "/kernel.lock")
+    let cleaned_locks = lock_cleanup(data_dir)
+    let appdb = db.open(data_dir + "/exelyn_ledger.db").unwrap()
     let port_s = io.env("EXELYN_KERNEL_PORT").unwrap_or("7420")
     let port = port_s.to_int()
     let srv = http.server()
     srv.rate_limit("/v1", 200000, 60)
-    srv.get("/v1/health", h_health)
-    srv.post("/v1/policy/evaluate", h_policy)
-    srv.post("/v1/evidence/record", h_evidence_record)
-    srv.post("/v1/evidence/verify", h_evidence_verify)
-    srv.post("/v1/memory/append", h_memory_append)
-    srv.get("/v1/memory/query", h_memory_query)
-    srv.get("/v1/memory/ledger/verify", h_ledger_verify)
-    srv.post("/v1/missions/enqueue", h_mission_enqueue)
-    srv.post("/v1/missions/claim", h_mission_claim)
-    srv.post("/v1/missions/complete", h_mission_complete)
-    srv.get("/v1/missions/stats", h_mission_stats)
-    srv.post("/v1/forge/build", h_forge_build)
-    srv.post("/v1/forge/complete", h_forge_complete)
-    srv.get("/v1/forge/list", h_forge_list)
-    srv.get("/v1/forge/job", h_forge_job)
+    srv.get("/v1/health", |req: HttpRequest| h_health(req, appdb))
+    srv.post("/v1/policy/evaluate", |req: HttpRequest| h_policy(req, token))
+    srv.post("/v1/evidence/record", |req: HttpRequest| h_evidence_record(req, appdb, token))
+    srv.post("/v1/evidence/verify", |req: HttpRequest| h_evidence_verify(req, appdb, token))
+    srv.post("/v1/memory/append", |req: HttpRequest| h_memory_append(req, appdb, token, data_dir))
+    srv.get("/v1/memory/query", |req: HttpRequest| h_memory_query(req, appdb, token))
+    srv.get("/v1/memory/ledger/verify", |req: HttpRequest| h_ledger_verify(req, appdb, token))
+    srv.post("/v1/missions/enqueue", |req: HttpRequest| h_mission_enqueue(req, appdb, token, data_dir))
+    srv.post("/v1/missions/claim", |req: HttpRequest| h_mission_claim(req, appdb, token, data_dir))
+    srv.post("/v1/missions/complete", |req: HttpRequest| h_mission_complete(req, appdb, token, data_dir))
+    srv.get("/v1/missions/stats", |req: HttpRequest| h_mission_stats(req, appdb, token))
+    srv.post("/v1/forge/build", |req: HttpRequest| h_forge_build(req, appdb, token, data_dir))
+    srv.post("/v1/forge/complete", |req: HttpRequest| h_forge_complete(req, appdb, token, data_dir))
+    srv.get("/v1/forge/list", |req: HttpRequest| h_forge_list(req, appdb, token))
+    srv.get("/v1/forge/job", |req: HttpRequest| h_forge_job(req, appdb, token))
     let mut served = false
     match http.serve(srv, port) {
         ok(_) => { served = true }

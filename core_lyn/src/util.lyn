@@ -6,7 +6,7 @@ import std.fs
 import std.http
 import std.time
 
-const KERNEL_VERSION: str = "1.0.1"
+const KERNEL_VERSION: str = "1.2.0"
 const GENESIS: str = "GENESIS"
 
 fn jstr(o: Json, k: str, d: str) -> str {
@@ -151,4 +151,20 @@ fn authorized(req: HttpRequest, token: str) -> bool {
     }
     let x = req.header("x-exelyn-token")
     return x == token
+}
+
+test "filesystem lock serialises tickets and cleans up" {
+    let root = "/tmp/exelyn-lock-" + crypto.uuid()
+    ensure_dir(root)
+    let first = lock_acquire(root)
+    assert(first != "")
+    lock_release(first)
+    let second = lock_acquire(root)
+    assert(second != "")
+    lock_release(second)
+    let lockdir = root + "/kernel.lock"
+    let remaining = fs.list_dir(lockdir).unwrap()
+    assert_eq(len(remaining), 0)
+    fs.remove(lockdir)
+    fs.remove(root)
 }

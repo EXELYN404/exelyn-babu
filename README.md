@@ -32,6 +32,8 @@ Community: [Telegram](https://t.me/exelynagentcommunity)
 ### Autonomy kernel
 The kernel starts automatically with the TUI, plain CLI, daemon, and remote server. It turns failed turns, failed verification commands, service outages, and idle maintenance opportunities into durable missions with retries, verification, checkpoints, and a learning record. Missions are deduplicated, bounded by a deadline, and guarded by an autonomy level before any write. A failed command is repaired and re-verified; a repeated failure becomes a recovery skill instead of an endless retry loop.
 
+The kernel is compiled from Lyn v1.2.0 and uses capturing closures for HTTP handlers, multi-file imports for policy, evidence, ledger, mission, and forge modules, and a C99/ARC runtime with AddressSanitizer-clean tests. Forge builds agent-written tools for both native C99 and `wasm32-wasi`; the WASI artifact is hashed, catalogued, and executed through the Node WASI host. `core_lyn/build.sh` rebuilds the native kernel, while `lyn test core_lyn/ --asan` runs the kernel's native test blocks.
+
 ### Hyper-Autonomy Engine
 Always-on local routing classifies each turn and selects fast, shadow, swarm, or discovery. Router learning records per-mode outcomes and recommends a safer mode without downgrading high-risk work. Heavy promotion stays fail-closed and budget-gated.
 

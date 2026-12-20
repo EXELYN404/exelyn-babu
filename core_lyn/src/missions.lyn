@@ -9,6 +9,7 @@ import std.db
 import std.crypto
 import std.time
 import util
+import std.fs
 
 struct MissionEnqueue {
     id: str
@@ -178,4 +179,31 @@ fn mission_stats(db: Db) -> Json {
     json.set_int(o, "completed", completed)
     json.set_int(o, "dead_letter", dead)
     return o
+}
+
+test "mission queue leases, completes, and deduplicates" {
+    let root = "/tmp/exelyn-missions-" + crypto.uuid()
+    ensure_dir(root)
+    let path = root + "/missions.db"
+    let db = db.open(path).unwrap()
+    let created = mission_enqueue(db, root, "audit", "inspect repository", "", "workspace", 7, 3)
+    let duplicate = mission_enqueue(db, root, "audit", "inspect repository", "", "workspace", 7, 3)
+    assert(duplicate.duplicate)
+    let claimed = mission_claim(db, root, "worker-1", 60000)
+    match claimed {
+        some(mission) => {
+            assert_eq(jstr(mission, "id", ""), created.id)
+        }
+        none => {
+            assert(false)
+        }
+    }
+    let done = mission_complete(db, root, created.id, "completed", "inspected", "")
+    assert_eq(done.state, "completed")
+    let stats = mission_stats(db)
+    assert_eq(jint(stats, "completed", 0), 1)
+    db.close(db)
+    fs.remove(path)
+    fs.remove(root + "/kernel.lock")
+    fs.remove(root)
 }

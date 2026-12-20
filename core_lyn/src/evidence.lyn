@@ -6,6 +6,8 @@ import std.json
 import std.db
 import std.time
 import util
+import std.crypto
+import std.fs
 
 struct EvidenceSummary {
     ok: bool
@@ -98,4 +100,17 @@ fn evidence_verify(db: Db, turn_id: str, claim_success: bool) -> EvidenceSummary
         }
     }
     return s
+}
+
+test "evidence gate requires a later passing verification" {
+    let path = "/tmp/exelyn-evidence-" + crypto.uuid() + ".db"
+    let db = db.open(path).unwrap()
+    evidence_record(db, "turn-1", "mutation", "write_file", "src/a.lyn", "", true, "wrote a")
+    let denied = evidence_verify(db, "turn-1", true)
+    assert_eq(denied.decision, "DENY")
+    evidence_record(db, "turn-1", "verification", "verify", "src/a.lyn", "lyn verify", true, "contracts pass")
+    let allowed = evidence_verify(db, "turn-1", true)
+    assert_eq(allowed.decision, "ALLOW")
+    db.close(db)
+    fs.remove(path)
 }
