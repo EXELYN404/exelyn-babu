@@ -1,0 +1,101 @@
+// Evidence kernel: per-turn mutation and verification events.
+//
+// Events are append-only, so no lock is needed. The summary is folded at read
+// time, which keeps the state correct under concurrent requests.
+import std.json
+import std.db
+import std.time
+import util
+
+struct EvidenceSummary {
+    ok: bool
+    mutations: int
+    verifications: int
+    last_verification_passed: bool
+    decision: str
+    reason: str
+    invariant mutations >= 0
+    invariant verifications >= 0
+}
+
+fn evidence_decision(mutations: int, verified: bool) -> str
+    requires mutations >= 0
+    ensures result == "ALLOW" || result == "DENY"
+{
+    if mutations > 0 && !verified {
+        return "DENY"
+    }
+    return "ALLOW"
+}
+
+fn evidence_summary(db: Db, turn_id: str) -> EvidenceSummary {
+    let all = db.all(db, "evidence")
+    let mut mutations = 0
+    let mut verifications = 0
+    let mut last_mutation = 0
+    let mut last_verified = 0
+    for e in all {
+        if jstr(e, "turn_id", "") == turn_id {
+            let kind = jstr(e, "kind", "")
+            let ts = jint(e, "ts", 0)
+            if kind == "mutation" {
+                mutations = mutations + 1
+                if ts > last_mutation {
+                    last_mutation = ts
+                }
+            }
+            if kind == "verification" {
+                verifications = verifications + 1
+                if jbool(e, "ok", false) && ts > last_verified {
+                    last_verified = ts
+                }
+            }
+        }
+    }
+    let verified = last_verified >= last_mutation && last_verified > 0
+    let decision = evidence_decision(mutations, verified)
+    let mut reason = "no mutations in this turn"
+    if mutations > 0 && verified {
+        reason = "all mutations verified"
+    }
+    if mutations > 0 && !verified {
+        reason = "mutation recorded without a later passing verification"
+    }
+    return EvidenceSummary {
+        ok: true,
+        mutations: mutations,
+        verifications: verifications,
+        last_verification_passed: verified,
+        decision: decision,
+        reason: reason
+    }
+}
+
+fn evidence_record(db: Db, turn_id: str, kind: str, tool: str, path: str, command: str, ok: bool, summary: str) -> EvidenceSummary {
+    let doc = json.object()
+    json.set_str(doc, "turn_id", turn_id)
+    json.set_str(doc, "kind", kind)
+    json.set_str(doc, "tool", tool)
+    json.set_str(doc, "path", path)
+    json.set_str(doc, "command", command)
+    json.set_bool(doc, "ok", ok)
+    json.set_str(doc, "summary", summary)
+    json.set_int(doc, "ts", time.now_ms())
+    let id = db.insert(db, "evidence", doc)
+    return evidence_summary(db, turn_id)
+}
+
+fn evidence_verify(db: Db, turn_id: str, claim_success: bool) -> EvidenceSummary {
+    let s = evidence_summary(db, turn_id)
+    if claim_success && s.mutations > 0 && !s.last_verification_passed {
+        return EvidenceSummary {
+            ok: true,
+            mutations: s.mutations,
+            verifications: s.verifications,
+            last_verification_passed: false,
+            decision: "DENY",
+            reason: "success claimed but mutations were not verified"
+        }
+    }
+    return s
+}

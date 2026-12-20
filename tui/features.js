@@ -152,7 +152,7 @@ function loadPluginsSilent() {
 
 function termuxTools() {
   try {
-    return require('../agent/roles/tool_caller').TOOLS || [];
+    return require('../tools/termux_tool_caller').TOOLS || [];
   } catch {
     return [];
   }
@@ -655,7 +655,7 @@ async function runTool(name, input) {
     } else if (toolName === 'ambil_foto') params.kamera = raw;
     else params.input = raw;
   }
-  const caller = require('../agent/roles/tool_caller');
+  const caller = require('../tools/termux_tool_caller');
   const output = await caller.execute(toolName, params);
   if (output == null) return { ok: false, error: `tool "${toolName}" returned no result` };
   return { ok: true, output: String(output) };

@@ -31,6 +31,7 @@ const { looksLikeThinking } = require('../provider/reasoning');
 const timeouts = require('../utils/timeouts');
 const taskContract = require('./task_contract');
 const contextIntegrity = require('./context_integrity');
+const kernel = require('./kernel_bridge');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_MAX_STEPS = 32;
@@ -1095,6 +1096,21 @@ async function completionGate(state, ctx, step, answer = '') {
   }
   const verification = await runVerification(state, ctx, step);
   if (!verification.ok) return verification;
+  await kernel.recordEvidence({
+    turn_id: kernel.turnId(ctx),
+    kind: 'verification',
+    tool: 'verify',
+    ok: true,
+    summary: String(verification.message || 'verification passed').slice(0, 500),
+  });
+  const kernelEvidence = await kernel.verifyEvidence(ctx, true);
+  if (kernelEvidence.decision === 'DENY') {
+    return {
+      ok: false,
+      kind: 'kernel_evidence',
+      message: `KERNEL EVIDENCE: ${kernelEvidence.reason}. Run a verification that passes, then answer final.`,
+    };
+  }
   const acceptance = await require('./acceptance_tests').run(state, ctx);
   if (!acceptance.ok) {
     return {
@@ -1931,6 +1947,11 @@ async function executeWithTimeout(name, args, ctx) {
   }
   const researchStop = researchBudget(ctx.state || {}, name);
   if (researchStop) throw new Error(researchStop);
+  const policy = await kernel.policyCheck(name, args, ctx);
+  if (policy.decision === 'DENY') {
+    if (ctx.onEvent) ctx.onEvent({ type: 'kernel_policy', ok: false, tool: name, reason: policy.reason, step: ctx.step });
+    throw new Error(`KERNEL POLICY: ${policy.reason}`);
+  }
   try {
     const raw = await Promise.race([tools.execute(name, args, ctx), timeout]);
     const result = skillOrResearchNudge(name, raw, ctx.state);
@@ -1938,6 +1959,8 @@ async function executeWithTimeout(name, args, ctx) {
     if (absolute && !existed && ctx.state && !/^ERROR:/i.test(String(result || '')) && fs.existsSync(absolute)) {
       ctx.state.createdFiles = [...new Set([...(ctx.state.createdFiles || []), absolute])];
     }
+    const ok = !/^(?:ERROR|Error|error:)/.test(String(result || '').trim());
+    await kernel.observeTool(name, args, ctx, result, ok);
     return result;
   } catch (err) {
     if (failures) failures[signature] = 1;

@@ -5,7 +5,6 @@ const logger = require('./utils/logger');
 const memory = require('./utils/memory_engine');
 const stop = require('./utils/stop');
 const modernLoop = require('./agent/modern_loop');
-const legacy = require('./agent/legacy_orchestrator');
 const projects = require('./utils/projects');
 const workingMemory = require('./utils/working_memory');
 
@@ -324,4 +323,4 @@ async function run(input, ctx = {}) {
   }
 }
 
-module.exports = { run, runLoop, runLegacy: legacy.run, heavyModelFor };
+module.exports = { run, runLoop, heavyModelFor };

@@ -1,0 +1,156 @@
+// Forge: stage agent-written Lyn tools, then register the verified artifact.
+//
+// The Lyn runtime has no process API, so the kernel stages the source and
+// issues the exact verify/build commands. The supervisor runs them and calls
+// forge_complete with the diagnostics and binary metadata.
+import std.json
+import std.db
+import std.crypto
+import std.fs
+import std.time
+import util
+
+const MAX_SOURCE: int = 65536
+const MAX_BINARY: int = 8388608
+
+fn forge_name_ok(name: str) -> bool {
+    if name.is_empty() {
+        return false
+    }
+    if name.len() > 64 {
+        return false
+    }
+    for i in 0..name.len() {
+        let ch = name.char_at(i)
+        let lower = ch >= "a" && ch <= "z"
+        let digit = ch >= "0" && ch <= "9"
+        let dash = ch == "_" || ch == "-"
+        if !lower && !digit && !dash {
+            return false
+        }
+    }
+    return true
+}
+
+struct ForgeStage {
+    ok: bool
+    job_id: str
+    source_path: str
+    binary_path: str
+    source_hash: str
+    verify_cmd: str
+    build_cmd: str
+    error: str
+}
+
+fn forge_reject(reason: str) -> ForgeStage {
+    return ForgeStage {
+        ok: false,
+        job_id: "",
+        source_path: "",
+        binary_path: "",
+        source_hash: "",
+        verify_cmd: "",
+        build_cmd: "",
+        error: reason
+    }
+}
+
+fn forge_stage(db: Db, data_dir: str, name: str, source: str) -> ForgeStage {
+    if !forge_name_ok(name) {
+        return forge_reject("invalid tool name")
+    }
+    if source.len() == 0 || source.len() > MAX_SOURCE {
+        return forge_reject("source size out of range")
+    }
+    if !source.contains("fn main") {
+        return forge_reject("source must define fn main")
+    }
+    let root = data_dir + "/forged_tools"
+    let src_dir = root + "/src"
+    let bin_dir = root + "/bin"
+    ensure_dir(root)
+    ensure_dir(src_dir)
+    ensure_dir(bin_dir)
+    let src_path = src_dir + "/" + name + ".lyn"
+    let bin_path = bin_dir + "/" + name
+    let mut wrote = false
+    match fs.write_text(src_path, source) {
+        ok(_) => { wrote = true }
+        err(e) => { }
+    }
+    if !wrote {
+        return forge_reject("cannot write source")
+    }
+    let hash = crypto.sha256(source)
+    let doc = json.object()
+    json.set_str(doc, "name", name)
+    json.set_str(doc, "source_path", src_path)
+    json.set_str(doc, "binary_path", bin_path)
+    json.set_str(doc, "source_hash", hash)
+    json.set_str(doc, "state", "staged")
+    json.set_int(doc, "created_at", time.now_ms())
+    json.set_str(doc, "diagnostics", "")
+    json.set_str(doc, "binary_hash", "")
+    json.set_int(doc, "binary_size", 0)
+    let id = db.insert(db, "forge_jobs", doc)
+    return ForgeStage {
+        ok: true,
+        job_id: id,
+        source_path: src_path,
+        binary_path: bin_path,
+        source_hash: hash,
+        verify_cmd: "lyn verify " + src_path + " --ai-json",
+        build_cmd: "lyn build " + src_path + " -o " + bin_path + " --release",
+        error: ""
+    }
+}
+
+struct ForgeComplete {
+    ok: bool
+    state: str
+    error: str
+}
+
+fn forge_complete(db: Db, data_dir: str, job_id: str, verified: bool, diagnostics: str, binary_path: str, binary_hash: str, binary_size: int) -> ForgeComplete {
+    let bin_dir = data_dir + "/forged_tools/bin"
+    match db.get(db, "forge_jobs", job_id) {
+        some(job) => {
+            let name = jstr(job, "name", "")
+            if verified {
+                if !binary_path.starts_with(bin_dir + "/") {
+                    return ForgeComplete { ok: false, state: "rejected", error: "binary outside forge directory" }
+                }
+                if !fs.exists(binary_path) {
+                    return ForgeComplete { ok: false, state: "rejected", error: "binary missing" }
+                }
+                if binary_size <= 0 || binary_size > MAX_BINARY {
+                    return ForgeComplete { ok: false, state: "rejected", error: "binary size out of range" }
+                }
+                json.set_str(job, "state", "verified")
+                json.set_str(job, "binary_path", binary_path)
+                json.set_str(job, "binary_hash", binary_hash)
+                json.set_int(job, "binary_size", binary_size)
+                json.set_str(job, "diagnostics", diagnostics)
+                json.set_int(job, "verified_at", time.now_ms())
+                db.update(db, "forge_jobs", job_id, job)
+                let cat = json.object()
+                json.set_str(cat, "name", name)
+                json.set_str(cat, "binary_path", binary_path)
+                json.set_str(cat, "binary_hash", binary_hash)
+                json.set_int(cat, "binary_size", binary_size)
+                json.set_str(cat, "source_hash", jstr(job, "source_hash", ""))
+                json.set_int(cat, "verified_at", time.now_ms())
+                let cid = db.insert(db, "forge_catalog", cat)
+                return ForgeComplete { ok: true, state: "verified", error: "" }
+            }
+            json.set_str(job, "state", "rejected")
+            json.set_str(job, "diagnostics", diagnostics)
+            db.update(db, "forge_jobs", job_id, job)
+            return ForgeComplete { ok: true, state: "rejected", error: "" }
+        }
+        none => {
+            return ForgeComplete { ok: false, state: "missing", error: "job not found" }
+        }
+    }
+}

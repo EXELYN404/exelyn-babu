@@ -221,6 +221,22 @@ function saveLongTerm(data) {
     ts: Date.now(),
   });
   writeJSON(FILES.long, items.slice(-LIMITS.long));
+  try {
+    require('../agent/kernel_bridge').appendMemory({
+      kind: data.type || 'general',
+      payload: data.content || '',
+      workspace: key || data.workspace || '',
+      session_id: 'memory',
+    }).catch(() => {});
+  } catch {}
+}
+
+function kernelRecall(query, limit = 10) {
+  return require('../agent/kernel_bridge').queryMemory(query, limit);
+}
+
+function kernelRemember(entry) {
+  return require('../agent/kernel_bridge').appendMemory(entry);
 }
 
 function compact(text, max) {
@@ -262,6 +278,22 @@ function deleteLongTerm(id) {
   return { ok: true, id: key, remaining: next.length };
 }
 
+function getUserProfile() {
+  return readJSON(FILES.profile, {
+    tone: 'santai',
+    preferences: [],
+    updatedAt: null,
+  });
+}
+
+function saveProfile(patch) {
+  const profile = getUserProfile();
+  const next = { ...profile, ...(patch && typeof patch === 'object' ? patch : {}) };
+  next.updatedAt = new Date().toISOString();
+  writeJSON(FILES.profile, next);
+  return next;
+}
+
 function updateUserProfile(input) {
   const profile = readJSON(FILES.profile, {
     tone: 'santai',
@@ -285,6 +317,13 @@ function updateUserProfile(input) {
   }
   profile.updatedAt = new Date().toISOString();
   writeJSON(FILES.profile, profile);
+  try {
+    require('../agent/kernel_bridge').appendMemory({
+      kind: 'profile',
+      payload: JSON.stringify(profile),
+      session_id: 'memory',
+    }).catch(() => {});
+  } catch {}
 }
 
 function saveSkill(task, result) {
@@ -347,10 +386,14 @@ module.exports = {
   saveShortTerm,
   shortTermFor,
   saveLongTerm,
+  kernelRecall,
+  kernelRemember,
   recordTask,
   recentTasks,
   deleteLongTerm,
   updateUserProfile,
+  getUserProfile,
+  saveProfile,
   saveSkill,
   retrieveRelevant,
   findSkill,

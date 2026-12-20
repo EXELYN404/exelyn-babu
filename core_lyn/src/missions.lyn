@@ -1,0 +1,181 @@
+// Durable mission queue.
+//
+// States: queued -> leased -> completed
+//                       \-> retry_scheduled -> leased
+//                       \-> dead_letter
+// Leases expire, so a crashed worker does not strand a mission.
+import std.json
+import std.db
+import std.crypto
+import std.time
+import util
+
+struct MissionEnqueue {
+    id: str
+    state: str
+    duplicate: bool
+}
+
+fn mission_fingerprint(kind: str, goal: str, workspace: str, command: str) -> str {
+    return crypto.sha256(kind + "|" + goal + "|" + workspace + "|" + command)
+}
+
+fn mission_enqueue(db: Db, data_dir: str, kind: str, goal: str, command: str, workspace: str, priority: int, max_attempts: int) -> MissionEnqueue {
+    let fp = mission_fingerprint(kind, goal, workspace, command)
+    let ticket = lock_acquire(data_dir)
+    match db.find(db, "missions", "fingerprint", fp) {
+        some(old) => {
+            let st = jstr(old, "state", "")
+            if st != "completed" && st != "dead_letter" {
+                let prior = MissionEnqueue { id: jstr(old, "id", ""), state: st, duplicate: true }
+                lock_release(ticket)
+                return prior
+            }
+        }
+        none => { }
+    }
+    let now = time.now_ms()
+    let doc = json.object()
+    json.set_str(doc, "kind", kind)
+    json.set_str(doc, "goal", goal)
+    json.set_str(doc, "command", command)
+    json.set_str(doc, "workspace", workspace)
+    json.set_str(doc, "fingerprint", fp)
+    json.set_int(doc, "priority", priority)
+    json.set_int(doc, "max_attempts", max_attempts)
+    json.set_int(doc, "attempts", 0)
+    json.set_str(doc, "state", "queued")
+    json.set_str(doc, "worker", "")
+    json.set_int(doc, "lease_until", 0)
+    json.set_int(doc, "next_at", 0)
+    json.set_int(doc, "created_at", now)
+    json.set_int(doc, "updated_at", now)
+    json.set_str(doc, "last_error", "")
+    json.set_str(doc, "result", "")
+    let id = db.insert(db, "missions", doc)
+    lock_release(ticket)
+    return MissionEnqueue { id: id, state: "queued", duplicate: false }
+}
+
+fn mission_claim(db: Db, data_dir: str, worker: str, lease_ms: int) -> Option<Json> {
+    let ticket = lock_acquire(data_dir)
+    let now = time.now_ms()
+    let all = db.all(db, "missions")
+    let mut best: Option<Json> = none()
+    let mut best_pri = -999999999
+    let mut best_created = 99999999999999
+    for m in all {
+        let st = jstr(m, "state", "")
+        let next = jint(m, "next_at", 0)
+        let lease = jint(m, "lease_until", 0)
+        let mut eligible = false
+        if st == "queued" {
+            eligible = true
+        }
+        if st == "retry_scheduled" && next <= now {
+            eligible = true
+        }
+        if st == "leased" && lease < now {
+            eligible = true
+        }
+        if eligible {
+            let pri = jint(m, "priority", 0)
+            let created = jint(m, "created_at", 0)
+            if pri > best_pri || (pri == best_pri && created < best_created) {
+                best = some(m)
+                best_pri = pri
+                best_created = created
+            }
+        }
+    }
+    match best {
+        some(m) => {
+            let id = jstr(m, "id", "")
+            let attempts = jint(m, "attempts", 0) + 1
+            json.set_str(m, "state", "leased")
+            json.set_str(m, "worker", worker)
+            json.set_int(m, "lease_until", now + lease_ms)
+            json.set_int(m, "attempts", attempts)
+            json.set_int(m, "updated_at", now)
+            db.update(db, "missions", id, m)
+            lock_release(ticket)
+            return some(m)
+        }
+        none => {
+            lock_release(ticket)
+            return none()
+        }
+    }
+}
+
+struct MissionComplete {
+    ok: bool
+    state: str
+    attempts: int
+    error: str
+}
+
+fn mission_complete(db: Db, data_dir: str, id: str, status: str, result: str, error: str) -> MissionComplete {
+    let ticket = lock_acquire(data_dir)
+    match db.get(db, "missions", id) {
+        some(m) => {
+            let attempts = jint(m, "attempts", 0)
+            let max = jint(m, "max_attempts", 3)
+            let now = time.now_ms()
+            let mut state = "completed"
+            if status != "completed" {
+                if attempts >= max {
+                    state = "dead_letter"
+                } else {
+                    state = "retry_scheduled"
+                }
+            }
+            json.set_str(m, "state", state)
+            json.set_str(m, "result", result)
+            json.set_str(m, "last_error", error)
+            json.set_int(m, "updated_at", now)
+            if state == "retry_scheduled" {
+                let backoff = attempts * attempts * 1000
+                json.set_int(m, "next_at", now + backoff)
+            }
+            db.update(db, "missions", id, m)
+            lock_release(ticket)
+            return MissionComplete { ok: true, state: state, attempts: attempts, error: "" }
+        }
+        none => {
+            lock_release(ticket)
+            return MissionComplete { ok: false, state: "missing", attempts: 0, error: "mission not found" }
+        }
+    }
+}
+
+fn mission_stats(db: Db) -> Json {
+    let all = db.all(db, "missions")
+    let mut queued = 0
+    let mut leased = 0
+    let mut retry = 0
+    let mut completed = 0
+    let mut dead = 0
+    for m in all {
+        let st = jstr(m, "state", "")
+        if st == "queued" {
+            queued = queued + 1
+        } else if st == "leased" {
+            leased = leased + 1
+        } else if st == "retry_scheduled" {
+            retry = retry + 1
+        } else if st == "completed" {
+            completed = completed + 1
+        } else if st == "dead_letter" {
+            dead = dead + 1
+        }
+    }
+    let o = json.object()
+    json.set_int(o, "total", len(all))
+    json.set_int(o, "queued", queued)
+    json.set_int(o, "leased", leased)
+    json.set_int(o, "retry_scheduled", retry)
+    json.set_int(o, "completed", completed)
+    json.set_int(o, "dead_letter", dead)
+    return o
+}

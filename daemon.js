@@ -6,7 +6,7 @@ try { require('./agent/autonomic/core').start({ workspace: process.cwd() }); } c
 try { require('./agent/hyper_autonomy/core').start({ workspace: process.cwd() }); } catch {}
 
 const queue = require('./utils/task_queue');
-const { runTask } = require('./agent/task_planner');
+const orchestrator = require('./orchestrator');
 
 const POLL_INTERVAL = 5000; // cek queue tiap 5 detik
 
@@ -31,7 +31,7 @@ async function processQueue() {
   const task = pending[0];
 
   try {
-    await runTask(task.id);
+    await orchestrator.run(task.input || task.description || '', { workspace: process.cwd() });
   } catch (err) {
     console.error('[daemon] Error:', err.message);
   }

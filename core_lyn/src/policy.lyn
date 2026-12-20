@@ -1,0 +1,222 @@
+// Policy kernel: path containment, command screening, and hard budgets.
+//
+// Contracts live on the internal decision function. The HTTP boundary
+// validates untrusted input first, because a violated `requires` aborts the
+// process rather than returning an error.
+import std.io
+
+const MAX_PATH_LEN: int = 4096
+const MAX_COMMAND_LEN: int = 8192
+
+struct Budget {
+    limit: int
+    spent: int
+    invariant limit >= 0
+    invariant spent >= 0
+}
+
+fn budget_remaining(b: Budget) -> int
+    ensures result >= 0
+{
+    if b.limit > b.spent {
+        return b.limit - b.spent
+    }
+    return 0
+}
+
+struct PolicyDecision {
+    decision: str
+    reason: str
+}
+
+fn decision_allow(reason: str) -> PolicyDecision
+    requires reason != ""
+    ensures result.decision == "ALLOW"
+{
+    return PolicyDecision { decision: "ALLOW", reason: reason }
+}
+
+fn decision_deny(reason: str) -> PolicyDecision
+    requires reason != ""
+    ensures result.decision == "DENY"
+{
+    return PolicyDecision { decision: "DENY", reason: reason }
+}
+
+fn has_parent_segment(p: str) -> bool {
+    let parts = p.split("/")
+    for part in parts {
+        if part == ".." {
+            return true
+        }
+    }
+    return false
+}
+
+fn path_within(workspace: str, p: str) -> bool {
+    if p.is_empty() {
+        return true
+    }
+    if p.len() > MAX_PATH_LEN {
+        return false
+    }
+    if p.starts_with("~") {
+        return false
+    }
+    if has_parent_segment(p) {
+        return false
+    }
+    if p.starts_with("/") {
+        if workspace.is_empty() {
+            return false
+        }
+        if p == workspace {
+            return true
+        }
+        return p.starts_with(workspace + "/")
+    }
+    return true
+}
+
+fn dangerous_command(cmd: str) -> bool {
+    let c = cmd.lower()
+    if c.contains("rm -rf /") {
+        return true
+    }
+    if c.contains("rm -rf ~") {
+        return true
+    }
+    if c.contains("rm -fr /") {
+        return true
+    }
+    if c.contains("mkfs") {
+        return true
+    }
+    if c.contains("dd if=") {
+        return true
+    }
+    if c.contains(":()\{") {
+        return true
+    }
+    if c.contains("shutdown") {
+        return true
+    }
+    if c.contains("reboot") {
+        return true
+    }
+    if c.contains("chmod -r 777 /") {
+        return true
+    }
+    if c.contains("> /dev/sd") {
+        return true
+    }
+    if c.contains("git reset --hard") {
+        return true
+    }
+    if c.contains("git clean -fd") {
+        return true
+    }
+    if c.contains("sudo rm") {
+        return true
+    }
+    if c.contains("curl") && c.contains("| sh") {
+        return true
+    }
+    if c.contains("wget") && c.contains("| sh") {
+        return true
+    }
+    if c.contains("curl") && c.contains("| bash") {
+        return true
+    }
+    if c.contains("wget") && c.contains("| bash") {
+        return true
+    }
+    return false
+}
+
+fn secret_exfil(cmd: str) -> bool {
+    let c = cmd.lower()
+    let moves = c.contains("curl") || c.contains("wget") || c.contains("scp") || c.contains("nc ")
+    if !moves {
+        return false
+    }
+    if c.contains(".env") {
+        return true
+    }
+    if c.contains("id_rsa") {
+        return true
+    }
+    if c.contains("id_ed25519") {
+        return true
+    }
+    if c.contains(".npmrc") {
+        return true
+    }
+    if c.contains(".pypirc") {
+        return true
+    }
+    if c.contains("credentials") {
+        return true
+    }
+    return false
+}
+
+fn policy_decide(tool: str, path: str, command: str, workspace: str, tokens_limit: int, tokens_spent: int, steps_limit: int, steps: int, commands_limit: int, commands: int, tool_calls_limit: int, tool_calls: int) -> PolicyDecision
+    requires tool != ""
+    requires tokens_limit >= 0
+    requires tokens_spent >= 0
+    requires steps_limit >= 0
+    requires steps >= 0
+    requires commands_limit >= 0
+    requires commands >= 0
+    requires tool_calls_limit >= 0
+    requires tool_calls >= 0
+    ensures result.decision == "ALLOW" || result.decision == "DENY"
+    ensures result.reason != ""
+{
+    let tb = Budget { limit: tokens_limit, spent: tokens_spent }
+    if budget_remaining(tb) <= 0 && tokens_spent >= tokens_limit {
+        return decision_deny("token budget exhausted")
+    }
+    if steps > steps_limit {
+        return decision_deny("step budget exhausted")
+    }
+    if commands > commands_limit {
+        return decision_deny("command budget exhausted")
+    }
+    if tool_calls > tool_calls_limit {
+        return decision_deny("tool-call budget exhausted")
+    }
+    if path != "" && !path_within(workspace, path) {
+        return decision_deny("path escapes workspace")
+    }
+    if command != "" && command.len() > MAX_COMMAND_LEN {
+        return decision_deny("command too long")
+    }
+    if command != "" && dangerous_command(command) {
+        return decision_deny("dangerous command blocked")
+    }
+    if command != "" && secret_exfil(command) {
+        return decision_deny("possible secret exfiltration")
+    }
+    return decision_allow("within policy")
+}
+
+fn policy_evaluate(tool: str, path: str, command: str, workspace: str, tokens_limit: int, tokens_spent: int, steps_limit: int, steps: int, commands_limit: int, commands: int, tool_calls_limit: int, tool_calls: int) -> PolicyDecision {
+    if tool.is_empty() {
+        return decision_deny("empty tool name")
+    }
+    if tokens_limit < 0 || tokens_spent < 0 {
+        return decision_deny("invalid token budget")
+    }
+    if steps_limit < 0 || steps < 0 {
+        return decision_deny("invalid step budget")
+    }
+    if commands_limit < 0 || commands < 0 {
+        return decision_deny("invalid command budget")
+    }
+    if tool_calls_limit < 0 || tool_calls < 0 {
+        return decision_deny("invalid tool-call budget")
+    }
+    return policy_decide(tool, path, command, workspace, tokens_limit, tokens_spent, steps_limit, steps, commands_limit, commands, tool_calls_limit, tool_calls)
+}
