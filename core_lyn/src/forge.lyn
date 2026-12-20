@@ -74,6 +74,7 @@ fn forge_stage(db: Db, data_dir: str, name: str, source: str) -> ForgeStage {
     ensure_dir(bin_dir)
     let src_path = src_dir + "/" + name + ".lyn"
     let bin_path = bin_dir + "/" + name
+    let wasm_path = bin_dir + "/" + name + ".wasm"
     let mut wrote = false
     match fs.write_text(src_path, source) {
         ok(_) => { wrote = true }
@@ -87,12 +88,15 @@ fn forge_stage(db: Db, data_dir: str, name: str, source: str) -> ForgeStage {
     json.set_str(doc, "name", name)
     json.set_str(doc, "source_path", src_path)
     json.set_str(doc, "binary_path", bin_path)
+    json.set_str(doc, "wasm_path", wasm_path)
     json.set_str(doc, "source_hash", hash)
     json.set_str(doc, "state", "staged")
     json.set_int(doc, "created_at", time.now_ms())
     json.set_str(doc, "diagnostics", "")
     json.set_str(doc, "binary_hash", "")
     json.set_int(doc, "binary_size", 0)
+    json.set_str(doc, "wasm_hash", "")
+    json.set_int(doc, "wasm_size", 0)
     let id = db.insert(db, "forge_jobs", doc)
     return ForgeStage {
         ok: true,
@@ -112,45 +116,75 @@ struct ForgeComplete {
     error: str
 }
 
-fn forge_complete(db: Db, data_dir: str, job_id: str, verified: bool, diagnostics: str, binary_path: str, binary_hash: str, binary_size: int) -> ForgeComplete {
+fn forge_complete(db: Db, data_dir: str, job_id: str, verified: bool, diagnostics: str, binary_path: str, binary_hash: str, binary_size: int, wasm_path: str, wasm_hash: str, wasm_size: int) -> ForgeComplete {
     let bin_dir = data_dir + "/forged_tools/bin"
+    let mut result = ForgeComplete { ok: false, state: "missing", error: "job not found" }
     match db.get(db, "forge_jobs", job_id) {
         some(job) => {
             let name = jstr(job, "name", "")
             if verified {
                 if !binary_path.starts_with(bin_dir + "/") {
-                    return ForgeComplete { ok: false, state: "rejected", error: "binary outside forge directory" }
+                    result = ForgeComplete { ok: false, state: "rejected", error: "binary outside forge directory" }
+                } else if !fs.exists(binary_path) {
+                    result = ForgeComplete { ok: false, state: "rejected", error: "binary missing" }
+                } else if binary_size <= 0 || binary_size > MAX_BINARY {
+                    result = ForgeComplete { ok: false, state: "rejected", error: "binary size out of range" }
+                } else if wasm_path != "" && !wasm_path.starts_with(bin_dir + "/") {
+                    result = ForgeComplete { ok: false, state: "rejected", error: "wasm binary outside forge directory" }
+                } else if wasm_path != "" && !fs.exists(wasm_path) {
+                    result = ForgeComplete { ok: false, state: "rejected", error: "wasm binary missing" }
+                } else if wasm_path != "" && (wasm_size <= 0 || wasm_size > MAX_BINARY) {
+                    result = ForgeComplete { ok: false, state: "rejected", error: "wasm binary size out of range" }
+                } else {
+                    json.set_str(job, "state", "verified")
+                    json.set_str(job, "binary_path", binary_path)
+                    json.set_str(job, "binary_hash", binary_hash)
+                    json.set_int(job, "binary_size", binary_size)
+                    json.set_str(job, "wasm_path", wasm_path)
+                    json.set_str(job, "wasm_hash", wasm_hash)
+                    json.set_int(job, "wasm_size", wasm_size)
+                    json.set_str(job, "diagnostics", diagnostics)
+                    json.set_int(job, "verified_at", time.now_ms())
+                    db.update(db, "forge_jobs", job_id, job)
+                    let cat = json.object()
+                    json.set_str(cat, "name", name)
+                    json.set_str(cat, "binary_path", binary_path)
+                    json.set_str(cat, "binary_hash", binary_hash)
+                    json.set_int(cat, "binary_size", binary_size)
+                    json.set_str(cat, "wasm_path", wasm_path)
+                    json.set_str(cat, "wasm_hash", wasm_hash)
+                    json.set_int(cat, "wasm_size", wasm_size)
+                    json.set_str(cat, "source_hash", jstr(job, "source_hash", ""))
+                    json.set_int(cat, "verified_at", time.now_ms())
+                    let cid = db.insert(db, "forge_catalog", cat)
+                    result = ForgeComplete { ok: true, state: "verified", error: "" }
                 }
-                if !fs.exists(binary_path) {
-                    return ForgeComplete { ok: false, state: "rejected", error: "binary missing" }
-                }
-                if binary_size <= 0 || binary_size > MAX_BINARY {
-                    return ForgeComplete { ok: false, state: "rejected", error: "binary size out of range" }
-                }
-                json.set_str(job, "state", "verified")
-                json.set_str(job, "binary_path", binary_path)
-                json.set_str(job, "binary_hash", binary_hash)
-                json.set_int(job, "binary_size", binary_size)
+            } else {
+                json.set_str(job, "state", "rejected")
                 json.set_str(job, "diagnostics", diagnostics)
-                json.set_int(job, "verified_at", time.now_ms())
                 db.update(db, "forge_jobs", job_id, job)
-                let cat = json.object()
-                json.set_str(cat, "name", name)
-                json.set_str(cat, "binary_path", binary_path)
-                json.set_str(cat, "binary_hash", binary_hash)
-                json.set_int(cat, "binary_size", binary_size)
-                json.set_str(cat, "source_hash", jstr(job, "source_hash", ""))
-                json.set_int(cat, "verified_at", time.now_ms())
-                let cid = db.insert(db, "forge_catalog", cat)
-                return ForgeComplete { ok: true, state: "verified", error: "" }
+                result = ForgeComplete { ok: true, state: "rejected", error: "" }
             }
-            json.set_str(job, "state", "rejected")
-            json.set_str(job, "diagnostics", diagnostics)
-            db.update(db, "forge_jobs", job_id, job)
-            return ForgeComplete { ok: true, state: "rejected", error: "" }
         }
-        none => {
-            return ForgeComplete { ok: false, state: "missing", error: "job not found" }
-        }
+        none => { }
     }
+    return result
+}
+
+test "forge stages a tool and rejects an unverified build" {
+    let root = "/tmp/exelyn-forge-" + crypto.uuid()
+    ensure_dir(root)
+    let path = root + "/forge.db"
+    let db = db.open(path).unwrap()
+    let staged = forge_stage(db, root, "audit_tool", "import std.io\nfn main() -> int \{ return 0 \}\n")
+    assert(staged.ok)
+    assert(staged.verify_cmd.contains("--ai-json"))
+    let rejected = forge_complete(db, root, staged.job_id, false, "no proof", "", "", 0, "", "", 0)
+    assert_eq(rejected.state, "rejected")
+    let invalid = forge_stage(db, root, "../escape", "fn main() -> int \{ return 0 \}\n")
+    assert(!invalid.ok)
+    db.close(db)
+    fs.remove(path)
+    fs.remove(root + "/kernel.lock")
+    fs.remove(root)
 }

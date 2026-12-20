@@ -73,7 +73,8 @@
     "ambient:status": "node core/ambient_engine/cli.js status",
     "ambient:bench": "node scripts/ambient-benchmark.js",
     "mcp:serve": "node agent/mcp_server.js",
-    "benchmark:swe-local": "node scripts/swe-local-bench.js"
+    "benchmark:swe-local": "node scripts/swe-local-bench.js",
+    "enterprise:audit": "node scripts/enterprise_kernel_audit.js"
   },
   "engines": {
     "node": ">=20"

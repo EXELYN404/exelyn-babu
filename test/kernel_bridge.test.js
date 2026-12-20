@@ -182,3 +182,15 @@ test('kernel_forge compiles a Lyn tool end to end', { skip: !require('../agent/k
   assert.ok(fs.existsSync(result.binary_path));
   assert.equal(result.binary_size > 0, true);
 });
+
+test('kernel_forge builds and runs a WASI artifact', { skip: !require('../agent/kernel_forge').runLyn(['version'], 5000).ok }, async () => {
+  const forge = require('../agent/kernel_forge');
+  const source = 'import std.io\nfn main() -> int {\n    io.println("wasm forged")\n    return 0\n}\n';
+  const result = await forge.forge('forged_wasm', source, { wasm: true, wasmTimeoutMs: 180000 });
+  assert.equal(result.ok, true, result.diagnostics || result.error);
+  assert.ok(fs.existsSync(result.wasm_path));
+  assert.equal(result.wasm_size > 0, true);
+  const run = forge.runWasm(result.wasm_path);
+  assert.equal(run.ok, true, run.output);
+  assert.match(run.output, /wasm forged/);
+});

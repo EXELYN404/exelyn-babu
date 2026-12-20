@@ -8,6 +8,7 @@ import std.db
 import std.crypto
 import std.time
 import util
+import std.fs
 
 fn canonical(kind: str, workspace: str, session_id: str, ts: int, payload: str) -> str {
     return kind + "|" + workspace + "|" + session_id + "|" + str(ts) + "|" + payload
@@ -164,4 +165,13 @@ fn ledger_query(db: Db, workspace: str, session_id: str, q: str, limit: int) -> 
         return desc
     }
     return desc.slice(0, n)
+}
+
+test "ledger hash chain binds payload and predecessor" {
+    let a = chain_hash(GENESIS, "kind|workspace|session|1|alpha")
+    let b = chain_hash(GENESIS, "kind|workspace|session|1|beta")
+    let c = chain_hash("prior", "kind|workspace|session|1|alpha")
+    assert(a != b)
+    assert(a != c)
+    assert_eq(a.len(), 64)
 }
