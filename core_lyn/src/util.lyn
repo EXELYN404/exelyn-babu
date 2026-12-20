@@ -6,6 +6,15 @@ import std.fs
 import std.http
 import std.time
 
+@link("c")
+extern "C" fn fopen(path: cstr, mode: cstr) -> Ptr<void>
+    requires path != null
+    requires mode != null
+
+@link("c")
+extern "C" fn fclose(stream: Ptr<void>) -> int
+    requires stream != null
+
 const KERNEL_VERSION: str = "1.2.0"
 const GENESIS: str = "GENESIS"
 
@@ -37,36 +46,21 @@ fn lock_dir(data_dir: str) -> str {
     return data_dir + "/kernel.lock"
 }
 
-// Bakery lock over an atomic directory create. Ticket names are
-// zero-padded millisecond stamps plus a UUID; the smallest live ticket owns
-// the critical section. The one-millisecond gate stops a later contender from
-// taking the same stamp.
+// Atomic exclusive-create lock. A bakery lock based on timestamps and UUIDs
+// can deadlock when hundreds of requests wait for workers: a queued request
+// may mint a ticket that sorts before an active one. `fopen(..., "wx")` is a
+// single kernel operation, so only one caller owns the lock file.
 fn lock_acquire(data_dir: str) -> str {
     let dir = lock_dir(data_dir)
     ensure_dir(dir)
-    let name = pad16(time.now_ms()) + "-" + crypto.uuid()
-    let file = dir + "/" + name
-    fs.write_text(file, "1")
-    let gate = time.now_ms()
-    while time.now_ms() <= gate { }
-    while true {
-        let mut smaller = false
-        match fs.list_dir(dir) {
-            ok(items) => {
-                for item in items {
-                    if item < name {
-                        smaller = true
-                    }
-                }
-            }
-            err(e) => { }
-        }
-        if !smaller {
-            break
-        }
-        let spin = time.now_ms()
-        while time.now_ms() < spin + 1 { }
+    let file = dir + "/lock"
+    let mut handle = fopen(file, "wx")
+    while handle == null {
+        let spin = time.now_ns()
+        while time.now_ns() < spin + 1000000 { }
+        handle = fopen(file, "wx")
     }
+    fclose(handle)
     return file
 }
 
