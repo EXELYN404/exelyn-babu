@@ -28,7 +28,7 @@ fn mission_enqueue(db: Db, data_dir: str, kind: str, goal: str, command: str, wo
             let st = jstr(old, "state", "")
             if st != "completed" && st != "dead_letter" {
                 let prior = MissionEnqueue { id: jstr(old, "id", ""), state: st, duplicate: true }
-                let rel = lock_release(ticket)
+                lock_release(ticket)
                 return prior
             }
         }
@@ -53,7 +53,7 @@ fn mission_enqueue(db: Db, data_dir: str, kind: str, goal: str, command: str, wo
     json.set_str(doc, "last_error", "")
     json.set_str(doc, "result", "")
     let id = db.insert(db, "missions", doc)
-    let rel = lock_release(ticket)
+    lock_release(ticket)
     return MissionEnqueue { id: id, state: "queued", duplicate: false }
 }
 
@@ -64,9 +64,7 @@ fn mission_claim(db: Db, data_dir: str, worker: str, lease_ms: int) -> Option<Js
     let mut best: Option<Json> = none()
     let mut best_pri = -999999999
     let mut best_created = 99999999999999
-    let mut i0 = 0
-    while i0 < len(all) {
-        let m = all[i0]
+    for m in all {
         let st = jstr(m, "state", "")
         let next = jint(m, "next_at", 0)
         let lease = jint(m, "lease_until", 0)
@@ -89,7 +87,6 @@ fn mission_claim(db: Db, data_dir: str, worker: str, lease_ms: int) -> Option<Js
                 best_created = created
             }
         }
-        i0 = i0 + 1
     }
     match best {
         some(m) => {
@@ -100,12 +97,12 @@ fn mission_claim(db: Db, data_dir: str, worker: str, lease_ms: int) -> Option<Js
             json.set_int(m, "lease_until", now + lease_ms)
             json.set_int(m, "attempts", attempts)
             json.set_int(m, "updated_at", now)
-            let up = db.update(db, "missions", id, m)
-            let rel = lock_release(ticket)
+            db.update(db, "missions", id, m)
+            lock_release(ticket)
             return some(m)
         }
         none => {
-            let rel = lock_release(ticket)
+            lock_release(ticket)
             return none()
         }
     }
@@ -141,12 +138,12 @@ fn mission_complete(db: Db, data_dir: str, id: str, status: str, result: str, er
                 let backoff = attempts * attempts * 1000
                 json.set_int(m, "next_at", now + backoff)
             }
-            let up = db.update(db, "missions", id, m)
-            let rel = lock_release(ticket)
+            db.update(db, "missions", id, m)
+            lock_release(ticket)
             return MissionComplete { ok: true, state: state, attempts: attempts, error: "" }
         }
         none => {
-            let rel = lock_release(ticket)
+            lock_release(ticket)
             return MissionComplete { ok: false, state: "missing", attempts: 0, error: "mission not found" }
         }
     }
@@ -159,9 +156,7 @@ fn mission_stats(db: Db) -> Json {
     let mut retry = 0
     let mut completed = 0
     let mut dead = 0
-    let mut i0 = 0
-    while i0 < len(all) {
-        let m = all[i0]
+    for m in all {
         let st = jstr(m, "state", "")
         if st == "queued" {
             queued = queued + 1
@@ -174,7 +169,6 @@ fn mission_stats(db: Db) -> Json {
         } else if st == "dead_letter" {
             dead = dead + 1
         }
-        i0 = i0 + 1
     }
     let o = json.object()
     json.set_int(o, "total", len(all))

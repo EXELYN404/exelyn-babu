@@ -45,13 +45,10 @@ fn decision_deny(reason: str) -> PolicyDecision
 
 fn has_parent_segment(p: str) -> bool {
     let parts = p.split("/")
-    let mut i0 = 0
-    while i0 < len(parts) {
-        let part = parts[i0]
+    for part in parts {
         if part == ".." {
             return true
         }
-        i0 = i0 + 1
     }
     return false
 }

@@ -1,6 +1,7 @@
+# Toolchain: Lyn >= 1.0.1
 [package]
 name = "exelyn-kernel"
-version = "1.0.0"
+version = "1.0.1"
 authors = ["Exelyn-Research"]
 license = "Apache-2.0"
 edition = "2026"

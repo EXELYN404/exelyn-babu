@@ -18,7 +18,7 @@ cd core_lyn
 ./build.sh --asan     # dist/exelyn-kernel-asan (memory checks)
 ```
 
-Requires the `lyn` compiler on `PATH` (or `LYN_BIN`).
+Requires Lyn **>= 1.0.1** on `PATH` (or `LYN_BIN`).
 
 ## Run
 
@@ -67,4 +67,4 @@ The suite starts a real kernel on a random port, exercises every route, checks t
 
 ## Runtime notes
 
-The Lyn HTTP runtime serves one request per connection. The bridge sends `Connection: close` and disables keep-alive; reusing a socket hangs the worker.
+The Lyn HTTP runtime keeps connections alive and serves each persistent connection from one of its eight worker threads. The bridge reuses sockets with a pool capped at eight (`EXELYN_KERNEL_MAX_SOCKETS`), which keeps all workers available while removing per-request connection setup.

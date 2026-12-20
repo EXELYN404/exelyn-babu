@@ -1,8 +1,4 @@
 // Shared helpers for the Exelyn Kernel.
-//
-// Lyn 1.0.0 drops a call to a user function that returns `void` when the call
-// is used as a statement. Every helper here returns a value and every call site
-// assigns it, so the call survives code generation.
 import std.io
 import std.json
 import std.crypto
@@ -10,7 +6,7 @@ import std.fs
 import std.http
 import std.time
 
-const KERNEL_VERSION: str = "1.0.0"
+const KERNEL_VERSION: str = "1.0.1"
 const GENESIS: str = "GENESIS"
 
 fn jstr(o: Json, k: str, d: str) -> str {
@@ -34,10 +30,7 @@ fn pad16(n: int) -> str {
 }
 
 fn ensure_dir(p: str) -> bool {
-    match fs.mkdir(p) {
-        ok(_) => { return true }
-        err(e) => { return false }
-    }
+    return fs.mkdir(p).is_ok()
 }
 
 fn lock_dir(data_dir: str) -> str {
@@ -50,23 +43,20 @@ fn lock_dir(data_dir: str) -> str {
 // taking the same stamp.
 fn lock_acquire(data_dir: str) -> str {
     let dir = lock_dir(data_dir)
-    let made = ensure_dir(dir)
+    ensure_dir(dir)
     let name = pad16(time.now_ms()) + "-" + crypto.uuid()
     let file = dir + "/" + name
-    let w = fs.write_text(file, "1")
+    fs.write_text(file, "1")
     let gate = time.now_ms()
     while time.now_ms() <= gate { }
     while true {
         let mut smaller = false
         match fs.list_dir(dir) {
             ok(items) => {
-                let mut i0 = 0
-                while i0 < len(items) {
-                    let item = items[i0]
+                for item in items {
                     if item < name {
                         smaller = true
                     }
-                    i0 = i0 + 1
                 }
             }
             err(e) => { }
@@ -81,26 +71,19 @@ fn lock_acquire(data_dir: str) -> str {
 }
 
 fn lock_release(file: str) -> bool {
-    match fs.remove(file) {
-        ok(_) => { return true }
-        err(e) => { return false }
-    }
+    return fs.remove(file).is_ok()
 }
 
 fn lock_cleanup(data_dir: str) -> int {
     let dir = lock_dir(data_dir)
-    let made = ensure_dir(dir)
+    ensure_dir(dir)
     let mut n = 0
     match fs.list_dir(dir) {
         ok(items) => {
-            let mut i0 = 0
-            while i0 < len(items) {
-                let item = items[i0]
-                match fs.remove(dir + "/" + item) {
-                    ok(_) => { n = n + 1 }
-                    err(e) => { }
+            for item in items {
+                if fs.remove(dir + "/" + item).is_ok() {
+                    n = n + 1
                 }
-                i0 = i0 + 1
             }
         }
         err(e) => { }
@@ -109,38 +92,28 @@ fn lock_cleanup(data_dir: str) -> int {
 }
 
 fn read_proc(path: str) -> str {
-    match fs.read_text(path) {
-        ok(t) => { return t }
-        err(e) => { return "" }
-    }
+    return fs.read_text(path).unwrap_or("")
 }
 
 fn proc_rss_kb() -> int {
     let text = read_proc("/proc/self/status")
     let lines = text.split("\n")
-    let mut i0 = 0
-    while i0 < len(lines) {
-        let line = lines[i0]
+    for line in lines {
         if line.starts_with("VmRSS:") {
             let rest = line.substr(6, line.len()).trim()
             let parts = rest.split(" ")
-            let mut j = 0
-            while j < len(parts) {
-                let v = parts[j].to_int()
-                return v
+            for part in parts {
+                return part.to_int()
             }
         }
-        i0 = i0 + 1
     }
     return 0
 }
 
 fn proc_pid() -> int {
     let parts = read_proc("/proc/self/stat").split(" ")
-    let mut i0 = 0
-    while i0 < len(parts) {
-        let v = parts[i0].to_int()
-        return v
+    for part in parts {
+        return part.to_int()
     }
     return 0
 }

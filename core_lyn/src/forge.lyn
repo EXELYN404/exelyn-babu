@@ -20,16 +20,14 @@ fn forge_name_ok(name: str) -> bool {
     if name.len() > 64 {
         return false
     }
-    let mut i0 = 0
-    while i0 < name.len() {
-        let ch = name.char_at(i0)
+    for i in 0..name.len() {
+        let ch = name.char_at(i)
         let lower = ch >= "a" && ch <= "z"
         let digit = ch >= "0" && ch <= "9"
         let dash = ch == "_" || ch == "-"
         if !lower && !digit && !dash {
             return false
         }
-        i0 = i0 + 1
     }
     return true
 }
@@ -71,9 +69,9 @@ fn forge_stage(db: Db, data_dir: str, name: str, source: str) -> ForgeStage {
     let root = data_dir + "/forged_tools"
     let src_dir = root + "/src"
     let bin_dir = root + "/bin"
-    let m1 = ensure_dir(root)
-    let m2 = ensure_dir(src_dir)
-    let m3 = ensure_dir(bin_dir)
+    ensure_dir(root)
+    ensure_dir(src_dir)
+    ensure_dir(bin_dir)
     let src_path = src_dir + "/" + name + ".lyn"
     let bin_path = bin_dir + "/" + name
     let mut wrote = false
@@ -135,7 +133,7 @@ fn forge_complete(db: Db, data_dir: str, job_id: str, verified: bool, diagnostic
                 json.set_int(job, "binary_size", binary_size)
                 json.set_str(job, "diagnostics", diagnostics)
                 json.set_int(job, "verified_at", time.now_ms())
-                let up = db.update(db, "forge_jobs", job_id, job)
+                db.update(db, "forge_jobs", job_id, job)
                 let cat = json.object()
                 json.set_str(cat, "name", name)
                 json.set_str(cat, "binary_path", binary_path)
@@ -148,7 +146,7 @@ fn forge_complete(db: Db, data_dir: str, job_id: str, verified: bool, diagnostic
             }
             json.set_str(job, "state", "rejected")
             json.set_str(job, "diagnostics", diagnostics)
-            let up = db.update(db, "forge_jobs", job_id, job)
+            db.update(db, "forge_jobs", job_id, job)
             return ForgeComplete { ok: true, state: "rejected", error: "" }
         }
         none => {

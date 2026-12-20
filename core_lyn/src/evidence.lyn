@@ -34,9 +34,7 @@ fn evidence_summary(db: Db, turn_id: str) -> EvidenceSummary {
     let mut verifications = 0
     let mut last_mutation = 0
     let mut last_verified = 0
-    let mut i0 = 0
-    while i0 < len(all) {
-        let e = all[i0]
+    for e in all {
         if jstr(e, "turn_id", "") == turn_id {
             let kind = jstr(e, "kind", "")
             let ts = jint(e, "ts", 0)
@@ -53,7 +51,6 @@ fn evidence_summary(db: Db, turn_id: str) -> EvidenceSummary {
                 }
             }
         }
-        i0 = i0 + 1
     }
     let verified = last_verified >= last_mutation && last_verified > 0
     let decision = evidence_decision(mutations, verified)

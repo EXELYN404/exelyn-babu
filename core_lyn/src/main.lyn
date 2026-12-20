@@ -151,10 +151,8 @@ fn h_memory_query(req: HttpRequest) -> HttpResponse {
         req.query("limit").unwrap_or("20").to_int()
     )
     let arr = json.list()
-    let mut i0 = 0
-    while i0 < len(rows) {
-        json.push(arr, rows[i0])
-        i0 = i0 + 1
+    for row in rows {
+        json.push(arr, row)
     }
     let data = json.object()
     json.set(data, "entries", arr)
@@ -307,10 +305,8 @@ fn h_forge_list(req: HttpRequest) -> HttpResponse {
     }
     let rows = db.all(appdb, "forge_catalog")
     let arr = json.list()
-    let mut i0 = 0
-    while i0 < len(rows) {
-        json.push(arr, rows[i0])
-        i0 = i0 + 1
+    for row in rows {
+        json.push(arr, row)
     }
     let data = json.object()
     json.set(data, "tools", arr)

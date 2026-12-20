@@ -13,6 +13,15 @@ const http = require('http');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 
+// The kernel runtime serves each persistent connection from one of its eight
+// worker threads, so the client must not open more sockets than the pool.
+const keepAliveAgent = new http.Agent({
+  keepAlive: true,
+  maxSockets: Math.max(1, Number(process.env.EXELYN_KERNEL_MAX_SOCKETS) || 8),
+  maxFreeSockets: Math.max(1, Number(process.env.EXELYN_KERNEL_MAX_SOCKETS) || 8),
+  timeout: 30000,
+});
+
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_PORT = 7420;
 const HEALTH_TIMEOUT_MS = 800;
@@ -67,12 +76,11 @@ function request(method, route, body, options = {}) {
       port: url.port,
       path: url.pathname + url.search,
       method,
-      agent: false,
+      agent: keepAliveAgent,
       timeout: Number(options.timeout || REQUEST_TIMEOUT_MS),
       headers: {
         'content-type': 'application/json',
         'content-length': payload ? payload.length : 0,
-        connection: 'close',
         ...(state.token ? { authorization: `Bearer ${state.token}` } : {}),
       },
     }, (res) => {
@@ -80,7 +88,7 @@ function request(method, route, body, options = {}) {
       res.on('data', (chunk) => chunks.push(chunk));
       res.on('end', () => {
         const text = Buffer.concat(chunks).toString('utf8');
-        let parsed = null;
+        let parsed;
         try { parsed = text ? JSON.parse(text) : null; } catch { parsed = { raw: text }; }
         if (res.statusCode >= 400) {
           const error = new Error((parsed && (parsed.error || parsed.reason)) || `kernel HTTP ${res.statusCode}`);

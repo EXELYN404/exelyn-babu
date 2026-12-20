@@ -56,7 +56,7 @@ fn ledger_append(db: Db, data_dir: str, kind: str, workspace: str, session_id: s
         match db.find(db, "ledger", "idem_key", idem) {
             some(doc) => {
                 let prior = existing_result(doc)
-                let rel = lock_release(ticket)
+                lock_release(ticket)
                 return prior
             }
             none => { }
@@ -84,7 +84,7 @@ fn ledger_append(db: Db, data_dir: str, kind: str, workspace: str, session_id: s
             json.set_str(old, "hash", hash)
             json.set_int(old, "seq", height + 1)
             json.set_int(old, "ts", ts)
-            let up = db.update(db, "meta", hid, old)
+            db.update(db, "meta", hid, old)
         }
         none => {
             let head = json.object()
@@ -92,10 +92,10 @@ fn ledger_append(db: Db, data_dir: str, kind: str, workspace: str, session_id: s
             json.set_str(head, "hash", hash)
             json.set_int(head, "seq", height + 1)
             json.set_int(head, "ts", ts)
-            let hid = db.insert(db, "meta", head)
+            db.insert(db, "meta", head)
         }
     }
-    let rel = lock_release(ticket)
+    lock_release(ticket)
     return AppendResult {
         id: id,
         entry_hash: hash,
@@ -120,9 +120,7 @@ fn ledger_verify(db: Db) -> VerifyResult {
     let mut prev = GENESIS
     let mut broken = 0
     let mut i = 0
-    let mut i0 = 0
-    while i0 < len(sorted) {
-        let e = sorted[i0]
+    for e in sorted {
         i = i + 1
         let body = canonical(jstr(e, "kind", ""), jstr(e, "workspace", ""), jstr(e, "session_id", ""), jint(e, "ts", 0), jstr(e, "payload", ""))
         let expected = chain_hash(prev, body)
@@ -132,7 +130,6 @@ fn ledger_verify(db: Db) -> VerifyResult {
             }
         }
         prev = jstr(e, "entry_hash", "")
-        i0 = i0 + 1
     }
     return VerifyResult {
         ok: broken == 0,
@@ -145,9 +142,7 @@ fn ledger_verify(db: Db) -> VerifyResult {
 fn ledger_query(db: Db, workspace: str, session_id: str, q: str, limit: int) -> List<Json> {
     let all = db.all(db, "ledger")
     let mut out: List<Json> = []
-    let mut i0 = 0
-    while i0 < len(all) {
-        let e = all[i0]
+    for e in all {
         let mut keep = true
         if workspace != "" && jstr(e, "workspace", "") != workspace {
             keep = false
@@ -161,7 +156,6 @@ fn ledger_query(db: Db, workspace: str, session_id: str, q: str, limit: int) -> 
         if keep {
             out.push(e)
         }
-        i0 = i0 + 1
     }
     let desc = sort_by(out, |e: Json| 0 - json.get_int(e, "seq").unwrap_or(0))
     let n = if limit <= 0 { 20 } else { limit }
@@ -169,6 +163,5 @@ fn ledger_query(db: Db, workspace: str, session_id: str, q: str, limit: int) -> 
     if total <= n {
         return desc
     }
-    let sliced = desc.slice(0, n)
-    return sliced
+    return desc.slice(0, n)
 }
