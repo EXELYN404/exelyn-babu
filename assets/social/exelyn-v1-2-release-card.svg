@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1256" viewBox="0 0 2400 1256" role="img" aria-labelledby="title desc">
+  <title id="title">Exelyn Research — Lyn v1.2.0 and Deterministic Agent Kernel</title>
+  <desc id="desc">Monochrome production telemetry card for the Lyn v1.2.0 compiler and the Exelyn deterministic agent kernel.</desc>
+  <defs>
+    <style>
+      .sans { font-family: 'DejaVu Sans', Arial, sans-serif; }
+      .mono { font-family: 'DejaVu Sans Mono', 'SFMono-Regular', Menlo, monospace; }
+      .white { fill: #FAFAFA; }
+      .zinc { fill: #A1A1AA; }
+      .muted { fill: #71717A; }
+      .surface { fill: #0B0B0F; }
+      .canvas { fill: #060608; }
+      .hair { stroke: #1F1F23; stroke-width: 1; }
+      .label { font-size: 13px; letter-spacing: 2.2px; }
+      .eyebrow { font-size: 18px; letter-spacing: 2.6px; }
+    </style>
+  </defs>
+
+  <rect width="2400" height="1256" class="canvas"/>
+  <rect x="32" y="32" width="2336" height="1192" fill="none" class="hair"/>
+
+  <!-- Lyn interlocking ribbon L -->
+  <g transform="translate(96 62) scale(0.25)" aria-label="Lyn interlocking ribbon L">
+    <path d="M116 44 H148 L106 176 H180 V204 H72 Z" fill="#0F172A" stroke="#0F172A" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M140 44 H172 L130 168 H208 V196 H96 Z" fill="#0284C7" stroke="#0284C7" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M140 44 H152 L110 168 H96 Z" fill="#0EA5E9"/>
+    <path d="M130 168 H208 V176 H122 Z" fill="#0EA5E9"/>
+    <path d="M140 44 H172 L166 54 H134 Z" fill="#0EA5E9"/>
+  </g>
+
+  <text x="184" y="94" class="sans white" font-size="23" font-weight="bold" letter-spacing="5.2">EXELYN RESEARCH</text>
+  <text x="184" y="124" class="mono muted" font-size="13" letter-spacing="2.1">LYN v1.2.0 / DETERMINISTIC KERNEL</text>
+
+  <text x="2304" y="92" text-anchor="end" class="mono zinc label">PRODUCTION TELEMETRY</text>
+  <text x="2304" y="120" text-anchor="end" class="mono muted" font-size="13" letter-spacing="1.4">2026-12-20</text>
+
+  <text x="96" y="222" class="sans white" font-size="54" font-weight="bold" letter-spacing="0.4">EXELYN RESEARCH — LYN v1.2.0</text>
+  <text x="96" y="286" class="sans white" font-size="54" font-weight="bold" letter-spacing="0.4">&amp; DETERMINISTIC AGENT KERNEL</text>
+  <text x="96" y="332" class="sans zinc" font-size="24">Contract-Verified C99 Systems Language + Hybrid Autonomous Runtime</text>
+
+  <line x1="96" y1="358" x2="2304" y2="358" class="hair"/>
+
+  <!-- Left: hybrid execution pipeline -->
+  <g>
+    <rect x="96" y="390" width="1080" height="720" class="surface" stroke="#1F1F23" stroke-width="1"/>
+    <text x="136" y="438" class="mono zinc eyebrow">HYBRID EXECUTION PIPELINE</text>
+    <text x="1136" y="438" text-anchor="end" class="mono muted label">01 / ARCHITECTURE</text>
+    <line x1="136" y1="460" x2="1136" y2="460" class="hair"/>
+
+    <!-- Node 1 -->
+    <g>
+      <rect x="136" y="486" width="1000" height="110" class="canvas" stroke="#1F1F23" stroke-width="1"/>
+      <rect x="160" y="518" width="42" height="42" fill="none" class="hair"/>
+      <text x="181" y="545" text-anchor="middle" class="mono zinc" font-size="13">01</text>
+      <text x="226" y="532" class="sans white" font-size="26" font-weight="bold">Probabilistic LLM &amp; I/O</text>
+      <text x="226" y="562" class="sans zinc" font-size="16">Node.js · provider transport · tool calls</text>
+      <text x="1112" y="520" text-anchor="end" class="mono muted" font-size="11" letter-spacing="2">NONDETERMINISTIC</text>
+    </g>
+
+    <g stroke="#71717A" stroke-width="1.5" fill="none">
+      <line x1="636" y1="596" x2="636" y2="623"/>
+      <path d="M631 619 L636 627 L641 619"/>
+    </g>
+    <text x="660" y="618" class="mono muted" font-size="11" letter-spacing="1.4">INPUT BOUNDARY</text>
+
+    <!-- Node 2 -->
+    <g>
+      <rect x="136" y="630" width="1000" height="110" class="canvas" stroke="#1F1F23" stroke-width="1"/>
+      <rect x="160" y="662" width="42" height="42" fill="none" class="hair"/>
+      <text x="181" y="689" text-anchor="middle" class="mono zinc" font-size="13">02</text>
+      <text x="226" y="676" class="sans white" font-size="26" font-weight="bold">Policy &amp; Evidence Gate</text>
+      <text x="226" y="706" class="sans zinc" font-size="16">Deny destructive commands, path escapes, secret exfiltration</text>
+      <text x="1112" y="664" text-anchor="end" class="mono muted" font-size="11" letter-spacing="2">FAIL-CLOSED</text>
+    </g>
+
+    <g stroke="#71717A" stroke-width="1.5" fill="none">
+      <line x1="636" y1="740" x2="636" y2="767"/>
+      <path d="M631 763 L636 771 L641 763"/>
+    </g>
+    <text x="660" y="762" class="mono muted" font-size="11" letter-spacing="1.4">CONTRACT CHECK</text>
+
+    <!-- Node 3 -->
+    <g>
+      <rect x="136" y="774" width="1000" height="110" class="canvas" stroke="#1F1F23" stroke-width="1"/>
+      <rect x="160" y="806" width="42" height="42" fill="none" class="hair"/>
+      <text x="181" y="833" text-anchor="middle" class="mono zinc" font-size="13">03</text>
+      <text x="226" y="820" class="sans white" font-size="26" font-weight="bold">Deterministic Lyn v1.2.0 Kernel</text>
+      <text x="226" y="850" class="sans zinc" font-size="16">C99 + ARC · contract-verified handlers</text>
+      <text x="1112" y="808" text-anchor="end" class="mono muted" font-size="11" letter-spacing="2">146.9 KB</text>
+    </g>
+
+    <g stroke="#71717A" stroke-width="1.5" fill="none">
+      <line x1="636" y1="884" x2="636" y2="911"/>
+      <path d="M631 907 L636 915 L641 907"/>
+    </g>
+    <text x="660" y="906" class="mono muted" font-size="11" letter-spacing="1.4">DURABLE STATE</text>
+
+    <!-- Node 4 -->
+    <g>
+      <rect x="136" y="918" width="1000" height="110" class="canvas" stroke="#1F1F23" stroke-width="1"/>
+      <rect x="160" y="950" width="42" height="42" fill="none" class="hair"/>
+      <text x="181" y="977" text-anchor="middle" class="mono zinc" font-size="13">04</text>
+      <text x="226" y="964" class="sans white" font-size="26" font-weight="bold">SHA-256 WAL Ledger + WASI Tool Sandbox</text>
+      <text x="226" y="994" class="sans zinc" font-size="16">Mission queue · tamper detection · forged-tool isolation</text>
+      <text x="1112" y="952" text-anchor="end" class="mono muted" font-size="11" letter-spacing="2">15.0 KB</text>
+    </g>
+
+    <line x1="136" y1="1064" x2="1136" y2="1064" class="hair"/>
+    <text x="136" y="1088" class="mono muted" font-size="12" letter-spacing="1.2">EXECUTION BOUNDARY: NODE.JS → C99</text>
+    <text x="1136" y="1088" text-anchor="end" class="mono muted" font-size="12" letter-spacing="1.2">POLICY BEFORE EXECUTION</text>
+  </g>
+
+  <!-- Right: measured telemetry grid -->
+  <g>
+    <rect x="1200" y="390" width="1104" height="720" class="surface" stroke="#1F1F23" stroke-width="1"/>
+    <text x="1240" y="438" class="mono zinc eyebrow">MEASURED PRODUCTION TELEMETRY</text>
+    <text x="2264" y="438" text-anchor="end" class="mono muted label">2 × 3</text>
+    <line x1="1240" y1="460" x2="2264" y2="460" class="hair"/>
+
+    <!-- 01 -->
+    <g>
+      <rect x="1240" y="486" width="500" height="184" class="canvas" stroke="#1F1F23" stroke-width="1"/>
+      <text x="1264" y="516" class="mono muted" font-size="11" letter-spacing="2">01 / COMPILER</text>
+      <text x="1264" y="566" class="mono white" font-size="46" font-weight="bold">439 KB</text>
+      <text x="1264" y="596" class="sans zinc" font-size="14" letter-spacing="0.8">SELF-CONTAINED C11 COMPILER</text>
+      <text x="1264" y="628" class="mono muted" font-size="14">78 ms compile · 0 LLVM/VM deps</text>
+    </g>
+
+    <!-- 02 -->
+    <g>
+      <rect x="1764" y="486" width="500" height="184" class="canvas" stroke="#1F1F23" stroke-width="1"/>
+      <text x="1788" y="516" class="mono muted" font-size="11" letter-spacing="2">02 / KERNEL</text>
+      <text x="1788" y="566" class="mono white" font-size="46" font-weight="bold">146.9 KB</text>
+      <text x="1788" y="596" class="sans zinc" font-size="14" letter-spacing="0.8">HYBRID AGENT KERNEL BINARY</text>
+      <text x="1788" y="628" class="mono muted" font-size="14">5.2 MB peak RSS</text>
+    </g>
+
+    <!-- 03 -->
+    <g>
+      <rect x="1240" y="686" width="500" height="184" class="canvas" stroke="#1F1F23" stroke-width="1"/>
+      <text x="1264" y="716" class="mono muted" font-size="11" letter-spacing="2">03 / HTTP</text>
+      <text x="1264" y="766" class="mono white" font-size="42" font-weight="bold">25,806 req/s</text>
+      <text x="1264" y="796" class="sans zinc" font-size="14" letter-spacing="0.8">NATIVE HTTP THROUGHPUT</text>
+      <text x="1264" y="828" class="mono muted" font-size="14">0.72 ms p99 latency</text>
+    </g>
+
+    <!-- 04 -->
+    <g>
+      <rect x="1764" y="686" width="500" height="184" class="canvas" stroke="#1F1F23" stroke-width="1"/>
+      <text x="1788" y="716" class="mono muted" font-size="11" letter-spacing="2">04 / MISSIONS</text>
+      <text x="1788" y="766" class="mono white" font-size="42" font-weight="bold">418.2 / sec</text>
+      <text x="1788" y="796" class="sans zinc" font-size="14" letter-spacing="0.8">CONCURRENT MISSION QUEUE</text>
+      <text x="1788" y="828" class="mono muted" font-size="14">500 concurrent missions</text>
+    </g>
+
+    <!-- 05 -->
+    <g>
+      <rect x="1240" y="886" width="500" height="184" class="canvas" stroke="#1F1F23" stroke-width="1"/>
+      <text x="1264" y="916" class="mono muted" font-size="11" letter-spacing="2">05 / RECOVERY</text>
+      <text x="1264" y="966" class="mono white" font-size="46" font-weight="bold">11 ms</text>
+      <text x="1264" y="996" class="sans zinc" font-size="14" letter-spacing="0.8">ABRUPT SIGKILL RECOVERY</text>
+      <text x="1264" y="1028" class="mono muted" font-size="14">500/500 intact · 0 corrupt</text>
+    </g>
+
+    <!-- 06 -->
+    <g>
+      <rect x="1764" y="886" width="500" height="184" class="canvas" stroke="#1F1F23" stroke-width="1"/>
+      <text x="1788" y="916" class="mono muted" font-size="11" letter-spacing="2">06 / SANDBOX</text>
+      <text x="1788" y="966" class="mono white" font-size="46" font-weight="bold">15.0 KB</text>
+      <text x="1788" y="996" class="sans zinc" font-size="14" letter-spacing="0.8">SANDBOXED WASM32-WASI TOOL</text>
+      <text x="1788" y="1028" class="mono muted" font-size="14">99 ms build</text>
+    </g>
+
+    <line x1="1240" y1="1064" x2="2264" y2="1064" class="hair"/>
+    <text x="1240" y="1088" class="mono muted" font-size="12" letter-spacing="1.2">HOST: THIS MACHINE · LYN v1.2.0 · 2026-12-20</text>
+    <text x="2264" y="1088" text-anchor="end" class="mono muted" font-size="12" letter-spacing="1.2">p99: 500 DISPATCHES</text>
+  </g>
+
+  <line x1="96" y1="1146" x2="2304" y2="1146" class="hair"/>
+  <text x="96" y="1182" class="mono zinc" font-size="15">github.com/Exelyn-Research/lyn-lang</text>
+  <text x="1200" y="1182" text-anchor="middle" class="mono muted" font-size="15">Apache-2.0 / MIT</text>
+  <text x="2304" y="1182" text-anchor="end" class="mono white" font-size="15">933/933 Integration + ASan Clean</text>
+</svg>

@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920" role="img" aria-labelledby="title desc">
+  <title id="title">Lyn v1.2.0 — contract verification story</title>
+  <desc id="desc">Vertical story card showing Lyn source, contracts, and the Exelyn kernel audit output.</desc>
+  <defs>
+    <style>
+      .sans { font-family: 'DejaVu Sans', Arial, sans-serif; }
+      .mono { font-family: 'DejaVu Sans Mono', 'SFMono-Regular', Menlo, monospace; }
+      .white { fill: #FAFAFA; }
+      .zinc { fill: #A1A1AA; }
+      .muted { fill: #71717A; }
+      .surface { fill: #0B0B0F; }
+      .canvas { fill: #060608; }
+      .hair { stroke: #1F1F23; stroke-width: 1; }
+      .label { font-size: 10px; letter-spacing: 2px; }
+      .kw { fill: #7DD3FC; }
+      .str { fill: #FCD34D; }
+      .typ { fill: #FAFAFA; }
+      .punc { fill: #71717A; }
+      .num { fill: #A1A1AA; }
+      .pre text { white-space: pre; }
+      .term .str { fill: #A1A1AA; }
+      .term .kw { fill: #FAFAFA; }
+      .term .num { fill: #A1A1AA; }
+    </style>
+  </defs>
+
+  <rect width="1080" height="1920" class="canvas"/>
+  <rect x="24" y="24" width="1032" height="1872" fill="none" class="hair"/>
+
+  <g transform="translate(56 64) scale(0.1875)" aria-label="Lyn interlocking ribbon L">
+    <path d="M116 44 H148 L106 176 H180 V204 H72 Z" fill="#0F172A" stroke="#0F172A" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M140 44 H172 L130 168 H208 V196 H96 Z" fill="#0284C7" stroke="#0284C7" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M140 44 H152 L110 168 H96 Z" fill="#0EA5E9"/>
+    <path d="M130 168 H208 V176 H122 Z" fill="#0EA5E9"/>
+    <path d="M140 44 H172 L166 54 H134 Z" fill="#0EA5E9"/>
+  </g>
+
+  <text x="124" y="88" class="sans white" font-size="17" font-weight="bold" letter-spacing="3.6">EXELYN RESEARCH</text>
+  <text x="124" y="111" class="mono muted" font-size="10" letter-spacing="1.6">LYN v1.2.0 / CONTRACT VERIFICATION</text>
+  <text x="1024" y="88" text-anchor="end" class="mono zinc" font-size="10" letter-spacing="2">SOURCE / 02</text>
+  <text x="1024" y="111" text-anchor="end" class="mono muted" font-size="10">2026-12-20</text>
+
+  <text x="56" y="190" class="sans white" font-size="54" font-weight="bold" letter-spacing="0.2">LYN v1.2.0</text>
+  <text x="56" y="238" class="sans white" font-size="30" font-weight="bold" letter-spacing="0.2">CONTRACTS THAT EXECUTE</text>
+  <text x="56" y="278" class="mono muted" font-size="11" letter-spacing="1.5">INVARIANT · REQUIRES · ENSURES · SHA-256 WAL</text>
+  <text x="56" y="316" class="sans zinc" font-size="15">Invariants, preconditions, postconditions, and a fail-closed evidence gate.</text>
+
+  <g>
+    <rect x="56" y="340" width="968" height="700" class="surface" stroke="#1F1F23" stroke-width="1"/>
+    <rect x="56" y="340" width="968" height="50" class="surface" stroke="#1F1F23" stroke-width="1"/>
+    <text x="88" y="371" class="mono white" font-size="14">policy_gate.lyn</text>
+    <text x="992" y="371" text-anchor="end" class="mono muted" font-size="10" letter-spacing="1.8">LYN SOURCE</text>
+    <line x1="56" y1="390" x2="1024" y2="390" class="hair"/>
+
+    <g class="mono muted" font-size="10" text-anchor="end">
+      <text x="108" y="424">01</text>
+      <text x="108" y="450">02</text>
+      <text x="108" y="476">03</text>
+      <text x="108" y="502">04</text>
+      <text x="108" y="528">05</text>
+      <text x="108" y="554">06</text>
+      <text x="108" y="580">07</text>
+      <text x="108" y="606">08</text>
+      <text x="108" y="632">09</text>
+      <text x="108" y="658">10</text>
+      <text x="108" y="684">11</text>
+      <text x="108" y="710">12</text>
+      <text x="108" y="736">13</text>
+      <text x="108" y="762">14</text>
+      <text x="108" y="788">15</text>
+      <text x="108" y="814">16</text>
+      <text x="108" y="840">17</text>
+      <text x="108" y="866">18</text>
+      <text x="108" y="892">19</text>
+      <text x="108" y="918">20</text>
+      <text x="108" y="944">21</text>
+      <text x="108" y="970">22</text>
+      <text x="108" y="996">23</text>
+    </g>
+
+    <g class="mono pre" font-size="15.5" xml:space="preserve">
+      <text x="136" y="424"><tspan class="kw">import</tspan> <tspan class="typ">std.net.http</tspan></text>
+      <text x="136" y="450"><tspan class="kw">struct</tspan> <tspan class="typ">Ticket</tspan> <tspan class="punc">{</tspan></text>
+      <text x="136" y="476">    <tspan class="typ">id</tspan><tspan class="punc">:</tspan> <tspan class="typ">str</tspan></text>
+      <text x="136" y="502">    <tspan class="typ">limit</tspan><tspan class="punc">:</tspan> <tspan class="typ">int</tspan></text>
+      <text x="136" y="528">    <tspan class="kw">invariant</tspan> <tspan class="typ">id</tspan> <tspan class="punc">!=</tspan> <tspan class="str">""</tspan></text>
+      <text x="136" y="554">    <tspan class="kw">invariant</tspan> <tspan class="typ">limit</tspan> <tspan class="punc">&gt;</tspan> <tspan class="num">0</tspan></text>
+      <text x="136" y="580"><tspan class="punc">}</tspan></text>
+      <text x="136" y="606"></text>
+      <text x="136" y="632"><tspan class="kw">fn</tspan> <tspan class="typ">admit</tspan><tspan class="punc">(</tspan><tspan class="typ">ticket</tspan><tspan class="punc">:</tspan> <tspan class="typ">Ticket</tspan><tspan class="punc">,</tspan> <tspan class="typ">path</tspan><tspan class="punc">:</tspan> <tspan class="typ">str</tspan><tspan class="punc">)</tspan> <tspan class="punc">-&gt;</tspan> <tspan class="typ">Result&lt;bool&gt;</tspan></text>
+      <text x="136" y="658">    <tspan class="kw">requires</tspan> <tspan class="typ">ticket.id</tspan> <tspan class="punc">!=</tspan> <tspan class="str">""</tspan></text>
+      <text x="136" y="684">    <tspan class="kw">requires</tspan> <tspan class="typ">path.starts_with</tspan><tspan class="punc">(</tspan><tspan class="str">"/api/"</tspan><tspan class="punc">)</tspan></text>
+      <text x="136" y="710">    <tspan class="kw">ensures</tspan> <tspan class="typ">result.is_ok</tspan><tspan class="punc">()</tspan> <tspan class="punc">||</tspan> <tspan class="typ">result.is_err</tspan><tspan class="punc">()</tspan></text>
+      <text x="136" y="736"><tspan class="punc">{</tspan></text>
+      <text x="136" y="762">    <tspan class="kw">if</tspan> <tspan class="typ">path</tspan> <tspan class="punc">==</tspan> <tspan class="str">"/etc/passwd"</tspan> <tspan class="punc">{</tspan></text>
+      <text x="136" y="788">        <tspan class="kw">return</tspan> <tspan class="typ">err</tspan><tspan class="punc">(</tspan><tspan class="str">"path escape denied"</tspan><tspan class="punc">)</tspan></text>
+      <text x="136" y="814">    <tspan class="punc">}</tspan></text>
+      <text x="136" y="840">    <tspan class="kw">match</tspan> <tspan class="typ">policy.evaluate</tspan><tspan class="punc">(</tspan><tspan class="typ">ticket</tspan><tspan class="punc">,</tspan> <tspan class="typ">path</tspan><tspan class="punc">)</tspan> <tspan class="punc">{</tspan></text>
+      <text x="136" y="866">        <tspan class="typ">ok</tspan><tspan class="punc">(</tspan><tspan class="typ">decision</tspan><tspan class="punc">)</tspan> <tspan class="punc">=&gt;</tspan> <tspan class="kw">return</tspan> <tspan class="typ">ok</tspan><tspan class="punc">(</tspan><tspan class="typ">decision</tspan> <tspan class="punc">==</tspan> <tspan class="str">"ALLOW"</tspan><tspan class="punc">)</tspan></text>
+      <text x="136" y="892">        <tspan class="typ">err</tspan><tspan class="punc">(</tspan><tspan class="typ">reason</tspan><tspan class="punc">)</tspan> <tspan class="punc">=&gt;</tspan> <tspan class="kw">return</tspan> <tspan class="typ">err</tspan><tspan class="punc">(</tspan><tspan class="typ">reason</tspan><tspan class="punc">)</tspan></text>
+      <text x="136" y="918">    <tspan class="punc">}</tspan></text>
+      <text x="136" y="944"><tspan class="punc">}</tspan></text>
+      <text x="136" y="970"><tspan class="punc">@link</tspan><tspan class="punc">(</tspan><tspan class="str">"c"</tspan><tspan class="punc">)</tspan></text>
+      <text x="136" y="996"><tspan class="kw">extern</tspan> <tspan class="str">"C"</tspan> <tspan class="kw">fn</tspan> <tspan class="typ">getpid</tspan><tspan class="punc">()</tspan> <tspan class="punc">-&gt;</tspan> <tspan class="typ">int</tspan></text>
+    </g>
+
+    <line x1="88" y1="1014" x2="992" y2="1014" class="hair"/>
+    <text x="88" y="1032" class="mono muted" font-size="9.5" letter-spacing="1">INVARIANT → REQUIRES → ENSURES → VERIFY</text>
+    <text x="992" y="1032" text-anchor="end" class="mono muted" font-size="9.5" letter-spacing="1">C99 + ARC</text>
+  </g>
+
+  <g>
+    <rect x="56" y="1060" width="968" height="620" class="surface" stroke="#1F1F23" stroke-width="1"/>
+    <rect x="56" y="1060" width="968" height="50" class="surface" stroke="#1F1F23" stroke-width="1"/>
+    <text x="88" y="1091" class="mono white" font-size="14">lyn verify --ai-json</text>
+    <text x="992" y="1091" text-anchor="end" class="mono muted" font-size="10" letter-spacing="1.8">AUDIT</text>
+    <line x1="56" y1="1110" x2="1024" y2="1110" class="hair"/>
+
+    <g class="mono pre term" font-size="14.5" xml:space="preserve">
+      <text x="88" y="1144"><tspan class="muted">$</tspan> <tspan class="white">lyn verify --ai-json</tspan></text>
+      <text x="88" y="1170" class="zinc">{</text>
+      <text x="88" y="1196"><tspan class="muted">  "tool"</tspan><tspan class="punc">:</tspan> <tspan class="str">"lyn"</tspan><tspan class="punc">,</tspan></text>
+      <text x="88" y="1222"><tspan class="muted">  "version"</tspan><tspan class="punc">:</tspan> <tspan class="str">"1.2.0"</tspan><tspan class="punc">,</tspan></text>
+      <text x="88" y="1248"><tspan class="muted">  "ok"</tspan><tspan class="punc">:</tspan> <tspan class="kw">true</tspan><tspan class="punc">,</tspan></text>
+      <text x="88" y="1274"><tspan class="muted">  "errors"</tspan><tspan class="punc">:</tspan> <tspan class="num">0</tspan><tspan class="punc">,</tspan></text>
+      <text x="88" y="1300"><tspan class="muted">  "warnings"</tspan><tspan class="punc">:</tspan> <tspan class="num">0</tspan><tspan class="punc">,</tspan></text>
+      <text x="88" y="1326"><tspan class="muted">  "diagnostics"</tspan><tspan class="punc">:</tspan> <tspan class="zinc">[]</tspan></text>
+      <text x="88" y="1352" class="zinc">}</text>
+      <text x="88" y="1378"></text>
+      <text x="88" y="1404"><tspan class="muted">$</tspan> <tspan class="white">npm run enterprise:audit</tspan></text>
+      <text x="88" y="1430">policy.path_escape   <tspan class="white">DENY</tspan>   <tspan class="muted">/etc/passwd</tspan></text>
+      <text x="88" y="1456">evidence.unverified  <tspan class="white">DENY</tspan></text>
+      <text x="88" y="1482">ledger.clean         <tspan class="white">ok</tspan>     <tspan class="muted">height=4</tspan></text>
+      <text x="88" y="1508">ledger.tampered      <tspan class="white">FAIL</tspan>   <tspan class="muted">broken_at: 3</tspan></text>
+      <text x="88" y="1534">missions.recovered   <tspan class="white">500/500</tspan></text>
+      <text x="88" y="1560">missions.corrupt     <tspan class="num">0</tspan></text>
+      <text x="88" y="1586">sigkill.recovery     <tspan class="num">11 ms</tspan></text>
+      <text x="88" y="1612">mission.p99          <tspan class="num">1184.3 ms</tspan></text>
+      <text x="88" y="1638"><tspan class="white">AUDIT RESULT</tspan>        <tspan class="white">PASS</tspan></text>
+    </g>
+
+    <line x1="88" y1="1660" x2="992" y2="1660" class="hair"/>
+    <text x="88" y="1678" class="mono muted" font-size="9.5" letter-spacing="0.8">500/500 MISSIONS · 0 CORRUPT · SHA-256 WAL</text>
+    <text x="992" y="1678" text-anchor="end" class="mono muted" font-size="9.5" letter-spacing="0.8">SOURCE: dist/exelyn-kernel</text>
+  </g>
+
+  <line x1="56" y1="1700" x2="1024" y2="1700" class="hair"/>
+  <text x="56" y="1736" class="mono zinc" font-size="11">github.com/Exelyn-Research/lyn-lang</text>
+  <text x="540" y="1736" text-anchor="middle" class="mono muted" font-size="11">Apache-2.0 / MIT</text>
+  <text x="1024" y="1736" text-anchor="end" class="mono white" font-size="11">933/933 Integration + ASan Clean</text>
+</svg>
