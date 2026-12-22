@@ -64,7 +64,8 @@ over stdio. It owns the protocol framing, the policy gate, and the audit trail;
 the turn itself runs in the Node runtime so both entry points share one agent.
 
 ```bash
-node main.js acp --lyn     # from the repository root, after ./build.sh
+node main.js acp --lyn               # from the repository root, after ./build.sh
+node main.js acp --print-config      # Zed / agent_servers snippet for an editor
 ```
 
 An editor can also launch the binary directly:

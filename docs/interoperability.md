@@ -66,6 +66,55 @@ EXELYN_ACP_IMPL=lyn node main.js acp
 
 The Lyn binary must exist; `core_lyn/build.sh` builds it. When it is missing, `--lyn` prints a warning and falls back to the Node server. `npm run acp:lyn` wraps the same command.
 
+## Wiring an editor
+
+Exelyn is a stdio agent server: the client starts it, writes JSON-RPC on stdin, and reads updates on stdout. Generate the snippet for your editor instead of copying paths by hand:
+
+```bash
+node main.js acp --print-config          # Zed
+node main.js acp --print-config json     # generic descriptor
+```
+
+Zed reads external agents from `agent_servers` in `settings.json` (`cmd-,` → Open Settings):
+
+```json
+{
+  "agent_servers": {
+    "Exelyn": {
+      "command": "/usr/local/bin/node",
+      "args": ["/home/you/exelyn-babu/main.js", "acp", "--lyn"],
+      "env": {}
+    }
+  }
+}
+```
+
+Pick **Exelyn** from the new-thread menu. Run `dev: open acp logs` from the command palette to watch the frames.
+
+Any other ACP client accepts the same descriptor: `command` plus `args`, with the client choosing the working directory. The launcher pins `EXELYN_ROOT` itself, so the agent does not need to live inside the project you open in the editor.
+
+If a client insists on an executable without an interpreter, point it at the binary and set the environment yourself:
+
+```json
+{
+  "command": "/home/you/exelyn-babu/dist/exelyn-acp",
+  "args": [],
+  "env": { "EXELYN_ROOT": "/home/you/exelyn-babu" }
+}
+```
+
+What the editor gets:
+
+- turns are gated by the kernel policy before any tool runs;
+- every prompt and result lands in `~/.exelyn/acp/acp.db` as a hash-chained ledger;
+- thoughts, tool calls, and tool results stream as separate updates, so the editor timeline shows real progress.
+
+Troubleshooting:
+
+- `ACP binary not found` → run `core_lyn/build.sh`.
+- The thread starts but every turn fails → check `node main.js run "hello" --json` works on its own; the ACP server reuses that runtime.
+- You want the Node implementation → use `args: ["...", "acp", "--js"]`.
+
 ## Security
 
 The remote server keeps `EXELYN_SERVER_TOKEN` support. Agent cards are public discovery metadata; A2A and AG-UI calls use the same bearer or `X-Exelyn-Token` authorization as the rest of the remote API. Do not expose the server without a token on a public interface.

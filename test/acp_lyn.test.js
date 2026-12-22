@@ -11,17 +11,21 @@ const { spawn } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 const BINARY = path.join(ROOT, 'dist', 'exelyn-acp');
 const STUB = path.join(__dirname, 'fixtures', 'acp_backend_stub.js');
+const acpLyn = require('../agent/acp_lyn');
 const WORKSPACE = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-acp-ws-'));
 const skip = fs.existsSync(BINARY) ? false : 'dist/exelyn-acp is not built (run core_lyn/build.sh)';
+const skipLauncher = skip || (fs.existsSync(path.join(ROOT, 'node_modules', 'dotenv'))
+  ? false
+  : 'dependencies are not installed');
 
 class AcpClient {
-  constructor(env = {}) {
+  constructor(env = {}, launch = { command: BINARY, args: [] }) {
     this.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'exelyn-acp-data-'));
     this.messages = [];
     this.pending = new Map();
     this.waiters = [];
     this.stderr = '';
-    this.child = spawn(BINARY, [], {
+    this.child = spawn(launch.command, launch.args, {
       cwd: WORKSPACE,
       env: {
         ...process.env,
@@ -110,6 +114,30 @@ class AcpClient {
 
 test.after(() => {
   try { fs.rmSync(WORKSPACE, { recursive: true, force: true }); } catch {}
+});
+
+test('print-config emits an editor-ready descriptor', () => {
+  const zed = acpLyn.configFor('zed');
+  assert.deepEqual(Object.keys(zed.agent_servers), ['Exelyn']);
+  const entry = zed.agent_servers.Exelyn;
+  assert.equal(path.isAbsolute(entry.command), true);
+  assert.equal(path.isAbsolute(entry.args[0]), true);
+  assert.equal(entry.args[0], path.join(ROOT, 'main.js'));
+  assert.deepEqual(entry.args.slice(1), ['acp', '--lyn']);
+  assert.deepEqual(acpLyn.configFor('json'), entry);
+});
+
+test('the generated descriptor starts a working session', { skip: skipLauncher }, async (t) => {
+  const entry = acpLyn.agentDescriptor();
+  const client = new AcpClient({ EXELYN_AMBIENT: '0', EXELYN_KERNEL: '0' }, { command: entry.command, args: entry.args });
+  t.after(() => client.close());
+  const response = await client.request(9, 'initialize', { protocolVersion: 1 });
+  assert.equal(response.result.protocolVersion, 1);
+  const sessionId = await client.newSession();
+  const prompt = await client.request(10, 'session/prompt', { sessionId, prompt: [{ type: 'text', text: 'wired from the editor' }] });
+  assert.equal(prompt.result.stopReason, 'end_turn');
+  const message = client.updates(sessionId, 'agent_message_chunk')[0];
+  assert.equal(message.params.update.content.text, 'done: wired from the editor');
 });
 
 test('initialize advertises ACP version 1 without session loading', { skip }, async (t) => {

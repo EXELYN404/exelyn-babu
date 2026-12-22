@@ -552,6 +552,7 @@ Usage:
   node main.js run "task"    Headless mode (CI/automation), NDJSON with --json
   node main.js acp           Run the agent as an ACP server (stdio)
   node main.js acp --lyn     Run the ACP server compiled from Lyn (needs core_lyn/build.sh)
+  node main.js acp --print-config [zed|json]  Print an editor config for the ACP server
   node main.js serve         Run the remote server (HTTP + NDJSON stream)
   node main.js share <id>    Print the session trace share URL
   node main.js trace [list|show <id>]  View agent traces
@@ -675,6 +676,12 @@ async function bootstrap() {
     await new Promise(() => {});
   }
   if (args[0] === 'acp') {
+    if (args.includes('--print-config')) {
+      const requested = args[args.indexOf('--print-config') + 1];
+      const client = requested && !requested.startsWith('--') ? requested : 'zed';
+      require('./agent/acp_lyn').printConfig(client, () => process.exit(0));
+      return;
+    }
     const impl = args.includes('--js')
       ? 'js'
       : args.includes('--lyn')

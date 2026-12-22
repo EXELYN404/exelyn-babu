@@ -32,6 +32,32 @@ function dataDir() {
   return path.join(home, '.exelyn', 'acp');
 }
 
+// The launcher is the recommended command for editors: it pins EXELYN_ROOT and
+// the audit directory, so a client can start it from any project folder.
+function agentDescriptor() {
+  return {
+    command: process.execPath,
+    args: [path.join(ROOT, 'main.js'), 'acp', '--lyn'],
+    env: {},
+  };
+}
+
+function configFor(client = 'zed') {
+  const descriptor = agentDescriptor();
+  if (client === 'json') return descriptor;
+  return { agent_servers: { Exelyn: descriptor } };
+}
+
+function printConfig(client = 'zed', done) {
+  const text = `${JSON.stringify(configFor(client), null, 2)}\n`;
+  if (typeof done === 'function') {
+    process.stdout.write(text, done);
+    return text;
+  }
+  process.stdout.write(text);
+  return text;
+}
+
 function serve(options = {}) {
   if (!available()) {
     const error = new Error(`ACP binary not found at ${binaryPath()}; run core_lyn/build.sh`);
@@ -60,4 +86,4 @@ function serve(options = {}) {
   });
 }
 
-module.exports = { binaryPath, available, dataDir, serve };
+module.exports = { binaryPath, available, dataDir, agentDescriptor, configFor, printConfig, serve };
