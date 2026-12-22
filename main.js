@@ -553,6 +553,8 @@ Usage:
   node main.js acp           Run the agent as an ACP server (stdio)
   node main.js acp --lyn     Run the ACP server compiled from Lyn (needs core_lyn/build.sh)
   node main.js acp --print-config [zed|json]  Print an editor config for the ACP server
+  node main.js acp --install [--shortcut]  Register the ACP agent in the editor
+  node main.js acp --uninstall  Remove the registered ACP agent
   node main.js serve         Run the remote server (HTTP + NDJSON stream)
   node main.js share <id>    Print the session trace share URL
   node main.js trace [list|show <id>]  View agent traces
@@ -680,6 +682,39 @@ async function bootstrap() {
       const requested = args[args.indexOf('--print-config') + 1];
       const client = requested && !requested.startsWith('--') ? requested : 'zed';
       require('./agent/acp_lyn').printConfig(client, () => process.exit(0));
+      return;
+    }
+    if (args.includes('--install') || args.includes('--uninstall')) {
+      const install = require('./agent/acp_install');
+      const removing = args.includes('--uninstall');
+      let result;
+      try {
+        result = removing ? install.uninstallZed() : install.installZed();
+      } catch (err) {
+        console.error(`acp: ${err.message}`);
+        process.exit(1);
+        return;
+      }
+      const label = { added: 'registered', updated: 'updated', unchanged: 'already registered', removed: 'removed', 'not-installed': 'not registered', 'no-settings': 'no settings file yet' }[result.status] || result.status;
+      console.log(`${label}: ${result.file}`);
+      if (result.backup) console.log(`  previous file saved as ${result.backup}`);
+      if (!removing && args.includes('--shortcut')) {
+        console.log(`  launcher: ${install.writeShortcut().file}`);
+      }
+      if (removing) {
+        process.exit(0);
+        return;
+      }
+      if (args.includes('--shortcut')) console.log('  double-click the launcher to repeat the setup');
+      const probe = await install.verify();
+      if (!probe.ok) {
+        console.error(`  handshake failed: ${probe.reason || 'unknown reason'}`);
+        process.exit(1);
+        return;
+      }
+      console.log(`  handshake: ACP v${probe.protocolVersion}`);
+      console.log('Open Zed and pick "Exelyn" from the new-thread menu.');
+      process.exit(0);
       return;
     }
     const impl = args.includes('--js')

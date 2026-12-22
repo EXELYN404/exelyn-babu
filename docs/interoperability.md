@@ -68,14 +68,28 @@ The Lyn binary must exist; `core_lyn/build.sh` builds it. When it is missing, `-
 
 ## Wiring an editor
 
-Exelyn is a stdio agent server: the client starts it, writes JSON-RPC on stdin, and reads updates on stdout. Generate the snippet for your editor instead of copying paths by hand:
+Exelyn is a stdio agent server: the client starts it, writes JSON-RPC on stdin, and reads updates on stdout. Registering it takes one command:
 
 ```bash
-node main.js acp --print-config          # Zed
-node main.js acp --print-config json     # generic descriptor
+node main.js acp --install              # write the Zed settings and verify the handshake
+node main.js acp --install --shortcut   # also add a desktop launcher for next time
+node main.js acp --uninstall            # remove the entry again
 ```
 
-Zed reads external agents from `agent_servers` in `settings.json` (`cmd-,` → Open Settings):
+`--install` finds the Zed settings file (`$XDG_CONFIG_HOME/zed/settings.json`, else `~/.config/zed/settings.json`), adds the `Exelyn` entry next to any agents already configured, keeps your comments and formatting, saves the previous file as `settings.json.exelyn-backup`, and then starts the agent once to confirm the handshake. It is safe to run repeatedly: a second run reports `already registered` and writes nothing.
+
+With `--shortcut` the same setup becomes a double-click from the application menu: the generated `.desktop` entry runs `acp --install` with `Terminal=false`, so there is nothing to type.
+
+Zed detects the settings change immediately. Pick **Exelyn** from the new-thread menu and run `dev: open acp logs` from the command palette to watch the frames.
+
+Editors other than Zed read the same descriptor. Print it instead of copying paths by hand:
+
+```bash
+node main.js acp --print-config          # Zed agent_servers block
+node main.js acp --print-config json     # generic command/args descriptor
+```
+
+The block that `--install` writes looks like this:
 
 ```json
 {
@@ -88,8 +102,6 @@ Zed reads external agents from `agent_servers` in `settings.json` (`cmd-,` → O
   }
 }
 ```
-
-Pick **Exelyn** from the new-thread menu. Run `dev: open acp logs` from the command palette to watch the frames.
 
 Any other ACP client accepts the same descriptor: `command` plus `args`, with the client choosing the working directory. The launcher pins `EXELYN_ROOT` itself, so the agent does not need to live inside the project you open in the editor.
 
