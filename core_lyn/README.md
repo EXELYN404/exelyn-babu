@@ -14,8 +14,8 @@ The Node agent talks to it through `agent/kernel_bridge.js`. When the kernel is 
 
 ```bash
 cd core_lyn
-./build.sh            # dist/exelyn-kernel
-./build.sh --asan     # dist/exelyn-kernel-asan (memory checks)
+./build.sh            # dist/exelyn-kernel and dist/exelyn-acp
+./build.sh --asan     # both binaries with an -asan suffix (memory checks)
 ```
 
 Requires Lyn **>= 1.0.1** on `PATH` (or `LYN_BIN`).
@@ -57,10 +57,49 @@ All routes except `/v1/health` require `Authorization: Bearer <token>`.
 | POST | `/v1/forge/complete` | Record verification and binary metadata |
 | GET | `/v1/forge/list` | Registry |
 
+## ACP server
+
+`src/acp.lyn` compiles to `dist/exelyn-acp`, an Agent Client Protocol v1 server
+over stdio. It owns the protocol framing, the policy gate, and the audit trail;
+the turn itself runs in the Node runtime so both entry points share one agent.
+
+```bash
+node main.js acp --lyn     # from the repository root, after ./build.sh
+```
+
+An editor can also launch the binary directly:
+
+```bash
+EXELYN_ROOT=/path/to/exelyn-babu dist/exelyn-acp
+```
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `EXELYN_ROOT` | current directory | Repository root used to locate `main.js` |
+| `EXELYN_ACP_DATA` | `~/.exelyn/acp` | Ledger database directory |
+| `EXELYN_ACP_BACKEND` | `node` | Backend executable |
+| `EXELYN_ACP_BACKEND_ARGS` | `<root>/main.js run` | Backend arguments before the prompt |
+| `EXELYN_ACP_TIMEOUT_MS` | `600000` | Per-turn timeout |
+| `EXELYN_ACP_*_LIMIT` | `200000` / `100` / `100` / `200` | Token, step, command, and tool-call budgets passed to the policy gate |
+
+Behavior:
+
+- `initialize` reports protocol version 1 with no session loading and no auth methods.
+- `session/new` pins a workspace directory for the session.
+- `session/prompt` runs `policy_evaluate` first. A denied prompt returns `stopReason: "refusal"` and never reaches the backend.
+- Thoughts, tool calls, tool results, and the final message are streamed as `session/update` notifications.
+- Every prompt and every result is appended to the ledger (`acp.prompt`, `acp.result`, `acp.denied`) with the output SHA-256, so the turn history can be verified with the same chain as the kernel.
+- `session/cancel` is acknowledged. A turn already running finishes, because the stdio loop is sequential.
+- `mcpServers` from `session/new` is ignored; the runtime reads `mcp.json`.
+
+The server flushes stdout after every frame. The Lyn runtime writes through
+stdio buffering, so a frame is invisible to the client until it is flushed.
+
 ## Tests
 
 ```bash
 node --test test/kernel_bridge.test.js
+node --test test/acp_lyn.test.js
 ```
 
 The suite starts a real kernel on a random port, exercises every route, checks the hash chain under 50 concurrent appends, mirrors `memory_engine.saveLongTerm`, and compiles a tool end to end with `agent/kernel_forge.js`.

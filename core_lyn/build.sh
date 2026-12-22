@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Build the Exelyn Kernel with the Lyn toolchain.
+# Build the Exelyn kernel and the ACP server with the Lyn toolchain.
 #
-#   ./build.sh          release binary at dist/exelyn-kernel
-#   ./build.sh --asan   AddressSanitizer binary at dist/exelyn-kernel-asan
+#   ./build.sh          release binaries at dist/exelyn-kernel and dist/exelyn-acp
+#   ./build.sh --asan   AddressSanitizer binaries with an -asan suffix
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -12,13 +12,21 @@ if ! command -v "$LYN" >/dev/null 2>&1; then
   exit 1
 fi
 
-mkdir -p ../dist
-"$LYN" verify src/main.lyn --ai-json
-
+MODE="release"
+SUFFIX=""
 if [ "${1:-}" = "--asan" ]; then
-  "$LYN" build src/main.lyn -o ../dist/exelyn-kernel-asan --asan
-  echo "built $(cd .. && pwd)/dist/exelyn-kernel-asan"
-else
-  "$LYN" build src/main.lyn -o ../dist/exelyn-kernel --release
-  echo "built $(cd .. && pwd)/dist/exelyn-kernel"
+  MODE="asan"
+  SUFFIX="-asan"
 fi
+
+mkdir -p ../dist
+
+"$LYN" verify src/main.lyn --ai-json
+"$LYN" verify src/acp.lyn --ai-json
+
+for target in "src/main.lyn:exelyn-kernel" "src/acp.lyn:exelyn-acp"; do
+  src="${target%%:*}"
+  name="${target##*:}"
+  "$LYN" build "$src" -o "../dist/$name$SUFFIX" "--$MODE"
+  echo "built $(cd .. && pwd)/dist/$name$SUFFIX"
+done

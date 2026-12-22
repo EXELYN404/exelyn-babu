@@ -55,6 +55,17 @@ The task response contains the `proof` artifact. Verification is automatic for `
 
 MCP client tools and OAuth are configured in `mcp.json`. Exelyn also runs as an MCP server over stdio with `npm run mcp:serve`, or over Streamable HTTP at `POST /mcp`. It exposes `exelyn_run`, `exelyn_status`, and `exelyn_tools`. ACP agents run over stdio with `acp_agent`. The A2A layer is the network-facing complement to both.
 
+## ACP server
+
+`node main.js acp` serves ACP v1 on stdio from the Node runtime. `node main.js acp --lyn` runs `dist/exelyn-acp`, the same server compiled from Lyn, which applies the kernel policy gate before every turn and appends each prompt and result to the hash-chained ledger. Both answer `initialize`, `session/new`, `session/prompt`, and `session/cancel`, and stream `session/update` notifications for thoughts, tool calls, and messages.
+
+```bash
+node main.js acp --lyn
+EXELYN_ACP_IMPL=lyn node main.js acp
+```
+
+The Lyn binary must exist; `core_lyn/build.sh` builds it. When it is missing, `--lyn` prints a warning and falls back to the Node server. `npm run acp:lyn` wraps the same command.
+
 ## Security
 
 The remote server keeps `EXELYN_SERVER_TOKEN` support. Agent cards are public discovery metadata; A2A and AG-UI calls use the same bearer or `X-Exelyn-Token` authorization as the rest of the remote API. Do not expose the server without a token on a public interface.

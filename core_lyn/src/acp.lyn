@@ -1,0 +1,527 @@
+// Exelyn ACP server — Agent Client Protocol v1 over stdio.
+//
+// The protocol layer, the policy gate, and the audit ledger live here in Lyn.
+// The turn itself is delegated to the Node runtime so both entry points share
+// one agent implementation. Every prompt and every result is appended to the
+// hash-chained ledger before the client sees the outcome.
+import std.io
+import std.json
+import std.process
+import std.db
+import std.crypto
+import std.fs
+import std.time
+import util
+import policy
+import memory
+
+const PROTOCOL_VERSION: int = 1
+const MAX_MESSAGE: int = 12000
+const MAX_THOUGHT: int = 4000
+const MAX_PROMPT_AUDIT: int = 8000
+const DEFAULT_TIMEOUT_MS: int = 600000
+
+struct Session {
+    id: str
+    cwd: str
+}
+
+struct Turn {
+    output: str
+    tokens: str
+    ok: bool
+    blocked: bool
+    error: str
+    tools: int
+    invariant tools >= 0
+}
+
+// The Lyn runtime writes through stdio buffering, so a frame only reaches the
+// client after an explicit flush.
+@link("c")
+extern "C" fn fflush(stream: Ptr<void>) -> int
+
+fn cap(s: str, n: int) -> str {
+    if s.len() <= n {
+        return s
+    }
+    return s.substr(0, n)
+}
+
+fn env_str(name: str, fallback: str) -> str {
+    match io.env(name) {
+        some(v) => {
+            if v.is_empty() {
+                return fallback
+            }
+            return v
+        }
+        none => {
+            return fallback
+        }
+    }
+}
+
+fn env_int(name: str, fallback: int) -> int {
+    match io.env(name) {
+        some(v) => {
+            let n = v.to_int()
+            if n > 0 {
+                return n
+            }
+            return fallback
+        }
+        none => {
+            return fallback
+        }
+    }
+}
+
+// JSON-RPC ids are numbers or strings. `json.get` flattens both to text, so the
+// numeric form is rebuilt from the parsed value and the rest is re-encoded.
+fn echo_id(req: Json, resp: Json) -> void {
+    let raw = json.get(req, "id").unwrap_or("")
+    if raw.is_empty() {
+        return
+    }
+    if str(raw.to_int()) == raw {
+        match json.parse_object(raw) {
+            ok(v) => {
+                json.set(resp, "id", v)
+            }
+            err(e) => {
+                json.set_str(resp, "id", raw)
+            }
+        }
+        return
+    }
+    match json.parse_object(json.encode(raw)) {
+        ok(v) => {
+            json.set(resp, "id", v)
+        }
+        err(e) => {
+            json.set_str(resp, "id", raw)
+        }
+    }
+}
+
+fn emit(message: Json) -> void {
+    io.println(json.encode(message))
+    fflush(null)
+}
+
+fn respond(req: Json, result: Json) -> void {
+    let resp = json.object()
+    json.set_str(resp, "jsonrpc", "2.0")
+    echo_id(req, resp)
+    json.set(resp, "result", result)
+    emit(resp)
+}
+
+fn respond_error(req: Json, code: int, message: str) -> void {
+    let err = json.object()
+    json.set_int(err, "code", code)
+    json.set_str(err, "message", message)
+    let resp = json.object()
+    json.set_str(resp, "jsonrpc", "2.0")
+    echo_id(req, resp)
+    json.set(resp, "error", err)
+    emit(resp)
+}
+
+fn notify(session_id: str, update: Json) -> void {
+    let params = json.object()
+    json.set_str(params, "sessionId", session_id)
+    json.set(params, "update", update)
+    let message = json.object()
+    json.set_str(message, "jsonrpc", "2.0")
+    json.set_str(message, "method", "session/update")
+    json.set(message, "params", params)
+    emit(message)
+}
+
+fn text_chunk(session_id: str, kind: str, text: str) -> void {
+    let update = json.object()
+    json.set_str(update, "sessionUpdate", kind)
+    let content = json.object()
+    json.set_str(content, "type", "text")
+    json.set_str(content, "text", text)
+    json.set(update, "content", content)
+    notify(session_id, update)
+}
+
+fn tool_result_chunk(session_id: str, tool_call_id: str, ok: bool, result: str) -> void {
+    let update = json.object()
+    json.set_str(update, "sessionUpdate", "tool_call_update")
+    json.set_str(update, "toolCallId", tool_call_id)
+    if ok {
+        json.set_str(update, "status", "completed")
+    } else {
+        json.set_str(update, "status", "failed")
+    }
+    let inner = json.object()
+    json.set_str(inner, "type", "text")
+    json.set_str(inner, "text", cap(result, MAX_THOUGHT))
+    let block = json.object()
+    json.set_str(block, "type", "content")
+    json.set(block, "content", inner)
+    let blocks = json.list()
+    json.push(blocks, block)
+    json.set(update, "content", blocks)
+    notify(session_id, update)
+}
+
+fn session_cwd(sessions: List<Session>, id: str) -> str {
+    for session in sessions {
+        if session.id == id {
+            return session.cwd
+        }
+    }
+    return ""
+}
+
+fn ensure_tree(path: str) -> bool {
+    if fs.exists(path) {
+        return true
+    }
+    let mut current = ""
+    if path.starts_with("/") {
+        current = "/"
+    }
+    for part in path.split("/") {
+        if part.is_empty() {
+            continue
+        }
+        if current == "/" {
+            current = "/" + part
+        } else if current.is_empty() {
+            current = part
+        } else {
+            current = current + "/" + part
+        }
+        if !fs.exists(current) {
+            ensure_dir(current)
+        }
+    }
+    return fs.exists(path)
+}
+
+fn open_ledger(data_dir: str) -> Db {
+    match db.open(data_dir + "/acp.db") {
+        ok(handle) => {
+            return handle
+        }
+        err(e) => {
+            io.eprintln("exelyn-acp: ledger open failed, using a temporary store")
+        }
+    }
+    let fallback = "/tmp/exelyn-acp-" + str(proc_pid()) + ".db"
+    return db.open(fallback).unwrap()
+}
+
+fn prompt_payload(turn_id: str, prompt: str, cwd: str) -> str {
+    let o = json.object()
+    json.set_str(o, "turn_id", turn_id)
+    json.set_str(o, "workspace", cwd)
+    json.set_str(o, "prompt", cap(prompt, MAX_PROMPT_AUDIT))
+    json.set_int(o, "ts", time.now_ms())
+    return json.encode(o)
+}
+
+fn result_payload(turn_id: str, turn: Turn) -> str {
+    let o = json.object()
+    json.set_str(o, "turn_id", turn_id)
+    json.set_bool(o, "ok", turn.ok)
+    json.set_bool(o, "blocked", turn.blocked)
+    json.set_int(o, "tools", turn.tools)
+    json.set_str(o, "output_sha256", crypto.sha256(turn.output))
+    json.set_int(o, "output_chars", turn.output.len())
+    json.set_int(o, "ts", time.now_ms())
+    return json.encode(o)
+}
+
+fn backend_command() -> str {
+    return env_str("EXELYN_ACP_BACKEND", "node")
+}
+
+fn backend_args(root: str, prompt: str, cwd: str) -> List<str> {
+    let mut args: List<str> = []
+    match io.env("EXELYN_ACP_BACKEND_ARGS") {
+        some(raw) => {
+            for part in raw.split(" ") {
+                if !part.is_empty() {
+                    args.push(part)
+                }
+            }
+        }
+        none => {
+            args.push(root + "/main.js")
+            args.push("run")
+        }
+    }
+    args.push(prompt)
+    args.push("--json")
+    args.push("--cwd")
+    args.push(cwd)
+    args.push("--approval")
+    args.push("auto")
+    return args
+}
+
+fn run_turn(session_id: str, cwd: str, prompt: str, root: str) -> Turn {
+    let mut turn = Turn { output: "", tokens: "", ok: false, blocked: false, error: "", tools: 0 }
+    let timeout = env_int("EXELYN_ACP_TIMEOUT_MS", DEFAULT_TIMEOUT_MS)
+    match process.run_timeout(backend_command(), backend_args(root, prompt, cwd), timeout) {
+        ok(out) => {
+            for line in out.stdout_text.split("\n") {
+                let raw = line.trim()
+                if raw.is_empty() {
+                    continue
+                }
+                let event = json.parse_or(raw, json.object())
+                let kind = json.get_str(event, "type").unwrap_or("")
+                if kind == "thinking" {
+                    let thought = json.get_str(event, "text").unwrap_or("")
+                    if !thought.is_empty() {
+                        text_chunk(session_id, "agent_thought_chunk", cap(thought, MAX_THOUGHT))
+                    }
+                } else if kind == "tool_start" {
+                    turn.tools = turn.tools + 1
+                    let call = json.object()
+                    json.set_str(call, "sessionUpdate", "tool_call")
+                    json.set_str(call, "toolCallId", json.get_str(event, "id").unwrap_or("tool"))
+                    json.set_str(call, "title", json.get_str(event, "tool").unwrap_or("tool"))
+                    json.set_str(call, "kind", "other")
+                    json.set_str(call, "status", "in_progress")
+                    let raw_args = json.get(event, "args").unwrap_or("")
+                    if !raw_args.is_empty() {
+                        match json.parse_object(raw_args) {
+                            ok(input) => {
+                                json.set(call, "rawInput", input)
+                            }
+                            err(e) => { }
+                        }
+                    }
+                    notify(session_id, call)
+                } else if kind == "tool_result" {
+                    tool_result_chunk(
+                        session_id,
+                        json.get_str(event, "id").unwrap_or("tool"),
+                        json.get_bool(event, "ok").unwrap_or(false),
+                        json.get(event, "result").unwrap_or("")
+                    )
+                } else if kind == "token" {
+                    turn.tokens = turn.tokens + json.get_str(event, "text").unwrap_or("")
+                } else if kind == "final" {
+                    turn.ok = json.get_bool(event, "ok").unwrap_or(false)
+                    turn.blocked = json.get_bool(event, "blocked").unwrap_or(false)
+                    turn.output = json.get_str(event, "output").unwrap_or("")
+                    turn.error = json.get_str(event, "error").unwrap_or("")
+                }
+            }
+            if out.exit_code != 0 && turn.output.is_empty() && turn.error.is_empty() {
+                let detail = out.stderr_text.trim()
+                if detail.is_empty() {
+                    turn.error = "backend exited with code " + str(out.exit_code)
+                } else {
+                    turn.error = cap(detail, MAX_THOUGHT)
+                }
+            }
+        }
+        err(e) => {
+            turn.error = "backend failed to start: " + backend_command()
+        }
+    }
+    if turn.output.is_empty() {
+        turn.output = turn.tokens
+    }
+    return turn
+}
+
+fn prompt_text(req: Json) -> str {
+    let blocks = json.get_list(req, "params.prompt")
+    if len(blocks) == 0 {
+        return json.get_str(req, "params.prompt").unwrap_or("").trim()
+    }
+    let mut text = ""
+    for block in blocks {
+        text = text + json.get_str(block, "text").unwrap_or("")
+    }
+    return text.trim()
+}
+
+fn handle_prompt(req: Json, sessions: List<Session>, db: Db, data_dir: str, root: str) -> void {
+    let session_id = json.get_str(req, "params.sessionId").unwrap_or("")
+    let cwd = session_cwd(sessions, session_id)
+    if cwd.is_empty() {
+        respond_error(req, -32000, "session not found.")
+        return
+    }
+    let prompt = prompt_text(req)
+    if prompt.is_empty() {
+        let empty = json.object()
+        json.set_str(empty, "stopReason", "end_turn")
+        respond(req, empty)
+        return
+    }
+    if !fs.exists(cwd) {
+        respond_error(req, -32000, "workspace not found: " + cwd)
+        return
+    }
+    let turn_id = "turn-" + crypto.uuid()
+    let decision = policy_evaluate(
+        "acp.prompt",
+        "",
+        prompt,
+        cwd,
+        env_int("EXELYN_ACP_TOKENS_LIMIT", 200000),
+        0,
+        env_int("EXELYN_ACP_STEPS_LIMIT", 100),
+        0,
+        env_int("EXELYN_ACP_COMMANDS_LIMIT", 100),
+        0,
+        env_int("EXELYN_ACP_TOOL_CALLS_LIMIT", 200),
+        0
+    )
+    ledger_append(db, data_dir, "acp.prompt", cwd, session_id, prompt_payload(turn_id, prompt, cwd), turn_id)
+    if decision.decision != "ALLOW" {
+        text_chunk(session_id, "agent_message_chunk", "Denied by Lyn policy: " + decision.reason)
+        ledger_append(db, data_dir, "acp.denied", cwd, session_id, prompt_payload(turn_id, decision.reason, cwd), turn_id + "-denied")
+        let refused = json.object()
+        json.set_str(refused, "stopReason", "refusal")
+        respond(req, refused)
+        return
+    }
+    let turn = run_turn(session_id, cwd, prompt, root)
+    ledger_append(db, data_dir, "acp.result", cwd, session_id, result_payload(turn_id, turn), turn_id + "-result")
+    let output = if turn.output.is_empty() { turn.error } else { turn.output }
+    if !output.is_empty() {
+        text_chunk(session_id, "agent_message_chunk", cap(output, MAX_MESSAGE))
+    }
+    let result = json.object()
+    if turn.blocked {
+        json.set_str(result, "stopReason", "refusal")
+    } else {
+        json.set_str(result, "stopReason", "end_turn")
+    }
+    respond(req, result)
+}
+
+fn handle(req: Json, sessions: List<Session>, db: Db, data_dir: str, root: str) -> void {
+    if json.kind(req) != "object" {
+        return
+    }
+    let method = json.get_str(req, "method").unwrap_or("")
+    if method.is_empty() {
+        return
+    }
+    let has_id = !json.get(req, "id").unwrap_or("").is_empty()
+    if method == "initialize" {
+        let capabilities = json.object()
+        json.set_bool(capabilities, "loadSession", false)
+        let prompt_caps = json.object()
+        json.set_bool(prompt_caps, "image", false)
+        json.set_bool(prompt_caps, "audio", false)
+        json.set_bool(prompt_caps, "embeddedContext", false)
+        json.set(capabilities, "promptCapabilities", prompt_caps)
+        let result = json.object()
+        json.set_int(result, "protocolVersion", PROTOCOL_VERSION)
+        json.set(result, "agentCapabilities", capabilities)
+        json.set(result, "authMethods", json.list())
+        respond(req, result)
+        return
+    }
+    if method == "authenticate" {
+        respond(req, json.object())
+        return
+    }
+    if method == "session/new" {
+        let cwd = json.get_str(req, "params.cwd").unwrap_or(process.cwd())
+        if cwd.is_empty() {
+            respond_error(req, -32602, "cwd required.")
+            return
+        }
+        let session_id = "session-" + crypto.uuid()
+        sessions.push(Session { id: session_id, cwd: cwd })
+        let result = json.object()
+        json.set_str(result, "sessionId", session_id)
+        respond(req, result)
+        return
+    }
+    if method == "session/prompt" {
+        handle_prompt(req, sessions, db, data_dir, root)
+        return
+    }
+    if method == "session/cancel" {
+        let result = json.object()
+        json.set_bool(result, "cancelled", true)
+        if has_id {
+            respond(req, result)
+        }
+        return
+    }
+    if has_id {
+        respond_error(req, -32601, "Unsupported method: " + method)
+    }
+}
+
+fn main() -> int {
+    let root = env_str("EXELYN_ROOT", process.cwd())
+    let data_dir = env_str("EXELYN_ACP_DATA", io.env("HOME").unwrap_or(".") + "/.exelyn/acp")
+    ensure_tree(data_dir)
+    let ledger = open_ledger(data_dir)
+    let mut sessions: List<Session> = []
+    let mut running = true
+    while running {
+        match io.read_line() {
+            some(line) => {
+                let raw = line.trim()
+                if raw.is_empty() {
+                    continue
+                }
+                let req = json.parse_or(raw, json.object())
+                handle(req, sessions, ledger, data_dir, root)
+            }
+            none => {
+                running = false
+            }
+        }
+    }
+    db.flush(ledger)
+    db.close(ledger)
+    return 0
+}
+
+test "cap truncates without splitting the prefix" {
+    assert_eq(cap("exelyn", 3), "exe")
+    assert_eq(cap("exe", 10), "exe")
+    assert_eq(cap("", 4), "")
+}
+
+test "backend args keep the prompt as a single argument" {
+    let args = backend_args("/repo", "fix the failing test", "/repo")
+    assert_eq(args[0], "/repo/main.js")
+    assert_eq(args[1], "run")
+    assert_eq(args[2], "fix the failing test")
+    assert_eq(args[3], "--json")
+    assert_eq(args[5], "/repo")
+    assert_eq(args[6], "--approval")
+    assert_eq(args[7], "auto")
+}
+
+test "prompt text joins every text block" {
+    let first = json.object()
+    json.set_str(first, "type", "text")
+    json.set_str(first, "text", "a")
+    let second = json.object()
+    json.set_str(second, "type", "text")
+    json.set_str(second, "text", "b")
+    let blocks = json.list()
+    json.push(blocks, first)
+    json.push(blocks, second)
+    let params = json.object()
+    json.set(params, "prompt", blocks)
+    let req = json.object()
+    json.set(req, "params", params)
+    assert_eq(prompt_text(req), "ab")
+}

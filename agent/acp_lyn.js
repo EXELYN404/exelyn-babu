@@ -1,0 +1,63 @@
+'use strict';
+
+// Launcher for the Lyn-compiled ACP server.
+//
+// The binary owns stdin/stdout for the lifetime of the session, so this module
+// only resolves the path, pins the workspace and the audit directory, and
+// forwards the exit status. `node main.js acp --js` keeps the Node server.
+
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+
+function binaryPath() {
+  if (process.env.EXELYN_ACP_BINARY) return path.resolve(process.env.EXELYN_ACP_BINARY);
+  const suffix = process.platform === 'win32' ? '.exe' : '';
+  return path.join(ROOT, 'dist', `exelyn-acp${suffix}`);
+}
+
+function available() {
+  try {
+    return fs.statSync(binaryPath()).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function dataDir() {
+  if (process.env.EXELYN_ACP_DATA) return path.resolve(process.env.EXELYN_ACP_DATA);
+  const home = process.env.HOME || process.env.USERPROFILE || process.cwd();
+  return path.join(home, '.exelyn', 'acp');
+}
+
+function serve(options = {}) {
+  if (!available()) {
+    const error = new Error(`ACP binary not found at ${binaryPath()}; run core_lyn/build.sh`);
+    error.code = 'ACP_BINARY_MISSING';
+    return Promise.reject(error);
+  }
+  const child = spawn(binaryPath(), options.args || [], {
+    cwd: options.cwd || process.cwd(),
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      EXELYN_ROOT: ROOT,
+      EXELYN_ACP_DATA: dataDir(),
+      ...(options.env || {}),
+    },
+  });
+  return new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('exit', (code, signal) => {
+      if (signal) {
+        process.kill(process.pid, signal);
+        return;
+      }
+      resolve(code == null ? 1 : code);
+    });
+  });
+}
+
+module.exports = { binaryPath, available, dataDir, serve };

@@ -56,6 +56,8 @@
     "telegram:seed": "node scripts/telegram_seed_topics.js",
     "telegram:publish": "node gateway/telegram_publisher.js",
     "whatsapp": "node gateway/whatsapp.js",
+    "acp": "node main.js acp",
+    "acp:lyn": "node main.js acp --lyn",
     "test": "node --test test/*.test.js",
     "plain": "node main.js --plain",
     "tui": "node main.js",

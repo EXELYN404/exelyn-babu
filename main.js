@@ -551,6 +551,7 @@ Usage:
   node main.js              Open the TUI (default in an interactive terminal)
   node main.js run "task"    Headless mode (CI/automation), NDJSON with --json
   node main.js acp           Run the agent as an ACP server (stdio)
+  node main.js acp --lyn     Run the ACP server compiled from Lyn (needs core_lyn/build.sh)
   node main.js serve         Run the remote server (HTTP + NDJSON stream)
   node main.js share <id>    Print the session trace share URL
   node main.js trace [list|show <id>]  View agent traces
@@ -674,6 +675,19 @@ async function bootstrap() {
     await new Promise(() => {});
   }
   if (args[0] === 'acp') {
+    const impl = args.includes('--js')
+      ? 'js'
+      : args.includes('--lyn')
+        ? 'lyn'
+        : String(process.env.EXELYN_ACP_IMPL || 'js').toLowerCase();
+    if (impl === 'lyn') {
+      const lyn = require('./agent/acp_lyn');
+      if (lyn.available()) {
+        await startAmbient(process.cwd());
+        process.exit(await lyn.serve({ cwd: process.cwd() }));
+      }
+      console.error(`[acp] Lyn binary not found at ${lyn.binaryPath()}; run core_lyn/build.sh. Using the Node server.`);
+    }
     await startAmbient(process.cwd());
     await require('./agent/acp_server').serve();
     return;
